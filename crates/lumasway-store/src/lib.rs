@@ -654,9 +654,11 @@ mod tests {
             base_revision: 0,
             request_id: "req-1".into(),
             summary: Some("brighten".into()),
+            intent_understanding: None,
             operations: vec![EditOperation::Set {
                 id: "light.exposure".into(),
                 value: serde_json::json!(0.5),
+                reason: None,
             }],
         };
         let r1 = store.apply_plan(&plan1, 1.0, false).unwrap();
@@ -669,9 +671,11 @@ mod tests {
             base_revision: 1,
             request_id: "req-2".into(),
             summary: Some("contrast".into()),
+            intent_understanding: None,
             operations: vec![EditOperation::Set {
                 id: "light.contrast".into(),
                 value: serde_json::json!(20.0),
+                reason: None,
             }],
         };
         let r2 = store.apply_plan(&plan2, 1.0, false).unwrap();
@@ -688,6 +692,7 @@ mod tests {
         mutated.operations[0] = EditOperation::Set {
             id: "light.exposure".into(),
             value: serde_json::json!(1.5),
+            reason: None,
         };
         let err = store.apply_plan(&mutated, 1.0, false).unwrap_err();
         assert_eq!(err.error_code(), ErrorCode::ErrIdempotencyConflict);
@@ -718,9 +723,11 @@ mod tests {
             base_revision: 0,
             request_id: "r1".into(),
             summary: None,
+            intent_understanding: None,
             operations: vec![EditOperation::Set {
                 id: "light.exposure".into(),
                 value: serde_json::json!(1.2),
+                reason: None,
             }],
         };
         store.apply_plan(&plan, 1.0, false).unwrap();

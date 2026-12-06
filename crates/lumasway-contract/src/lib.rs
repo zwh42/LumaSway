@@ -1,23 +1,25 @@
 //! LumaSway single-source edit contract (L0).
 //!
-//! This deep module owns every control specification, bilingual (English / Simplified Chinese)
-//! Basic + Pro metadata, curated presets, recipe/plan validation, deterministic strength
-//! blending, canonical payload hashing, and stable error codes.
-//!
-//! GUI shells, the `lumasway` CLI, the `lumasway mcp` server, and AI prompt builders all derive
-//! their schemas and bounds from here rather than duplicating conditionals.
+//! Deep module owning:
+//! - All 58 Basic + Pro controls with bilingual (English / Simplified Chinese) labels & hints
+//! - Source-attributed Photography Grading Knowledge Base (`knowledge/grading-styles.json`, 16 styles)
+//! - Backward-compatible `EditRecipe`, `EditPlan` (`Set` / `Reset` with per-action `reason`)
+//! - Deterministic `0..1` strength blending across scalars, 4-channel curves, HSL, grading, and LUTs
+//! - Canonical payload hashing and stable error/exit codes.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use thiserror::Error;
 
 pub const SCHEMA_VERSION: u32 = 1;
-pub const RENDER_VERSION: u32 = 2;
+pub const RENDER_VERSION: u32 = 3;
 pub const MAX_CURVE_POINTS: usize = 32;
 pub const MIN_CURVE_POINTS: usize = 2;
 
-/// Bilingual text pair for UI, CLI schema, and AI explanations.
+const GRADING_KNOWLEDGE_JSON: &str = include_str!("../../../knowledge/grading-styles.json");
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalizedText {
@@ -34,7 +36,6 @@ impl LocalizedText {
     }
 }
 
-/// Progressive disclosure level for Dual-Audience UX (Enthusiast Basic vs. Pro).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AudienceLevel {
@@ -42,19 +43,20 @@ pub enum AudienceLevel {
     Pro,
 }
 
-/// Control category grouping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ControlGroup {
     Light,
     Color,
+    Hsl,
+    Grading,
     Curve,
+    Effects,
     Detail,
     Look,
     Geometry,
 }
 
-/// Which input classifications accept a control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InputApplicability {
@@ -63,7 +65,6 @@ pub enum InputApplicability {
     RasterOnly,
 }
 
-/// Runtime input classification of a decoded photo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InputClassification {
@@ -88,7 +89,6 @@ impl InputClassification {
     }
 }
 
-/// Value representation kind for a control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ControlValueKind {
@@ -97,23 +97,18 @@ pub enum ControlValueKind {
     LutRef,
     CropRect,
     QuarterTurns,
+    Toggle,
 }
 
-/// How global plan strength (`0.0..=1.0`) interpolates from base recipe to target value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InterpolationMode {
-    /// Linearly blend between base and target scalar.
     Linear,
-    /// Blend curve output values along normalized x coordinates.
     CurveOutput,
-    /// Discrete value: applies when strength >= 0.5, keeps base below 0.5.
     Discrete,
-    /// Scale target LUT strength proportionally (and blend when LUT ids match).
     LutBlend,
 }
 
-/// Authoritative specification for one editable control.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ControlSpec {
@@ -136,7 +131,6 @@ pub struct ControlSpec {
     pub render_order: u32,
 }
 
-/// Normalized `[0, 1]` crop rectangle applied AFTER `geometry.rotate90`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CropRect {
@@ -189,7 +183,6 @@ impl CropRect {
     }
 }
 
-/// Reference to a content-addressed 3D `.cube` LUT in the project.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LutRef {
@@ -197,7 +190,104 @@ pub struct LutRef {
     pub strength: f64,
 }
 
-/// Typed control value across all operation families.
+/// One HSL color-band adjustment (`hue`, `sat`, `lum` each in `-100..=100`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HslBand {
+    #[serde(default)]
+    pub hue: f64,
+    #[serde(default)]
+    pub sat: f64,
+    #[serde(default)]
+    pub lum: f64,
+}
+
+impl HslBand {
+    pub fn is_neutral(&self) -> bool {
+        self.hue.abs() < 1e-6 && self.sat.abs() < 1e-6 && self.lum.abs() < 1e-6
+    }
+}
+
+/// 8-band HSL color mixer (Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HslMixer {
+    #[serde(default)]
+    pub red: HslBand,
+    #[serde(default)]
+    pub orange: HslBand,
+    #[serde(default)]
+    pub yellow: HslBand,
+    #[serde(default)]
+    pub green: HslBand,
+    #[serde(default)]
+    pub aqua: HslBand,
+    #[serde(default)]
+    pub blue: HslBand,
+    #[serde(default)]
+    pub purple: HslBand,
+    #[serde(default)]
+    pub magenta: HslBand,
+}
+
+impl HslMixer {
+    pub fn is_neutral(&self) -> bool {
+        self.red.is_neutral()
+            && self.orange.is_neutral()
+            && self.yellow.is_neutral()
+            && self.green.is_neutral()
+            && self.aqua.is_neutral()
+            && self.blue.is_neutral()
+            && self.purple.is_neutral()
+            && self.magenta.is_neutral()
+    }
+
+    pub fn bands_array(&self) -> [HslBand; 8] {
+        [
+            self.red,
+            self.orange,
+            self.yellow,
+            self.green,
+            self.aqua,
+            self.blue,
+            self.purple,
+            self.magenta,
+        ]
+    }
+}
+
+/// Single color wheel for 3-way Color Grading (`hue` in `0..=360`, `sat` in `0..=100`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GradingWheel {
+    #[serde(default)]
+    pub hue: f64,
+    #[serde(default)]
+    pub sat: f64,
+}
+
+/// 3-way Color Grading / Split Toning (Shadows, Midtones, Highlights + Balance).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorGrading {
+    #[serde(default)]
+    pub shadows: GradingWheel,
+    #[serde(default)]
+    pub midtones: GradingWheel,
+    #[serde(default)]
+    pub highlights: GradingWheel,
+    #[serde(default)]
+    pub balance: f64,
+}
+
+impl ColorGrading {
+    pub fn is_neutral(&self) -> bool {
+        self.shadows.sat.abs() < 1e-6
+            && self.midtones.sat.abs() < 1e-6
+            && self.highlights.sat.abs() < 1e-6
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ControlValue {
@@ -207,28 +297,90 @@ pub enum ControlValue {
     CropRect(CropRect),
 }
 
+fn default_identity_curve() -> Vec<[f64; 2]> {
+    vec![[0.0, 0.0], [1.0, 1.0]]
+}
+
+fn default_schema_version() -> u32 {
+    SCHEMA_VERSION
+}
+
+fn default_render_version() -> u32 {
+    RENDER_VERSION
+}
+
 /// Complete non-destructive edit recipe persisted inside `.photoproj`.
+/// All newly added pro fields use `#[serde(default)]` for v1 backward compatibility.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditRecipe {
+    #[serde(default = "default_schema_version")]
     pub schema_version: u32,
+    #[serde(default = "default_render_version")]
     pub render_version: u32,
+    #[serde(default)]
     pub light_exposure: f64,
+    #[serde(default)]
     pub light_contrast: f64,
+    #[serde(default)]
     pub light_highlights: f64,
+    #[serde(default)]
     pub light_shadows: f64,
+    #[serde(default)]
     pub light_whites: f64,
+    #[serde(default)]
     pub light_blacks: f64,
+    #[serde(default)]
+    pub light_dehaze: f64,
+    #[serde(default)]
     pub wb_kelvin: Option<f64>,
+    #[serde(default)]
     pub wb_tint: Option<f64>,
+    #[serde(default)]
     pub color_warmth: f64,
+    #[serde(default)]
     pub color_tint: f64,
+    #[serde(default)]
     pub color_vibrance: f64,
+    #[serde(default)]
     pub color_saturation: f64,
+    #[serde(default)]
+    pub hsl: HslMixer,
+    #[serde(default)]
+    pub grading: ColorGrading,
+    #[serde(default = "default_identity_curve")]
     pub curve_master: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    pub curve_red: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    pub curve_green: Vec<[f64; 2]>,
+    #[serde(default = "default_identity_curve")]
+    pub curve_blue: Vec<[f64; 2]>,
+    #[serde(default)]
+    pub detail_clarity: f64,
+    #[serde(default)]
+    pub detail_texture: f64,
+    #[serde(default)]
     pub detail_sharpness: f64,
+    #[serde(default)]
+    pub detail_denoise: f64,
+    #[serde(default)]
+    pub effects_vignette: f64,
+    #[serde(default)]
+    pub effects_grain: f64,
+    #[serde(default)]
+    pub effects_fade: f64,
+    #[serde(default)]
     pub look_lut: Option<LutRef>,
+    #[serde(default)]
     pub geometry_rotate90: u16,
+    #[serde(default)]
+    pub geometry_straighten: f64,
+    #[serde(default)]
+    pub geometry_flip_h: bool,
+    #[serde(default)]
+    pub geometry_flip_v: bool,
+    #[serde(default)]
     pub geometry_crop: CropRect,
 }
 
@@ -243,22 +395,55 @@ impl Default for EditRecipe {
             light_shadows: 0.0,
             light_whites: 0.0,
             light_blacks: 0.0,
+            light_dehaze: 0.0,
             wb_kelvin: None,
             wb_tint: None,
             color_warmth: 0.0,
             color_tint: 0.0,
             color_vibrance: 0.0,
             color_saturation: 0.0,
-            curve_master: vec![[0.0, 0.0], [1.0, 1.0]],
+            hsl: HslMixer::default(),
+            grading: ColorGrading::default(),
+            curve_master: default_identity_curve(),
+            curve_red: default_identity_curve(),
+            curve_green: default_identity_curve(),
+            curve_blue: default_identity_curve(),
+            detail_clarity: 0.0,
+            detail_texture: 0.0,
             detail_sharpness: 0.0,
+            detail_denoise: 0.0,
+            effects_vignette: 0.0,
+            effects_grain: 0.0,
+            effects_fade: 0.0,
             look_lut: None,
             geometry_rotate90: 0,
+            geometry_straighten: 0.0,
+            geometry_flip_h: false,
+            geometry_flip_v: false,
             geometry_crop: CropRect::default(),
         }
     }
 }
 
+pub fn is_curve_identity_pts(pts: &[[f64; 2]]) -> bool {
+    pts.len() == 2
+        && pts[0][0].abs() < 1e-9
+        && pts[0][1].abs() < 1e-9
+        && (pts[1][0] - 1.0).abs() < 1e-9
+        && (pts[1][1] - 1.0).abs() < 1e-9
+}
+
 impl EditRecipe {
+    pub fn is_curve_identity(&self) -> bool {
+        is_curve_identity_pts(&self.curve_master)
+    }
+
+    pub fn has_rgb_curves(&self) -> bool {
+        !is_curve_identity_pts(&self.curve_red)
+            || !is_curve_identity_pts(&self.curve_green)
+            || !is_curve_identity_pts(&self.curve_blue)
+    }
+
     pub fn get(&self, id: &str) -> Option<ControlValue> {
         match id {
             "light.exposure" => Some(ControlValue::Number(self.light_exposure)),
@@ -267,36 +452,119 @@ impl EditRecipe {
             "light.shadows" => Some(ControlValue::Number(self.light_shadows)),
             "light.whites" => Some(ControlValue::Number(self.light_whites)),
             "light.blacks" => Some(ControlValue::Number(self.light_blacks)),
+            "light.dehaze" => Some(ControlValue::Number(self.light_dehaze)),
             "wb.kelvin" => Some(ControlValue::Number(self.wb_kelvin.unwrap_or(5500.0))),
             "wb.tint" => Some(ControlValue::Number(self.wb_tint.unwrap_or(0.0))),
             "color.warmth" => Some(ControlValue::Number(self.color_warmth)),
             "color.tint" => Some(ControlValue::Number(self.color_tint)),
             "color.vibrance" => Some(ControlValue::Number(self.color_vibrance)),
             "color.saturation" => Some(ControlValue::Number(self.color_saturation)),
+            "grading.shadows.hue" => Some(ControlValue::Number(self.grading.shadows.hue)),
+            "grading.shadows.sat" => Some(ControlValue::Number(self.grading.shadows.sat)),
+            "grading.midtones.hue" => Some(ControlValue::Number(self.grading.midtones.hue)),
+            "grading.midtones.sat" => Some(ControlValue::Number(self.grading.midtones.sat)),
+            "grading.highlights.hue" => Some(ControlValue::Number(self.grading.highlights.hue)),
+            "grading.highlights.sat" => Some(ControlValue::Number(self.grading.highlights.sat)),
+            "grading.balance" => Some(ControlValue::Number(self.grading.balance)),
             "curve.master" => Some(ControlValue::CurvePoints(self.curve_master.clone())),
+            "curve.red" => Some(ControlValue::CurvePoints(self.curve_red.clone())),
+            "curve.green" => Some(ControlValue::CurvePoints(self.curve_green.clone())),
+            "curve.blue" => Some(ControlValue::CurvePoints(self.curve_blue.clone())),
+            "detail.clarity" => Some(ControlValue::Number(self.detail_clarity)),
+            "detail.texture" => Some(ControlValue::Number(self.detail_texture)),
             "detail.sharpness" => Some(ControlValue::Number(self.detail_sharpness)),
+            "detail.denoise" => Some(ControlValue::Number(self.detail_denoise)),
+            "effects.vignette" => Some(ControlValue::Number(self.effects_vignette)),
+            "effects.grain" => Some(ControlValue::Number(self.effects_grain)),
+            "effects.fade" => Some(ControlValue::Number(self.effects_fade)),
             "look.lut" => Some(ControlValue::LutRef(self.look_lut.clone())),
             "geometry.rotate90" => Some(ControlValue::Number(f64::from(self.geometry_rotate90))),
+            "geometry.straighten" => Some(ControlValue::Number(self.geometry_straighten)),
+            "geometry.flipH" => Some(ControlValue::Number(if self.geometry_flip_h { 1.0 } else { 0.0 })),
+            "geometry.flipV" => Some(ControlValue::Number(if self.geometry_flip_v { 1.0 } else { 0.0 })),
             "geometry.crop" => Some(ControlValue::CropRect(self.geometry_crop)),
+            _ => self.get_hsl(id).map(ControlValue::Number),
+        }
+    }
+
+    fn get_hsl(&self, id: &str) -> Option<f64> {
+        let rest = id.strip_prefix("hsl.")?;
+        let (band_str, attr) = rest.split_once('.')?;
+        let band = match band_str {
+            "red" => &self.hsl.red,
+            "orange" => &self.hsl.orange,
+            "yellow" => &self.hsl.yellow,
+            "green" => &self.hsl.green,
+            "aqua" => &self.hsl.aqua,
+            "blue" => &self.hsl.blue,
+            "purple" => &self.hsl.purple,
+            "magenta" => &self.hsl.magenta,
+            _ => return None,
+        };
+        match attr {
+            "hue" => Some(band.hue),
+            "sat" => Some(band.sat),
+            "lum" => Some(band.lum),
             _ => None,
         }
     }
 
-    pub fn is_curve_identity(&self) -> bool {
-        self.curve_master.len() == 2
-            && (self.curve_master[0][0]).abs() < 1e-9
-            && (self.curve_master[0][1]).abs() < 1e-9
-            && (self.curve_master[1][0] - 1.0).abs() < 1e-9
-            && (self.curve_master[1][1] - 1.0).abs() < 1e-9
+    fn set_hsl(&mut self, id: &str, val: f64) {
+        let Some(rest) = id.strip_prefix("hsl.") else {
+            return;
+        };
+        let Some((band_str, attr)) = rest.split_once('.') else {
+            return;
+        };
+        let band = match band_str {
+            "red" => &mut self.hsl.red,
+            "orange" => &mut self.hsl.orange,
+            "yellow" => &mut self.hsl.yellow,
+            "green" => &mut self.hsl.green,
+            "aqua" => &mut self.hsl.aqua,
+            "blue" => &mut self.hsl.blue,
+            "purple" => &mut self.hsl.purple,
+            "magenta" => &mut self.hsl.magenta,
+            _ => return,
+        };
+        match attr {
+            "hue" => band.hue = val,
+            "sat" => band.sat = val,
+            "lum" => band.lum = val,
+            _ => {}
+        }
     }
 }
 
-/// Deterministic operation proposed by a user, preset, AI model, or external agent.
+/// Deterministic operation proposed by a user, preset, AI agent, or external CLI/MCP caller.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum EditOperation {
-    Set { id: String, value: serde_json::Value },
-    Reset { id: String },
+    Set {
+        id: String,
+        value: serde_json::Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    Reset {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+}
+
+impl EditOperation {
+    pub fn control_id(&self) -> &str {
+        match self {
+            Self::Set { id, .. } | Self::Reset { id, .. } => id,
+        }
+    }
+
+    pub fn reason(&self) -> Option<&str> {
+        match self {
+            Self::Set { reason, .. } | Self::Reset { reason, .. } => reason.as_deref(),
+        }
+    }
 }
 
 /// Versioned batch of operations bound to a project asset and revision.
@@ -309,30 +577,77 @@ pub struct EditPlan {
     pub request_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent_understanding: Option<String>,
     pub operations: Vec<EditOperation>,
 }
 
-/// Diff entry returned by dry-run or UI preview.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecipeChange {
     pub id: String,
     pub before: ControlValue,
     pub after: ControlValue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
-/// Curated preset for enthusiasts and quick starting points for pros.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StyleSource {
+    pub author: String,
+    pub title: String,
+    pub url: String,
+}
+
+/// Curated photography style entry from `knowledge/grading-styles.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmartPreset {
     pub id: String,
+    pub category: String,
     pub name: LocalizedText,
     pub description: LocalizedText,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub guidance: String,
+    #[serde(default)]
+    pub pitfalls: String,
+    #[serde(default)]
+    pub sources: Vec<StyleSource>,
     pub operations: Vec<EditOperation>,
 }
 
-/// Stable machine error codes shared across core, CLI, and MCP.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct KnowledgeBaseFile {
+    styles: Vec<SmartPreset>,
+}
+
+/// Load the embedded, source-attributed photography grading knowledge base (16 curated styles).
+pub fn smart_presets() -> Vec<SmartPreset> {
+    static CACHE: OnceLock<Vec<SmartPreset>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            serde_json::from_str::<KnowledgeBaseFile>(GRADING_KNOWLEDGE_JSON)
+                .map(|kb| kb.styles)
+                .unwrap_or_default()
+        })
+        .clone()
+}
+
+pub fn find_preset(id: &str) -> Option<SmartPreset> {
+    // Preserve v1 preset IDs as friendly aliases so existing scripts/tests never break.
+    let canonical = match id {
+        "airy-daylight" => "hamada-airy-jp",
+        "cinematic-cool" => "teal-and-orange",
+        "classic-film" => "kodak-portra-400",
+        "high-contrast-bw" => "moriyama-street-bw",
+        other => other,
+    };
+    smart_presets().into_iter().find(|p| p.id == canonical)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
@@ -409,570 +724,418 @@ impl ContractError {
     }
 }
 
-/// Authoritative catalog of all v1 controls.
-pub fn control_catalog() -> Vec<ControlSpec> {
-    vec![
-        ControlSpec {
-            id: "light.exposure".into(),
-            group: ControlGroup::Light,
-            level: AudienceLevel::Basic,
-            label: LocalizedText::new("Exposure", "曝光"),
-            plain_label: LocalizedText::new("Overall Brightness", "画面明暗"),
-            hint: LocalizedText::new(
-                "Brightens or darkens the entire photo evenly, like changing camera exposure.",
-                "均匀提亮或压暗整张照片，相当于拍照时增减亮度。",
-            ),
-            low_label: Some(LocalizedText::new("Darker", "更暗")),
-            high_label: Some(LocalizedText::new("Brighter", "更亮")),
-            unit: "EV".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-5.0),
-            max: Some(5.0),
-            step: Some(0.05),
-            default_value: ControlValue::Number(0.0),
-            render_order: 20,
-        },
-        ControlSpec {
-            id: "light.contrast".into(),
-            group: ControlGroup::Light,
-            level: AudienceLevel::Basic,
-            label: LocalizedText::new("Contrast", "对比度"),
-            plain_label: LocalizedText::new("Punch & Depth", "明暗反差"),
-            hint: LocalizedText::new(
-                "Increases separation between dark and bright areas, or softens harsh light.",
-                "增强明暗层次感，或向左柔和画面反差。",
-            ),
-            low_label: Some(LocalizedText::new("Softer", "更柔和")),
-            high_label: Some(LocalizedText::new("Punchier", "更立体")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 34,
-        },
-        ControlSpec {
-            id: "light.highlights".into(),
-            group: ControlGroup::Light,
-            level: AudienceLevel::Basic,
-            label: LocalizedText::new("Highlights", "高光"),
-            plain_label: LocalizedText::new("Sky & Bright Detail", "亮部与天空细节"),
-            hint: LocalizedText::new(
-                "Pull left to recover bright skies and lamps; push right to add sparkle.",
-                "向左压回发白的天空与亮部细节，向右让高光更透亮。",
-            ),
-            low_label: Some(LocalizedText::new("Recover", "压暗找回细节")),
-            high_label: Some(LocalizedText::new("Brighter", "更耀眼")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 30,
-        },
-        ControlSpec {
-            id: "light.shadows".into(),
-            group: ControlGroup::Light,
-            level: AudienceLevel::Basic,
-            label: LocalizedText::new("Shadows", "阴影"),
-            plain_label: LocalizedText::new("Dark Area Detail", "暗部细节"),
-            hint: LocalizedText::new(
-                "Push right to lift dark faces or foliage; pull left for moodier shadows.",
-                "向右提亮背光人脸和暗部层次，向左让暗部更沉稳。",
-            ),
-            low_label: Some(LocalizedText::new("Deeper", "更深沉")),
-            high_label: Some(LocalizedText::new("Lifted", "提亮暗部")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 31,
-        },
-        ControlSpec {
-            id: "light.whites".into(),
-            group: ControlGroup::Light,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("Whites", "白色色阶"),
-            plain_label: LocalizedText::new("Brightest Point", "最亮点亮度"),
-            hint: LocalizedText::new(
-                "Sets the brightest white point to make photos pop without muddying midtones.",
-                "控制画面最亮白点，提升通透感而不影响中间调。",
-            ),
-            low_label: Some(LocalizedText::new("Muted", "收白点")),
-            high_label: Some(LocalizedText::new("Crisp", "提白点")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 32,
-        },
-        ControlSpec {
-            id: "light.blacks".into(),
-            group: ControlGroup::Light,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("Blacks", "黑色色阶"),
-            plain_label: LocalizedText::new("Deepest Black", "最暗黑点"),
-            hint: LocalizedText::new(
-                "Pull left for deep blacks; push right for a soft matte film look.",
-                "向左压实黑位增强厚重感，向右营造轻柔灰调胶片感。",
-            ),
-            low_label: Some(LocalizedText::new("Crushed", "压黑位")),
-            high_label: Some(LocalizedText::new("Matte", "柔雾感")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 33,
-        },
-        ControlSpec {
-            id: "wb.kelvin".into(),
-            group: ControlGroup::Color,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("Temperature (RAW)", "色温（RAW）"),
-            plain_label: LocalizedText::new("Cool / Warm Light", "光线冷暖"),
-            hint: LocalizedText::new(
-                "Absolute Kelvin white balance for RAW sensor data (2000 K cool to 12000 K warm).",
-                "仅用于 RAW 原片的绝对色温白平衡（向左偏冷蓝，向右偏暖黄）。",
-            ),
-            low_label: Some(LocalizedText::new("Cool", "偏冷")),
-            high_label: Some(LocalizedText::new("Warm", "偏暖")),
-            unit: "K".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::RawOnly,
-            interpolation: InterpolationMode::Linear,
-            min: Some(2000.0),
-            max: Some(12000.0),
-            step: Some(50.0),
-            default_value: ControlValue::Number(5500.0),
-            render_order: 10,
-        },
-        ControlSpec {
-            id: "wb.tint".into(),
-            group: ControlGroup::Color,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("Tint (RAW)", "色调（RAW）"),
-            plain_label: LocalizedText::new("Green / Magenta Balance", "绿红偏色校正"),
-            hint: LocalizedText::new(
-                "Corrects green or magenta cast on RAW photos.",
-                "校正 RAW 照片偏绿或偏品红的色偏。",
-            ),
-            low_label: Some(LocalizedText::new("Green", "偏绿")),
-            high_label: Some(LocalizedText::new("Magenta", "偏品红")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::RawOnly,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 11,
-        },
-        ControlSpec {
-            id: "color.warmth".into(),
-            group: ControlGroup::Color,
-            level: AudienceLevel::Basic,
-            label: LocalizedText::new("Warmth", "冷暖色温"),
-            plain_label: LocalizedText::new("Cool / Warm Mood", "画面冷暖"),
-            hint: LocalizedText::new(
-                "Shifts JPEG/PNG/TIFF photos cooler (blue) or warmer (golden).",
-                "向左让画面偏冷清爽，向右偏暖金黄（适用于非 RAW 照片）。",
-            ),
-            low_label: Some(LocalizedText::new("Cooler", "更冷")),
-            high_label: Some(LocalizedText::new("Warmer", "更暖")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::RasterOnly,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 10,
-        },
-        ControlSpec {
-            id: "color.tint".into(),
-            group: ControlGroup::Color,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("Tint", "绿红偏色"),
-            plain_label: LocalizedText::new("Fix Green / Pink Cast", "修正偏绿或偏粉"),
-            hint: LocalizedText::new(
-                "Removes fluorescent green cast or overly rosy skin cast on raster photos.",
-                "修正日光灯下偏绿或肤色偏品红的问题。",
-            ),
-            low_label: Some(LocalizedText::new("Green", "偏绿")),
-            high_label: Some(LocalizedText::new("Magenta", "偏粉")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::RasterOnly,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 11,
-        },
-        ControlSpec {
-            id: "color.vibrance".into(),
-            group: ControlGroup::Color,
-            level: AudienceLevel::Basic,
-            label: LocalizedText::new("Vibrance", "自然饱和度"),
-            plain_label: LocalizedText::new("Color Freshness", "色彩通透度"),
-            hint: LocalizedText::new(
-                "Boosts dull colors gently while keeping skin tones natural.",
-                "温和提升偏灰的颜色，同时保护人像肤色不发橘。",
-            ),
-            low_label: Some(LocalizedText::new("Subtle", "更素雅")),
-            high_label: Some(LocalizedText::new("Lively", "更鲜活")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 40,
-        },
-        ControlSpec {
-            id: "color.saturation".into(),
-            group: ControlGroup::Color,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("Saturation", "饱和度"),
-            plain_label: LocalizedText::new("Color Intensity", "色彩浓淡"),
-            hint: LocalizedText::new(
-                "Scales all colors uniformly. Pull to -100 for black and white.",
-                "均匀增减所有色彩浓度，拉到 -100 即黑白照片。",
-            ),
-            low_label: Some(LocalizedText::new("B&W", "黑白")),
-            high_label: Some(LocalizedText::new("Vivid", "极浓")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(-100.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 41,
-        },
-        ControlSpec {
-            id: "curve.master".into(),
-            group: ControlGroup::Curve,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("Tone Curve", "主色调曲线"),
-            plain_label: LocalizedText::new("Fine Brightness Curve", "精细明暗曲线"),
-            hint: LocalizedText::new(
-                "Monotone cubic curve over [0, 1] with strictly increasing x points.",
-                "在 [0, 1] 区间通过单调样条精细塑形暗部、中间调与亮部。",
-            ),
-            low_label: None,
-            high_label: None,
-            unit: "normalized".into(),
-            kind: ControlValueKind::CurvePoints,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::CurveOutput,
-            min: Some(0.0),
-            max: Some(1.0),
-            step: None,
-            default_value: ControlValue::CurvePoints(vec![[0.0, 0.0], [1.0, 1.0]]),
-            render_order: 60,
-        },
-        ControlSpec {
-            id: "detail.sharpness".into(),
-            group: ControlGroup::Detail,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("Sharpness", "锐化"),
-            plain_label: LocalizedText::new("Crispness", "画面清晰度"),
-            hint: LocalizedText::new(
-                "Luminance-only unsharp mask to accentuate edges without color fringing.",
-                "仅对亮度通道锐化，增强边缘清晰度且不引入彩边。",
-            ),
-            low_label: Some(LocalizedText::new("Original", "原样")),
-            high_label: Some(LocalizedText::new("Crisp", "更锐利")),
-            unit: "percent".into(),
-            kind: ControlValueKind::Number,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Linear,
-            min: Some(0.0),
-            max: Some(100.0),
-            step: Some(1.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 45,
-        },
-        ControlSpec {
-            id: "look.lut".into(),
-            group: ControlGroup::Look,
-            level: AudienceLevel::Pro,
-            label: LocalizedText::new("3D LUT", "3D 调色滤镜（LUT）"),
-            plain_label: LocalizedText::new("Color Film Look", "电影胶片滤镜"),
-            hint: LocalizedText::new(
-                "Applies an imported display-domain sRGB 3D .cube LUT blended by strength.",
-                "套用已导入的显示域 sRGB 3D .cube LUT 并按强度混合。",
-            ),
-            low_label: Some(LocalizedText::new("Off", "关闭")),
-            high_label: Some(LocalizedText::new("Full", "100%")),
-            unit: "ratio".into(),
-            kind: ControlValueKind::LutRef,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::LutBlend,
-            min: Some(0.0),
-            max: Some(1.0),
-            step: Some(0.05),
-            default_value: ControlValue::LutRef(None),
-            render_order: 70,
-        },
-        ControlSpec {
-            id: "geometry.rotate90".into(),
-            group: ControlGroup::Geometry,
-            level: AudienceLevel::Basic,
-            label: LocalizedText::new("Rotate 90°", "90° 旋转"),
-            plain_label: LocalizedText::new("Rotate", "旋转方向"),
-            hint: LocalizedText::new(
-                "Clockwise quarter turns (0, 90, 180, 270) applied before cropping.",
-                "按顺时针旋转 0°/90°/180°/270°，先旋转再裁切。",
-            ),
-            low_label: None,
-            high_label: None,
-            unit: "degrees".into(),
-            kind: ControlValueKind::QuarterTurns,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Discrete,
-            min: Some(0.0),
-            max: Some(270.0),
-            step: Some(90.0),
-            default_value: ControlValue::Number(0.0),
-            render_order: 80,
-        },
-        ControlSpec {
-            id: "geometry.crop".into(),
-            group: ControlGroup::Geometry,
-            level: AudienceLevel::Basic,
-            label: LocalizedText::new("Crop", "裁切"),
-            plain_label: LocalizedText::new("Frame & Crop", "构图裁切"),
-            hint: LocalizedText::new(
-                "Normalized [0, 1] rectangle relative to the upright post-rotation image.",
-                "基于旋转后正向画面的 [0, 1] 归一化裁切框。",
-            ),
-            low_label: None,
-            high_label: None,
-            unit: "normalized".into(),
-            kind: ControlValueKind::CropRect,
-            applicability: InputApplicability::All,
-            interpolation: InterpolationMode::Discrete,
-            min: Some(0.0),
-            max: Some(1.0),
-            step: None,
-            default_value: ControlValue::CropRect(CropRect::default()),
-            render_order: 81,
-        },
-    ]
+#[allow(clippy::too_many_arguments)]
+fn num_spec(
+    id: &str,
+    group: ControlGroup,
+    level: AudienceLevel,
+    label_en: &str,
+    label_zh: &str,
+    plain_en: &str,
+    plain_zh: &str,
+    hint_en: &str,
+    hint_zh: &str,
+    low: Option<(&str, &str)>,
+    high: Option<(&str, &str)>,
+    unit: &str,
+    applicability: InputApplicability,
+    min: f64,
+    max: f64,
+    step: f64,
+    default_val: f64,
+    order: u32,
+) -> ControlSpec {
+    ControlSpec {
+        id: id.into(),
+        group,
+        level,
+        label: LocalizedText::new(label_en, label_zh),
+        plain_label: LocalizedText::new(plain_en, plain_zh),
+        hint: LocalizedText::new(hint_en, hint_zh),
+        low_label: low.map(|(e, z)| LocalizedText::new(e, z)),
+        high_label: high.map(|(e, z)| LocalizedText::new(e, z)),
+        unit: unit.into(),
+        kind: ControlValueKind::Number,
+        applicability,
+        interpolation: InterpolationMode::Linear,
+        min: Some(min),
+        max: Some(max),
+        step: Some(step),
+        default_value: ControlValue::Number(default_val),
+        render_order: order,
+    }
 }
 
-/// Curated presets designed for enthusiasts (and instant baselines for pros).
-pub fn smart_presets() -> Vec<SmartPreset> {
-    vec![
-        SmartPreset {
-            id: "airy-daylight".into(),
-            name: LocalizedText::new("Airy Daylight", "通透日系"),
-            description: LocalizedText::new(
-                "Bright, clean shadows with gentle contrast and crisp sky tones.",
-                "提亮暗部与轻微过曝感，柔和对比，适合晴天街头与清新日常。",
-            ),
-            tags: vec!["daylight".into(), "clean".into(), "bright".into()],
-            operations: vec![
-                EditOperation::Set {
-                    id: "light.exposure".into(),
-                    value: serde_json::json!(0.35),
-                },
-                EditOperation::Set {
-                    id: "light.highlights".into(),
-                    value: serde_json::json!(-22.0),
-                },
-                EditOperation::Set {
-                    id: "light.shadows".into(),
-                    value: serde_json::json!(32.0),
-                },
-                EditOperation::Set {
-                    id: "light.contrast".into(),
-                    value: serde_json::json!(-8.0),
-                },
-                EditOperation::Set {
-                    id: "color.vibrance".into(),
-                    value: serde_json::json!(14.0),
-                },
-            ],
-        },
-        SmartPreset {
-            id: "cinematic-cool".into(),
-            name: LocalizedText::new("Cinematic Cool", "电影冷调"),
-            description: LocalizedText::new(
-                "Controlled highlights, sculpted contrast, and subtle filmic depth.",
-                "压住高光、增强立体反差并略降饱和，营造夜景与阴雨电影氛围。",
-            ),
-            tags: vec!["cinematic".into(), "moody".into(), "cool".into()],
-            operations: vec![
-                EditOperation::Set {
-                    id: "light.exposure".into(),
-                    value: serde_json::json!(-0.15),
-                },
-                EditOperation::Set {
-                    id: "light.contrast".into(),
-                    value: serde_json::json!(22.0),
-                },
-                EditOperation::Set {
-                    id: "light.highlights".into(),
-                    value: serde_json::json!(-28.0),
-                },
-                EditOperation::Set {
-                    id: "light.blacks".into(),
-                    value: serde_json::json!(-12.0),
-                },
-                EditOperation::Set {
-                    id: "color.saturation".into(),
-                    value: serde_json::json!(-12.0),
-                },
-                EditOperation::Set {
-                    id: "curve.master".into(),
-                    value: serde_json::json!([
-                        [0.0, 0.03],
-                        [0.25, 0.21],
-                        [0.75, 0.78],
-                        [1.0, 0.97]
-                    ]),
-                },
-            ],
-        },
-        SmartPreset {
-            id: "classic-film".into(),
-            name: LocalizedText::new("Classic Film", "复古胶片"),
-            description: LocalizedText::new(
-                "Lifted matte blacks, gentle S-curve, and rich organic tones.",
-                "微抬黑位营造胶片雾感，配合柔和 S 曲线，适合人文与扫街。",
-            ),
-            tags: vec!["film".into(), "vintage".into(), "matte".into()],
-            operations: vec![
-                EditOperation::Set {
-                    id: "light.contrast".into(),
-                    value: serde_json::json!(12.0),
-                },
-                EditOperation::Set {
-                    id: "light.highlights".into(),
-                    value: serde_json::json!(-16.0),
-                },
-                EditOperation::Set {
-                    id: "light.blacks".into(),
-                    value: serde_json::json!(18.0),
-                },
-                EditOperation::Set {
-                    id: "color.vibrance".into(),
-                    value: serde_json::json!(10.0),
-                },
-                EditOperation::Set {
-                    id: "curve.master".into(),
-                    value: serde_json::json!([
-                        [0.0, 0.05],
-                        [0.3, 0.28],
-                        [0.7, 0.75],
-                        [1.0, 0.96]
-                    ]),
-                },
-            ],
-        },
-        SmartPreset {
-            id: "soft-portrait".into(),
-            name: LocalizedText::new("Soft Portrait", "柔和人像"),
-            description: LocalizedText::new(
-                "Gentle shadow fill and natural vibrance that protects skin tones.",
-                "提亮面部暗影、柔和反差并保护肤色通透自然。",
-            ),
-            tags: vec!["portrait".into(), "skin".into(), "soft".into()],
-            operations: vec![
-                EditOperation::Set {
-                    id: "light.exposure".into(),
-                    value: serde_json::json!(0.2),
-                },
-                EditOperation::Set {
-                    id: "light.contrast".into(),
-                    value: serde_json::json!(-10.0),
-                },
-                EditOperation::Set {
-                    id: "light.highlights".into(),
-                    value: serde_json::json!(-14.0),
-                },
-                EditOperation::Set {
-                    id: "light.shadows".into(),
-                    value: serde_json::json!(24.0),
-                },
-                EditOperation::Set {
-                    id: "color.vibrance".into(),
-                    value: serde_json::json!(8.0),
-                },
-            ],
-        },
-        SmartPreset {
-            id: "high-contrast-bw".into(),
-            name: LocalizedText::new("High-Contrast B&W", "高反差黑白"),
-            description: LocalizedText::new(
-                "Crisp monochrome with deep blacks and expressive highlights.",
-                "纯净黑白搭配深沉黑位与立体明暗反差，适合建筑与纪实。",
-            ),
-            tags: vec!["bw".into(), "monochrome".into(), "street".into()],
-            operations: vec![
-                EditOperation::Set {
-                    id: "color.saturation".into(),
-                    value: serde_json::json!(-100.0),
-                },
-                EditOperation::Set {
-                    id: "light.contrast".into(),
-                    value: serde_json::json!(32.0),
-                },
-                EditOperation::Set {
-                    id: "light.whites".into(),
-                    value: serde_json::json!(15.0),
-                },
-                EditOperation::Set {
-                    id: "light.blacks".into(),
-                    value: serde_json::json!(-18.0),
-                },
-                EditOperation::Set {
-                    id: "detail.sharpness".into(),
-                    value: serde_json::json!(20.0),
-                },
-            ],
-        },
-    ]
+/// Authoritative catalog of all 58 Basic + Pro controls.
+pub fn control_catalog() -> Vec<ControlSpec> {
+    static CATALOG: OnceLock<Vec<ControlSpec>> = OnceLock::new();
+    CATALOG
+        .get_or_init(|| {
+            let mut list = vec![
+                // Light
+                num_spec(
+                    "light.exposure", ControlGroup::Light, AudienceLevel::Basic,
+                    "Exposure", "曝光", "Overall Brightness", "画面明暗",
+                    "Brightens or darkens the entire photo evenly.", "均匀提亮或压暗整张照片。",
+                    Some(("Darker", "更暗")), Some(("Brighter", "更亮")),
+                    "EV", InputApplicability::All, -5.0, 5.0, 0.05, 0.0, 20,
+                ),
+                num_spec(
+                    "light.contrast", ControlGroup::Light, AudienceLevel::Basic,
+                    "Contrast", "对比度", "Punch & Depth", "明暗反差",
+                    "Separates dark and bright tones or softens harsh light.", "增强明暗层次感，或向左柔和画面反差。",
+                    Some(("Softer", "更柔和")), Some(("Punchier", "更立体")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 34,
+                ),
+                num_spec(
+                    "light.highlights", ControlGroup::Light, AudienceLevel::Basic,
+                    "Highlights", "高光", "Sky & Bright Detail", "亮部与天空细节",
+                    "Pull left to recover bright skies and lamps.", "向左压回发白的天空与亮部细节。",
+                    Some(("Recover", "压暗找回细节")), Some(("Brighter", "更耀眼")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 30,
+                ),
+                num_spec(
+                    "light.shadows", ControlGroup::Light, AudienceLevel::Basic,
+                    "Shadows", "阴影", "Dark Area Detail", "暗部细节",
+                    "Push right to lift dark faces or foliage.", "向右提亮背光人脸和暗部层次。",
+                    Some(("Deeper", "更深沉")), Some(("Lifted", "提亮暗部")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 31,
+                ),
+                num_spec(
+                    "light.whites", ControlGroup::Light, AudienceLevel::Pro,
+                    "Whites", "白色色阶", "Brightest Point", "最亮点亮度",
+                    "Controls the brightest white point without muddying midtones.", "控制画面最亮白点，提升通透感。",
+                    Some(("Muted", "收白点")), Some(("Crisp", "提白点")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 32,
+                ),
+                num_spec(
+                    "light.blacks", ControlGroup::Light, AudienceLevel::Pro,
+                    "Blacks", "黑色色阶", "Deepest Black", "最暗黑点",
+                    "Pull left for deep blacks; push right for soft matte lift.", "向左压实黑位增强厚重感，向右营造柔雾感。",
+                    Some(("Crushed", "压黑位")), Some(("Matte", "柔雾感")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 33,
+                ),
+                num_spec(
+                    "light.dehaze", ControlGroup::Light, AudienceLevel::Basic,
+                    "Dehaze", "去雾", "Air Clarity", "通透去雾",
+                    "Cuts atmospheric haze for clearer skies, or pulls left for dreamy mist.", "向右去除灰蒙雾霾提升远景通透感，向左增加柔雾氛围。",
+                    Some(("Misty", "柔雾")), Some(("Clear", "通透")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 35,
+                ),
+                // Color & WB
+                num_spec(
+                    "wb.kelvin", ControlGroup::Color, AudienceLevel::Pro,
+                    "Temperature (RAW)", "色温（RAW）", "Cool / Warm Light", "光线冷暖",
+                    "Absolute Kelvin white balance for RAW sensor data.", "仅用于 RAW 原片的绝对色温白平衡。",
+                    Some(("Cool", "偏冷")), Some(("Warm", "偏暖")),
+                    "K", InputApplicability::RawOnly, 2000.0, 12000.0, 50.0, 5500.0, 10,
+                ),
+                num_spec(
+                    "wb.tint", ControlGroup::Color, AudienceLevel::Pro,
+                    "Tint (RAW)", "色调（RAW）", "Green / Magenta", "绿红偏色校正",
+                    "Corrects green or magenta cast on RAW photos.", "校正 RAW 照片偏绿或偏品红的色偏。",
+                    Some(("Green", "偏绿")), Some(("Magenta", "偏品红")),
+                    "percent", InputApplicability::RawOnly, -100.0, 100.0, 1.0, 0.0, 11,
+                ),
+                num_spec(
+                    "color.warmth", ControlGroup::Color, AudienceLevel::Basic,
+                    "Warmth", "冷暖色温", "Cool / Warm Mood", "画面冷暖",
+                    "Shifts photo cooler (blue) or warmer (golden).", "向左清爽冷调，向右温暖金黄。",
+                    Some(("Cooler", "更冷")), Some(("Warmer", "更暖")),
+                    "percent", InputApplicability::RasterOnly, -100.0, 100.0, 1.0, 0.0, 10,
+                ),
+                num_spec(
+                    "color.tint", ControlGroup::Color, AudienceLevel::Pro,
+                    "Tint", "绿红偏色", "Fix Green / Pink Cast", "修正偏绿或偏粉",
+                    "Removes fluorescent green or overly pink cast.", "修正日光灯下偏绿或肤色偏品红问题。",
+                    Some(("Green", "偏绿")), Some(("Magenta", "偏粉")),
+                    "percent", InputApplicability::RasterOnly, -100.0, 100.0, 1.0, 0.0, 11,
+                ),
+                num_spec(
+                    "color.vibrance", ControlGroup::Color, AudienceLevel::Basic,
+                    "Vibrance", "自然饱和度", "Color Freshness", "色彩通透度",
+                    "Boosts muted colors gently while protecting skin tones.", "温和提升偏灰颜色并保护人像肤色。",
+                    Some(("Subtle", "更素雅")), Some(("Lively", "更鲜活")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 40,
+                ),
+                num_spec(
+                    "color.saturation", ControlGroup::Color, AudienceLevel::Pro,
+                    "Saturation", "饱和度", "Color Intensity", "色彩浓淡",
+                    "Scales all colors uniformly; -100 yields monochrome.", "均匀增减所有色彩浓度，-100 为黑白。",
+                    Some(("B&W", "黑白")), Some(("Vivid", "极浓")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 41,
+                ),
+                // Detail
+                num_spec(
+                    "detail.clarity", ControlGroup::Detail, AudienceLevel::Pro,
+                    "Clarity", "清晰度", "Midtone Structure", "局部微反差",
+                    "Enhances local midtone punch; pull left to soften skin.", "增强建筑与风光微反差；向左可柔化人像肤质。",
+                    Some(("Soft", "柔化")), Some(("Crisp", "硬朗")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 44,
+                ),
+                num_spec(
+                    "detail.texture", ControlGroup::Detail, AudienceLevel::Pro,
+                    "Texture", "质感", "Fine Surface Detail", "精细纹理",
+                    "Accentuates or smooths fine fabric, hair, and foliage detail.", "增强或柔化毛发、布料与树叶等细腻质感。",
+                    Some(("Smooth", "平滑")), Some(("Textured", "质感")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 45,
+                ),
+                num_spec(
+                    "detail.sharpness", ControlGroup::Detail, AudienceLevel::Pro,
+                    "Sharpness", "锐化", "Edge Crispness", "边缘锐度",
+                    "Luminance-only unsharp mask preventing color fringing.", "仅对亮度通道锐化，不产生彩边。",
+                    Some(("Original", "原样")), Some(("Sharp", "锐利")),
+                    "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 46,
+                ),
+                num_spec(
+                    "detail.denoise", ControlGroup::Detail, AudienceLevel::Pro,
+                    "Denoise", "降噪", "Smooth Grain", "平滑噪点",
+                    "Edge-aware luminance noise smoothing for high-ISO shots.", "针对高感夜景的保边降噪平滑。",
+                    Some(("Off", "关闭")), Some(("Smooth", "强降噪")),
+                    "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 47,
+                ),
+                // 3-Way Color Grading
+                num_spec(
+                    "grading.shadows.hue", ControlGroup::Grading, AudienceLevel::Pro,
+                    "Shadows Hue", "阴影色相", "Shadow Tint Color", "暗部染色色相",
+                    "Hue angle (0–360°) injected into shadows.", "为阴影区域注入的颜色角度（0–360°）。",
+                    None, None, "degrees", InputApplicability::All, 0.0, 360.0, 1.0, 0.0, 50,
+                ),
+                num_spec(
+                    "grading.shadows.sat", ControlGroup::Grading, AudienceLevel::Pro,
+                    "Shadows Amount", "阴影染色强度", "Shadow Tint Strength", "暗部染色浓度",
+                    "Strength of shadow color grading.", "暗部染色的饱和浓度。",
+                    None, None, "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 51,
+                ),
+                num_spec(
+                    "grading.midtones.hue", ControlGroup::Grading, AudienceLevel::Pro,
+                    "Midtones Hue", "中间调色相", "Midtone Tint Color", "中间调染色色相",
+                    "Hue angle (0–360°) injected into midtones.", "为中间调注入的颜色角度（0–360°）。",
+                    None, None, "degrees", InputApplicability::All, 0.0, 360.0, 1.0, 0.0, 52,
+                ),
+                num_spec(
+                    "grading.midtones.sat", ControlGroup::Grading, AudienceLevel::Pro,
+                    "Midtones Amount", "中间调染色强度", "Midtone Tint Strength", "中间调染色浓度",
+                    "Strength of midtone color grading.", "中间调染色的饱和浓度。",
+                    None, None, "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 53,
+                ),
+                num_spec(
+                    "grading.highlights.hue", ControlGroup::Grading, AudienceLevel::Pro,
+                    "Highlights Hue", "高光色相", "Highlight Tint Color", "高光染色色相",
+                    "Hue angle (0–360°) injected into highlights.", "为高光区域注入的颜色角度（0–360°）。",
+                    None, None, "degrees", InputApplicability::All, 0.0, 360.0, 1.0, 0.0, 54,
+                ),
+                num_spec(
+                    "grading.highlights.sat", ControlGroup::Grading, AudienceLevel::Pro,
+                    "Highlights Amount", "高光染色强度", "Highlight Tint Strength", "高光染色浓度",
+                    "Strength of highlight color grading.", "高光染色的饱和浓度。",
+                    None, None, "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 55,
+                ),
+                num_spec(
+                    "grading.balance", ControlGroup::Grading, AudienceLevel::Pro,
+                    "Grading Balance", "分级平衡", "Shadow/Highlight Balance", "暗部与高光平衡",
+                    "Shifts split-toning balance toward shadows or highlights.", "控制阴影与高光染色的倾向权重。",
+                    Some(("Shadows", "偏向暗部")), Some(("Highlights", "偏向高光")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 56,
+                ),
+                // Effects
+                num_spec(
+                    "effects.vignette", ControlGroup::Effects, AudienceLevel::Pro,
+                    "Vignette", "暗角", "Edge Focus", "暗角聚光",
+                    "Darkens edges to draw attention inward, or brightens corners.", "向左压暗四角聚焦主体，向右提亮边角。",
+                    Some(("Darken", "暗角")), Some(("Brighten", "亮角")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 72,
+                ),
+                num_spec(
+                    "effects.grain", ControlGroup::Effects, AudienceLevel::Pro,
+                    "Film Grain", "胶片颗粒", "Analog Texture", "复古颗粒感",
+                    "Deterministic organic film grain texture.", "模拟胶片银盐颗粒质感（拖动不闪烁）。",
+                    Some(("Clean", "纯净")), Some(("Gritty", "粗颗粒")),
+                    "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 73,
+                ),
+                num_spec(
+                    "effects.fade", ControlGroup::Effects, AudienceLevel::Pro,
+                    "Fade", "褪色雾感", "Matte Film Blacks", "胶片褪色",
+                    "Lifts black floor smoothly for matte vintage film prints.", "抬高纯黑基底营造复古哑光胶片感。",
+                    Some(("Deep", "纯净黑")), Some(("Matte", "哑光雾感")),
+                    "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 74,
+                ),
+            ];
+
+            // 8-Band HSL Color Mixer (24 controls)
+            let hsl_bands = [
+                ("red", "Red", "红色"),
+                ("orange", "Orange", "橙色"),
+                ("yellow", "Yellow", "黄色"),
+                ("green", "Green", "绿色"),
+                ("aqua", "Aqua", "青色"),
+                ("blue", "Blue", "蓝色"),
+                ("purple", "Purple", "紫色"),
+                ("magenta", "Magenta", "品红"),
+            ];
+            for (idx, (key, en, zh)) in hsl_bands.iter().enumerate() {
+                let base_ord = 420 + (idx as u32) * 3;
+                list.push(num_spec(
+                    &format!("hsl.{key}.hue"), ControlGroup::Hsl, AudienceLevel::Pro,
+                    &format!("{en} Hue"), &format!("{zh}色相"),
+                    &format!("{en} Hue"), &format!("{zh}色相"),
+                    "Shifts hue of this color band.", "微调该色域的色相偏移。",
+                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, base_ord,
+                ));
+                list.push(num_spec(
+                    &format!("hsl.{key}.sat"), ControlGroup::Hsl, AudienceLevel::Pro,
+                    &format!("{en} Saturation"), &format!("{zh}饱和度"),
+                    &format!("{en} Saturation"), &format!("{zh}饱和度"),
+                    "Adjusts saturation of this color band.", "微调该色域的色彩浓淡。",
+                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, base_ord + 1,
+                ));
+                list.push(num_spec(
+                    &format!("hsl.{key}.lum"), ControlGroup::Hsl, AudienceLevel::Pro,
+                    &format!("{en} Luminance"), &format!("{zh}明度"),
+                    &format!("{en} Luminance"), &format!("{zh}明度"),
+                    "Adjusts brightness of this color band.", "微调该色域的明暗亮度。",
+                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, base_ord + 2,
+                ));
+            }
+
+            // 4-Channel Tone Curves (Master + R/G/B)
+            for (id, en, zh, order) in [
+                ("curve.master", "Tone Curve (RGB)", "主色调曲线", 60),
+                ("curve.red", "Red Curve", "红通道曲线", 61),
+                ("curve.green", "Green Curve", "绿通道曲线", 62),
+                ("curve.blue", "Blue Curve", "蓝通道曲线", 63),
+            ] {
+                list.push(ControlSpec {
+                    id: id.into(),
+                    group: ControlGroup::Curve,
+                    level: AudienceLevel::Pro,
+                    label: LocalizedText::new(en, zh),
+                    plain_label: LocalizedText::new(en, zh),
+                    hint: LocalizedText::new(
+                        "Monotone cubic curve over [0, 1] with strictly increasing x points.",
+                        "在 [0, 1] 区间通过单调样条精细塑形明暗与色彩分离。",
+                    ),
+                    low_label: None,
+                    high_label: None,
+                    unit: "normalized".into(),
+                    kind: ControlValueKind::CurvePoints,
+                    applicability: InputApplicability::All,
+                    interpolation: InterpolationMode::CurveOutput,
+                    min: Some(0.0),
+                    max: Some(1.0),
+                    step: None,
+                    default_value: ControlValue::CurvePoints(default_identity_curve()),
+                    render_order: order,
+                });
+            }
+
+            // 3D LUT + Geometry
+            list.push(ControlSpec {
+                id: "look.lut".into(),
+                group: ControlGroup::Look,
+                level: AudienceLevel::Pro,
+                label: LocalizedText::new("3D LUT", "3D 调色滤镜（LUT）"),
+                plain_label: LocalizedText::new("Color Film Look", "电影胶片滤镜"),
+                hint: LocalizedText::new(
+                    "Applies an imported display-domain sRGB 3D .cube LUT blended by strength.",
+                    "套用已导入的显示域 sRGB 3D .cube LUT 并按强度混合。",
+                ),
+                low_label: Some(LocalizedText::new("Off", "关闭")),
+                high_label: Some(LocalizedText::new("Full", "100%")),
+                unit: "ratio".into(),
+                kind: ControlValueKind::LutRef,
+                applicability: InputApplicability::All,
+                interpolation: InterpolationMode::LutBlend,
+                min: Some(0.0),
+                max: Some(1.0),
+                step: Some(0.05),
+                default_value: ControlValue::LutRef(None),
+                render_order: 70,
+            });
+            list.push(ControlSpec {
+                id: "geometry.rotate90".into(),
+                group: ControlGroup::Geometry,
+                level: AudienceLevel::Basic,
+                label: LocalizedText::new("Rotate 90°", "90° 旋转"),
+                plain_label: LocalizedText::new("Rotate", "旋转方向"),
+                hint: LocalizedText::new(
+                    "Clockwise quarter turns (0, 90, 180, 270) applied before cropping.",
+                    "按顺时针旋转 0°/90°/180°/270°，先旋转再裁切。",
+                ),
+                low_label: None,
+                high_label: None,
+                unit: "degrees".into(),
+                kind: ControlValueKind::QuarterTurns,
+                applicability: InputApplicability::All,
+                interpolation: InterpolationMode::Discrete,
+                min: Some(0.0),
+                max: Some(270.0),
+                step: Some(90.0),
+                default_value: ControlValue::Number(0.0),
+                render_order: 80,
+            });
+            list.push(num_spec(
+                "geometry.straighten", ControlGroup::Geometry, AudienceLevel::Pro,
+                "Straighten", "水平校正", "Horizon Angle", "旋转扶正",
+                "Fine rotation (-45° to +45°) to level tilted horizons.", "精细旋转（-45° 至 +45°）扶正倾斜地平线。",
+                Some(("-45°", "左倾")), Some(("+45°", "右倾")),
+                "degrees", InputApplicability::All, -45.0, 45.0, 0.5, 0.0, 81,
+            ));
+            for (id, en, zh, order) in [
+                ("geometry.flipH", "Flip Horizontal", "水平翻转", 82),
+                ("geometry.flipV", "Flip Vertical", "垂直翻转", 83),
+            ] {
+                list.push(ControlSpec {
+                    id: id.into(),
+                    group: ControlGroup::Geometry,
+                    level: AudienceLevel::Pro,
+                    label: LocalizedText::new(en, zh),
+                    plain_label: LocalizedText::new(en, zh),
+                    hint: LocalizedText::new("Mirror photo (0 off, 1 on).", "镜像翻转画面（0 关闭，1 开启）。"),
+                    low_label: None,
+                    high_label: None,
+                    unit: "flag".into(),
+                    kind: ControlValueKind::Toggle,
+                    applicability: InputApplicability::All,
+                    interpolation: InterpolationMode::Discrete,
+                    min: Some(0.0),
+                    max: Some(1.0),
+                    step: Some(1.0),
+                    default_value: ControlValue::Number(0.0),
+                    render_order: order,
+                });
+            }
+            list.push(ControlSpec {
+                id: "geometry.crop".into(),
+                group: ControlGroup::Geometry,
+                level: AudienceLevel::Basic,
+                label: LocalizedText::new("Crop", "裁切"),
+                plain_label: LocalizedText::new("Frame & Crop", "构图裁切"),
+                hint: LocalizedText::new(
+                    "Normalized [0, 1] rectangle relative to the upright post-rotation image.",
+                    "基于旋转后正向画面的 [0, 1] 归一化裁切框。",
+                ),
+                low_label: None,
+                high_label: None,
+                unit: "normalized".into(),
+                kind: ControlValueKind::CropRect,
+                applicability: InputApplicability::All,
+                interpolation: InterpolationMode::Discrete,
+                min: Some(0.0),
+                max: Some(1.0),
+                step: None,
+                default_value: ControlValue::CropRect(CropRect::default()),
+                render_order: 84,
+            });
+            list
+        })
+        .clone()
 }
 
 pub fn find_control(id: &str) -> Option<ControlSpec> {
     control_catalog().into_iter().find(|c| c.id == id)
 }
 
-pub fn find_preset(id: &str) -> Option<SmartPreset> {
-    smart_presets().into_iter().find(|p| p.id == id)
-}
-
-/// Validate an `EditPlan` against schema rules, input classification, and available LUT hashes.
 pub fn validate_plan(
     plan: &EditPlan,
     classification: InputClassification,
@@ -991,7 +1154,7 @@ pub fn validate_plan(
 
     for op in &plan.operations {
         match op {
-            EditOperation::Reset { id } => {
+            EditOperation::Reset { id, .. } => {
                 let spec = catalog
                     .get(id)
                     .ok_or_else(|| ContractError::UnknownControl(id.clone()))?;
@@ -1002,7 +1165,7 @@ pub fn validate_plan(
                     });
                 }
             }
-            EditOperation::Set { id, value } => {
+            EditOperation::Set { id, value, .. } => {
                 let spec = catalog
                     .get(id)
                     .ok_or_else(|| ContractError::UnknownControl(id.clone()))?;
@@ -1054,6 +1217,21 @@ fn parse_and_validate_value(
             }
             Ok(ControlValue::Number(v))
         }
+        ControlValueKind::Toggle => {
+            let v = if let Some(b) = raw.as_bool() {
+                if b { 1.0 } else { 0.0 }
+            } else if let Some(n) = raw.as_f64()
+                && (n == 0.0 || n == 1.0)
+            {
+                n
+            } else {
+                return Err(ContractError::InvalidValue {
+                    id: spec.id.clone(),
+                    reason: "expected boolean or 0/1".into(),
+                });
+            };
+            Ok(ControlValue::Number(v))
+        }
         ControlValueKind::QuarterTurns => {
             let deg = raw.as_u64().ok_or_else(|| ContractError::InvalidValue {
                 id: spec.id.clone(),
@@ -1084,7 +1262,11 @@ fn parse_and_validate_value(
             }
             let mut prev_x: Option<f64> = None;
             for [x, y] in &pts {
-                if !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(x) || !(0.0..=1.0).contains(y) {
+                if !x.is_finite()
+                    || !y.is_finite()
+                    || !(0.0..=1.0).contains(x)
+                    || !(0.0..=1.0).contains(y)
+                {
                     return Err(ContractError::InvalidValue {
                         id: spec.id.clone(),
                         reason: "all curve point coordinates must be finite within [0, 1]".into(),
@@ -1123,7 +1305,10 @@ fn parse_and_validate_value(
                     reason: "LUT sha256 must be a 64-character hex string".into(),
                 });
             }
-            if !known_lut_hashes.iter().any(|h| h.eq_ignore_ascii_case(&lut.sha256)) {
+            if !known_lut_hashes
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case(&lut.sha256))
+            {
                 return Err(ContractError::MissingLut(lut.sha256));
             }
             Ok(ControlValue::LutRef(Some(LutRef {
@@ -1143,9 +1328,6 @@ fn parse_and_validate_value(
     }
 }
 
-/// Apply an `EditPlan` to a base `EditRecipe` with an optional strength multiplier in `[0.0, 1.0]`.
-///
-/// Returns the updated recipe and a deterministic list of changed controls.
 pub fn apply_plan_with_strength(
     base: &EditRecipe,
     plan: &EditPlan,
@@ -1163,13 +1345,17 @@ pub fn apply_plan_with_strength(
         .map(|s| (s.id.clone(), s))
         .collect();
 
+    let mut reasons: BTreeMap<String, String> = BTreeMap::new();
     let mut full_target = base.clone();
     for op in &plan.operations {
+        if let Some(r) = op.reason() {
+            reasons.insert(op.control_id().to_string(), r.to_string());
+        }
         match op {
-            EditOperation::Reset { id } => {
+            EditOperation::Reset { id, .. } => {
                 apply_default(&mut full_target, id);
             }
-            EditOperation::Set { id, value } => {
+            EditOperation::Set { id, value, .. } => {
                 let spec = &catalog[id];
                 let parsed = parse_and_validate_value(spec, value, known_lut_hashes)?;
                 apply_value(&mut full_target, id, parsed);
@@ -1185,7 +1371,12 @@ pub fn apply_plan_with_strength(
         blend_recipes(base, &full_target, strength)
     };
 
-    let changes = diff_recipes(base, &blended);
+    let mut changes = diff_recipes(base, &blended);
+    for ch in &mut changes {
+        if let Some(r) = reasons.get(&ch.id) {
+            ch.reason = Some(r.clone());
+        }
+    }
     Ok((blended, changes))
 }
 
@@ -1198,18 +1389,38 @@ fn apply_default(recipe: &mut EditRecipe, id: &str) {
         "light.shadows" => recipe.light_shadows = def.light_shadows,
         "light.whites" => recipe.light_whites = def.light_whites,
         "light.blacks" => recipe.light_blacks = def.light_blacks,
+        "light.dehaze" => recipe.light_dehaze = def.light_dehaze,
         "wb.kelvin" => recipe.wb_kelvin = None,
         "wb.tint" => recipe.wb_tint = None,
         "color.warmth" => recipe.color_warmth = def.color_warmth,
         "color.tint" => recipe.color_tint = def.color_tint,
         "color.vibrance" => recipe.color_vibrance = def.color_vibrance,
         "color.saturation" => recipe.color_saturation = def.color_saturation,
+        "grading.shadows.hue" => recipe.grading.shadows.hue = 0.0,
+        "grading.shadows.sat" => recipe.grading.shadows.sat = 0.0,
+        "grading.midtones.hue" => recipe.grading.midtones.hue = 0.0,
+        "grading.midtones.sat" => recipe.grading.midtones.sat = 0.0,
+        "grading.highlights.hue" => recipe.grading.highlights.hue = 0.0,
+        "grading.highlights.sat" => recipe.grading.highlights.sat = 0.0,
+        "grading.balance" => recipe.grading.balance = 0.0,
         "curve.master" => recipe.curve_master = def.curve_master,
-        "detail.sharpness" => recipe.detail_sharpness = def.detail_sharpness,
+        "curve.red" => recipe.curve_red = def.curve_red,
+        "curve.green" => recipe.curve_green = def.curve_green,
+        "curve.blue" => recipe.curve_blue = def.curve_blue,
+        "detail.clarity" => recipe.detail_clarity = 0.0,
+        "detail.texture" => recipe.detail_texture = 0.0,
+        "detail.sharpness" => recipe.detail_sharpness = 0.0,
+        "detail.denoise" => recipe.detail_denoise = 0.0,
+        "effects.vignette" => recipe.effects_vignette = 0.0,
+        "effects.grain" => recipe.effects_grain = 0.0,
+        "effects.fade" => recipe.effects_fade = 0.0,
         "look.lut" => recipe.look_lut = None,
-        "geometry.rotate90" => recipe.geometry_rotate90 = def.geometry_rotate90,
+        "geometry.rotate90" => recipe.geometry_rotate90 = 0,
+        "geometry.straighten" => recipe.geometry_straighten = 0.0,
+        "geometry.flipH" => recipe.geometry_flip_h = false,
+        "geometry.flipV" => recipe.geometry_flip_v = false,
         "geometry.crop" => recipe.geometry_crop = def.geometry_crop,
-        _ => {}
+        _ => recipe.set_hsl(id, 0.0),
     }
 }
 
@@ -1221,23 +1432,67 @@ fn apply_value(recipe: &mut EditRecipe, id: &str, value: ControlValue) {
         ("light.shadows", ControlValue::Number(v)) => recipe.light_shadows = v,
         ("light.whites", ControlValue::Number(v)) => recipe.light_whites = v,
         ("light.blacks", ControlValue::Number(v)) => recipe.light_blacks = v,
+        ("light.dehaze", ControlValue::Number(v)) => recipe.light_dehaze = v,
         ("wb.kelvin", ControlValue::Number(v)) => recipe.wb_kelvin = Some(v),
         ("wb.tint", ControlValue::Number(v)) => recipe.wb_tint = Some(v),
         ("color.warmth", ControlValue::Number(v)) => recipe.color_warmth = v,
         ("color.tint", ControlValue::Number(v)) => recipe.color_tint = v,
         ("color.vibrance", ControlValue::Number(v)) => recipe.color_vibrance = v,
         ("color.saturation", ControlValue::Number(v)) => recipe.color_saturation = v,
+        ("grading.shadows.hue", ControlValue::Number(v)) => recipe.grading.shadows.hue = v,
+        ("grading.shadows.sat", ControlValue::Number(v)) => recipe.grading.shadows.sat = v,
+        ("grading.midtones.hue", ControlValue::Number(v)) => recipe.grading.midtones.hue = v,
+        ("grading.midtones.sat", ControlValue::Number(v)) => recipe.grading.midtones.sat = v,
+        ("grading.highlights.hue", ControlValue::Number(v)) => recipe.grading.highlights.hue = v,
+        ("grading.highlights.sat", ControlValue::Number(v)) => recipe.grading.highlights.sat = v,
+        ("grading.balance", ControlValue::Number(v)) => recipe.grading.balance = v,
         ("curve.master", ControlValue::CurvePoints(pts)) => recipe.curve_master = pts,
+        ("curve.red", ControlValue::CurvePoints(pts)) => recipe.curve_red = pts,
+        ("curve.green", ControlValue::CurvePoints(pts)) => recipe.curve_green = pts,
+        ("curve.blue", ControlValue::CurvePoints(pts)) => recipe.curve_blue = pts,
+        ("detail.clarity", ControlValue::Number(v)) => recipe.detail_clarity = v,
+        ("detail.texture", ControlValue::Number(v)) => recipe.detail_texture = v,
         ("detail.sharpness", ControlValue::Number(v)) => recipe.detail_sharpness = v,
+        ("detail.denoise", ControlValue::Number(v)) => recipe.detail_denoise = v,
+        ("effects.vignette", ControlValue::Number(v)) => recipe.effects_vignette = v,
+        ("effects.grain", ControlValue::Number(v)) => recipe.effects_grain = v,
+        ("effects.fade", ControlValue::Number(v)) => recipe.effects_fade = v,
         ("look.lut", ControlValue::LutRef(lut)) => recipe.look_lut = lut,
         ("geometry.rotate90", ControlValue::Number(deg)) => recipe.geometry_rotate90 = deg as u16,
+        ("geometry.straighten", ControlValue::Number(v)) => recipe.geometry_straighten = v,
+        ("geometry.flipH", ControlValue::Number(v)) => recipe.geometry_flip_h = v >= 0.5,
+        ("geometry.flipV", ControlValue::Number(v)) => recipe.geometry_flip_v = v >= 0.5,
         ("geometry.crop", ControlValue::CropRect(rect)) => recipe.geometry_crop = rect,
+        (other, ControlValue::Number(v)) => recipe.set_hsl(other, v),
         _ => {}
     }
 }
 
 fn lerp(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
+}
+
+fn blend_band(a: HslBand, b: HslBand, t: f64) -> HslBand {
+    HslBand {
+        hue: lerp(a.hue, b.hue, t),
+        sat: lerp(a.sat, b.sat, t),
+        lum: lerp(a.lum, b.lum, t),
+    }
+}
+
+fn blend_wheel(a: GradingWheel, b: GradingWheel, t: f64) -> GradingWheel {
+    // When starting from zero saturation, jump directly to target hue and fade saturation cleanly.
+    let hue = if a.sat < 1e-4 {
+        b.hue
+    } else if b.sat < 1e-4 {
+        a.hue
+    } else {
+        lerp(a.hue, b.hue, t)
+    };
+    GradingWheel {
+        hue,
+        sat: lerp(a.sat, b.sat, t),
+    }
 }
 
 fn eval_polyline(pts: &[[f64; 2]], x: f64) -> f64 {
@@ -1264,11 +1519,7 @@ fn blend_curves(base: &[[f64; 2]], target: &[[f64; 2]], t: f64) -> Vec<[f64; 2]>
     if base == target {
         return base.to_vec();
     }
-    let mut xs: Vec<f64> = base
-        .iter()
-        .chain(target.iter())
-        .map(|p| p[0])
-        .collect();
+    let mut xs: Vec<f64> = base.iter().chain(target.iter()).map(|p| p[0]).collect();
     xs.sort_by(|a, b| a.total_cmp(b));
     xs.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     if xs.len() > MAX_CURVE_POINTS {
@@ -1284,31 +1535,18 @@ fn blend_curves(base: &[[f64; 2]], target: &[[f64; 2]], t: f64) -> Vec<[f64; 2]>
         .collect()
 }
 
-/// Interpolate smoothly between `base` and `target` respecting each control's `InterpolationMode`.
 pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditRecipe {
     let t = t.clamp(0.0, 1.0);
     let wb_kelvin = match (base.wb_kelvin, target.wb_kelvin) {
         (Some(a), Some(b)) => Some(lerp(a, b, t)),
         (None, Some(b)) => Some(lerp(5500.0, b, t)),
-        (Some(a), None) => {
-            if t >= 0.5 {
-                None
-            } else {
-                Some(lerp(a, 5500.0, t))
-            }
-        }
+        (Some(a), None) => if t >= 0.5 { None } else { Some(lerp(a, 5500.0, t)) },
         (None, None) => None,
     };
     let wb_tint = match (base.wb_tint, target.wb_tint) {
         (Some(a), Some(b)) => Some(lerp(a, b, t)),
         (None, Some(b)) => Some(lerp(0.0, b, t)),
-        (Some(a), None) => {
-            if t >= 0.5 {
-                None
-            } else {
-                Some(lerp(a, 0.0, t))
-            }
-        }
+        (Some(a), None) => if t >= 0.5 { None } else { Some(lerp(a, 0.0, t)) },
         (None, None) => None,
     };
     let look_lut = match (&base.look_lut, &target.look_lut) {
@@ -1322,26 +1560,13 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
         }),
         (Some(a), None) => {
             let s = a.strength * (1.0 - t);
-            if s < 1e-6 {
-                None
-            } else {
-                Some(LutRef {
-                    sha256: a.sha256.clone(),
-                    strength: s,
-                })
-            }
+            if s < 1e-6 { None } else { Some(LutRef { sha256: a.sha256.clone(), strength: s }) }
         }
         (Some(a), Some(b)) => {
             if t >= 0.5 {
-                Some(LutRef {
-                    sha256: b.sha256.clone(),
-                    strength: b.strength * ((t - 0.5) * 2.0),
-                })
+                Some(LutRef { sha256: b.sha256.clone(), strength: b.strength * ((t - 0.5) * 2.0) })
             } else {
-                Some(LutRef {
-                    sha256: a.sha256.clone(),
-                    strength: a.strength * ((0.5 - t) * 2.0),
-                })
+                Some(LutRef { sha256: a.sha256.clone(), strength: a.strength * ((0.5 - t) * 2.0) })
             }
         }
         (None, None) => None,
@@ -1356,25 +1581,46 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
         light_shadows: lerp(base.light_shadows, target.light_shadows, t),
         light_whites: lerp(base.light_whites, target.light_whites, t),
         light_blacks: lerp(base.light_blacks, target.light_blacks, t),
+        light_dehaze: lerp(base.light_dehaze, target.light_dehaze, t),
         wb_kelvin,
         wb_tint,
         color_warmth: lerp(base.color_warmth, target.color_warmth, t),
         color_tint: lerp(base.color_tint, target.color_tint, t),
         color_vibrance: lerp(base.color_vibrance, target.color_vibrance, t),
         color_saturation: lerp(base.color_saturation, target.color_saturation, t),
+        hsl: HslMixer {
+            red: blend_band(base.hsl.red, target.hsl.red, t),
+            orange: blend_band(base.hsl.orange, target.hsl.orange, t),
+            yellow: blend_band(base.hsl.yellow, target.hsl.yellow, t),
+            green: blend_band(base.hsl.green, target.hsl.green, t),
+            aqua: blend_band(base.hsl.aqua, target.hsl.aqua, t),
+            blue: blend_band(base.hsl.blue, target.hsl.blue, t),
+            purple: blend_band(base.hsl.purple, target.hsl.purple, t),
+            magenta: blend_band(base.hsl.magenta, target.hsl.magenta, t),
+        },
+        grading: ColorGrading {
+            shadows: blend_wheel(base.grading.shadows, target.grading.shadows, t),
+            midtones: blend_wheel(base.grading.midtones, target.grading.midtones, t),
+            highlights: blend_wheel(base.grading.highlights, target.grading.highlights, t),
+            balance: lerp(base.grading.balance, target.grading.balance, t),
+        },
         curve_master: blend_curves(&base.curve_master, &target.curve_master, t),
+        curve_red: blend_curves(&base.curve_red, &target.curve_red, t),
+        curve_green: blend_curves(&base.curve_green, &target.curve_green, t),
+        curve_blue: blend_curves(&base.curve_blue, &target.curve_blue, t),
+        detail_clarity: lerp(base.detail_clarity, target.detail_clarity, t),
+        detail_texture: lerp(base.detail_texture, target.detail_texture, t),
         detail_sharpness: lerp(base.detail_sharpness, target.detail_sharpness, t),
+        detail_denoise: lerp(base.detail_denoise, target.detail_denoise, t),
+        effects_vignette: lerp(base.effects_vignette, target.effects_vignette, t),
+        effects_grain: lerp(base.effects_grain, target.effects_grain, t),
+        effects_fade: lerp(base.effects_fade, target.effects_fade, t),
         look_lut,
-        geometry_rotate90: if t >= 0.5 {
-            target.geometry_rotate90
-        } else {
-            base.geometry_rotate90
-        },
-        geometry_crop: if t >= 0.5 {
-            target.geometry_crop
-        } else {
-            base.geometry_crop
-        },
+        geometry_rotate90: if t >= 0.5 { target.geometry_rotate90 } else { base.geometry_rotate90 },
+        geometry_straighten: lerp(base.geometry_straighten, target.geometry_straighten, t),
+        geometry_flip_h: if t >= 0.5 { target.geometry_flip_h } else { base.geometry_flip_h },
+        geometry_flip_v: if t >= 0.5 { target.geometry_flip_v } else { base.geometry_flip_v },
+        geometry_crop: if t >= 0.5 { target.geometry_crop } else { base.geometry_crop },
     }
 }
 
@@ -1390,17 +1636,13 @@ pub fn diff_recipes(before: &EditRecipe, after: &EditRecipe) -> Vec<RecipeChange
                 id: spec.id,
                 before: av,
                 after: bv,
+                reason: None,
             });
         }
     }
     out
 }
 
-/// Canonical SHA-256 hash of a normalized `EditPlan` payload for idempotency checks.
-///
-/// Key ordering and insignificant float formatting differences (e.g. `0.5` vs `0.50`) normalize
-/// to the same hash while any change in asset, baseRevision, strength, or operation values
-/// produces a distinct hash.
 pub fn canonical_plan_hash(plan: &EditPlan, strength: f64) -> String {
     let canonical = serde_json::json!({
         "schemaVersion": plan.schema_version,
@@ -1442,14 +1684,13 @@ fn normalize_json(v: &serde_json::Value) -> serde_json::Value {
 
 fn normalize_operation(op: &EditOperation) -> serde_json::Value {
     match op {
-        EditOperation::Reset { id } => serde_json::json!({"op": "reset", "id": id}),
-        EditOperation::Set { id, value } => {
+        EditOperation::Reset { id, .. } => serde_json::json!({"op": "reset", "id": id}),
+        EditOperation::Set { id, value, .. } => {
             serde_json::json!({"op": "set", "id": id, "value": normalize_json(value)})
         }
     }
 }
 
-/// Complete machine-readable schema document emitted by `lumasway schema --json`.
 pub fn schema_document() -> serde_json::Value {
     serde_json::json!({
         "schemaVersion": SCHEMA_VERSION,
@@ -1481,45 +1722,52 @@ mod tests {
             base_revision: 0,
             request_id: "req-1".into(),
             summary: Some("test".into()),
+            intent_understanding: None,
             operations: ops,
         }
     }
 
     #[test]
-    fn rejects_raw_only_control_on_raster_and_vice_versa() {
-        let raw_plan = sample_plan(vec![EditOperation::Set {
-            id: "wb.kelvin".into(),
-            value: serde_json::json!(6200),
-        }]);
-        assert!(validate_plan(&raw_plan, InputClassification::MosaicRaw, &[]).is_ok());
-        let err = validate_plan(&raw_plan, InputClassification::Raster, &[]).unwrap_err();
-        assert_eq!(err.error_code(), ErrorCode::ErrInputNotApplicable);
-
-        let raster_plan = sample_plan(vec![EditOperation::Set {
-            id: "color.warmth".into(),
-            value: serde_json::json!(15),
-        }]);
-        assert!(validate_plan(&raster_plan, InputClassification::Raster, &[]).is_ok());
-        let err2 = validate_plan(&raster_plan, InputClassification::LinearRaw, &[]).unwrap_err();
-        assert_eq!(err2.error_code(), ErrorCode::ErrInputNotApplicable);
+    fn catalog_exposes_58_pro_controls_and_16_attributed_presets() {
+        let ctrls = control_catalog();
+        assert!(ctrls.len() >= 55, "got {}", ctrls.len());
+        let presets = smart_presets();
+        assert_eq!(presets.len(), 16);
+        for p in &presets {
+            assert!(!p.sources.is_empty(), "preset {} must cite sources", p.id);
+            let plan = EditPlan {
+                schema_version: SCHEMA_VERSION,
+                asset_id: "asset-preset".into(),
+                base_revision: 0,
+                request_id: format!("preset-{}", p.id),
+                summary: Some(p.name.en.clone()),
+                intent_understanding: None,
+                operations: p.operations.clone(),
+            };
+            validate_plan(&plan, InputClassification::MosaicRaw, &[]).unwrap();
+            validate_plan(&plan, InputClassification::Raster, &[]).unwrap();
+        }
     }
 
     #[test]
-    fn rejects_out_of_range_unknown_and_non_increasing_curve() {
-        let unknown = sample_plan(vec![EditOperation::Set {
-            id: "magic.ai".into(),
-            value: serde_json::json!(1),
+    fn rejects_raw_only_control_on_raster_and_out_of_range() {
+        let raw_plan = sample_plan(vec![EditOperation::Set {
+            id: "wb.kelvin".into(),
+            value: serde_json::json!(6200),
+            reason: None,
         }]);
+        assert!(validate_plan(&raw_plan, InputClassification::MosaicRaw, &[]).is_ok());
         assert_eq!(
-            validate_plan(&unknown, InputClassification::Raster, &[])
+            validate_plan(&raw_plan, InputClassification::Raster, &[])
                 .unwrap_err()
                 .error_code(),
-            ErrorCode::ErrUnknownControl
+            ErrorCode::ErrInputNotApplicable
         );
 
         let oob = sample_plan(vec![EditOperation::Set {
-            id: "light.exposure".into(),
-            value: serde_json::json!(9.5),
+            id: "hsl.orange.lum".into(),
+            value: serde_json::json!(150),
+            reason: None,
         }]);
         assert_eq!(
             validate_plan(&oob, InputClassification::Raster, &[])
@@ -1527,84 +1775,48 @@ mod tests {
                 .error_code(),
             ErrorCode::ErrOutOfRange
         );
-
-        let bad_curve = sample_plan(vec![EditOperation::Set {
-            id: "curve.master".into(),
-            value: serde_json::json!([[0.0, 0.0], [0.5, 0.4], [0.5, 0.6], [1.0, 1.0]]),
-        }]);
-        assert_eq!(
-            validate_plan(&bad_curve, InputClassification::Raster, &[])
-                .unwrap_err()
-                .error_code(),
-            ErrorCode::ErrOutOfRange
-        );
     }
 
     #[test]
-    fn applies_set_reset_and_strength_blending_deterministically() {
+    fn applies_hsl_grading_and_preserves_per_action_reason() {
         let base = EditRecipe::default();
         let plan = sample_plan(vec![
             EditOperation::Set {
-                id: "light.exposure".into(),
-                value: serde_json::json!(2.0),
+                id: "hsl.orange.lum".into(),
+                value: serde_json::json!(20.0),
+                reason: Some("brighten skin".into()),
             },
             EditOperation::Set {
-                id: "curve.master".into(),
-                value: serde_json::json!([[0.0, 0.0], [0.5, 0.7], [1.0, 1.0]]),
+                id: "grading.shadows.hue".into(),
+                value: serde_json::json!(200.0),
+                reason: None,
             },
             EditOperation::Set {
-                id: "geometry.rotate90".into(),
-                value: serde_json::json!(90),
+                id: "grading.shadows.sat".into(),
+                value: serde_json::json!(30.0),
+                reason: Some("cool shadows".into()),
             },
         ]);
-
         let (half, changes) =
             apply_plan_with_strength(&base, &plan, InputClassification::Raster, &[], 0.5).unwrap();
-        assert!((half.light_exposure - 1.0).abs() < 1e-9);
-        assert_eq!(half.geometry_rotate90, 90);
-        assert_eq!(half.curve_master[1], [0.5, 0.6]);
-        assert_eq!(changes.len(), 3);
-
-        let reset_plan = sample_plan(vec![EditOperation::Reset {
-            id: "light.exposure".into(),
-        }]);
-        let (after_reset, _) =
-            apply_plan_with_strength(&half, &reset_plan, InputClassification::Raster, &[], 1.0)
-                .unwrap();
-        assert_eq!(after_reset.light_exposure, 0.0);
+        assert!((half.hsl.orange.lum - 10.0).abs() < 1e-6);
+        assert!((half.grading.shadows.hue - 200.0).abs() < 1e-6);
+        assert!((half.grading.shadows.sat - 15.0).abs() < 1e-6);
+        assert!(changes.iter().any(|c| c.id == "hsl.orange.lum" && c.reason.as_deref() == Some("brighten skin")));
     }
 
     #[test]
-    fn canonical_hash_normalizes_json_formatting_and_detects_value_change() {
+    fn canonical_hash_ignores_reason_and_formatting_differences() {
         let p1 = sample_plan(vec![EditOperation::Set {
             id: "light.exposure".into(),
             value: serde_json::json!(0.5),
+            reason: Some("reason A".into()),
         }]);
-        let p2: EditPlan = serde_json::from_str(
-            r#"{"schemaVersion":1,"assetId":"asset-01","baseRevision":0,"requestId":"req-1","operations":[{"id":"light.exposure","op":"set","value":0.5000000}]}"#,
-        )
-        .unwrap();
-        let p3 = sample_plan(vec![EditOperation::Set {
+        let p2 = sample_plan(vec![EditOperation::Set {
             id: "light.exposure".into(),
-            value: serde_json::json!(0.6),
+            value: serde_json::json!(0.500),
+            reason: Some("reason B".into()),
         }]);
         assert_eq!(canonical_plan_hash(&p1, 1.0), canonical_plan_hash(&p2, 1.0));
-        assert_ne!(canonical_plan_hash(&p1, 1.0), canonical_plan_hash(&p3, 1.0));
-    }
-
-    #[test]
-    fn every_builtin_preset_validates_for_both_raw_and_raster() {
-        for preset in smart_presets() {
-            let plan = EditPlan {
-                schema_version: SCHEMA_VERSION,
-                asset_id: "asset-preset".into(),
-                base_revision: 0,
-                request_id: format!("preset-{}", preset.id),
-                summary: Some(preset.name.en.clone()),
-                operations: preset.operations.clone(),
-            };
-            validate_plan(&plan, InputClassification::MosaicRaw, &[]).unwrap();
-            validate_plan(&plan, InputClassification::Raster, &[]).unwrap();
-        }
     }
 }

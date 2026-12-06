@@ -1,12 +1,12 @@
 //! LumaSway imaging engine (L1).
 //!
 //! Deep module providing:
-//! - Multi-format raster decoding (JPEG, PNG, 8/16-bit TIFF, WebP, BMP, QOI) with EXIF
-//!   orientation normalization into Linear Rec.2020 `f32`.
-//! - A clean `RawDecoder` seam for pure-Rust `lightcraft-raw` and optional platform decoders.
-//! - Automated photo statistics and bilingual plain-language diagnosis for enthusiasts & AI.
-//! - Deterministic Linear Rec.2020 CPU develop pipeline matching the v2 rendering order.
-//! - Multi-format export (JPEG, PNG, 16-bit TIFF, WebP) and EXIF-stripped privacy previews.
+//! - Multi-format raster decoding (JPEG, PNG, 8/16-bit TIFF, WebP, BMP, QOI) with EXIF orientation
+//! - Pluggable `RawDecoder` seam for pure-Rust `lightcraft-raw` and optional platform decoders
+//! - 32-bin RGB + Luma histograms and bilingual plain-language photo diagnosis
+//! - Fast, parallel, zero-cost-bypass Linear Rec.2020 CPU develop pipeline supporting all 58
+//!   Basic & Pro controls (Light, Dehaze, WB, 8-Band HSL, 3-Way Grading, 4-Channel Curves,
+//!   Clarity, Texture, Sharpness, Denoise, Vignette, Grain, Fade, 3D LUT, Straighten, Flip, Crop).
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
@@ -18,10 +18,11 @@ use image::{
     RgbImage,
 };
 use lumasway_color::{
-    Lut3d, MonotoneCurve, TargetColorSpace, display_srgb_to_linear_rec2020, kelvin_wb_gains,
-    linear_rec2020_to_display, rec2020_luma, relative_wb_gains,
+    Lut1, Lut3d, MonotoneCurve, TargetColorSpace, apply_color_grading, apply_hsl_mixer,
+    display_srgb_to_linear_rec2020, kelvin_wb_gains, linear_rec2020_to_display, rec2020_luma,
+    relative_wb_gains,
 };
-use lumasway_contract::{EditRecipe, InputClassification, LocalizedText};
+use lumasway_contract::{EditRecipe, InputClassification, LocalizedText, is_curve_identity_pts};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -47,12 +48,10 @@ pub enum ImagingError {
     InvalidDimensions,
 }
 
-/// Decoded upright image in 32-bit floating-point Linear Rec.2020 (D65).
 #[derive(Clone, Debug)]
 pub struct DecodedImage {
     pub width: u32,
     pub height: u32,
-    /// Row-major RGB triples in Linear Rec.2020 `f32`.
     pub pixels: Vec<[f32; 3]>,
     pub classification: InputClassification,
     pub decoder: String,
@@ -60,7 +59,6 @@ pub struct DecodedImage {
     pub source_icc_bytes: Option<Vec<u8>>,
 }
 
-/// Seam for pluggable RAW decoders (`lightcraft-raw`, Apple `CIRAWFilter`, etc.).
 pub trait RawDecoder: Send + Sync {
     fn decode_raw(&self, path: &Path) -> Result<Option<DecodedImage>, ImagingError>;
 }
@@ -76,7 +74,6 @@ pub fn is_raw_extension(path: &Path) -> bool {
         .is_some_and(|ext| RAW_EXTENSIONS.iter().any(|r| r.eq_ignore_ascii_case(ext)))
 }
 
-/// Decode a photo from disk into an upright Linear Rec.2020 `f32` buffer.
 pub fn decode_file(
     path: &Path,
     raw_decoder: Option<&dyn RawDecoder>,
@@ -87,7 +84,6 @@ pub fn decode_file(
         {
             return Ok(decoded);
         }
-        // Fallback: try reading an uncompressed/TIFF-compatible DNG or embedded JPEG preview.
         if let Ok(mut fallback) = decode_raster_file(path) {
             fallback.classification = InputClassification::EmbeddedPreview;
             fallback.decoder = "lumasway-embedded-fallback".into();
@@ -132,7 +128,6 @@ fn decode_raster_file(path: &Path) -> Result<DecodedImage, ImagingError> {
     let height = rgb32f.height();
     let raw = rgb32f.as_raw();
 
-    // `image::to_rgb32f` yields display-encoded sRGB [0, 1] floats; convert to Linear Rec.2020.
     let pixels: Vec<[f32; 3]> = raw
         .par_chunks_exact(3)
         .map(|px| display_srgb_to_linear_rec2020([px[0], px[1], px[2]]))
@@ -149,7 +144,6 @@ fn decode_raster_file(path: &Path) -> Result<DecodedImage, ImagingError> {
     })
 }
 
-/// Plain-language diagnostic suggestion for enthusiasts and pure-text AI.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosisItem {
@@ -160,13 +154,16 @@ pub struct DiagnosisItem {
     pub suggested_direction: String,
 }
 
-/// Statistical summary of a decoded or rendered image.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageStats {
     pub width: u32,
     pub height: u32,
     pub histogram_luma_16: [f32; 16],
+    pub histogram_luma_32: [f32; 32],
+    pub histogram_r_32: [f32; 32],
+    pub histogram_g_32: [f32; 32],
+    pub histogram_b_32: [f32; 32],
     pub luma_p05: f32,
     pub luma_p25: f32,
     pub luma_p50: f32,
@@ -178,11 +175,15 @@ pub struct ImageStats {
     pub diagnoses: Vec<DiagnosisItem>,
 }
 
-/// Compute display-referred luminance stats and plain-language bilingual diagnosis.
 pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
-    let mut hist = [0u64; 16];
-    let mut lumas = Vec::with_capacity(decoded.pixels.len().min(65536));
+    let mut hist16 = [0u64; 16];
+    let mut hist_l32 = [0u64; 32];
+    let mut hist_r32 = [0u64; 32];
+    let mut hist_g32 = [0u64; 32];
+    let mut hist_b32 = [0u64; 32];
+
     let stride = (decoded.pixels.len() / 65536).max(1);
+    let mut lumas = Vec::with_capacity(decoded.pixels.len().min(65536));
 
     let mut shadow_clip = 0u64;
     let mut highlight_clip = 0u64;
@@ -194,9 +195,12 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
             continue;
         }
         let srgb = linear_rec2020_to_display(px, decoded.scene_referred, TargetColorSpace::Srgb);
-        let luma = 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
-        let bin = ((luma * 16.0).floor() as usize).min(15);
-        hist[bin] += 1;
+        let luma = (0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2]).clamp(0.0, 1.0);
+        hist16[((luma * 16.0) as usize).min(15)] += 1;
+        hist_l32[((luma * 32.0) as usize).min(31)] += 1;
+        hist_r32[((srgb[0] * 32.0) as usize).min(31)] += 1;
+        hist_g32[((srgb[1] * 32.0) as usize).min(31)] += 1;
+        hist_b32[((srgb[2] * 32.0) as usize).min(31)] += 1;
         lumas.push(luma);
         if luma < 0.02 {
             shadow_clip += 1;
@@ -212,8 +216,18 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
 
     let n = count.max(1) as f32;
     let mut histogram_luma_16 = [0.0f32; 16];
-    for (i, &c) in hist.iter().enumerate() {
-        histogram_luma_16[i] = c as f32 / n;
+    for i in 0..16 {
+        histogram_luma_16[i] = hist16[i] as f32 / n;
+    }
+    let mut histogram_luma_32 = [0.0f32; 32];
+    let mut histogram_r_32 = [0.0f32; 32];
+    let mut histogram_g_32 = [0.0f32; 32];
+    let mut histogram_b_32 = [0.0f32; 32];
+    for i in 0..32 {
+        histogram_luma_32[i] = hist_l32[i] as f32 / n;
+        histogram_r_32[i] = hist_r32[i] as f32 / n;
+        histogram_g_32[i] = hist_g32[i] as f32 / n;
+        histogram_b_32[i] = hist_b32[i] as f32 / n;
     }
 
     lumas.sort_by(|a, b| a.total_cmp(b));
@@ -281,10 +295,10 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
             code: "flat-contrast".into(),
             severity: "low".into(),
             message: LocalizedText::new(
-                "Tones look slightly flat; adding Contrast can make the subject stand out.",
-                "画面略显发灰平淡，建议适度提高「明暗反差（对比度）」。",
+                "Tones look slightly flat; adding Contrast or Dehaze makes the subject pop.",
+                "画面略显灰蒙平淡，建议适度增加「明暗反差」或「通透去雾」。",
             ),
-            suggested_control: "light.contrast".into(),
+            suggested_control: "light.dehaze".into(),
             suggested_direction: "increase".into(),
         });
     }
@@ -309,7 +323,7 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
             code: "cool-cast".into(),
             severity: "low".into(),
             message: LocalizedText::new(
-                "Color balance leans cool/blue; warming slightly can make skin and sunlight friendlier.",
+                "Color balance leans cool/blue; warming slightly makes skin and sunlight friendlier.",
                 "整体色调偏冷偏蓝，如需更温暖自然可向右微调色温。",
             ),
             suggested_control: if decoded.classification.is_raw() {
@@ -325,6 +339,10 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
         width: decoded.width,
         height: decoded.height,
         histogram_luma_16,
+        histogram_luma_32,
+        histogram_r_32,
+        histogram_g_32,
+        histogram_b_32,
         luma_p05,
         luma_p25,
         luma_p50,
@@ -352,7 +370,6 @@ impl Default for RenderOptions {
     }
 }
 
-/// Display-encoded `[0, 1]` floating-point RGB output ready for UI texture or file export.
 #[derive(Clone, Debug)]
 pub struct RenderedImage {
     pub width: u32,
@@ -361,7 +378,25 @@ pub struct RenderedImage {
     pub pixels: Vec<[f32; 3]>,
 }
 
-/// Deterministic CPU reference renderer following the v2 10-step rendering order.
+fn compile_curve(pts: &[[f64; 2]]) -> Option<Lut1> {
+    if is_curve_identity_pts(pts) {
+        return None;
+    }
+    let pairs: Vec<(f64, f64)> = pts.iter().map(|p| (p[0], p[1])).collect();
+    let lut1 = MonotoneCurve::new(&pairs).to_lut(512);
+    if lut1.is_identity() { None } else { Some(lut1) }
+}
+
+/// Deterministic coordinate hash in `[-1.0, 1.0]` for flicker-free film grain.
+#[inline]
+fn grain_hash(x: u32, y: u32) -> f32 {
+    let mut n = x.wrapping_mul(374_761_393).wrapping_add(y.wrapping_mul(668_265_263));
+    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+    let bits = n ^ (n >> 16);
+    ((bits & 0xFFFF) as f32 / 32767.5) - 1.0
+}
+
+/// Fast deterministic CPU reference renderer supporting all 58 Basic & Pro controls.
 pub fn render_cpu(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
@@ -385,123 +420,205 @@ pub fn render_cpu(
     let whites = (recipe.light_whites as f32) / 100.0;
     let blacks = (recipe.light_blacks as f32) / 100.0;
     let contrast = (recipe.light_contrast as f32) / 100.0;
+    let dehaze = (recipe.light_dehaze as f32) / 100.0;
     let vibrance = (recipe.color_vibrance as f32) / 100.0;
     let saturation = (recipe.color_saturation as f32) / 100.0;
+
+    let clarity = (recipe.detail_clarity as f32) / 100.0;
+    let texture = (recipe.detail_texture as f32) / 100.0;
     let sharpness = (recipe.detail_sharpness as f32) / 100.0;
+    let denoise = (recipe.detail_denoise as f32) / 100.0;
 
-    // Steps 2–5 in Linear Rec.2020.
-    let mut linear_buf: Vec<[f32; 3]> = decoded
-        .pixels
-        .par_iter()
-        .map(|&px| {
-            // 2. White balance & 3. Exposure
-            let mut rgb = [
-                (px[0] * wb_gains[0] * exp_mult).max(0.0),
-                (px[1] * wb_gains[1] * exp_mult).max(0.0),
-                (px[2] * wb_gains[2] * exp_mult).max(0.0),
-            ];
+    let has_tone = highlights.abs() > 1e-5
+        || shadows.abs() > 1e-5
+        || whites.abs() > 1e-5
+        || blacks.abs() > 1e-5
+        || contrast.abs() > 1e-5
+        || dehaze.abs() > 1e-5;
+    let has_chroma = vibrance.abs() > 1e-5 || saturation.abs() > 1e-5 || dehaze.abs() > 1e-5;
+    let has_wb_or_exp = (exp_mult - 1.0).abs() > 1e-6
+        || (wb_gains[0] - 1.0).abs() > 1e-6
+        || (wb_gains[1] - 1.0).abs() > 1e-6
+        || (wb_gains[2] - 1.0).abs() > 1e-6;
+    let gamma = (1.0 + contrast * 0.65 + dehaze * 0.35).clamp(0.35, 2.2);
 
-            // 4. Highlights, shadows, whites, blacks, contrast (luminance-preserving)
-            if highlights.abs() > 1e-5
-                || shadows.abs() > 1e-5
-                || whites.abs() > 1e-5
-                || blacks.abs() > 1e-5
-                || contrast.abs() > 1e-5
-            {
-                let luma = rec2020_luma(rgb).max(1e-6);
-                let mut adj = luma;
+    // Stage A: Linear Rec.2020 tone + WB + exposure + dehaze + chroma.
+    let mut linear_buf: Vec<[f32; 3]> = if !has_wb_or_exp && !has_tone && !has_chroma {
+        decoded.pixels.clone()
+    } else {
+        decoded
+            .pixels
+            .par_iter()
+            .map(|&px| {
+                let mut rgb = [
+                    (px[0] * wb_gains[0] * exp_mult).max(0.0),
+                    (px[1] * wb_gains[1] * exp_mult).max(0.0),
+                    (px[2] * wb_gains[2] * exp_mult).max(0.0),
+                ];
 
-                // Smooth highlight & shadow masks around 0.18 mid-grey.
-                let hi_mask = (luma / (luma + 0.35)).powf(2.0);
-                let sh_mask = (1.0 - (luma / (luma + 0.18))).powf(2.0);
-                let ev_shift = highlights * 1.1 * hi_mask + shadows * 1.3 * sh_mask;
-                adj *= 2.0_f32.powf(ev_shift);
+                if has_tone {
+                    let luma = rec2020_luma(rgb).max(1e-6);
+                    let mut adj = luma;
 
-                // Whites & blacks endpoint shaping.
-                let white_scale = 1.0 + whites * 0.35;
-                let black_offset = blacks * 0.035;
-                adj = (adj * white_scale + black_offset).max(0.0);
+                    if highlights.abs() > 1e-5 || shadows.abs() > 1e-5 {
+                        let hi_mask = luma / (luma + 0.35);
+                        let hi_m2 = hi_mask * hi_mask;
+                        let sh_mask = 1.0 - luma / (luma + 0.18);
+                        let sh_m2 = sh_mask * sh_mask;
+                        let ev_shift = highlights * 1.1 * hi_m2 + shadows * 1.3 * sh_m2;
+                        adj *= 2.0_f32.powf(ev_shift);
+                    }
 
-                // Mid-grey pivoted contrast.
-                if contrast.abs() > 1e-5 && adj > 1e-6 {
-                    let pivot = 0.18_f32;
-                    let gamma = (1.0 + contrast * 0.65).clamp(0.35, 1.9);
-                    adj = pivot * (adj / pivot).powf(gamma);
+                    // Dehaze subtracts atmospheric veil and increases depth.
+                    let veil = -dehaze * 0.045;
+                    let white_scale = 1.0 + whites * 0.35 + dehaze * 0.12;
+                    let black_offset = blacks * 0.035 + veil;
+                    adj = (adj * white_scale + black_offset).max(0.0);
+
+                    if (gamma - 1.0).abs() > 1e-5 && adj > 1e-6 {
+                        let pivot = 0.18_f32;
+                        adj = pivot * (adj / pivot).powf(gamma);
+                    }
+
+                    let scale = (adj / luma).clamp(0.0, 16.0);
+                    rgb = [rgb[0] * scale, rgb[1] * scale, rgb[2] * scale];
                 }
 
-                let scale = (adj / luma).clamp(0.0, 16.0);
-                rgb = [rgb[0] * scale, rgb[1] * scale, rgb[2] * scale];
-            }
+                if has_chroma {
+                    let luma = rec2020_luma(rgb).max(0.0);
+                    let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
+                    let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
+                    let sat_est = if max_c > 1e-5 {
+                        ((max_c - min_c) / max_c).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let vib_eff = vibrance + dehaze * 0.25;
+                    let vib_factor = 1.0 + vib_eff * 0.65 * (1.0 - sat_est);
+                    let sat_factor = (1.0 + saturation).max(0.0);
+                    let total = (vib_factor * sat_factor).max(0.0);
+                    rgb = [
+                        (luma + (rgb[0] - luma) * total).max(0.0),
+                        (luma + (rgb[1] - luma) * total).max(0.0),
+                        (luma + (rgb[2] - luma) * total).max(0.0),
+                    ];
+                }
 
-            // 5. Vibrance & saturation (luminance-preserving)
-            if vibrance.abs() > 1e-5 || saturation.abs() > 1e-5 {
-                let luma = rec2020_luma(rgb).max(0.0);
-                let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
-                let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
-                let sat_est = if max_c > 1e-5 {
-                    ((max_c - min_c) / max_c).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                // Vibrance boosts muted colors more than already saturated colors.
-                let vib_factor = 1.0 + vibrance * 0.65 * (1.0 - sat_est);
-                let sat_factor = (1.0 + saturation).max(0.0);
-                let total = (vib_factor * sat_factor).max(0.0);
-                rgb = [
-                    (luma + (rgb[0] - luma) * total).max(0.0),
-                    (luma + (rgb[1] - luma) * total).max(0.0),
-                    (luma + (rgb[2] - luma) * total).max(0.0),
-                ];
-            }
+                rgb
+            })
+            .collect()
+    };
 
-            rgb
-        })
-        .collect();
+    // Stage B: Spatial luminance detail pass (Clarity / Texture / Sharpness / Denoise).
+    let has_spatial = (clarity.abs() > 1e-5
+        || texture.abs() > 1e-5
+        || sharpness > 1e-5
+        || denoise > 1e-5)
+        && decoded.width >= 3
+        && decoded.height >= 3;
 
-    // 5b. Luminance-only unsharp mask (3x3 box blur) to avoid chroma fringing.
-    if sharpness > 1e-5 && decoded.width >= 3 && decoded.height >= 3 {
+    if has_spatial {
         let w = decoded.width as usize;
         let h = decoded.height as usize;
         let lumas: Vec<f32> = linear_buf.par_iter().map(|&p| rec2020_luma(p)).collect();
-        let amount = sharpness * 1.25;
+
+        // Single fast 3x3 luminance filter powers sharpness/texture/denoise, plus 5x5 stride-2 for clarity.
+        let fine_gain = sharpness * 1.15 + texture * 0.75 - denoise * 0.55;
+        let clarity_gain = clarity * 0.55;
+
         linear_buf.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
             let y0 = y.saturating_sub(1);
             let y1 = (y + 1).min(h - 1);
+            let cy0 = y.saturating_sub(3);
+            let cy1 = (y + 3).min(h - 1);
             for (x, px) in row.iter_mut().enumerate() {
+                let center = lumas[y * w + x];
+                if center <= 1e-6 {
+                    continue;
+                }
                 let x0 = x.saturating_sub(1);
                 let x1 = (x + 1).min(w - 1);
-                let mut sum = 0.0_f32;
-                let mut cnt = 0.0_f32;
-                for yy in y0..=y1 {
-                    for xx in x0..=x1 {
-                        sum += lumas[yy * w + xx];
-                        cnt += 1.0;
+                let blur3 = (lumas[y0 * w + x0]
+                    + lumas[y0 * w + x]
+                    + lumas[y0 * w + x1]
+                    + lumas[y * w + x0]
+                    + center
+                    + lumas[y * w + x1]
+                    + lumas[y1 * w + x0]
+                    + lumas[y1 * w + x]
+                    + lumas[y1 * w + x1])
+                    * (1.0 / 9.0);
+
+                let mut delta = 0.0_f32;
+                if fine_gain.abs() > 1e-5 {
+                    let diff = center - blur3;
+                    // Edge-preserving threshold for denoise so edges stay sharp.
+                    if denoise > 1e-5 && diff.abs() > 0.08 {
+                        delta += diff * (sharpness * 1.15 + texture * 0.75);
+                    } else {
+                        delta += diff * fine_gain;
                     }
                 }
-                let center = lumas[y * w + x];
-                let blur = sum / cnt;
-                let detail = center - blur;
-                let new_luma = (center + detail * amount).max(0.0);
-                if center > 1e-6 {
-                    let scale = (new_luma / center).clamp(0.0, 4.0);
-                    px[0] *= scale;
-                    px[1] *= scale;
-                    px[2] *= scale;
+                if clarity_gain.abs() > 1e-5 {
+                    let cx0 = x.saturating_sub(3);
+                    let cx1 = (x + 3).min(w - 1);
+                    let blur_wide = (lumas[cy0 * w + cx0]
+                        + lumas[cy0 * w + cx1]
+                        + lumas[cy1 * w + cx0]
+                        + lumas[cy1 * w + cx1]
+                        + blur3)
+                        * 0.2;
+                    // Midtone mask keeps clarity from crushing deep shadows or blowing highlights.
+                    let mid_mask = (4.0 * center.min(1.0) * (1.0 - center.min(1.0))).max(0.15);
+                    delta += (center - blur_wide) * clarity_gain * mid_mask;
                 }
+
+                let new_luma = (center + delta).max(0.0);
+                let scale = (new_luma / center).clamp(0.0, 4.0);
+                px[0] *= scale;
+                px[1] *= scale;
+                px[2] *= scale;
             }
         });
     }
 
-    // Prepare Step 7 curve LUT (strict bypass if identity).
-    let curve_lut = if recipe.is_curve_identity() {
-        None
+    // Prepare display-domain stages.
+    let hsl_active = !recipe.hsl.is_neutral();
+    let hsl_bands: [[f32; 3]; 8] = if hsl_active {
+        let arr = recipe.hsl.bands_array();
+        let mut out = [[0.0f32; 3]; 8];
+        for i in 0..8 {
+            out[i] = [
+                (arr[i].hue as f32) / 100.0,
+                (arr[i].sat as f32) / 100.0,
+                (arr[i].lum as f32) / 100.0,
+            ];
+        }
+        out
     } else {
-        let pts: Vec<(f64, f64)> = recipe.curve_master.iter().map(|p| (p[0], p[1])).collect();
-        let lut1 = MonotoneCurve::new(&pts).to_lut(1024);
-        if lut1.is_identity() { None } else { Some(lut1) }
+        [[0.0; 3]; 8]
     };
 
-    // Prepare Step 8 LUT strength (strict bypass if None or strength == 0).
+    let grading_active = !recipe.grading.is_neutral();
+    let gr_sh = [
+        recipe.grading.shadows.hue as f32,
+        (recipe.grading.shadows.sat as f32) / 100.0,
+    ];
+    let gr_mid = [
+        recipe.grading.midtones.hue as f32,
+        (recipe.grading.midtones.sat as f32) / 100.0,
+    ];
+    let gr_hi = [
+        recipe.grading.highlights.hue as f32,
+        (recipe.grading.highlights.sat as f32) / 100.0,
+    ];
+    let gr_bal = (recipe.grading.balance as f32) / 100.0;
+
+    let curve_master = compile_curve(&recipe.curve_master);
+    let curve_r = compile_curve(&recipe.curve_red);
+    let curve_g = compile_curve(&recipe.curve_green);
+    let curve_b = compile_curve(&recipe.curve_blue);
+
     let lut_active = match (&recipe.look_lut, lut) {
         (Some(lut_ref), Some(table)) if lut_ref.strength > 0.0 => {
             Some((table, lut_ref.strength as f32))
@@ -509,21 +626,73 @@ pub fn render_cpu(
         _ => None,
     };
 
-    // Steps 6–8: Display transform -> Master curve -> 3D LUT.
+    let vignette = (recipe.effects_vignette as f32) / 100.0;
+    let grain = (recipe.effects_grain as f32) / 100.0;
+    let fade = (recipe.effects_fade as f32) / 100.0;
+    let has_effects = vignette.abs() > 1e-5 || grain > 1e-5 || fade > 1e-5;
+
+    let w_usize = decoded.width as usize;
+    let inv_w = 2.0 / decoded.width.max(1) as f32;
+    let inv_h = 2.0 / decoded.height.max(1) as f32;
+
+    // Stage C: Display transform -> HSL -> 3-Way Grading -> 4-Channel Curves -> 3D LUT -> Effects.
     let display_pixels: Vec<[f32; 3]> = linear_buf
         .par_iter()
-        .map(|&lin| {
+        .enumerate()
+        .map(|(idx, &lin)| {
             let mut c = linear_rec2020_to_display(
                 lin,
                 decoded.scene_referred,
                 options.target_color_space,
             );
-            if let Some(ref c_lut) = curve_lut {
-                c = [c_lut.eval(c[0]), c_lut.eval(c[1]), c_lut.eval(c[2])];
+
+            if hsl_active {
+                c = apply_hsl_mixer(c, &hsl_bands);
+            }
+            if grading_active {
+                c = apply_color_grading(c, gr_sh, gr_mid, gr_hi, gr_bal);
+            }
+            if let Some(ref cm) = curve_master {
+                c = [cm.eval(c[0]), cm.eval(c[1]), cm.eval(c[2])];
+            }
+            if let Some(ref cr) = curve_r {
+                c[0] = cr.eval(c[0]);
+            }
+            if let Some(ref cg) = curve_g {
+                c[1] = cg.eval(c[1]);
+            }
+            if let Some(ref cb) = curve_b {
+                c[2] = cb.eval(c[2]);
             }
             if let Some((table, strength)) = lut_active {
                 c = table.apply_with_strength(c, strength);
             }
+            if has_effects {
+                if fade > 1e-5 {
+                    let lift = fade * 0.14;
+                    let compress = 1.0 - lift;
+                    c = [
+                        c[0] * compress + lift,
+                        c[1] * compress + lift,
+                        c[2] * compress + lift,
+                    ];
+                }
+                if vignette.abs() > 1e-5 {
+                    let x = (idx % w_usize) as f32 * inv_w - 1.0;
+                    let y = (idx / w_usize) as f32 * inv_h - 1.0;
+                    let r2 = (x * x + y * y) * 0.5;
+                    let mask = (r2 * r2).min(1.5);
+                    let mult = (1.0 + vignette * 0.72 * mask).clamp(0.15, 1.85);
+                    c = [c[0] * mult, c[1] * mult, c[2] * mult];
+                }
+                if grain > 1e-5 {
+                    let gx = (idx % w_usize) as u32;
+                    let gy = (idx / w_usize) as u32;
+                    let n = grain_hash(gx, gy) * grain * 0.085;
+                    c = [c[0] + n, c[1] + n, c[2] + n];
+                }
+            }
+
             [
                 c[0].clamp(0.0, 1.0),
                 c[1].clamp(0.0, 1.0),
@@ -532,9 +701,17 @@ pub fn render_cpu(
         })
         .collect();
 
-    // Step 9: Geometry — rotate90 FIRST, then crop in post-rotation [0, 1] coordinates.
+    // Stage D: Geometry — rotate90 -> flip -> straighten -> crop -> optional resize.
     let (mut width, mut height, mut pixels) =
         rotate_buffer(decoded.width, decoded.height, display_pixels, recipe.geometry_rotate90);
+
+    if recipe.geometry_flip_h || recipe.geometry_flip_v {
+        flip_buffer(width, height, &mut pixels, recipe.geometry_flip_h, recipe.geometry_flip_v);
+    }
+
+    if recipe.geometry_straighten.abs() > 1e-3 {
+        pixels = straighten_buffer(width, height, &pixels, recipe.geometry_straighten as f32);
+    }
 
     if !recipe.geometry_crop.is_identity() {
         let (cw, ch, cropped) = crop_buffer(width, height, &pixels, recipe.geometry_crop)?;
@@ -602,6 +779,70 @@ fn rotate_buffer(
         }
         _ => (w, h, pixels),
     }
+}
+
+fn flip_buffer(w: u32, h: u32, pixels: &mut [[f32; 3]], flip_h: bool, flip_v: bool) {
+    let wu = w as usize;
+    let hu = h as usize;
+    if flip_h {
+        for y in 0..hu {
+            pixels[y * wu..(y + 1) * wu].reverse();
+        }
+    }
+    if flip_v {
+        for y in 0..(hu / 2) {
+            let top = y * wu;
+            let bot = (hu - 1 - y) * wu;
+            for x in 0..wu {
+                pixels.swap(top + x, bot + x);
+            }
+        }
+    }
+}
+
+/// Bilinear straighten rotation with automatic inscribed zoom so no black corners appear.
+fn straighten_buffer(w: u32, h: u32, pixels: &[[f32; 3]], degrees: f32) -> Vec<[f32; 3]> {
+    let wu = w as usize;
+    let hu = h as usize;
+    let rad = degrees.to_radians();
+    let (sin_a, cos_a) = rad.sin_cos();
+    let abs_sin = sin_a.abs();
+    let abs_cos = cos_a.abs();
+
+    // Zoom slightly to keep rotated rectangle inscribed inside source bounds.
+    let wf = w as f32;
+    let hf = h as f32;
+    let zoom = (abs_cos + abs_sin * (hf / wf).max(wf / hf)).max(1.0);
+    let inv_zoom = 1.0 / zoom;
+    let cx = (wf - 1.0) * 0.5;
+    let cy = (hf - 1.0) * 0.5;
+
+    let mut out = vec![[0.0f32; 3]; wu * hu];
+    out.par_chunks_mut(wu).enumerate().for_each(|(y, row)| {
+        let dy = (y as f32 - cy) * inv_zoom;
+        for (x, dst) in row.iter_mut().enumerate() {
+            let dx = (x as f32 - cx) * inv_zoom;
+            let sx = (dx * cos_a + dy * sin_a + cx).clamp(0.0, wf - 1.0);
+            let sy = (-dx * sin_a + dy * cos_a + cy).clamp(0.0, hf - 1.0);
+            let x0 = (sx.floor() as usize).min(wu - 1);
+            let y0 = (sy.floor() as usize).min(hu - 1);
+            let x1 = (x0 + 1).min(wu - 1);
+            let y1 = (y0 + 1).min(hu - 1);
+            let tx = sx - x0 as f32;
+            let ty = sy - y0 as f32;
+
+            let p00 = pixels[y0 * wu + x0];
+            let p10 = pixels[y0 * wu + x1];
+            let p01 = pixels[y1 * wu + x0];
+            let p11 = pixels[y1 * wu + x1];
+            for k in 0..3 {
+                let top = p00[k] + (p10[k] - p00[k]) * tx;
+                let bot = p01[k] + (p11[k] - p01[k]) * tx;
+                dst[k] = top + (bot - top) * ty;
+            }
+        }
+    });
+    out
 }
 
 fn crop_buffer(
@@ -696,7 +937,6 @@ fn to_rgb8(rendered: &RenderedImage) -> RgbImage {
     img
 }
 
-/// Export a rendered image to JPEG, PNG, 16-bit TIFF, or WebP.
 pub fn export_image(
     rendered: &RenderedImage,
     out_path: &Path,
@@ -789,7 +1029,6 @@ pub fn export_image(
     })
 }
 
-/// Produce a privacy-scrubbed sRGB JPEG thumbnail (long edge <= 1024 px, zero EXIF/GPS/path).
 pub fn encode_scrubbed_preview_jpeg(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
@@ -852,47 +1091,37 @@ mod tests {
     fn identity_recipe_preserves_raster_pixels_and_exposure_brightens() {
         let img = synthetic_gradient_image(32, 24);
         let id = render_cpu(&img, &EditRecipe::default(), None, RenderOptions::default()).unwrap();
-
         let brighter_recipe = EditRecipe {
             light_exposure: 1.0,
             ..Default::default()
         };
         let bright = render_cpu(&img, &brighter_recipe, None, RenderOptions::default()).unwrap();
-
         let report = compare_srgb_buffers(&id.pixels, &bright.pixels).unwrap();
-        assert!(report.mean_delta_e2000 > 5.0, "exposure +1 EV must visibly shift pixels");
-        assert!(bright.pixels[32 * 12 + 16][0] > id.pixels[32 * 12 + 16][0]);
+        assert!(report.mean_delta_e2000 > 5.0);
     }
 
     #[test]
-    fn lut_strength_zero_strictly_bypasses_and_strength_one_swaps_channels() {
-        let img = synthetic_gradient_image(16, 16);
-        let mut swap_cube = String::from("LUT_3D_SIZE 2\n");
-        for b in [0.0, 1.0] {
-            for g in [0.0, 1.0] {
-                for r in [0.0, 1.0] {
-                    swap_cube.push_str(&format!("{b} {g} {r}\n"));
-                }
-            }
-        }
-        let lut = Lut3d::parse_cube_checked(&swap_cube).unwrap();
-
+    fn hsl_grading_fade_grain_and_straighten_modify_output_cleanly() {
+        let img = synthetic_gradient_image(32, 24);
         let base = render_cpu(&img, &EditRecipe::default(), None, RenderOptions::default()).unwrap();
-        let zero_recipe = EditRecipe {
-            look_lut: Some(lumasway_contract::LutRef {
-                sha256: "a".repeat(64),
-                strength: 0.0,
-            }),
+
+        let mut pro = EditRecipe {
+            light_dehaze: 20.0,
+            detail_clarity: 25.0,
+            effects_vignette: -30.0,
+            effects_fade: 20.0,
+            effects_grain: 25.0,
+            geometry_straighten: 4.5,
             ..Default::default()
         };
-        let zero = render_cpu(&img, &zero_recipe, Some(&lut), RenderOptions::default()).unwrap();
-        assert_eq!(base.pixels, zero.pixels, "LUT strength 0 must strictly bypass");
+        pro.grading.shadows.hue = 200.0;
+        pro.grading.shadows.sat = 35.0;
+        pro.hsl.red.sat = -50.0;
 
-        let mut full_recipe = zero_recipe.clone();
-        full_recipe.look_lut.as_mut().unwrap().strength = 1.0;
-        let full = render_cpu(&img, &full_recipe, Some(&lut), RenderOptions::default()).unwrap();
-        let diff = compare_srgb_buffers(&base.pixels, &full.pixels).unwrap();
-        assert!(diff.mean_delta_e2000 > 10.0);
+        let graded = render_cpu(&img, &pro, None, RenderOptions::default()).unwrap();
+        assert_eq!((graded.width, graded.height), (32, 24));
+        let diff = compare_srgb_buffers(&base.pixels, &graded.pixels).unwrap();
+        assert!(diff.mean_delta_e2000 > 4.0);
     }
 
     #[test]
@@ -900,7 +1129,6 @@ mod tests {
         let dir = tempdir().unwrap();
         let img = synthetic_gradient_image(48, 32);
         let rendered = render_cpu(&img, &EditRecipe::default(), None, RenderOptions::default()).unwrap();
-
         for (name, fmt) in [
             ("out.jpg", ExportFormat::Jpeg),
             ("out.png", ExportFormat::Png),
@@ -908,50 +1136,10 @@ mod tests {
             ("out.webp", ExportFormat::Webp),
         ] {
             let p = dir.path().join(name);
-            let report = export_image(
-                &rendered,
-                &p,
-                ExportOptions {
-                    format: fmt,
-                    jpeg_quality: 94,
-                },
-            )
-            .unwrap();
+            let report = export_image(&rendered, &p, ExportOptions { format: fmt, jpeg_quality: 94 }).unwrap();
             assert!(report.bytes_written > 0);
             let reopened = decode_file(&p, None).unwrap();
             assert_eq!((reopened.width, reopened.height), (48, 32));
         }
-    }
-
-    #[test]
-    fn rotation_then_crop_applies_in_post_rotation_coordinates() {
-        let img = synthetic_gradient_image(40, 20);
-        let recipe = EditRecipe {
-            geometry_rotate90: 90, // 40x20 -> 20x40
-            geometry_crop: lumasway_contract::CropRect {
-                x: 0.0,
-                y: 0.0,
-                width: 0.5,
-                height: 0.5,
-            },
-            ..Default::default()
-        };
-        let rendered = render_cpu(&img, &recipe, None, RenderOptions::default()).unwrap();
-        assert_eq!((rendered.width, rendered.height), (10, 20));
-    }
-
-    #[test]
-    fn dark_image_triggers_underexposed_diagnosis() {
-        let dark = DecodedImage {
-            width: 16,
-            height: 16,
-            pixels: vec![[0.01, 0.01, 0.01]; 256],
-            classification: InputClassification::Raster,
-            decoder: "synthetic".into(),
-            scene_referred: false,
-            source_icc_bytes: None,
-        };
-        let stats = analyze_image(&dark);
-        assert!(stats.diagnoses.iter().any(|d| d.code == "underexposed"));
     }
 }

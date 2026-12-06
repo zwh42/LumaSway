@@ -31,7 +31,8 @@ use std::path::Path;
 use std::ptr;
 
 const THIRD_PARTY_NOTICES_EMBEDDED: &str = include_str!("../../../THIRD_PARTY_NOTICES");
-const WORK_PREVIEW_MAX_EDGE: u32 = 1440;
+const SCRUB_PREVIEW_MAX_EDGE: u32 = 768;
+const WORK_PREVIEW_MAX_EDGE: u32 = 1600;
 
 #[repr(C)]
 pub struct LumaSwayRgbaBuffer {
@@ -48,6 +49,7 @@ pub struct LumaSwaySession {
     store: ProjectStore,
     full_decoded: DecodedImage,
     work_decoded: DecodedImage,
+    scrub_decoded: DecodedImage,
     cached_stats: ImageStats,
 }
 
@@ -58,11 +60,13 @@ impl LumaSwaySession {
             .map_err(|e| e.to_string())?;
         let full_decoded = decode_file(&orig, None).map_err(|e| e.to_string())?;
         let work_decoded = build_working_copy(&full_decoded, WORK_PREVIEW_MAX_EDGE);
-        let cached_stats = analyze_image(&work_decoded);
+        let scrub_decoded = build_working_copy(&work_decoded, SCRUB_PREVIEW_MAX_EDGE);
+        let cached_stats = analyze_image(&scrub_decoded);
         Ok(Self {
             store,
             full_decoded,
             work_decoded,
+            scrub_decoded,
             cached_stats,
         })
     }
@@ -317,11 +321,13 @@ pub unsafe extern "C" fn lumasway_session_create(
         )
         .map_err(|e| e.to_string())?;
         let work_decoded = build_working_copy(&decoded, WORK_PREVIEW_MAX_EDGE);
-        let cached_stats = analyze_image(&work_decoded);
+        let scrub_decoded = build_working_copy(&work_decoded, SCRUB_PREVIEW_MAX_EDGE);
+        let cached_stats = analyze_image(&scrub_decoded);
         Ok(LumaSwaySession {
             store,
             full_decoded: decoded,
             work_decoded,
+            scrub_decoded,
             cached_stats,
         })
     }));
@@ -431,10 +437,18 @@ pub unsafe extern "C" fn lumasway_session_render_rgba(
             Some(r) => Some(s.store.load_lut(&r.sha256).map_err(|e| e.to_string())?),
             None => None,
         };
-        let source = if max_edge > 0 && max_edge <= WORK_PREVIEW_MAX_EDGE {
+        let source = if max_edge > 0 && max_edge <= SCRUB_PREVIEW_MAX_EDGE {
+            &s.scrub_decoded
+        } else if max_edge > 0 && max_edge <= WORK_PREVIEW_MAX_EDGE {
             &s.work_decoded
         } else {
             &s.full_decoded
+        };
+        // Avoid redundant Lanczos resize when source already fits max_edge!
+        let effective_max_edge = if max_edge > 0 && source.width.max(source.height) > max_edge {
+            Some(max_edge)
+        } else {
+            None
         };
         let rendered = render_cpu(
             source,
@@ -442,7 +456,7 @@ pub unsafe extern "C" fn lumasway_session_render_rgba(
             lut.as_ref(),
             RenderOptions {
                 target_color_space: TargetColorSpace::Srgb,
-                max_edge: if max_edge > 0 { Some(max_edge) } else { None },
+                max_edge: effective_max_edge,
             },
         )
         .map_err(|e| e.to_string())?;
@@ -477,10 +491,17 @@ pub unsafe extern "C" fn lumasway_session_render_original_rgba(
         if out_buf.is_null() {
             return Err("null out_buf".into());
         }
-        let source = if max_edge > 0 && max_edge <= WORK_PREVIEW_MAX_EDGE {
+        let source = if max_edge > 0 && max_edge <= SCRUB_PREVIEW_MAX_EDGE {
+            &s.scrub_decoded
+        } else if max_edge > 0 && max_edge <= WORK_PREVIEW_MAX_EDGE {
             &s.work_decoded
         } else {
             &s.full_decoded
+        };
+        let effective_max_edge = if max_edge > 0 && source.width.max(source.height) > max_edge {
+            Some(max_edge)
+        } else {
+            None
         };
         let rendered = render_cpu(
             source,
@@ -488,7 +509,7 @@ pub unsafe extern "C" fn lumasway_session_render_original_rgba(
             None,
             RenderOptions {
                 target_color_space: TargetColorSpace::Srgb,
-                max_edge: if max_edge > 0 { Some(max_edge) } else { None },
+                max_edge: effective_max_edge,
             },
         )
         .map_err(|e| e.to_string())?;

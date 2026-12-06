@@ -470,6 +470,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                         format!("preset-{}-rev{}", spec.id, info.current_revision)
                     }),
                     summary: Some(format!("{} / {}", spec.name.en, spec.name.zh_cn)),
+                    intent_understanding: None,
                     operations: spec.operations,
                 };
                 let res = store

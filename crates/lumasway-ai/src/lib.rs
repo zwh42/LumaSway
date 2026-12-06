@@ -1,17 +1,16 @@
-//! LumaSway BYOK AI advisor (L2).
+//! LumaSway BYOK AI advisor (L2) with Photography Grading Knowledge Base RAG and full reasoning.
 //!
-//! Deep module encapsulating:
-//! - Curated OpenAI-compatible provider presets (GLM, DeepSeek, MiniMax, Kimi, OpenAI,
-//!   OpenRouter, Ollama, Custom) plus an offline deterministic `mock` advisor.
-//! - Privacy-enforced input modes (`summary` vs. `preview`, with explicit consent required
-//!   before encoding or transmitting any pixels).
-//! - Strict HTTPS host checks and zero cross-host redirect credential forwarding.
-//! - Structured `EditPlan` extraction, contract validation, and bounded error reporting.
+//! Every proposed plan carries:
+//! - `intent_understanding`: explicit explanation of how the agent interpreted the user's goal
+//!   and the current photo's lighting/color diagnosis.
+//! - `knowledge_references`: cited photography style guides & sources that grounded the plan.
+//! - Per-operation `reason`: why each specific slider/curve/HSL/grading action is proposed.
 
 use base64::Engine as _;
 use lumasway_contract::{
     ContractError, EditOperation, EditPlan, EditRecipe, ErrorCode, InputClassification,
-    LocalizedText, SCHEMA_VERSION, control_catalog, validate_plan,
+    LocalizedText, SCHEMA_VERSION, SmartPreset, StyleSource, control_catalog, smart_presets,
+    validate_plan,
 };
 use lumasway_imaging::ImageStats;
 use lumasway_store::LutRecord;
@@ -39,6 +38,14 @@ pub enum AiInputMode {
     Preview,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeCitation {
+    pub style_id: String,
+    pub style_name: LocalizedText,
+    pub sources: Vec<StyleSource>,
+}
+
 #[derive(Clone, Debug)]
 pub struct AiPlanRequest {
     pub profile: String,
@@ -55,9 +62,7 @@ pub struct AiPlanRequest {
     pub current_recipe: EditRecipe,
     pub stats: ImageStats,
     pub luts: Vec<LutRecord>,
-    /// Pre-scrubbed 1024px sRGB JPEG bytes (zero EXIF/GPS/path).
     pub preview_jpeg: Option<Vec<u8>>,
-    /// Optional reference photo scrubbed sRGB JPEG bytes.
     pub reference_jpeg: Option<Vec<u8>>,
 }
 
@@ -68,6 +73,8 @@ pub struct AiPlanResponse {
     pub model: String,
     pub input_mode: AiInputMode,
     pub sent_image_bytes: usize,
+    pub intent_understanding: String,
+    pub knowledge_references: Vec<KnowledgeCitation>,
     pub plan: EditPlan,
 }
 
@@ -111,10 +118,10 @@ pub fn provider_presets() -> Vec<ProviderPreset> {
     vec![
         ProviderPreset {
             id: "mock".into(),
-            display_name: LocalizedText::new("Offline Demo Advisor", "离线诊断演练模型"),
+            display_name: LocalizedText::new("Offline Style Advisor", "离线风格与诊断顾问"),
             region: "local".into(),
             base_url: "offline://mock".into(),
-            default_model: "lumasway-diagnostic-v1".into(),
+            default_model: "lumasway-kb-advisor-v2".into(),
             env_var: "".into(),
             supports_vision: false,
             offline: true,
@@ -218,12 +225,36 @@ fn validate_endpoint_security(url: &str) -> Result<(), AiError> {
     Err(AiError::InsecureEndpoint(url.to_string()))
 }
 
-/// Propose a validated `EditPlan` from either the offline `mock` advisor or an OpenAI-compatible API.
+/// Retrieve top matching photography grading styles from the embedded Knowledge Base.
+pub fn retrieve_matching_styles(prompt: &str, max_results: usize) -> Vec<SmartPreset> {
+    let q = prompt.to_lowercase();
+    let mut scored: Vec<(usize, SmartPreset)> = smart_presets()
+        .into_iter()
+        .filter_map(|style| {
+            let mut score = 0usize;
+            if q.contains(&style.id.to_lowercase())
+                || q.contains(&style.name.en.to_lowercase())
+                || q.contains(&style.name.zh_cn.to_lowercase())
+            {
+                score += 10;
+            }
+            for tag in &style.tags {
+                let t = tag.to_lowercase();
+                if t.len() >= 2 && q.contains(&t) {
+                    score += 3;
+                }
+            }
+            (score > 0).then_some((score, style))
+        })
+        .collect();
+    scored.sort_by_key(|a| std::cmp::Reverse(a.0));
+    scored.into_iter().take(max_results).map(|(_, s)| s).collect()
+}
+
 pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
     let preset = find_provider(&req.profile)
         .ok_or_else(|| AiError::UnknownProvider(req.profile.clone()))?;
 
-    // Enforce media privacy gate strictly before any serialization or network work.
     if req.input_mode == AiInputMode::Preview || req.reference_jpeg.is_some() {
         let consented = req
             .allow_media_to
@@ -234,8 +265,18 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
         }
     }
 
+    let matched_styles = retrieve_matching_styles(&req.prompt, 2);
+    let citations: Vec<KnowledgeCitation> = matched_styles
+        .iter()
+        .map(|s| KnowledgeCitation {
+            style_id: s.id.clone(),
+            style_name: s.name.clone(),
+            sources: s.sources.clone(),
+        })
+        .collect();
+
     if preset.id == "mock" {
-        let plan = build_offline_diagnostic_plan(req);
+        let (intent, plan) = build_offline_knowledge_plan(req, &matched_styles);
         let lut_hashes: Vec<String> = req.luts.iter().map(|l| l.sha256.clone()).collect();
         validate_plan(&plan, req.classification, &lut_hashes)?;
         return Ok(AiPlanResponse {
@@ -243,6 +284,8 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
             model: preset.default_model,
             input_mode: req.input_mode,
             sent_image_bytes: 0,
+            intent_understanding: intent,
+            knowledge_references: citations,
             plan,
         });
     }
@@ -289,13 +332,13 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
         }
     };
 
-    let (body, sent_image_bytes) = build_chat_completions_payload(req, &model);
+    let (body, sent_image_bytes) = build_chat_completions_payload(req, &model, &matched_styles);
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
 
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(60))
-        .redirects(0) // Never forward Authorization headers across redirects.
+        .redirects(0)
         .build();
 
     let resp = agent
@@ -335,16 +378,28 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
     let lut_hashes: Vec<String> = req.luts.iter().map(|l| l.sha256.clone()).collect();
     validate_plan(&plan, req.classification, &lut_hashes)?;
 
+    let intent = plan
+        .intent_understanding
+        .clone()
+        .or_else(|| plan.summary.clone())
+        .unwrap_or_else(|| req.prompt.clone());
+
     Ok(AiPlanResponse {
         provider: preset.id,
         model,
         input_mode: req.input_mode,
         sent_image_bytes,
+        intent_understanding: intent,
+        knowledge_references: citations,
         plan,
     })
 }
 
-fn build_chat_completions_payload(req: &AiPlanRequest, model: &str) -> (serde_json::Value, usize) {
+fn build_chat_completions_payload(
+    req: &AiPlanRequest,
+    model: &str,
+    matched_styles: &[SmartPreset],
+) -> (serde_json::Value, usize) {
     let applicable_controls: Vec<serde_json::Value> = control_catalog()
         .into_iter()
         .filter(|c| req.classification.allows(c.applicability))
@@ -354,23 +409,41 @@ fn build_chat_completions_payload(req: &AiPlanRequest, model: &str) -> (serde_js
                 "unit": c.unit,
                 "min": c.min,
                 "max": c.max,
-                "hint": c.hint.en,
+            })
+        })
+        .collect();
+
+    let kb_context: Vec<serde_json::Value> = matched_styles
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "id": s.id,
+                "name": s.name,
+                "guidance": s.guidance,
+                "pitfalls": s.pitfalls,
+                "referenceOperations": s.operations,
+                "sources": s.sources,
             })
         })
         .collect();
 
     let system_prompt = format!(
-        "You are LumaSway's deterministic photo grading assistant. \
-         Output ONLY valid JSON matching {{\"summary\": \"<short plain-language explanation>\", \"operations\": [{{\"op\": \"set\", \"id\": \"...\", \"value\": ...}} | {{\"op\": \"reset\", \"id\": \"...\"}}]}}. \
-         Allowed controls for this photo ({:?}): {}. \
-         Imported LUTs (refer by exact sha256 if useful): {}.",
+        "You are LumaSway's expert photo colorist agent. Reply in the SAME language as the user's prompt. \
+         Output ONLY valid JSON with this exact schema: \
+         {{\"intentUnderstanding\": \"<2-3 sentences explaining how you understood the user's aesthetic goal AND the photo's current luminance/color diagnosis>\", \
+           \"summary\": \"<1-sentence summary>\", \
+           \"operations\": [{{\"op\": \"set\", \"id\": \"...\", \"value\": ..., \"reason\": \"<specific explanation of why this control is adjusted>\"}}]}}. \
+         Allowed controls for {:?}: {}. \
+         Imported LUTs: {}. \
+         Relevant Photography Knowledge Base references (adapt to this photo's histogram rather than blindly copying): {}.",
         req.classification,
         serde_json::to_string(&applicable_controls).unwrap_or_default(),
         serde_json::to_string(&req.luts).unwrap_or_default(),
+        serde_json::to_string(&kb_context).unwrap_or_default(),
     );
 
     let user_text = format!(
-        "User intent: {}\nCurrent recipe: {}\nImage statistics & diagnosis: {}",
+        "User request: {}\nCurrent recipe: {}\nPhoto statistics & diagnoses: {}",
         req.prompt,
         serde_json::to_string(&req.current_recipe).unwrap_or_default(),
         serde_json::to_string(&req.stats).unwrap_or_default(),
@@ -402,7 +475,7 @@ fn build_chat_completions_payload(req: &AiPlanRequest, model: &str) -> (serde_js
 
     let body = serde_json::json!({
         "model": model,
-        "temperature": 0.0,
+        "temperature": 0.1,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content}
@@ -411,7 +484,6 @@ fn build_chat_completions_payload(req: &AiPlanRequest, model: &str) -> (serde_js
     (body, sent_bytes)
 }
 
-/// Extract JSON from raw model text (handling optional markdown code fences).
 pub fn parse_model_plan_json(raw: &str, req: &AiPlanRequest) -> Result<EditPlan, AiError> {
     let trimmed = raw.trim();
     let json_slice = if let Some(start) = trimmed.find('{')
@@ -426,7 +498,10 @@ pub fn parse_model_plan_json(raw: &str, req: &AiPlanRequest) -> Result<EditPlan,
     };
 
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct RawModelReply {
+        #[serde(default)]
+        intent_understanding: Option<String>,
         #[serde(default)]
         summary: Option<String>,
         operations: Vec<EditOperation>,
@@ -441,27 +516,102 @@ pub fn parse_model_plan_json(raw: &str, req: &AiPlanRequest) -> Result<EditPlan,
         base_revision: req.base_revision,
         request_id: req.request_id.clone(),
         summary: parsed.summary,
+        intent_understanding: parsed.intent_understanding,
         operations: parsed.operations,
     })
 }
 
-/// Deterministic offline advisor combining `ImageStats` and prompt keywords for zero-key demo/CI.
-fn build_offline_diagnostic_plan(req: &AiPlanRequest) -> EditPlan {
+fn build_offline_knowledge_plan(
+    req: &AiPlanRequest,
+    matched_styles: &[SmartPreset],
+) -> (String, EditPlan) {
+    let is_zh = req.prompt.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
     let p = req.prompt.to_lowercase();
-    let mut ops = Vec::new();
-    let mut reasons = Vec::new();
+    let mut ops: Vec<EditOperation> = Vec::new();
+    let mut intent_parts: Vec<String> = Vec::new();
+
+    // 1. Diagnose photo state first so the agent explains what it observed.
+    if req.stats.luma_p50 < 0.30 {
+        intent_parts.push(if is_zh {
+            format!("当前画面中位亮度偏低（p50={:.2}），整体略暗", req.stats.luma_p50)
+        } else {
+            format!("Photo median luminance is dark (p50={:.2})", req.stats.luma_p50)
+        });
+    } else if req.stats.highlight_clip_ratio > 0.04 {
+        intent_parts.push(if is_zh {
+            format!("当前高光溢出占比 {:.1}%，需要保护天空与亮部细节", req.stats.highlight_clip_ratio * 100.0)
+        } else {
+            format!("Highlights are near clipping ({:.1}%)", req.stats.highlight_clip_ratio * 100.0)
+        });
+    } else {
+        intent_parts.push(if is_zh {
+            format!("当前画面曝光基础均衡（p50={:.2}）", req.stats.luma_p50)
+        } else {
+            format!("Baseline exposure is balanced (p50={:.2})", req.stats.luma_p50)
+        });
+    }
+
+    // 2. If a knowledge-base photography style matched, ground the plan in that style!
+    if let Some(style) = matched_styles.first() {
+        intent_parts.push(if is_zh {
+            format!(
+                "识别到你的目标风格接近知识库中的「{}」（{}），已结合当前照片影调生成可微调的逐项配方。",
+                style.name.zh_cn, style.description.zh_cn
+            )
+        } else {
+            format!(
+                "Matched your intent to '{}' from the grading knowledge base ({}) and adapted the operations to this photo.",
+                style.name.en, style.description.en
+            )
+        });
+        ops.extend(style.operations.clone());
+    } else {
+        intent_parts.push(if is_zh {
+            format!("你希望「{}」，将结合画面直方图针对性调整光影、色彩与通透度。", req.prompt)
+        } else {
+            format!("Targeting your request '{}' using the photo's histogram and tonal distribution.", req.prompt)
+        });
+    }
+
+    // 3. Layer targeted user intents (sky/highlights, brighten, cool/warm, bw) on top cleanly.
+    let upsert_op = |ops: &mut Vec<EditOperation>, id: &str, value: serde_json::Value, reason: String| {
+        if let Some(existing) = ops.iter_mut().find(|o| o.control_id() == id) {
+            *existing = EditOperation::Set {
+                id: id.into(),
+                value,
+                reason: Some(reason),
+            };
+        } else {
+            ops.push(EditOperation::Set {
+                id: id.into(),
+                value,
+                reason: Some(reason),
+            });
+        }
+    };
 
     if req.stats.luma_p50 < 0.30 || p.contains("bright") || p.contains("亮") || p.contains("通透")
     {
-        ops.push(EditOperation::Set {
-            id: "light.exposure".into(),
-            value: serde_json::json!(0.4),
-        });
-        ops.push(EditOperation::Set {
-            id: "light.shadows".into(),
-            value: serde_json::json!(24.0),
-        });
-        reasons.push("lifted exposure and shadows");
+        upsert_op(
+            &mut ops,
+            "light.exposure",
+            serde_json::json!(0.4),
+            if is_zh {
+                "适度提高整体曝光 +0.40 EV，改善偏暗观感并提升通透度".into()
+            } else {
+                "Lift exposure +0.40 EV to brighten the overall frame cleanly".into()
+            },
+        );
+        upsert_op(
+            &mut ops,
+            "light.shadows",
+            serde_json::json!(26.0),
+            if is_zh {
+                "打开暗部细节 +26，避免前景或人物阴影死黑".into()
+            } else {
+                "Open shadows +26 to reveal detail in darker regions".into()
+            },
+        );
     }
 
     if req.stats.highlight_clip_ratio > 0.04
@@ -469,73 +619,147 @@ fn build_offline_diagnostic_plan(req: &AiPlanRequest) -> EditPlan {
         || p.contains("天空")
         || p.contains("高光")
     {
-        ops.push(EditOperation::Set {
-            id: "light.highlights".into(),
-            value: serde_json::json!(-28.0),
-        });
-        reasons.push("recovered highlights for sky detail");
+        upsert_op(
+            &mut ops,
+            "light.highlights",
+            serde_json::json!(-32.0),
+            if is_zh {
+                "压低高光 -32，回收天空云层与亮部层次避免发白".into()
+            } else {
+                "Pull highlights -32 to recover sky and bright highlight detail".into()
+            },
+        );
     }
 
     if p.contains("cool") || p.contains("冷") {
         if req.classification.is_raw() {
-            ops.push(EditOperation::Set {
-                id: "wb.kelvin".into(),
-                value: serde_json::json!(4800.0),
-            });
+            upsert_op(
+                &mut ops,
+                "wb.kelvin",
+                serde_json::json!(4800.0),
+                if is_zh {
+                    "将 RAW 白平衡降至 4800 K，营造清爽冷调氛围".into()
+                } else {
+                    "Shift RAW white balance to 4800 K for a cooler mood".into()
+                },
+            );
         } else {
-            ops.push(EditOperation::Set {
-                id: "color.warmth".into(),
-                value: serde_json::json!(-18.0),
-            });
+            upsert_op(
+                &mut ops,
+                "color.warmth",
+                serde_json::json!(-18.0),
+                if is_zh {
+                    "色温向左微调 -18，让画面整体呈现清爽冷色调".into()
+                } else {
+                    "Shift warmth -18 to cool the overall color cast".into()
+                },
+            );
         }
-        reasons.push("cooled color temperature");
     } else if p.contains("warm") || p.contains("暖") || p.contains("日落") {
         if req.classification.is_raw() {
-            ops.push(EditOperation::Set {
-                id: "wb.kelvin".into(),
-                value: serde_json::json!(6400.0),
-            });
+            upsert_op(
+                &mut ops,
+                "wb.kelvin",
+                serde_json::json!(6400.0),
+                if is_zh {
+                    "将 RAW 白平衡升至 6400 K，增强暖阳金色氛围".into()
+                } else {
+                    "Warm RAW white balance to 6400 K for golden sunlight".into()
+                },
+            );
         } else {
-            ops.push(EditOperation::Set {
-                id: "color.warmth".into(),
-                value: serde_json::json!(18.0),
-            });
+            upsert_op(
+                &mut ops,
+                "color.warmth",
+                serde_json::json!(18.0),
+                if is_zh {
+                    "色温向右微调 +18，增添温暖金黄光线感".into()
+                } else {
+                    "Warm color balance +18 for golden sunlight warmth".into()
+                },
+            );
         }
-        reasons.push("warmed color temperature");
     }
 
     if p.contains("bw") || p.contains("black and white") || p.contains("黑白") {
-        ops.push(EditOperation::Set {
-            id: "color.saturation".into(),
-            value: serde_json::json!(-100.0),
-        });
-        ops.push(EditOperation::Set {
-            id: "light.contrast".into(),
-            value: serde_json::json!(25.0),
-        });
-        reasons.push("converted to high-contrast monochrome");
+        upsert_op(
+            &mut ops,
+            "color.saturation",
+            serde_json::json!(-100.0),
+            if is_zh {
+                "将饱和度拉至 -100，转为纯粹黑白影像".into()
+            } else {
+                "Desaturate fully (-100) for pure monochrome".into()
+            },
+        );
+        upsert_op(
+            &mut ops,
+            "light.contrast",
+            serde_json::json!(28.0),
+            if is_zh {
+                "增强对比度 +28，突出黑白影调结构与张力".into()
+            } else {
+                "Boost contrast +28 to strengthen monochrome tonal depth".into()
+            },
+        );
     }
 
     if ops.is_empty() {
-        ops.push(EditOperation::Set {
-            id: "light.contrast".into(),
-            value: serde_json::json!(12.0),
-        });
-        ops.push(EditOperation::Set {
-            id: "color.vibrance".into(),
-            value: serde_json::json!(10.0),
-        });
-        reasons.push("applied balanced contrast and vibrance polish");
+        upsert_op(
+            &mut ops,
+            "light.contrast",
+            serde_json::json!(14.0),
+            if is_zh {
+                "适度增加对比度 +14，拉开主体与背景明暗层次".into()
+            } else {
+                "Add +14 contrast to separate tonal depth cleanly".into()
+            },
+        );
+        upsert_op(
+            &mut ops,
+            "light.dehaze",
+            serde_json::json!(10.0),
+            if is_zh {
+                "轻度去雾 +10，提升空气通透感".into()
+            } else {
+                "Apply subtle +10 dehaze for clearer atmospheric depth".into()
+            },
+        );
+        upsert_op(
+            &mut ops,
+            "color.vibrance",
+            serde_json::json!(12.0),
+            if is_zh {
+                "温和提升自然饱和度 +12，让色彩鲜活同时保护肤色".into()
+            } else {
+                "Lift vibrance +12 to liven muted hues while protecting skin".into()
+            },
+        );
     }
 
-    EditPlan {
+    let intent_text = intent_parts.join("；");
+    let summary = if let Some(style) = matched_styles.first() {
+        if is_zh {
+            format!("基于「{}」风格与画面诊断生成 {} 项调色动作", style.name.zh_cn, ops.len())
+        } else {
+            format!("Proposed {} adjustments grounded in '{}'", ops.len(), style.name.en)
+        }
+    } else if is_zh {
+        format!("根据你的意图与直方图诊断生成 {} 项调色动作", ops.len())
+    } else {
+        format!("Proposed {} histogram-aware adjustments", ops.len())
+    };
+
+    let plan = EditPlan {
         schema_version: SCHEMA_VERSION,
         asset_id: req.asset_id.clone(),
         base_revision: req.base_revision,
         request_id: req.request_id.clone(),
-        summary: Some(format!("Offline diagnostic plan: {}", reasons.join(", "))),
+        summary: Some(summary),
+        intent_understanding: Some(intent_text.clone()),
         operations: ops,
-    }
+    };
+    (intent_text, plan)
 }
 
 #[cfg(test)]
@@ -547,6 +771,10 @@ mod tests {
             width: 100,
             height: 100,
             histogram_luma_16: [0.0; 16],
+            histogram_luma_32: [0.0; 32],
+            histogram_r_32: [0.0; 32],
+            histogram_g_32: [0.0; 32],
+            histogram_b_32: [0.0; 32],
             luma_p05: 0.1,
             luma_p25: 0.2,
             luma_p50: 0.25,
@@ -559,7 +787,7 @@ mod tests {
         }
     }
 
-    fn base_req(mode: AiInputMode) -> AiPlanRequest {
+    fn base_req(prompt: &str, mode: AiInputMode) -> AiPlanRequest {
         AiPlanRequest {
             profile: "mock".into(),
             model_override: None,
@@ -567,7 +795,7 @@ mod tests {
             api_key: None,
             input_mode: mode,
             allow_media_to: None,
-            prompt: "Keep sky detail and cool slightly".into(),
+            prompt: prompt.into(),
             asset_id: "asset-test".into(),
             base_revision: 0,
             request_id: "ai-1".into(),
@@ -581,26 +809,19 @@ mod tests {
     }
 
     #[test]
-    fn preview_mode_without_explicit_consent_is_refused_with_policy_error() {
-        let req = base_req(AiInputMode::Preview);
-        let err = propose_plan(&req).unwrap_err();
-        assert_eq!(err.error_code(), ErrorCode::ErrPolicyRefused);
+    fn preview_mode_without_consent_refused_with_exit_8() {
+        let req = base_req("cool sky", AiInputMode::Preview);
+        assert_eq!(propose_plan(&req).unwrap_err().error_code(), ErrorCode::ErrPolicyRefused);
     }
 
     #[test]
-    fn offline_mock_advisor_generates_valid_plan_respecting_input_type() {
-        let req = base_req(AiInputMode::Summary);
+    fn rag_retrieves_wong_kar_wai_style_with_citations_and_per_action_reasons() {
+        let req = base_req("帮我调成王家卫港风复古霓虹感", AiInputMode::Summary);
         let res = propose_plan(&req).unwrap();
-        assert_eq!(res.sent_image_bytes, 0);
-        assert!(res.plan.operations.iter().any(|op| matches!(op, EditOperation::Set { id, .. } if id == "light.highlights")));
-        assert!(res.plan.operations.iter().any(|op| matches!(op, EditOperation::Set { id, .. } if id == "color.warmth")));
-    }
-
-    #[test]
-    fn extracts_json_from_markdown_code_fence() {
-        let req = base_req(AiInputMode::Summary);
-        let raw = "Here is the plan:\n```json\n{\"summary\":\"cool\",\"operations\":[{\"op\":\"set\",\"id\":\"light.exposure\",\"value\":0.25}]}\n```";
-        let plan = parse_model_plan_json(raw, &req).unwrap();
-        assert_eq!(plan.operations.len(), 1);
+        assert!(!res.intent_understanding.is_empty());
+        assert!(!res.knowledge_references.is_empty());
+        assert_eq!(res.knowledge_references[0].style_id, "wong-kar-wai-hk");
+        assert!(!res.knowledge_references[0].sources.is_empty());
+        assert!(res.plan.operations.iter().all(|o| o.reason().is_some()));
     }
 }

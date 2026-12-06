@@ -310,6 +310,7 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
                 base_revision: info.current_revision,
                 request_id: request_id.into(),
                 summary: Some(preset.name.en),
+                intent_understanding: None,
                 operations: preset.operations,
             };
             let res = store
