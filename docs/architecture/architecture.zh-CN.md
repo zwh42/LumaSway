@@ -84,6 +84,7 @@
 
 - 原片永不修改；所有编辑落盘为 `.photoproj` 目录包内的不可变历史快照（`history/rev-NNNNNN.json`）与内容寻址 LUT 资源。
 - 跨进程文件锁保护写入；写入严格遵循 **先检 `requestId` 幂等重放，再检 `baseRevision` CAS 乐观锁，最后写历史 + 原子重命名 `manifest.json`**。
+- 原子替换 `manifest.json` 后，历史版本才算提交。幂等查询和 `history list` 只读取到 `manifest.currentRevision`。若历史已写入而清单更新失败，且 `baseRevision` 仍是当前版本，可用同一 `requestId` 重试提交。提交后再次发送相同请求会重放原回执。
 - 遇到更高未知版本格式时自动只读打开并拒绝覆写（退出码 `3`）。
 
 ---

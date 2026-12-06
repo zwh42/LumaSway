@@ -4,7 +4,7 @@
 //! - Content-addressed LUT storage (`assets/luts/<sha256>.cube`)
 //! - Optional portable original copy (`assets/original/`)
 //! - Advisory cross-process locking (`.photoproj/.lock`) via Rust std `File::lock`
-//! - Idempotent `requestId` replay checked BEFORE `baseRevision` CAS
+//! - Idempotent `requestId` replay from committed history before `baseRevision` CAS
 //! - Atomic commit order: write immutable history blob + `sync_all`, then atomic rename `manifest.json`
 //! - Full audit history with `undo`, `redo`, SHA-256 `relink`, and forward-compatible read-only guard.
 
@@ -420,13 +420,25 @@ impl ProjectStore {
     }
 
     pub fn list_history(&self) -> Result<Vec<RevisionRecord>, StoreError> {
+        let (manifest, _) = self.read_manifest_raw()?;
+        self.history_through(manifest.current_revision)
+    }
+
+    fn history_through(&self, current_revision: u64) -> Result<Vec<RevisionRecord>, StoreError> {
         let mut entries = Vec::new();
         for item in fs::read_dir(self.root.join("history"))? {
             let path = item?.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("json") {
-                let text = fs::read_to_string(&path)?;
-                let rec: RevisionRecord = serde_json::from_str(&text)?;
-                entries.push(rec);
+            let revision = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_prefix("rev-"))
+                .and_then(|name| name.strip_suffix(".json"))
+                .and_then(|revision| revision.parse::<u64>().ok());
+
+            // A failed manifest write can leave a newer history file on disk.
+            if revision.is_some_and(|revision| revision <= current_revision) {
+                let text = fs::read_to_string(path)?;
+                entries.push(serde_json::from_str::<RevisionRecord>(&text)?);
             }
         }
         entries.sort_by_key(|r| r.revision);
@@ -455,8 +467,8 @@ impl ProjectStore {
 
         let payload_hash = canonical_plan_hash(plan, strength);
 
-        // Idempotency check runs BEFORE baseRevision CAS check!
-        let history = self.list_history()?;
+        // Check committed request IDs before comparing baseRevision.
+        let history = self.history_through(manifest.current_revision)?;
         if let Some(prior) = history.iter().find(|r| r.request_id == plan.request_id) {
             if prior.payload_hash == payload_hash {
                 return Ok(ApplyResult {
@@ -628,6 +640,71 @@ mod tests {
     use super::*;
     use lumasway_contract::{EditOperation, SCHEMA_VERSION};
     use tempfile::tempdir;
+
+    #[test]
+    fn retries_uncommitted_history_after_manifest_write_failure() {
+        let dir = tempdir().unwrap();
+        let orig = dir.path().join("orig.jpg");
+        fs::write(&orig, b"original-photo-content").unwrap();
+        let proj = dir.path().join("retry.photoproj");
+        let store = ProjectStore::create(
+            &proj,
+            &orig,
+            false,
+            InputClassification::Raster,
+            "test",
+            64,
+            64,
+        )
+        .unwrap();
+        let plan = EditPlan {
+            schema_version: SCHEMA_VERSION,
+            asset_id: store.inspect().unwrap().asset_id,
+            base_revision: 0,
+            request_id: "retry-after-io-error".into(),
+            summary: None,
+            intent_understanding: None,
+            operations: vec![EditOperation::Set {
+                id: "light.exposure".into(),
+                value: serde_json::json!(0.4),
+                reason: None,
+            }],
+        };
+
+        // Block the manifest write after the new history file is written.
+        let manifest_tmp = proj.join("manifest.json.tmp");
+        fs::create_dir(&manifest_tmp).unwrap();
+        let error = store.apply_plan(&plan, 1.0, false).unwrap_err();
+        assert!(matches!(error, StoreError::Io(_)));
+        assert!(proj.join("history/rev-000001.json").is_file());
+        let failed = store.inspect().unwrap();
+        assert_eq!(failed.current_revision, 0);
+        assert_eq!(failed.recipe.light_exposure, 0.0);
+        let history_after_failure = store.list_history().unwrap();
+
+        fs::remove_dir(&manifest_tmp).unwrap();
+        let store = ProjectStore::open(&proj).unwrap();
+        let retry = store.apply_plan(&plan, 1.0, false).unwrap();
+        assert!(retry.applied);
+        assert!(!retry.idempotent_replay);
+        assert_eq!(retry.committed_revision, 1);
+        assert_eq!(retry.current_revision, 1);
+        assert_eq!(history_after_failure.len(), 1);
+        assert_eq!(history_after_failure[0].revision, 0);
+
+        let persisted = store.inspect().unwrap();
+        assert_eq!(persisted.current_revision, 1);
+        assert_eq!(persisted.recipe.light_exposure, 0.4);
+
+        let replay = store.apply_plan(&plan, 1.0, false).unwrap();
+        assert!(!replay.applied);
+        assert!(replay.idempotent_replay);
+        assert_eq!(replay.committed_revision, 1);
+        assert_eq!(replay.current_revision, 1);
+        let history = store.list_history().unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[1].request_id, plan.request_id);
+    }
 
     #[test]
     fn idempotent_replay_succeeds_even_after_head_advances_and_rejects_payload_change() {

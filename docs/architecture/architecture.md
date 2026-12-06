@@ -154,11 +154,11 @@ scene.photoproj/
 ### Commit invariants (defining retry and crash errors out of existence)
 
 1. Acquire exclusive advisory lock on `.photoproj/.lock`.
-2. **Idempotency check runs BEFORE `baseRevision` CAS:** Look up `requestId` in history.
+2. Look up `requestId` in committed history before checking `baseRevision`. Both the lookup and `history list` include revisions through `manifest.currentRevision`.
    - If found and canonical payload hash matches: return `applied: false, idempotentReplay: true, committedRevision, currentRevision` with exit code `0`.
    - If found and canonical payload hash differs: fail with conflict (`ERR_IDEMPOTENCY_CONFLICT`, exit code `6`).
 3. **CAS check:** Verify `plan.baseRevision == manifest.currentRevision`; otherwise fail with `ERR_REVISION_CONFLICT` (exit code `6`).
-4. **Atomic write order:** Write new `history/rev-NNNNNN.json` (and any new LUT blob) and flush; then write `manifest.json.tmp`, flush, and atomically rename over `manifest.json`.
+4. Write and flush the revision and any new LUT blob, then write and flush `manifest.json.tmp`. Atomically replacing `manifest.json` commits the revision. If updating the manifest fails after the history file is written, a retry with the same `requestId` can commit the edit while its `baseRevision` is still current.
 5. **Forward compatibility:** If `manifest.formatVersion > SUPPORTED_FORMAT_VERSION`, open strictly read-only (`readOnly: true` in `inspect`), refuse mutations with exit code `3`, and never overwrite the file.
 
 ---

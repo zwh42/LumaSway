@@ -62,7 +62,7 @@ Always pass `--json` when invoking `lumasway` from an agent. Check the JSON enve
    lumasway preview --project scene.photoproj --plan plan.json --out preview.jpg --json
    lumasway recipe apply --project scene.photoproj --plan plan.json --json
    ```
-   You can also pipe a plan on stdin with `--plan -`. Re-sending the same `requestId` with the same payload is safely idempotent.
+   You can also pipe a plan on stdin with `--plan -`. After a storage error, retry the same plan with the same `requestId`. `applied: true` means the retry committed the edit. `idempotentReplay: true` means the edit had already been committed.
 6. **Undo or redo safely:**
    ```sh
    lumasway history list --project scene.photoproj --json

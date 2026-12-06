@@ -112,9 +112,9 @@ Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
 
 **并发、原子提交与崩溃恢复（定义错误于无形）。** `.photoproj` 是目录包，提交时严格按以下顺序执行：
 1. 获取 `.photoproj/.lock` 排他锁。
-2. **先查 `requestId` 幂等记录，再做 `baseRevision` CAS**：若同 `requestId` 且规范化载荷哈希一致，直接返回原始提交回执（`idempotentReplay: true`，退出码 0），即使项目已推进到更新版本也不会把重试误判为冲突；若同 `requestId` 但载荷不同，返回冲突（退出码 6）。
+2. 在 `manifest.currentRevision` 及以前的历史中查找 `requestId`，再做 `baseRevision` CAS。若同 `requestId` 且规范化载荷哈希一致，返回原始提交回执（`idempotentReplay: true`，退出码 0）。若已提交的 `requestId` 对应不同载荷，返回冲突（退出码 6）。
 3. 校验 `baseRevision == currentRevision`，不等则返回版本冲突（退出码 6）。
-4. 先把新的 `history/rev-NNNNNN.json` 与 LUT 写入并 `fsync`，最后把 `manifest.json.tmp` 原子重命名覆盖 `manifest.json`。崩溃后遗留的孤立文件不影响已提交状态，可安全清理。
+4. 先把新的 `history/rev-NNNNNN.json` 与 LUT 写入并 `fsync`，最后把 `manifest.json.tmp` 原子重命名覆盖 `manifest.json`。若清单更新失败，历史列表和幂等查询会跳过超出当前版本的历史文件。只要基础版本仍然匹配，同一请求即可重试提交。
 
 <a id="providers"></a>
 
@@ -221,6 +221,8 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 | 交互响应与导出预算 | M1 / 16 GB 参考机，24 MP RAW，长边 2048 预览与全尺寸导出 | **GUI 拖动滑块（暖 GPU 纹理）p95 ≤33 ms**；CLI `preview` / 缓存未命中 p95 ≤300 ms；冷开首帧 ≤4 s；16 位 TIFF 全尺寸 ≤20 s、峰值内存 ≤3 GiB |
 | 客观画质与 AI 回归 | ColorChecker CIEDE2000 ΔE、SSIM、FiveK/PPR10K 抽样；20 条中英文 AI 用例固定温度测试 | 语法与值域合法率 20/20；摄影复核人确认方向正确 ≥18/20；离线与隐私用例零外发、无 GPS/路径泄露 |
 | 打包与双语交付 | 干净机器安装运行中英文界面、手册示例、`lumasway` CLI 与 `lumasway mcp` | `lumasway --help`、`schema`、`mcp`、`licenses` 全通，双语文本无漏译与占位符错误 |
+
+**提交故障回归（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1）。** 在临时栅格项目中用同名目录阻断 `manifest.json.tmp` 写入。历史文件已生成时，提交返回 I/O 错误，当前版本和历史列表仍停在 0。移除故障后，以同一 `requestId` 重试将曝光值 `0.4` 写入版本 1，再次发送返回版本 1 的幂等回执。[存储层回归测试](../../crates/lumasway-store/src/lib.rs)
 
 ## 资料索引
 
