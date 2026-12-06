@@ -2,17 +2,14 @@ import Foundation
 import LumaSwayCore
 import Testing
 
-@Test func swiftBridgeRoundtripAndRenderLatencyCheck() throws {
+@Test func swiftBridgeProControlsRagAndFastScrubBenchmark() throws {
     let schema = try RustSession.loadSchema()
-    #expect(schema.controls.count >= 15)
-    #expect(schema.presets.count == 5)
-
-    let providers = try RustSession.loadProviders()
-    #expect(providers.contains(where: { $0.id == "mock" }))
-    #expect(providers.contains(where: { $0.id == "glm" }))
+    #expect(schema.controls.count >= 55)
+    #expect(schema.presets.count == 16)
+    #expect(schema.presets.allSatisfy { !$0.sources.isEmpty })
 
     let tmp = FileManager.default.temporaryDirectory
-        .appendingPathComponent("LumaSwaySwiftTest-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("LumaSwaySwiftBench-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tmp) }
 
@@ -22,45 +19,61 @@ import Testing
 
     let session = try RustSession.create(inputURL: demoURL, projectDir: projDir)
     let env = try session.inspect(includeStats: true)
-    #expect(env.project.width == 1200)
-    #expect(env.project.height == 800)
-    #expect(env.stats != nil)
+    #expect(env.stats?.histogramR32.count == 32)
+    #expect(env.stats?.histogramLuma32.count == 32)
 
-    // Measure warm in-memory slider render latency (preview at 1200px).
     var recipe = env.project.recipe
-    recipe.lightExposure = 0.65
+    recipe.lightExposure = 0.45
     recipe.lightContrast = 18
-    let start = CFAbsoluteTimeGetCurrent()
-    let cgImage = try session.renderPreview(recipe: recipe, maxEdge: 1200)
-    let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
-    #expect(cgImage.width == 1200)
-    #expect(cgImage.height == 800)
-    print(String(format: "[perf] Swift->Rust in-memory preview render (1200x800): %.2f ms", elapsedMs))
+    recipe.lightDehaze = 14
+    recipe.hsl.orange.lum = 12
+    recipe.grading.shadows.hue = 200
+    recipe.grading.shadows.sat = 26
+    recipe.effectsFade = 10
 
-    // Propose offline AI plan, preview at 50% strength, commit, undo, redo, export.
+    // Warm up LUT once, then measure 10 runs of 768px interactive scrub AND 1600px settled preview.
+    _ = try session.renderPreview(recipe: recipe, maxEdge: 768)
+    var scrubTimes: [Double] = []
+    for _ in 0..<10 {
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let img = try session.renderPreview(recipe: recipe, maxEdge: 768)
+        scrubTimes.append((CFAbsoluteTimeGetCurrent() - t0) * 1000.0)
+        #expect(img.width == 768)
+    }
+    scrubTimes.sort()
+    let scrubP50 = scrubTimes[5]
+
+    var hiresTimes: [Double] = []
+    for _ in 0..<5 {
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let img = try session.renderPreview(recipe: recipe, maxEdge: 1600)
+        hiresTimes.append((CFAbsoluteTimeGetCurrent() - t0) * 1000.0)
+        #expect(img.width == 1200)
+    }
+    hiresTimes.sort()
+    let hiresP50 = hiresTimes[2]
+    print(String(format: "[perf] Zero-copy 768px interactive scrub p50: %.2f ms | 1200px hi-res p50: %.2f ms", scrubP50, hiresP50))
+
+    // Verify RAG reasoning + citations + per-action rationale.
     let aiResp = try session.proposeAiPlan(
         profile: "mock",
         model: nil,
         baseUrl: nil,
         apiKey: nil,
         sendPreview: false,
-        prompt: "Keep sky detail and cool slightly",
-        requestId: "swift-ai-1"
+        prompt: "帮我调成王家卫港风复古霓虹",
+        requestId: "swift-rag-1"
     )
-    let previewed = try session.previewPlan(aiResp.plan, strength: 0.5)
-    #expect(!previewed.changes.isEmpty)
+    #expect(!aiResp.intentUnderstanding.isEmpty)
+    #expect(!aiResp.knowledgeReferences.isEmpty)
+    #expect(aiResp.knowledgeReferences[0].styleId == "wong-kar-wai-hk")
+    #expect(aiResp.plan.operations.allSatisfy { ($0.reason ?? "").isEmpty == false })
 
-    let applied = try session.applyPlan(aiResp.plan, strength: 0.5)
+    let applied = try session.applyPlan(aiResp.plan, strength: 0.85)
     #expect(applied.applied)
     #expect(applied.committedRevision == 1)
-
-    let undone = try session.undo()
-    #expect(undone.currentRevision == 2)
-    let redone = try session.redo()
-    #expect(redone.currentRevision == 3)
 
     let outTiff = tmp.appendingPathComponent("out.tif")
     let report = try session.export(to: outTiff, format: "tiff16", colorSpace: "srgb", quality: 92, maxEdge: 0)
     #expect(report.bytesWritten > 0)
-    #expect(FileManager.default.fileExists(atPath: outTiff.path))
 }

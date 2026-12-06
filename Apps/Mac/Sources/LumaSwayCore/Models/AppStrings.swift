@@ -18,66 +18,106 @@ public struct AppStrings: Sendable {
     public var loadDemo: String { t("载入示例图体验", "Try Built-in Demo") }
     public var undo: String { t("撤销", "Undo") }
     public var redo: String { t("重做", "Redo") }
+    public var agentPanelToggle: String { t("AI 调色师", "AI Studio") }
     public var basicMode: String { t("基础", "Basic") }
     public var proMode: String { t("专业", "Pro") }
+    public var presetsMode: String { t("预设", "Presets") }
     public var compareSplit: String { t("前后对比", "Compare") }
     public var holdOriginal: String { t("原片", "Original") }
     public var edited: String { t("成片", "Edited") }
-    public var aiSettings: String { t("AI 与模型设置", "AI Settings") }
+    public var aiSettings: String { t("模型与密钥", "AI Settings") }
     public var exportPhoto: String { t("导出", "Export") }
     public var aboutLicenses: String { t("许可与致谢", "Licenses") }
 
     // Empty state
-    public var welcomeHeadline: String { t("光影随心，原片无损", "Non-destructive grading, effortless to pro") }
+    public var welcomeHeadline: String { t("光影随心，原片无损", "Quiet darkroom. Precision control.") }
     public var welcomeSubtitle: String {
         t(
-            "拖入一张照片（JPEG、PNG、TIFF、WebP）或 .photoproj 项目开始修图。不懂参数也能直接用自然语言或预设出片。",
-            "Drop a photo (JPEG, PNG, TIFF, WebP) or a .photoproj bundle to begin. Adjust with plain-language presets, BYOK AI, or precision pro controls."
+            "拖入一张照片（JPEG、PNG、TIFF、WebP）或 .photoproj 项目开始修图。左侧与 AI 调色师对话，右侧在基础、专业与 16 套胶片/电影预设之间自由切换。",
+            "Drop a photo or .photoproj bundle to start. Converse with the AI Colorist on the left, or fine-tune with 58 pro controls and 16 film/cinema presets on the right."
         )
+    }
+
+    // Dedicated Agent Studio
+    public var agentStudioTitle: String { t("AI 调色师工作台", "AI Colorist Studio") }
+    public var agentEmptyTitle: String { t("告诉我你想要的画面氛围", "Describe the mood you envision") }
+    public var agentEmptySubtitle: String {
+        t(
+            "支持中文或英文自然语言，也可以直接点选下方风格灵感。每次执行都会完整说明意图理解、参考的调色知识库来源，以及每一项动作的原因。",
+            "Write in English or Chinese, or pick a curated look below. Every proposal explains how your intent was understood, cites grading sources, and justifies each action."
+        )
+    }
+    public var intentHeader: String { t("意图理解与画面判断", "Intent & Photo Diagnosis") }
+    public var sourcesHeader: String { t("参考调色知识库", "Style Knowledge Sources") }
+    public var actionsHeader: String { t("拟执行动作与原因", "Planned Actions & Why") }
+    public var aiPromptPlaceholder: String { t("描述想要的风格或问题，例如：调成王家卫港风霓虹，或保住天空层次让肤色通透…", "Describe a style or fix, e.g. Kodak Portra 400 look, or recover sky highlights…") }
+    public var aiSendPreviewToggle: String { t("发送 1024px 去隐私图", "Send 1024px scrubbed preview") }
+    public var aiGenerate: String { t("生成方案", "Propose") }
+    public var strengthLabel: String { t("方案强度", "Strength") }
+    public var applyChanges: String { t("应用所选动作", "Apply Selected") }
+    public var discardChanges: String { t("放弃", "Discard") }
+    public var appliedBadge: String { t("已应用", "Applied") }
+    public var discardedBadge: String { t("已放弃", "Discarded") }
+    public var clearThread: String { t("清空对话", "Clear") }
+    public var askAgentToAdapt: String { t("让 AI 按此图微调", "Adapt with AI") }
+    public var previewStyle: String { t("预览套用", "Preview") }
+
+    public var aiQuickChips: [String] {
+        lang == .zhCN
+            ? ["王家卫港风复古霓虹", "柯达 Portra 400 暖胶片", "黑金赛博城市夜景", "日系空气感滨田英明风", "好莱坞青橙电影感", "保住天空层次，画面冷一点"]
+            : ["Kodak Portra 400 warm film", "CineStill 800T tungsten night", "Cinematic Teal & Orange", "Japanese Airy Daylight", "Morandi muted minimal", "Recover sky & cool shadows"]
     }
 
     // Basic panel
     public var diagnosisTitle: String { t("智能画面诊断", "Smart Diagnosis") }
-    public var diagnosisHealthy: String { t("画面曝光与色彩均衡，可直接挑选风格或按喜好微调。", "Exposure and color look balanced. Try a preset or fine-tune to taste.") }
+    public var diagnosisHealthy: String { t("曝光与色彩基础均衡，可以直接挑选风格预设或让左侧 AI 调色师出谋划策。", "Exposure and color look balanced. Try a curated style or ask the AI Studio.") }
     public var oneClickAutoFix: String { t("一键智能优化", "Auto Enhance") }
-    public var aiSectionTitle: String { t("AI 灵感修图", "AI Style Assistant") }
-    public var aiPromptPlaceholder: String { t("用白话描述想要的画面，例如：保住天空细节，整体偏冷通透", "Describe the look you want, e.g. Keep sky detail and cool slightly") }
-    public var aiSendPreviewToggle: String { t("发送 1024px 去隐私缩略图", "Send scrubbed 1024px preview") }
-    public var aiGenerate: String { t("生成建议", "Propose Edit") }
-    public var aiThinking: String { t("正在生成可撤销配方…", "Generating recipe…") }
-    public var aiStagedTitle: String { t("AI 修图建议（未提交）", "Proposed AI Edit (Preview)") }
-    public var strengthLabel: String { t("整体强度", "Strength") }
-    public var applyChanges: String { t("应用修改", "Apply") }
-    public var discardChanges: String { t("放弃", "Discard") }
-    public var presetsTitle: String { t("风格预设", "Style Presets") }
-    public var basicSlidersTitle: String { t("基础微调", "Essential Adjustments") }
-    public var resetControlHint: String { t("双击滑块恢复默认", "Double-click label to reset") }
+    public var basicSlidersTitle: String { t("基础核心微调", "Essential Adjustments") }
+    public var resetControlHint: String { t("双击标签复原", "Double-click label to reset") }
     public var resetAll: String { t("全部重置", "Reset All") }
 
-    public var aiQuickChips: [String] {
-        lang == .zhCN
-            ? ["保住天空层次，画面冷一点", "提亮暗部，通透自然", "温暖日落氛围", "高级感高反差黑白"]
-            : ["Keep sky detail and cool slightly", "Lift shadows and brighten", "Warm golden sunset mood", "Crisp high-contrast B&W"]
-    }
-
     // Pro panel
-    public var histogramTitle: String { t("亮度直方图", "Luminance Histogram") }
-    public var shadowClip: String { t("暗部裁切", "Shadows") }
-    public var highlightClip: String { t("高光溢出", "Highlights") }
-    public var sectionLight: String { t("光影 · Light", "Light") }
-    public var sectionColor: String { t("色彩 · Color", "Color") }
-    public var sectionCurve: String { t("主色调曲线 · Tone Curve", "Tone Curve") }
+    public var histogramTitle: String { t("RGB 与亮度直方图", "RGB & Luma Histogram") }
+    public var shadowClip: String { t("暗部", "Shd") }
+    public var highlightClip: String { t("高光", "Hi") }
+    public var sectionLight: String { t("光影与通透 · Light", "Light & Presence") }
+    public var sectionColor: String { t("白平衡与色彩 · Color", "White Balance & Color") }
+    public var sectionHsl: String { t("HSL 八色混色器 · Color Mixer", "HSL Color Mixer") }
+    public var sectionGrading: String { t("三向色彩分级 · Color Grading", "Color Grading") }
+    public var sectionCurve: String { t("四通道曲线 · Tone Curves", "Tone Curves (RGB)") }
+    public var sectionEffects: String { t("胶片质感与暗角 · Effects", "Film & Effects") }
     public var sectionDetailLut: String { t("细节与 3D LUT", "Detail & 3D LUT") }
-    public var sectionGeometry: String { t("构图与几何", "Geometry") }
+    public var sectionGeometry: String { t("几何与构图 · Geometry", "Geometry & Crop") }
     public var sectionHistory: String { t("修订历史", "Revision History") }
-    public var importLut: String { t("导入 .cube LUT", "Import .cube LUT") }
-    public var noLutSelected: String { t("未套用 LUT", "None") }
+    public var importLut: String { t("导入 .cube", "Import .cube") }
+    public var noLutSelected: String { t("无 LUT", "None") }
     public var lutStrength: String { t("LUT 强度", "LUT Strength") }
-    public var resetCurve: String { t("重置曲线", "Reset Curve") }
-    public var curveHint: String { t("点击曲线添加控制点，拖动塑形明暗反差", "Click curve to add point, drag to sculpt tones") }
-    public var rotateLeft: String { t("左转 90°", "Rotate Left") }
-    public var rotateRight: String { t("右转 90°", "Rotate Right") }
-    public var cropOriginal: String { t("原比例", "Original") }
+    public var resetCurve: String { t("重置此通道", "Reset Channel") }
+    public var curveHint: String { t("点击添加控制点，拖动塑形", "Click to add point, drag to shape") }
+    public var rotateLeft: String { t("左转 90°", "Rotate L") }
+    public var rotateRight: String { t("右转 90°", "Rotate R") }
+    public var flipH: String { t("水平翻转", "Flip H") }
+    public var flipV: String { t("垂直翻转", "Flip V") }
+    public var cropOriginal: String { t("原比例", "Orig") }
+
+    // Presets categories
+    public func categoryLabel(_ cat: String) -> String {
+        switch (cat, lang) {
+        case ("all", .zhCN): "全部"
+        case ("film", .zhCN): "胶片"
+        case ("cinematic", .zhCN): "电影"
+        case ("japanese", .zhCN): "日系人像"
+        case ("landscape", .zhCN): "风光夜景"
+        case ("monochrome", .zhCN): "黑白"
+        case ("all", .en): "All"
+        case ("film", .en): "Film"
+        case ("cinematic", .en): "Cinema"
+        case ("japanese", .en): "Portrait"
+        case ("landscape", .en): "Landscape"
+        case ("monochrome", .en): "Mono"
+        default: cat
+        }
+    }
 
     // Settings & Export
     public var providerLabel: String { t("AI 服务商", "Provider") }
@@ -86,8 +126,8 @@ public struct AppStrings: Sendable {
     public var apiKeyLabel: String { t("API Key（存于系统钥匙串）", "API Key (macOS Keychain)") }
     public var privacyNotice: String {
         t(
-            "手动修图完全离线。使用外部 AI 时仅发文字摘要；勾选发送预览图后，仅发送剥离 EXIF/GPS/路径的 1024px sRGB 缩略图。API Key 仅保存在本机钥匙串，不进入项目包。",
-            "Manual editing is 100% offline. External AI sends text statistics by default; enabling preview sends only an EXIF/GPS-stripped 1024px sRGB thumbnail. Keys stay in your local Keychain."
+            "手动修图与离线风格顾问 100% 离线零外发。使用外部 AI 时默认仅发直方图摘要；开启发图后仅发送剥离 EXIF/GPS/路径的 1024px 缩略图。密钥仅存于系统钥匙串。",
+            "Manual grading and Offline Style Advisor make zero network requests. External AI sends histogram summaries by default; preview mode sends only an EXIF/GPS-stripped 1024px thumbnail."
         )
     }
     public var exportFormat: String { t("导出格式", "Format") }

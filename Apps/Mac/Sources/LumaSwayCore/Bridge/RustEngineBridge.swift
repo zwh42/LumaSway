@@ -17,10 +17,25 @@ public enum BridgeError: LocalizedError, Sendable {
     }
 }
 
-/// Safe Swift facade over `liblumasway_ffi.a`.
-///
-/// Owns a single `LumaSwaySession` pointer and ensures every C string and RGBA pixel buffer
-/// allocated by Rust is freed deterministically.
+/// Box passed as CGDataProvider `info` to release Rust's RGBA8 allocation directly (zero copy!).
+private final class RustRgbaBox {
+    let buffer: LumaSwayRgbaBuffer
+    init(buffer: LumaSwayRgbaBuffer) {
+        self.buffer = buffer
+    }
+}
+
+private func releaseRustRgbaBuffer(
+    info: UnsafeMutableRawPointer?,
+    data: UnsafeRawPointer,
+    size: Int
+) {
+    guard let info else { return }
+    let box = Unmanaged<RustRgbaBox>.fromOpaque(info).takeRetainedValue()
+    lumasway_buffer_free(box.buffer)
+}
+
+/// Safe Swift facade over `liblumasway_ffi.a` using zero-copy CGImage ownership transfer.
 public final class RustSession: @unchecked Sendable {
     private var handle: OpaquePointer?
 
@@ -118,7 +133,8 @@ public final class RustSession: @unchecked Sendable {
         return try JSONDecoder().decode(SessionInspectEnvelope.self, from: data)
     }
 
-    public func renderPreview(recipe: EditRecipe?, maxEdge: UInt32 = 1440) throws -> CGImage {
+    /// Zero-copy render from Rust's cached pyramid (`<=768` uses fast scrub tier; `<=1600` uses work tier).
+    public func renderPreview(recipe: EditRecipe?, maxEdge: UInt32 = 1600) throws -> CGImage {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         var buf = LumaSwayRgbaBuffer(width: 0, height: 0, data: nil, len: 0)
         var errPtr: UnsafeMutablePointer<CChar>?
@@ -137,11 +153,10 @@ public final class RustSession: @unchecked Sendable {
         if !ok {
             throw BridgeError.rustError(Self.takeError(errPtr))
         }
-        defer { lumasway_buffer_free(buf) }
-        return try Self.makeCGImage(from: buf)
+        return try Self.makeZeroCopyCGImage(takingOwnershipOf: buf)
     }
 
-    public func renderOriginal(maxEdge: UInt32 = 1440) throws -> CGImage {
+    public func renderOriginal(maxEdge: UInt32 = 1600) throws -> CGImage {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         var buf = LumaSwayRgbaBuffer(width: 0, height: 0, data: nil, len: 0)
         var errPtr: UnsafeMutablePointer<CChar>?
@@ -149,8 +164,7 @@ public final class RustSession: @unchecked Sendable {
         if !ok {
             throw BridgeError.rustError(Self.takeError(errPtr))
         }
-        defer { lumasway_buffer_free(buf) }
-        return try Self.makeCGImage(from: buf)
+        return try Self.makeZeroCopyCGImage(takingOwnershipOf: buf)
     }
 
     public func importLut(cubeURL: URL, name: String? = nil) throws -> LutRecord {
@@ -280,13 +294,25 @@ public final class RustSession: @unchecked Sendable {
         return try JSONDecoder().decode(ExportReport.self, from: data)
     }
 
-    private static func makeCGImage(from buf: LumaSwayRgbaBuffer) throws -> CGImage {
+    private static func makeZeroCopyCGImage(takingOwnershipOf buf: LumaSwayRgbaBuffer) throws -> CGImage {
         guard let ptr = buf.data, buf.width > 0, buf.height > 0, buf.len > 0 else {
+            lumasway_buffer_free(buf)
             throw BridgeError.imageConversionFailed
         }
-        let data = Data(bytes: ptr, count: buf.len)
-        guard let provider = CGDataProvider(data: data as CFData),
-              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+        let box = RustRgbaBox(buffer: buf)
+        let retained = Unmanaged.passRetained(box).toOpaque()
+        guard let provider = CGDataProvider(
+            dataInfo: retained,
+            data: ptr,
+            size: buf.len,
+            releaseData: releaseRustRgbaBuffer
+        ) else {
+            let released = Unmanaged<RustRgbaBox>.fromOpaque(retained).takeRetainedValue()
+            lumasway_buffer_free(released.buffer)
+            throw BridgeError.imageConversionFailed
+        }
+
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
               let image = CGImage(
                 width: Int(buf.width),
                 height: Int(buf.height),
@@ -300,13 +326,13 @@ public final class RustSession: @unchecked Sendable {
                 shouldInterpolate: true,
                 intent: .defaultIntent
               ) else {
+            // Provider deinit releases the Rust buffer automatically.
             throw BridgeError.imageConversionFailed
         }
         return image
     }
 }
 
-/// Minimal macOS Keychain helper for BYOK API keys (never persisted into `.photoproj`).
 public enum KeychainVault {
     private static let service = "com.lumasway.byok"
 

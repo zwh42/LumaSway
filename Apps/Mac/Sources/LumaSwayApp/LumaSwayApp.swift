@@ -8,7 +8,7 @@ struct LumaSwayApp: App {
     var body: some Scene {
         WindowGroup(vm.strings.appTitle) {
             MainWorkspaceView(vm: vm)
-                .frame(minWidth: 960, minHeight: 620)
+                .frame(minWidth: 1180, minHeight: 720)
         }
         .windowStyle(.automatic)
         .commands {
@@ -50,16 +50,29 @@ struct LumaSwayApp: App {
                 .disabled(vm.inspect?.canRedo != true)
             }
 
-            CommandMenu("View") {
+            CommandMenu("Studio") {
+                Button(vm.strings.agentPanelToggle) {
+                    vm.showAgentStudio.toggle()
+                }
+                .keyboardShortcut("l", modifiers: .command)
+                .disabled(!vm.hasProject)
+
+                Divider()
+
                 Button(vm.strings.basicMode) {
-                    vm.mode = .basic
+                    vm.inspectorTab = .basic
                 }
                 .keyboardShortcut("1", modifiers: .command)
 
                 Button(vm.strings.proMode) {
-                    vm.mode = .pro
+                    vm.inspectorTab = .pro
                 }
                 .keyboardShortcut("2", modifiers: .command)
+
+                Button(vm.strings.presetsMode) {
+                    vm.inspectorTab = .presets
+                }
+                .keyboardShortcut("3", modifiers: .command)
 
                 Divider()
 

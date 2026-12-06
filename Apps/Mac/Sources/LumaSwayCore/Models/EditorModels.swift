@@ -14,11 +14,77 @@ public enum AppLanguage: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-public enum EditorMode: String, CaseIterable, Sendable, Identifiable {
+public enum InspectorTab: String, CaseIterable, Sendable, Identifiable {
     case basic
     case pro
+    case presets
 
     public var id: String { rawValue }
+}
+
+public enum HslBandKey: String, CaseIterable, Sendable, Identifiable {
+    case red, orange, yellow, green, aqua, blue, purple, magenta
+    public var id: String { rawValue }
+
+    public func label(for lang: AppLanguage) -> String {
+        switch (self, lang) {
+        case (.red, .zhCN): "红"
+        case (.orange, .zhCN): "橙"
+        case (.yellow, .zhCN): "黄"
+        case (.green, .zhCN): "绿"
+        case (.aqua, .zhCN): "青"
+        case (.blue, .zhCN): "蓝"
+        case (.purple, .zhCN): "紫"
+        case (.magenta, .zhCN): "品红"
+        case (.red, .en): "Red"
+        case (.orange, .en): "Org"
+        case (.yellow, .en): "Yel"
+        case (.green, .en): "Grn"
+        case (.aqua, .en): "Aqua"
+        case (.blue, .en): "Blu"
+        case (.purple, .en): "Pur"
+        case (.magenta, .en): "Mag"
+        }
+    }
+}
+
+public enum CurveChannel: String, CaseIterable, Sendable, Identifiable {
+    case master, red, green, blue
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .master: "RGB"
+        case .red: "R"
+        case .green: "G"
+        case .blue: "B"
+        }
+    }
+
+    public var controlId: String {
+        switch self {
+        case .master: "curve.master"
+        case .red: "curve.red"
+        case .green: "curve.green"
+        case .blue: "curve.blue"
+        }
+    }
+}
+
+public enum GradingZone: String, CaseIterable, Sendable, Identifiable {
+    case shadows, midtones, highlights
+    public var id: String { rawValue }
+
+    public func label(for lang: AppLanguage) -> String {
+        switch (self, lang) {
+        case (.shadows, .zhCN): "阴影"
+        case (.midtones, .zhCN): "中间调"
+        case (.highlights, .zhCN): "高光"
+        case (.shadows, .en): "Shadows"
+        case (.midtones, .en): "Midtones"
+        case (.highlights, .en): "Highlights"
+        }
+    }
 }
 
 public struct LocalizedText: Codable, Equatable, Sendable {
@@ -31,6 +97,13 @@ public struct LocalizedText: Codable, Equatable, Sendable {
         case .en: en
         }
     }
+}
+
+public struct StyleSource: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { "\(author)-\(title)" }
+    public let author: String
+    public let title: String
+    public let url: String
 }
 
 public struct ControlSpec: Codable, Identifiable, Equatable, Sendable {
@@ -52,24 +125,38 @@ public struct ControlSpec: Codable, Identifiable, Equatable, Sendable {
     public let renderOrder: UInt32
 }
 
+public struct EditOperationPayload: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { "\(op)-\(controlId)" }
+    public let op: String
+    public let controlId: String
+    public let value: JSONValue?
+    public let reason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case op
+        case controlId = "id"
+        case value
+        case reason
+    }
+
+    public init(op: String, id: String, value: JSONValue? = nil, reason: String? = nil) {
+        self.op = op
+        self.controlId = id
+        self.value = value
+        self.reason = reason
+    }
+}
+
 public struct SmartPreset: Codable, Identifiable, Equatable, Sendable {
     public let id: String
+    public let category: String
     public let name: LocalizedText
     public let description: LocalizedText
     public let tags: [String]
+    public let guidance: String
+    public let pitfalls: String
+    public let sources: [StyleSource]
     public let operations: [EditOperationPayload]
-}
-
-public struct EditOperationPayload: Codable, Equatable, Sendable {
-    public let op: String
-    public let id: String
-    public let value: JSONValue?
-
-    public init(op: String, id: String, value: JSONValue? = nil) {
-        self.op = op
-        self.id = id
-        self.value = value
-    }
 }
 
 public enum JSONValue: Codable, Equatable, Sendable {
@@ -108,6 +195,21 @@ public enum JSONValue: Codable, Equatable, Sendable {
         case .array(let a): try container.encode(a)
         case .object(let o): try container.encode(o)
         case .null: try container.encodeNil()
+        }
+    }
+
+    public var shortDisplay: String {
+        switch self {
+        case .number(let d):
+            if abs(d.rounded() - d) < 1e-3 {
+                return String(format: "%+.0f", d)
+            }
+            return String(format: "%+.2f", d)
+        case .string(let s): return s
+        case .bool(let b): return b ? "On" : "Off"
+        case .array(let a): return "\(a.count) pts"
+        case .object: return "LUT/Rect"
+        case .null: return "Reset"
         }
     }
 }
@@ -153,6 +255,83 @@ public struct LutRef: Codable, Equatable, Sendable {
     public var strength: Double
 }
 
+public struct HslBand: Codable, Equatable, Sendable {
+    public var hue: Double = 0
+    public var sat: Double = 0
+    public var lum: Double = 0
+
+    public var isModified: Bool {
+        abs(hue) > 1e-3 || abs(sat) > 1e-3 || abs(lum) > 1e-3
+    }
+}
+
+public struct HslMixer: Codable, Equatable, Sendable {
+    public var red = HslBand()
+    public var orange = HslBand()
+    public var yellow = HslBand()
+    public var green = HslBand()
+    public var aqua = HslBand()
+    public var blue = HslBand()
+    public var purple = HslBand()
+    public var magenta = HslBand()
+
+    public subscript(key: HslBandKey) -> HslBand {
+        get {
+            switch key {
+            case .red: red
+            case .orange: orange
+            case .yellow: yellow
+            case .green: green
+            case .aqua: aqua
+            case .blue: blue
+            case .purple: purple
+            case .magenta: magenta
+            }
+        }
+        set {
+            switch key {
+            case .red: red = newValue
+            case .orange: orange = newValue
+            case .yellow: yellow = newValue
+            case .green: green = newValue
+            case .aqua: aqua = newValue
+            case .blue: blue = newValue
+            case .purple: purple = newValue
+            case .magenta: magenta = newValue
+            }
+        }
+    }
+}
+
+public struct GradingWheel: Codable, Equatable, Sendable {
+    public var hue: Double = 0
+    public var sat: Double = 0
+}
+
+public struct ColorGrading: Codable, Equatable, Sendable {
+    public var shadows = GradingWheel()
+    public var midtones = GradingWheel()
+    public var highlights = GradingWheel()
+    public var balance: Double = 0
+
+    public subscript(zone: GradingZone) -> GradingWheel {
+        get {
+            switch zone {
+            case .shadows: shadows
+            case .midtones: midtones
+            case .highlights: highlights
+            }
+        }
+        set {
+            switch zone {
+            case .shadows: shadows = newValue
+            case .midtones: midtones = newValue
+            case .highlights: highlights = newValue
+            }
+        }
+    }
+}
+
 public struct EditRecipe: Codable, Equatable, Sendable {
     public var schemaVersion: UInt32
     public var renderVersion: UInt32
@@ -162,39 +341,88 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var lightShadows: Double
     public var lightWhites: Double
     public var lightBlacks: Double
+    public var lightDehaze: Double
     public var wbKelvin: Double?
     public var wbTint: Double?
     public var colorWarmth: Double
     public var colorTint: Double
     public var colorVibrance: Double
     public var colorSaturation: Double
+    public var hsl: HslMixer
+    public var grading: ColorGrading
     public var curveMaster: [[Double]]
+    public var curveRed: [[Double]]
+    public var curveGreen: [[Double]]
+    public var curveBlue: [[Double]]
+    public var detailClarity: Double
+    public var detailTexture: Double
     public var detailSharpness: Double
+    public var detailDenoise: Double
+    public var effectsVignette: Double
+    public var effectsGrain: Double
+    public var effectsFade: Double
     public var lookLut: LutRef?
     public var geometryRotate90: UInt16
+    public var geometryStraighten: Double
+    public var geometryFlipH: Bool
+    public var geometryFlipV: Bool
     public var geometryCrop: CropRect
 
     public static let neutral = EditRecipe(
         schemaVersion: 1,
-        renderVersion: 2,
+        renderVersion: 3,
         lightExposure: 0,
         lightContrast: 0,
         lightHighlights: 0,
         lightShadows: 0,
         lightWhites: 0,
         lightBlacks: 0,
+        lightDehaze: 0,
         wbKelvin: nil,
         wbTint: nil,
         colorWarmth: 0,
         colorTint: 0,
         colorVibrance: 0,
         colorSaturation: 0,
-        curveMaster: [[0.0, 0.0], [1.0, 1.0]],
+        hsl: HslMixer(),
+        grading: ColorGrading(),
+        curveMaster: [[0, 0], [1, 1]],
+        curveRed: [[0, 0], [1, 1]],
+        curveGreen: [[0, 0], [1, 1]],
+        curveBlue: [[0, 0], [1, 1]],
+        detailClarity: 0,
+        detailTexture: 0,
         detailSharpness: 0,
+        detailDenoise: 0,
+        effectsVignette: 0,
+        effectsGrain: 0,
+        effectsFade: 0,
         lookLut: nil,
         geometryRotate90: 0,
+        geometryStraighten: 0,
+        geometryFlipH: false,
+        geometryFlipV: false,
         geometryCrop: .identity
     )
+
+    public subscript(channel: CurveChannel) -> [[Double]] {
+        get {
+            switch channel {
+            case .master: curveMaster
+            case .red: curveRed
+            case .green: curveGreen
+            case .blue: curveBlue
+            }
+        }
+        set {
+            switch channel {
+            case .master: curveMaster = newValue
+            case .red: curveRed = newValue
+            case .green: curveGreen = newValue
+            case .blue: curveBlue = newValue
+            }
+        }
+    }
 }
 
 public struct LutRecord: Codable, Identifiable, Equatable, Sendable {
@@ -243,6 +471,10 @@ public struct ImageStats: Codable, Equatable, Sendable {
     public let width: UInt32
     public let height: UInt32
     public let histogramLuma16: [Float]
+    public let histogramLuma32: [Float]
+    public let histogramR32: [Float]
+    public let histogramG32: [Float]
+    public let histogramB32: [Float]
     public let lumaP05: Float
     public let lumaP25: Float
     public let lumaP50: Float
@@ -277,6 +509,7 @@ public struct EditPlanPayload: Codable, Equatable, Sendable {
     public let baseRevision: UInt64
     public let requestId: String
     public let summary: String?
+    public let intentUnderstanding: String?
     public let operations: [EditOperationPayload]
 }
 
@@ -284,6 +517,7 @@ public struct RecipeChangePayload: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let before: JSONValue
     public let after: JSONValue
+    public let reason: String?
 }
 
 public struct PreviewPlanResult: Codable, Sendable {
@@ -301,11 +535,20 @@ public struct ApplyPlanResult: Codable, Sendable {
     public let recipe: EditRecipe
 }
 
+public struct KnowledgeCitation: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { styleId }
+    public let styleId: String
+    public let styleName: LocalizedText
+    public let sources: [StyleSource]
+}
+
 public struct AiPlanResponse: Codable, Sendable {
     public let provider: String
     public let model: String
     public let inputMode: String
     public let sentImageBytes: Int
+    public let intentUnderstanding: String
+    public let knowledgeReferences: [KnowledgeCitation]
     public let plan: EditPlanPayload
 }
 
@@ -316,4 +559,23 @@ public struct ExportReport: Codable, Sendable {
     public let height: UInt32
     public let colorSpace: String
     public let bytesWritten: UInt64
+}
+
+public enum ProposalStatus: Equatable, Sendable {
+    case staged
+    case applied(revision: UInt64)
+    case discarded
+}
+
+public struct AgentTurn: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let userPrompt: String
+    public let providerLabel: String
+    public let intentUnderstanding: String
+    public let summary: String
+    public let citations: [KnowledgeCitation]
+    public let plan: EditPlanPayload
+    public var enabledOperationIds: Set<String>
+    public var strength: Double
+    public var status: ProposalStatus
 }

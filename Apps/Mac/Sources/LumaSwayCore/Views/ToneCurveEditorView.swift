@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Interactive tone curve widget backed by LumaSway's Fritsch-Carlson monotone curve.
+/// Interactive 4-channel (RGB / R / G / B) monotone tone curve canvas.
 public struct ToneCurveEditorView: View {
     @Binding var points: [[Double]]
+    let accentColor: Color
     let strings: AppStrings
     let onLiveChange: () -> Void
     let onCommit: ([[Double]]) -> Void
@@ -11,11 +12,13 @@ public struct ToneCurveEditorView: View {
 
     public init(
         points: Binding<[[Double]]>,
+        accentColor: Color = Color(red: 0.96, green: 0.68, blue: 0.28),
         strings: AppStrings,
         onLiveChange: @escaping () -> Void,
         onCommit: @escaping ([[Double]]) -> Void
     ) {
         self._points = points
+        self.accentColor = accentColor
         self.strings = strings
         self.onLiveChange = onLiveChange
         self.onCommit = onCommit
@@ -28,9 +31,8 @@ public struct ToneCurveEditorView: View {
                 let h = geo.size.height
 
                 ZStack {
-                    // Grid + diagonal reference
                     Canvas { ctx, size in
-                        let gridColor = Color.white.opacity(0.08)
+                        let gridColor = Color.white.opacity(0.07)
                         for i in 1..<4 {
                             let fx = size.width * CGFloat(i) / 4.0
                             let fy = size.height * CGFloat(i) / 4.0
@@ -50,11 +52,10 @@ public struct ToneCurveEditorView: View {
                         diag.addLine(to: CGPoint(x: size.width, y: 0))
                         ctx.stroke(
                             diag,
-                            with: .color(.white.opacity(0.18)),
+                            with: .color(.white.opacity(0.16)),
                             style: StrokeStyle(lineWidth: 1, dash: [4, 4])
                         )
 
-                        // Curve polyline preview through control points
                         let sorted = points.sorted { $0[0] < $1[0] }
                         if sorted.count >= 2 {
                             var curvePath = Path()
@@ -66,21 +67,20 @@ public struct ToneCurveEditorView: View {
                                     curvePath.addLine(to: pt)
                                 }
                             }
-                            ctx.stroke(curvePath, with: .color(.orange), lineWidth: 2)
+                            ctx.stroke(curvePath, with: .color(accentColor), lineWidth: 2)
                         }
                     }
 
-                    // Control handles
                     ForEach(Array(points.enumerated()), id: \.offset) { idx, pt in
                         Circle()
-                            .fill(draggedIndex == idx ? Color.orange : Color.white)
-                            .stroke(Color.black.opacity(0.75), lineWidth: 1.5)
+                            .fill(draggedIndex == idx ? accentColor : Color.white)
+                            .stroke(Color.black.opacity(0.8), lineWidth: 1.5)
                             .frame(width: 11, height: 11)
                             .position(x: pt[0] * w, y: (1.0 - pt[1]) * h)
                     }
                 }
-                .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.1), lineWidth: 0.5))
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.09), lineWidth: 0.6))
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -89,7 +89,6 @@ public struct ToneCurveEditorView: View {
                             let ny = Double(min(max(1.0 - value.location.y / max(h, 1), 0.0), 1.0))
 
                             if draggedIndex == nil {
-                                // Hit-test existing point within 16pt, otherwise insert a new interior point.
                                 if let existing = points.enumerated().min(by: { a, b in
                                     hypot(a.element[0] * w - value.location.x, (1 - a.element[1]) * h - value.location.y)
                                         < hypot(b.element[0] * w - value.location.x, (1 - b.element[1]) * h - value.location.y)
@@ -129,18 +128,18 @@ public struct ToneCurveEditorView: View {
                         }
                 )
             }
-            .frame(height: 150)
+            .frame(height: 146)
 
             HStack {
                 Text(strings.curveHint)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.42))
                 Spacer()
                 Button(strings.resetCurve) {
                     points = [[0.0, 0.0], [1.0, 1.0]]
                     onCommit(points)
                 }
-                .font(.caption)
+                .font(.system(size: 11))
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }

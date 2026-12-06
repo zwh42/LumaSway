@@ -1,8 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Main macOS window combining neutral darkroom canvas, progressive inspector, unified toolbar,
-/// drag-and-drop import, and toast notifications.
+/// 3-Zone Zen × Pixelmator Pro macOS Studio Workspace:
+/// Left: Dedicated AI Colorist Agent Studio (toggleable ⌘L)
+/// Center: Full-bleed Neutral Darkroom Canvas
+/// Right: Progressive Basic / Pro (58 controls) / 16-Style Presets Inspector.
 public struct MainWorkspaceView: View {
     @Bindable var vm: EditorViewModel
     @State private var isDropTargeted = false
@@ -15,25 +17,27 @@ public struct MainWorkspaceView: View {
         ZStack(alignment: .top) {
             if vm.hasProject {
                 HSplitView {
+                    if vm.showAgentStudio {
+                        AgentStudioView(vm: vm)
+                            .frame(minWidth: 330, idealWidth: 372, maxWidth: 460, maxHeight: .infinity)
+                    }
+
                     CanvasView(vm: vm)
-                        .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+
                     InspectorSidebarView(vm: vm)
-                        .frame(minWidth: 310, idealWidth: 332, maxWidth: 380, maxHeight: .infinity)
+                        .frame(minWidth: 312, idealWidth: 336, maxWidth: 400, maxHeight: .infinity)
                 }
             } else {
                 welcomeEmptyState
             }
 
             if let error = vm.errorMessage {
-                bannerView(text: error, isError: true) {
-                    vm.errorMessage = nil
-                }
-                .padding(.top, 12)
+                bannerView(text: error, isError: true) { vm.errorMessage = nil }
+                    .padding(.top, 14)
             } else if let status = vm.statusMessage {
-                bannerView(text: status, isError: false) {
-                    vm.statusMessage = nil
-                }
-                .padding(.top, 12)
+                bannerView(text: status, isError: false) { vm.statusMessage = nil }
+                    .padding(.top, 14)
             }
         }
         .preferredColorScheme(.dark)
@@ -49,12 +53,21 @@ public struct MainWorkspaceView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
+                Button(vm.strings.agentPanelToggle, systemImage: "sidebar.left") {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        vm.showAgentStudio.toggle()
+                    }
+                }
+                .foregroundStyle(vm.showAgentStudio ? Color(red: 0.96, green: 0.68, blue: 0.28) : .primary)
+                .disabled(!vm.hasProject)
+
                 Button(vm.strings.openPhoto, systemImage: "photo.badge.plus") {
                     vm.openPhotoPanel()
                 }
                 Button(vm.strings.openProject, systemImage: "folder") {
                     vm.openProjectPanel()
                 }
+
                 Button(vm.strings.undo, systemImage: "arrow.uturn.backward") {
                     vm.undo()
                 }
@@ -64,16 +77,6 @@ public struct MainWorkspaceView: View {
                     vm.redo()
                 }
                 .disabled(vm.inspect?.canRedo != true)
-            }
-
-            ToolbarItem(placement: .principal) {
-                Picker("Editor Mode", selection: $vm.mode) {
-                    Text(vm.strings.basicMode).tag(EditorMode.basic)
-                    Text(vm.strings.proMode).tag(EditorMode.pro)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 150)
-                .disabled(!vm.hasProject)
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
@@ -93,7 +96,7 @@ public struct MainWorkspaceView: View {
                     vm.showExportSheet = true
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.orange)
+                .tint(Color(red: 0.95, green: 0.62, blue: 0.22))
                 .disabled(!vm.hasProject)
             }
         }
@@ -109,42 +112,51 @@ public struct MainWorkspaceView: View {
     }
 
     private var welcomeEmptyState: some View {
-        VStack(spacing: 22) {
-            Spacer()
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.08, green: 0.082, blue: 0.095),
+                    Color(red: 0.055, green: 0.056, blue: 0.064)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(.white.opacity(0.04))
-                    .stroke(
-                        isDropTargeted ? Color.orange : Color.white.opacity(0.12),
-                        style: StrokeStyle(lineWidth: isDropTargeted ? 2 : 1, dash: [8, 6])
-                    )
-                    .frame(width: 520, height: 320)
+            VStack(spacing: 24) {
+                VStack(spacing: 18) {
+                    ZStack {
+                        Circle()
+                            .fill(Color(red: 0.96, green: 0.65, blue: 0.25).opacity(0.14))
+                            .frame(width: 82, height: 82)
+                        Image(systemName: "camera.aperture")
+                            .font(.system(size: 38, weight: .light))
+                            .foregroundStyle(Color(red: 0.96, green: 0.68, blue: 0.28))
+                    }
 
-                VStack(spacing: 16) {
-                    Image(systemName: "camera.aperture")
-                        .font(.system(size: 48, weight: .light))
-                        .foregroundStyle(.orange)
+                    VStack(spacing: 8) {
+                        Text(vm.strings.appTitle)
+                            .font(.system(size: 28, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
 
-                    Text(vm.strings.appTitle)
-                        .font(.title.weight(.semibold))
+                        Text(vm.strings.welcomeHeadline)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.68))
 
-                    Text(vm.strings.welcomeHeadline)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-
-                    Text(vm.strings.welcomeSubtitle)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 420)
+                        Text(vm.strings.welcomeSubtitle)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.48))
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(3)
+                            .frame(maxWidth: 460)
+                    }
 
                     HStack(spacing: 12) {
                         Button(vm.strings.openPhoto, systemImage: "photo.badge.plus") {
                             vm.openPhotoPanel()
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.orange)
+                        .tint(Color(red: 0.95, green: 0.62, blue: 0.22))
                         .controlSize(.large)
 
                         Button(vm.strings.loadDemo, systemImage: "sparkles") {
@@ -155,13 +167,20 @@ public struct MainWorkspaceView: View {
                     }
                     .padding(.top, 6)
                 }
-                .padding(32)
+                .padding(.horizontal, 44)
+                .padding(.vertical, 40)
+                .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 26))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 26).stroke(
+                        isDropTargeted
+                            ? Color(red: 0.96, green: 0.68, blue: 0.28)
+                            : Color.white.opacity(0.09),
+                        lineWidth: isDropTargeted ? 2 : 0.8
+                    )
+                )
+                .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
             }
-
-            Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.08, green: 0.08, blue: 0.09))
     }
 
     private func bannerView(text: String, isError: Bool, onDismiss: @escaping () -> Void) -> some View {
@@ -169,18 +188,17 @@ public struct MainWorkspaceView: View {
             Image(systemName: isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(isError ? .red : .green)
             Text(text)
-                .font(.caption)
+                .font(.system(size: 12))
                 .lineLimit(2)
-            Button("Dismiss", systemImage: "xmark") {
-                onDismiss()
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            Button("Dismiss", systemImage: "xmark") { onDismiss() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(0.6))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(isError ? Color.red.opacity(0.4) : Color.white.opacity(0.15), lineWidth: 0.8))
+        .overlay(Capsule().stroke(isError ? Color.red.opacity(0.45) : Color.white.opacity(0.14), lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
     }
 }

@@ -1,6 +1,6 @@
 # LumaSway · 弄影
 
-LumaSway is a cross-platform, non-destructive RAW and raster photo editor built on a pure-Rust core (Apache-2.0). Photographers who are new to color theory can diagnose photos, pick plain-language presets, or describe their intent to an AI model using their own API key; pro photographers get full parametric controls, monotonic tone curves, 3D `.cube` LUTs, and 16-bit TIFF export. External AI agents can drive the same local engine headlessly via the `lumasway` CLI, the `lumasway mcp` stdio server, and the bundled Agent Skill.
+LumaSway is a cross-platform, non-destructive RAW and raster photo editor built on a pure-Rust core (Apache-2.0). Photographers who are new to color theory can diagnose photos, browse 16 source-attributed photography styles, or collaborate in the dedicated Agent Studio using their own API key (with explicit intent understanding, per-action rationale, and style citations). Pro photographers get 58 parametric controls (including Dehaze, Clarity, Texture, 8-band HSL mixer, 3-way color grading, 4-channel RGB+Master tone curves, film grain, fade, straighten, 3D `.cube` LUTs, and 16-bit TIFF export). External AI agents can drive the same local engine headlessly via the `lumasway` CLI, the `lumasway mcp` stdio server, and the bundled Agent Skill.
 
 [简体中文](README.zh-CN.md) · [Architecture](docs/architecture/architecture.md) · [Project Plan v2.0 (Chinese)](docs/planning/project-plan.zh-CN.md)
 
@@ -32,3 +32,4 @@ open build/LumaSway.app
 | [Upstream provenance](ThirdParty/README.md) and [pinned manifest](ThirdParty/UPSTREAM.lock.json) | Exact LightCraft, craft-libs, and CLI-Anything revisions, hashes, and imported files. |
 | [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) | Apache-2.0 license for LumaSway and third-party attributions. |
 | [RAW corpus](docs/planning/raw-baseline.zh-CN.md) and [raw-corpus.json](fixtures/raw-corpus.json) | Verified CC0 multi-vendor RAW sample manifest and open-source quality metrics (CIEDE2000, PSNR, SSIM). |
+| [Grading knowledge base](knowledge/grading-styles.json) | 16 photography styles with explicit copyright/source attribution, color-grading guides, pitfalls, and per-action rationales for presets and AI RAG. |
