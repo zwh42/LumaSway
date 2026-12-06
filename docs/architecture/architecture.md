@@ -1,5 +1,7 @@
 # LumaSway Software Architecture · 弄影软件架构设计
 
+[简体中文](architecture.zh-CN.md) · [Back to README](../../README.md) · [First-Principles Grading Guide](../guides/color-grading-first-principles.md)
+
 **Version** 2.0 · **Date** 2026-12-06 · **License** Apache-2.0
 
 This document defines the cross-platform software architecture of **LumaSway (弄影)**. It applies the principles of John Ousterhout's *A Philosophy of Software Design* (deep modules, information hiding, pulling complexity downward, defining errors out of existence, strategic design) alongside selective, license-audited reuse of pure-Rust imaging components from [LightCraft](https://github.com/storytold/lightcraft) (`MIT OR Apache-2.0`) and [craft-libs](https://github.com/storytold/craft-libs) (`MIT OR Apache-2.0`).
