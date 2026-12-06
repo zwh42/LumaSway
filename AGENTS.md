@@ -7,6 +7,7 @@ Read the [M0 handoff](docs/planning/m0-handoff.md) for the current stage, then u
 1. 读[项目计划](docs/planning/project-plan.zh-CN.md)第 01、02 节，再读第 10 节自己负责的任务及其前置项。第 11 节给出验收方法。本文档和 README 提供导航，功能范围与验收以项目计划为准。
 2. 查 [M0 交接](docs/planning/m0-handoff.md)，区分已有证据与待做事项。仓库初始阶段是文档交付。收到后续实现任务时，从对应的任务依赖继续。
 3. 涉及上游材料时，先读[来源说明](ThirdParty/README.md)、[固定版本清单](ThirdParty/UPSTREAM.lock.json)和[第三方声明](THIRD_PARTY_NOTICES)。导入时做独立的原样快照提交，再在后续提交中修改。区分实际引入的文件与仅供设计参考的文件。
+4. 涉及调色算法、预设、AI 提示词或文档更新时，先读[调色第一性原理指南（中文）](docs/guides/color-grading-first-principles.zh-CN.md) / [English](docs/guides/color-grading-first-principles.md)与[调色知识库](knowledge/grading-styles.json)，确保人类学习教材与 Agent 决策规则、参数护栏、版权溯源保持单一真相源。
 
 ## 跨入口约定
 

@@ -2,6 +2,38 @@
   "schemaVersion": 1,
   "updatedOn": "2026-12-06",
   "attributionPolicy": "Original parametric recipes synthesized by LumaSway from documented color-grading principles. Every source citation credits the original community creator, guide, or textbook without reproducing copyrighted text or proprietary LUT files.",
+  "methodologyReferences": [
+    {
+      "author": "Thomas Chu (Thomas看看世界)",
+      "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+      "url": "https://thomaskksj.tuchong.com/t/46608705/",
+      "principle": "Dominant / Focal / Subordinate functional color roles, warm-cool separation, and tone-before-color hierarchy."
+    },
+    {
+      "author": "JustYøu",
+      "title": "【值得收藏】全网终于有人把后期调色说清楚了！摄影调色没思路？这个视频帮你建立完整的调色体系",
+      "url": "https://www.youtube.com/watch?v=CrOHvPpduag",
+      "principle": "Three-tier editing framework (Tone skeleton -> Color foundation -> Style identity) and skin-tone preservation."
+    },
+    {
+      "author": "Great Big Photography World",
+      "title": "Photo Editing Workflow Tutorial: 101 Guide",
+      "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial",
+      "principle": "Structured post-processing order from geometry/framing through WB, exposure, contrast, color, detail, and output."
+    },
+    {
+      "author": "Alexis Van Hurkman",
+      "title": "Color Correction Handbook: Professional Techniques for Video and Cinema",
+      "url": "https://www.peachpit.com/",
+      "principle": "Primary Contrast before Primary Color Balance, Primary vs. Secondary grading separation, and scope-driven evaluation."
+    },
+    {
+      "author": "Ansel Adams",
+      "title": "The Negative (Zone System 0-X)",
+      "url": "https://en.wikipedia.org/wiki/Zone_System",
+      "principle": "Quantitative luminance zones mapped to histogram percentiles and highlight/shadow clipping anchors."
+    }
+  ],
   "styles": [
     {
       "id": "kodak-portra-400",
