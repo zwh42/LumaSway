@@ -1,7 +1,28 @@
 {
   "schemaVersion": 1,
   "verifiedOn": "2026-12-06",
-  "importedSourceFiles": [],
+  "importedSourceFiles": [
+    {
+      "project": "lightcraft",
+      "revision": "84fad67b66816941bd8b35adf86f60ec5155413c",
+      "upstreamPath": "crates/color/src/spline.rs",
+      "gitBlob": "5dace470909bcbabc6eabdc3fb1c70ffb4238633",
+      "upstreamSha256": "de3f8a10273af4894cb3b57e3e4e2bd1df666aa0c830889266c0db59ca572270",
+      "localPath": "crates/lumasway-color/src/spline.rs",
+      "electedLicense": "Apache-2.0",
+      "modifications": "verbatim snapshot imported on 2026-12-06; subsequent LumaSway adaptations recorded in file header and git history"
+    },
+    {
+      "project": "craft-libs",
+      "revision": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
+      "upstreamPath": "crates/develop/src/lut.rs",
+      "gitBlob": "971599cbbf7dc091d4b05909fa2f86977402462b",
+      "upstreamSha256": "c668699cb3bc5f40ebd702f26eca6f54876128c97d801ac6b792655b73b3801f",
+      "localPath": "crates/lumasway-color/src/lut.rs",
+      "electedLicense": "Apache-2.0",
+      "modifications": "verbatim snapshot imported on 2026-12-06; subsequent LumaSway adaptations recorded in file header and git history"
+    }
+  ],
   "sources": [
     {
       "project": "lightcraft",
