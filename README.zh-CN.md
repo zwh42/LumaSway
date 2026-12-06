@@ -97,8 +97,8 @@ lumasway inspect --project scene.photoproj --include-stats --json
 # 按强度（0..1）应用风格预设
 lumasway preset apply --project scene.photoproj --preset kodak-portra-400 --strength 0.75 --json
 
-# 导出 16 位 TIFF 或网页 JPEG
-lumasway export --project scene.photoproj --out final.tif --format tiff16 --json
+# 导出带嵌入式 Display P3 ICC 的 16 位 TIFF
+lumasway export --project scene.photoproj --out final.tif --format tiff16 --color-space display-p3 --json
 ```
 
 在任意支持 MCP 的客户端中配置 `lumasway mcp`：

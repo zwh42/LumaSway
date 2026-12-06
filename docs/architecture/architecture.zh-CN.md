@@ -54,7 +54,7 @@
 
 工作色彩空间为 **32 位浮点 Linear Rec.2020（D65）**，与现代场景参考（Scene-Referred）管线一致，避免调色中过早截断 Display P3 色域：
 
-1. **解码与方向归一化**：解码像素并按 EXIF 方向转正，按输入 ICC 配置文件转换到 Linear Rec.2020，显式标记 `InputClassification`（`MosaicRaw`、`LinearRaw`、`EmbeddedPreview`、`Raster`、`Unverified`）。
+1. 按 EXIF 方向转正，并将栅格像素按嵌入的 RGB 或灰度 ICC 转换到 Linear Rec.2020。未带配置文件的栅格图按 sRGB 处理。嵌入配置文件损坏或不受支持时返回解码错误。RAW 后端提供场景参考的工作像素。
 2. **Stage A（线性光域逐像素光影与基础色彩）**：
    - 白平衡（RAW 使用 `wb.kelvin`/`wb.tint`，栅格使用相对 `color.temperature`/`color.tint`）与线性曝光 `2^exposure`。
    - 亮度保持的高光/阴影平滑蒙版、白/黑色阶、`light.dehaze` 大气去雾偏移、以 `0.18` 中灰为支点的 `light.contrast` 对比度。
@@ -65,7 +65,8 @@
    - 使用预计算 4096 项 sRGB LUT（最大误差 `< 5e-5`）进入感知均匀显示域（RAW 先经胶片高光软滚降，栅格跳过避免二次色调映射）。
    - **8 色 HSL 混色器**（红/橙/黄/绿/青/蓝/紫/品红的色相/饱和度/明度）→ **三段色彩分级**（阴影/中间调/高光 + 平衡）→ **4 通道单调色调曲线**（Master/R/G/B，Fritsch-Carlson 保单调样条）→ **3D `.cube` LUT** → **褪色 / 暗角 / 确定性坐标哈希胶片颗粒**。
 5. **Stage D（几何变换与导出）**：
-   - 依次执行 `rotate90`、自动内切缩放防黑边的双线性 `straighten` 拉直、`flipH`/`flipV` 翻转与归一化 `crop` 裁切；支持 JPEG、PNG、16 位 TIFF（含 ICC）与 WebP 导出。
+   - 执行 `rotate90`、`flipH`/`flipV`、自动内切缩放的双线性 `straighten` 及归一化 `crop`。
+   - JPEG、PNG、TIFF 和 WebP 嵌入与目标色域对应的 sRGB 或 Display P3 ICC。TIFF 每个像素写入三个无符号 16 位样本，ICC 存在 IFD 标签 34675 中。
 
 ---
 

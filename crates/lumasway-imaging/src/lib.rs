@@ -8,14 +8,15 @@
 //!   Basic & Pro controls (Light, Dehaze, WB, 8-Band HSL, 3-Way Grading, 4-Channel Curves,
 //!   Clarity, Texture, Sharpness, Denoise, Vignette, Grain, Fade, 3D LUT, Straighten, Flip, Crop).
 
+mod icc;
+
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
-use image::codecs::tiff::TiffEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::imageops::FilterType;
 use image::{
-    DynamicImage, ExtendedColorType, ImageDecoder as _, ImageEncoder, ImageReader, Rgb, Rgb32FImage,
-    RgbImage,
+    DynamicImage, ExtendedColorType, ImageDecoder as _, ImageEncoder, ImageFormat, ImageReader,
+    Rgb, Rgb32FImage, RgbImage,
 };
 use lumasway_color::{
     Lut1, Lut3d, MonotoneCurve, TargetColorSpace, apply_color_grading, apply_hsl_mixer,
@@ -26,7 +27,7 @@ use lumasway_contract::{EditRecipe, InputClassification, LocalizedText, is_curve
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
-use std::io::{BufWriter, Cursor};
+use std::io::{BufWriter, Cursor, Seek, Write};
 use std::path::Path;
 use thiserror::Error;
 
@@ -112,26 +113,45 @@ fn decode_raster_file(path: &Path) -> Result<DecodedImage, ImagingError> {
             source: e,
         })?;
 
+    let is_tiff = reader.format() == Some(ImageFormat::Tiff);
+    let (reader, tiff_profile) = if is_tiff {
+        let mut source = reader.into_inner();
+        let profile = icc::read_tiff_profile(&mut source)?;
+        source.rewind().map_err(|source| ImagingError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        (ImageReader::with_format(source, ImageFormat::Tiff), profile)
+    } else {
+        (reader, None)
+    };
     let mut decoder = reader
         .into_decoder()
         .map_err(|e| ImagingError::Decode(e.to_string()))?;
     let orientation = decoder.orientation().ok();
-    let icc = decoder.icc_profile().ok().flatten();
+    let icc = if is_tiff {
+        tiff_profile
+    } else {
+        decoder
+            .icc_profile()
+            .map_err(|e| ImagingError::Decode(format!("cannot read ICC profile: {e}")))?
+    };
     let mut img =
         DynamicImage::from_decoder(decoder).map_err(|e| ImagingError::Decode(e.to_string()))?;
     if let Some(ori) = orientation {
         img.apply_orientation(ori);
     }
 
-    let rgb32f: Rgb32FImage = img.to_rgb32f();
-    let width = rgb32f.width();
-    let height = rgb32f.height();
-    let raw = rgb32f.as_raw();
-
-    let pixels: Vec<[f32; 3]> = raw
-        .par_chunks_exact(3)
-        .map(|px| display_srgb_to_linear_rec2020([px[0], px[1], px[2]]))
-        .collect();
+    let (width, height) = (img.width(), img.height());
+    let pixels = if let Some(profile) = &icc {
+        icc::to_linear_rec2020(img, profile)?
+    } else {
+        img.into_rgb32f()
+            .as_raw()
+            .par_chunks_exact(3)
+            .map(|px| display_srgb_to_linear_rec2020([px[0], px[1], px[2]]))
+            .collect()
+    };
 
     Ok(DecodedImage {
         width,
@@ -937,11 +957,30 @@ fn to_rgb8(rendered: &RenderedImage) -> RgbImage {
     img
 }
 
+fn write_profiled_rgb8(
+    mut encoder: impl ImageEncoder,
+    rendered: &RenderedImage,
+    profile: Vec<u8>,
+) -> Result<(), ImagingError> {
+    encoder
+        .set_icc_profile(profile)
+        .map_err(|e| ImagingError::Encode(e.to_string()))?;
+    encoder
+        .write_image(
+            to_rgb8(rendered).as_raw(),
+            rendered.width,
+            rendered.height,
+            ExtendedColorType::Rgb8,
+        )
+        .map_err(|e| ImagingError::Encode(e.to_string()))
+}
+
 pub fn export_image(
     rendered: &RenderedImage,
     out_path: &Path,
     options: ExportOptions,
 ) -> Result<ExportReport, ImagingError> {
+    let profile = icc::output_profile(rendered.target_color_space)?;
     if let Some(parent) = out_path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -959,61 +998,24 @@ pub fn export_image(
 
     match options.format {
         ExportFormat::Jpeg => {
-            let rgb8 = to_rgb8(rendered);
             let encoder = JpegEncoder::new_with_quality(&mut writer, options.jpeg_quality.clamp(1, 100));
-            encoder
-                .write_image(
-                    rgb8.as_raw(),
-                    rendered.width,
-                    rendered.height,
-                    ExtendedColorType::Rgb8,
-                )
-                .map_err(|e| ImagingError::Encode(e.to_string()))?;
+            write_profiled_rgb8(encoder, rendered, profile)?;
         }
         ExportFormat::Png => {
-            let rgb8 = to_rgb8(rendered);
-            let encoder = PngEncoder::new(&mut writer);
-            encoder
-                .write_image(
-                    rgb8.as_raw(),
-                    rendered.width,
-                    rendered.height,
-                    ExtendedColorType::Rgb8,
-                )
-                .map_err(|e| ImagingError::Encode(e.to_string()))?;
+            write_profiled_rgb8(PngEncoder::new(&mut writer), rendered, profile)?;
         }
         ExportFormat::Tiff16 => {
-            let mut raw16 = Vec::with_capacity(rendered.pixels.len() * 6);
-            for px in &rendered.pixels {
-                for &ch in px {
-                    let v = (ch.clamp(0.0, 1.0) * 65535.0).round() as u16;
-                    raw16.extend_from_slice(&v.to_ne_bytes());
-                }
-            }
-            let encoder = TiffEncoder::new(&mut writer);
-            encoder
-                .write_image(
-                    &raw16,
-                    rendered.width,
-                    rendered.height,
-                    ExtendedColorType::Rgb16,
-                )
+            icc::write_tiff16(&mut writer, rendered, &profile)
                 .map_err(|e| ImagingError::Encode(e.to_string()))?;
         }
         ExportFormat::Webp => {
-            let rgb8 = to_rgb8(rendered);
-            let encoder = WebPEncoder::new_lossless(&mut writer);
-            encoder
-                .write_image(
-                    rgb8.as_raw(),
-                    rendered.width,
-                    rendered.height,
-                    ExtendedColorType::Rgb8,
-                )
-                .map_err(|e| ImagingError::Encode(e.to_string()))?;
+            write_profiled_rgb8(WebPEncoder::new_lossless(&mut writer), rendered, profile)?;
         }
     }
 
+    writer
+        .flush()
+        .map_err(|e| ImagingError::Encode(e.to_string()))?;
     drop(writer);
     let bytes_written = std::fs::metadata(out_path)
         .map(|m| m.len())

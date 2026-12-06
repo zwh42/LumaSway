@@ -94,7 +94,7 @@ Every decoded image carries an explicit `InputClassification`:
 
 Working color space is **32-bit floating-point Linear Rec.2020 (D65)**, matching LightCraft's scene-referred model and avoiding Display P3 clipping during grading.
 
-1. **Ingest and orientation:** Decode pixels, apply EXIF orientation so internal buffers are upright, convert input ICC profile (sRGB, Display P3, Adobe RGB, or camera matrix) into Linear Rec.2020 `f32`. Record `scene_referred: bool` (`true` for `MosaicRaw`/`LinearRaw`, `false` for `Raster`/`EmbeddedPreview`).
+1. Apply EXIF orientation and convert raster samples from their embedded RGB or grayscale ICC profile into Linear Rec.2020. Untagged raster images use sRGB. A malformed or unsupported embedded profile returns a decode error. RAW backends supply their own scene-referred working pixels.
 2. **White balance:**
    - For RAW (`scene_referred == true`): Bradford chromatic adaptation from `wb.kelvin` (2000–12000 K) and `wb.tint` (-100..+100).
    - For raster (`scene_referred == false`): Relative `color.warmth` (-100..+100) and `color.tint` (-100..+100) via Bradford-scaled channel gains. Absolute Kelvin is never fabricated for JPEG/PNG.
@@ -115,7 +115,7 @@ Working color space is **32-bit floating-point Linear Rec.2020 (D65)**, matching
 9. **Geometry (`geometry.rotate90`, `geometry.crop`):**
    - Apply `geometry.rotate90` (0, 90, 180, 270 clockwise) **first**.
    - Apply `geometry.crop` as normalized `[0, 1]` coordinates relative to the **post-`rotate90` upright image**.
-10. **Export encoding:** Convert to target profile (`sRGB` or `Display P3`), resize if `--max-edge` is set, write JPEG (`--quality`), PNG, 16-bit TIFF with ICC profile, or WebP.
+10. Convert to the selected sRGB or Display P3 output space and resize if `--max-edge` is set. JPEG, PNG, TIFF, and WebP embed the matching ICC profile. TIFF writes three unsigned 16-bit samples per pixel and stores the profile in IFD tag 34675.
 
 ---
 

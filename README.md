@@ -97,8 +97,8 @@ lumasway inspect --project scene.photoproj --include-stats --json
 # Apply a curated style preset with 0..1 strength
 lumasway preset apply --project scene.photoproj --preset kodak-portra-400 --strength 0.75 --json
 
-# Export 16-bit TIFF or web JPEG without modifying the original
-lumasway export --project scene.photoproj --out final.tif --format tiff16 --json
+# Export a 16-bit TIFF with an embedded Display P3 ICC profile
+lumasway export --project scene.photoproj --out final.tif --format tiff16 --color-space display-p3 --json
 ```
 
 Add `lumasway mcp` to any MCP-compatible client:

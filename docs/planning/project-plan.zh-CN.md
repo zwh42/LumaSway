@@ -224,6 +224,8 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 
 **提交故障回归（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1）。** 在临时栅格项目中用同名目录阻断 `manifest.json.tmp` 写入。历史文件已生成时，提交返回 I/O 错误，当前版本和历史列表仍停在 0。移除故障后，以同一 `requestId` 重试将曝光值 `0.4` 写入版本 1，再次发送返回版本 1 的幂等回执。[存储层回归测试](../../crates/lumasway-store/src/lib.rs)
 
+**ICC 回归（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1）。** 合成 RGB16 TIFF 验证 sRGB 默认值、Display P3 原色和自定义线性传递曲线。对两个目标色域直接读取 TIFF IFD 和像素，确认三个通道均为无符号 16 位、ICC 标签 34675 的类型为 `UNDEFINED`，编码样本与渲染结果逐值相等。重开图像后，测试色块在 Linear Rec.2020 中的逐通道误差小于 `0.0003`。用附有系统 Display P3 ICC 的合成 PNG 走 CLI，macOS `sips` 分别识别出导出 TIFF 的 sRGB 和 Display P3 配置文件及 16 位样本。[ICC 回归测试](../../crates/lumasway-imaging/tests/icc_color_management.rs)
+
 ## 资料索引
 
 以下源码链接全部锁定至固定 commit SHA：
