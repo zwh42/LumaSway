@@ -1,0 +1,42 @@
+LumaSway / 弄影
+Third-party provenance and notices / 第三方来源与声明
+
+M0 documentation baseline, 2026-12-06
+
+LightCraft
+Copyright (c) 2026 ArtCraft Team and the LightCraft contributors.
+Source: https://github.com/storytold/lightcraft
+Revision: 84fad67b66816941bd8b35adf86f60ec5155413c (v0.22.0)
+The upstream root offers MIT OR Apache-2.0. Component and asset exceptions
+are described in the archived upstream notices. See LICENSES/lightcraft/
+for the original texts, attribution and separate ArtCraft brand terms.
+LumaSway has identified the tone curve as a candidate for a future port.
+
+craft-libs
+Copyright (c) 2026 ArtCraft Team and the craft-libs contributors.
+Source: https://github.com/storytold/craft-libs
+Revision: b2d2a1e948c43d95aa769d4f0a06fe6b869edc39
+The upstream root offers MIT OR Apache-2.0. See LICENSES/craft-libs/ for
+the original license texts, NOTICE and attribution. This repository is
+the upstream source of the candidate 3D LUT parser and reference sampler.
+
+CLI-Anything
+Project: HKUDS/CLI-Anything
+Source: https://github.com/HKUDS/CLI-Anything
+Revision: 34f519533bc175d2fe287ab8316b0dd99bb9cc43
+The project is cited for its CLI design and testing guidance. The original
+Apache License 2.0 text is archived at LICENSES/CLI-Anything/LICENSE.
+
+Scope of this record / 本次归档范围
+
+The initial repository contains documentation, provenance metadata and
+upstream legal texts. The inventory of imported implementation files is
+empty. The exact source paths and file hashes are recorded in
+ThirdParty/UPSTREAM.lock.json. No release binary has been produced.
+
+感谢 ArtCraft Team、LightCraft 和 craft-libs 贡献者，以及 HKUDS/CLI-Anything
+贡献者。当前仅归档法律文本与出处。实行移植时，按实际采用的文件更新版权、
+修改说明及随包声明。上游 NOTICE 中列出的组件属于各自上游发行物的范围。
+
+A license for original LumaSway materials has not been selected.
+LumaSway 自有内容的许可由项目负责人另行确定。

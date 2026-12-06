@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-12-06",
+  "importedSourceFiles": [],
+  "sources": [
+    {
+      "project": "lightcraft",
+      "repository": "https://github.com/storytold/lightcraft",
+      "revision": "84fad67b66816941bd8b35adf86f60ec5155413c",
+      "tag": "v0.22.0",
+      "use": "planned selective reuse",
+      "licenseAtRoot": "MIT OR Apache-2.0",
+      "plannedLicenseForEligibleCode": "Apache-2.0",
+      "maintenanceRole": "imaging maintainer",
+      "files": [
+        {
+          "upstreamPath": "LICENSE-APACHE",
+          "gitBlob": "f433b1a53f5b830a205fd2df78e2b34974656c7b",
+          "role": "legal",
+          "localPath": "LICENSES/lightcraft/LICENSE-APACHE",
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "LICENSE-MIT",
+          "gitBlob": "d050b29c63de85bfd6eb683fb27245b9dbbe80e3",
+          "role": "legal",
+          "localPath": "LICENSES/lightcraft/LICENSE-MIT",
+          "sha256": "1470a5d44a88a9d385d9530763ea411ca199670d07f561a61d54256323972b92",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "NOTICE",
+          "gitBlob": "2a7431a0d3a1739cc23f6dac43c46ff412807a81",
+          "role": "legal",
+          "localPath": "LICENSES/lightcraft/NOTICE",
+          "sha256": "a73e743f1bcd2cba4f6b416e7cc782d3061d94bcf4aa517143006cfdaa0d8f14",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "docs/brand/LICENSE-brand.txt",
+          "gitBlob": "d793de0be548bcb828bf7caf26a813100b6fa5a4",
+          "role": "legal",
+          "localPath": "LICENSES/lightcraft/LICENSE-brand.txt",
+          "sha256": "d516dfeae4a19d636c0d16f389d0a8593efd9dd259b8832bb06722a3dc09e0ce",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "assets/ATTRIBUTION.md",
+          "gitBlob": "7ac5695d7a88cdfa86abde4739d81da23bdbc485",
+          "role": "legal",
+          "localPath": "LICENSES/lightcraft/ATTRIBUTION.md",
+          "sha256": "a53132182233f6c5b86380f3cf058c776d6c5b9dd22dc025844e6423f7c72315",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "Cargo.toml",
+          "gitBlob": "42d14a0a1c67d5e9e47e97b7a2b1c28d3acdadc4",
+          "role": "licensing-and-dependency-evidence",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "crates/color/Cargo.toml",
+          "gitBlob": "edb24f81501bbd08d3d7749d4473a621e294028b",
+          "role": "licensing-and-dependency-evidence",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "crates/color/src/spline.rs",
+          "gitBlob": "5dace470909bcbabc6eabdc3fb1c70ffb4238633",
+          "role": "planned-port",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "crates/pipeline/src/lut.rs",
+          "gitBlob": "25942443c2ac1c7d13392525194f31dd7b8c9c34",
+          "role": "re-export-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "crates/develop/src/controls.rs",
+          "gitBlob": "73ade3b111b9b253f9debcadf718252652654b6c",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "docs/mcp.md",
+          "gitBlob": "6801f2d6dd8f55f828d9010ce75755d9edce3f61",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "xtask/src/raw_samples.rs",
+          "gitBlob": "ae386352d6ff2c14663e5c90170995b4b9bd4bbd",
+          "role": "fixture-index",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "craft-libs",
+      "repository": "https://github.com/storytold/craft-libs",
+      "revision": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
+      "use": "planned selective reuse",
+      "licenseAtRoot": "MIT OR Apache-2.0",
+      "plannedLicenseForEligibleCode": "Apache-2.0",
+      "maintenanceRole": "imaging maintainer",
+      "files": [
+        {
+          "upstreamPath": "LICENSE-APACHE",
+          "gitBlob": "f433b1a53f5b830a205fd2df78e2b34974656c7b",
+          "role": "legal",
+          "localPath": "LICENSES/craft-libs/LICENSE-APACHE",
+          "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "LICENSE-MIT",
+          "gitBlob": "e1450bdf57b9c0577e8b947db77ec77f4fea9d38",
+          "role": "legal",
+          "localPath": "LICENSES/craft-libs/LICENSE-MIT",
+          "sha256": "2f42c0cafc8ad394d91373fe1f342aee5453850b151a51405c68cae9ada86d26",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "NOTICE",
+          "gitBlob": "84f9d4c549bb1ba42396453eb236250a30d15967",
+          "role": "legal",
+          "localPath": "LICENSES/craft-libs/NOTICE",
+          "sha256": "6cd50310a0efc48b665e4ded4e296af0860b8d6147a209953ffd471cb7ca2aa5",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "ATTRIBUTION.md",
+          "gitBlob": "78ff936bd71c109c196c1c35a16354750e056466",
+          "role": "legal",
+          "localPath": "LICENSES/craft-libs/ATTRIBUTION.md",
+          "sha256": "ad95e01841c733990548b1070537ce4fe664800bee84264e5357cc1d65d798de",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "Cargo.toml",
+          "gitBlob": "15e1a7c12d6c410106b96eca91fe4b9361f26858",
+          "role": "licensing-and-dependency-evidence",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "crates/develop/Cargo.toml",
+          "gitBlob": "19335b990ff6d8f7f218bb16555cf0a8eb725695",
+          "role": "licensing-and-dependency-evidence",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "crates/develop/src/lut.rs",
+          "gitBlob": "971599cbbf7dc091d4b05909fa2f86977402462b",
+          "role": "planned-port",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "CLI-Anything",
+      "repository": "https://github.com/HKUDS/CLI-Anything",
+      "revision": "34f519533bc175d2fe287ab8316b0dd99bb9cc43",
+      "use": "methodology reference",
+      "licenseAtRoot": "Apache-2.0",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "CLI maintainer",
+      "files": [
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "ee86799f79a1dd41bd82923f4dbf40cfb336684d",
+          "role": "legal",
+          "localPath": "LICENSES/CLI-Anything/LICENSE",
+          "sha256": "0cff1a8ac2a381870a2c57cbe9b25f95bea0925b39b7fbf6a04ec23df7c77760",
+          "modifications": "none"
+        },
+        {
+          "upstreamPath": "cli-anything-plugin/HARNESS.md",
+          "gitBlob": "4fd881137c280cf33fcbf9342b91629524906136",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    }
+  ]
+}

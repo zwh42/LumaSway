@@ -1,0 +1,30 @@
+# 上游来源与授权 · Upstream provenance
+
+[固定版本清单](UPSTREAM.lock.json)登记上游仓库、提交、文件路径、Git blob、用途、归档路径及维护角色。已归档原文另记 SHA-256。初始提交中的第三方材料皆为授权或归属文档。拟移植的代码与设计参考只记录标识。项目的 [M0 交接](../docs/planning/m0-handoff.md) 和[第三方声明](../THIRD_PARTY_NOTICES)给出当前状态。
+
+## 三个上游项目
+
+| 项目与基线 | 对弄影的用途 | 授权证据 |
+| :--- | :--- | :--- |
+| [LightCraft v0.22.0](https://github.com/storytold/lightcraft/tree/84fad67b66816941bd8b35adf86f60ec5155413c) · `84fad67b66816941bd8b35adf86f60ec5155413c` | 拟移植 `crates/color/src/spline.rs` 的单调曲线和相关数值用例。控件目录、MCP 和样本索引用于设计及核对。 | [MIT](../LICENSES/lightcraft/LICENSE-MIT)、[Apache-2.0](../LICENSES/lightcraft/LICENSE-APACHE)、[NOTICE](../LICENSES/lightcraft/NOTICE)、[素材归属](../LICENSES/lightcraft/ATTRIBUTION.md)、[品牌条款](../LICENSES/lightcraft/LICENSE-brand.txt) |
+| [craft-libs](https://github.com/storytold/craft-libs/tree/b2d2a1e948c43d95aa769d4f0a06fe6b869edc39) · `b2d2a1e948c43d95aa769d4f0a06fe6b869edc39` | LightCraft 工作区固定的依赖。`crates/develop/src/lut.rs` 是计划复用的 3D LUT 解析和三线性参考采样实现。 | [MIT](../LICENSES/craft-libs/LICENSE-MIT)、[Apache-2.0](../LICENSES/craft-libs/LICENSE-APACHE)、[NOTICE](../LICENSES/craft-libs/NOTICE)、[第三方归属](../LICENSES/craft-libs/ATTRIBUTION.md) |
+| [HKUDS/CLI-Anything](https://github.com/HKUDS/CLI-Anything/tree/34f519533bc175d2fe287ab8316b0dd99bb9cc43) · `34f519533bc175d2fe287ab8316b0dd99bb9cc43` | 参考其命令发现、结构化输出和真实后端端到端验证方法。未采用其生成器、运行时或工具代码。 | [上游许可证](../LICENSES/CLI-Anything/LICENSE)、[固定版本的设计指南](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/HARNESS.md) |
+
+LightCraft 的 [LUT 入口](https://github.com/storytold/lightcraft/blob/84fad67b66816941bd8b35adf86f60ec5155413c/crates/pipeline/src/lut.rs)重新导出 craft-libs 的实现。后续引入解析代码时直接登记 [craft-libs 的源文件](https://github.com/storytold/craft-libs/blob/b2d2a1e948c43d95aa769d4f0a06fe6b869edc39/crates/develop/src/lut.rs)。移植 [LightCraft 曲线](https://github.com/storytold/lightcraft/blob/84fad67b66816941bd8b35adf86f60ec5155413c/crates/color/src/spline.rs)时，单独追踪它引用的 `craft_color_transform::curve` 类型，并按实际引入范围登记。
+
+## 如何看清单
+
+- `planned-port` 表示拟引入的实现。当前 `localPath` 为空，`importedSourceFiles` 为空数组。候选代码位于上游仓库。
+- `legal` 表示从固定提交原样归档的法律或归属文件，`localPath` 指向本仓库中的副本。归档文中原有的相对链接以各自上游树为准。
+- 其余用途表示依赖/许可证证据、设计参考、转导出入口或样片索引。维护角色在当次引入或升级时记录实际负责人员。
+
+## 首次引入及升级
+
+1. 依计划挑选实际需要的文件和依赖，对照固定提交及逐文件声明。对确属 MIT OR Apache-2.0 的拟用部分，计划采用 Apache-2.0。专用资产或另有授权的文件单列。
+2. 首次引入时先单独提交原样快照，记录来源、Git blob、实际目标路径、所选许可与原版权头。对源码裁剪或移植放入后续提交，显著标明修改内容及日期。
+3. 对照实际打包范围更新根目录第三方声明、归属和许可证。保留适用的上游 NOTICE 内容。App 与 CLI 分别提供离线查看入口，复核分发包中的文件。品牌、示例照片、LUT 素材和模型权重按各自条款处理。
+4. 升级时记录新旧提交和变动文件，重跑曲线与 LUT 数值对照，确认 CLI 与 GUI 的渲染结果，再调整清单。
+
+LumaSway 自有内容的产品许可证尚未选定。`LICENSES/` 内各项原文按所属上游项目归档。
+
+**English summary.** The lock manifest distinguishes candidate source files, references and archived legal documents. The originals of the license and attribution documents were verified against the pinned Git blobs. Future imports need their own file inventory, license election, modification history and release notices. The archived third-party licenses apply to their respective materials.
