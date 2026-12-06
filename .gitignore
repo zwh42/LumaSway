@@ -1,4 +1,6 @@
 /target
+/build
+/Apps/Mac/.build
 /.cache
 .DS_Store
 **/*.photoproj

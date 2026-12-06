@@ -10,6 +10,17 @@ LumaSway is a cross-platform, non-destructive RAW and raster photo editor built 
 - **First target:** Apple Silicon macOS (macOS 15+) and native `lumasway` CLI / MCP.
 - **Next targets:** iOS 18+, Windows 11+, Android 14+ via UniFFI over the shared Rust core.
 
+## Quick start (macOS 15+)
+
+```sh
+# Run Rust tests (core, imaging, store, AI, CLI, MCP, FFI)
+cargo test --workspace
+
+# Build and launch the bilingual macOS SwiftUI app (bundles Helpers/lumasway CLI)
+./scripts/build_macos_app.sh
+open build/LumaSway.app
+```
+
 ## Documentation and provenance
 
 | Start here | What it contains |

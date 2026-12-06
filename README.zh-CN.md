@@ -10,6 +10,17 @@
 - **首发入口**：Apple Silicon macOS（macOS 15+）与原生 `lumasway` CLI / MCP。
 - **后续扩展**：基于 UniFFI 的 iOS 18+、Windows 11+ 与 Android 14+ 原生壳。
 
+## 快速开始（macOS 15+）
+
+```sh
+# 运行 Rust 全量测试（内核、影像、存储、AI、CLI、MCP、FFI）
+cargo test --workspace
+
+# 构建并启动中英双语 macOS 原生应用（内置 Helpers/lumasway CLI）
+./scripts/build_macos_app.sh
+open build/LumaSway.app
+```
+
 ## 文档与溯源入口
 
 | 入口 | 内容 |

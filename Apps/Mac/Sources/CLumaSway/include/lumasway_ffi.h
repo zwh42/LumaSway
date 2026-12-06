@@ -1,0 +1,123 @@
+#ifndef LUMASWAY_FFI_H
+#define LUMASWAY_FFI_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct LumaSwaySession LumaSwaySession;
+
+typedef struct LumaSwayRgbaBuffer {
+    uint32_t width;
+    uint32_t height;
+    uint8_t *data;
+    size_t len;
+} LumaSwayRgbaBuffer;
+
+/* Static metadata queries (caller frees returned string with lumasway_string_free). */
+char *lumasway_schema_json(void);
+char *lumasway_providers_json(void);
+char *lumasway_licenses_json(void);
+
+/* Generates a built-in synthetic demo photo PNG so first-time users can explore immediately. */
+bool lumasway_create_demo_photo(const char *out_path, char **err_out);
+
+/* Session lifecycle. */
+LumaSwaySession *lumasway_session_create(
+    const char *input_path,
+    const char *project_dir,
+    bool portable,
+    char **err_out
+);
+
+LumaSwaySession *lumasway_session_open(
+    const char *project_dir,
+    char **err_out
+);
+
+void lumasway_session_free(LumaSwaySession *session);
+
+/* Project inspection (current recipe, LUTs, optional automated image stats & diagnoses). */
+char *lumasway_session_inspect_json(
+    const LumaSwaySession *session,
+    bool include_stats,
+    char **err_out
+);
+
+/* Fast in-memory preview render into RGBA8 bytes (uses cached working-resolution buffer). */
+bool lumasway_session_render_rgba(
+    const LumaSwaySession *session,
+    const char *recipe_json_or_null,
+    uint32_t max_edge,
+    LumaSwayRgbaBuffer *out_buf,
+    char **err_out
+);
+
+/* Unedited original render into RGBA8 bytes for instant Before/After split view. */
+bool lumasway_session_render_original_rgba(
+    const LumaSwaySession *session,
+    uint32_t max_edge,
+    LumaSwayRgbaBuffer *out_buf,
+    char **err_out
+);
+
+/* Import a 3D .cube LUT into the open project; returns LutRecord JSON. */
+char *lumasway_session_import_lut(
+    LumaSwaySession *session,
+    const char *cube_path,
+    const char *name_or_null,
+    char **err_out
+);
+
+/* Validate and optionally apply an EditPlan JSON with 0..1 strength; returns ApplyResult JSON. */
+char *lumasway_session_apply_plan_json(
+    LumaSwaySession *session,
+    const char *plan_json,
+    double strength,
+    bool dry_run,
+    char **err_out
+);
+
+/* Compute a blended preview EditRecipe JSON from a staged EditPlan + strength without writing. */
+char *lumasway_session_preview_plan_recipe_json(
+    const LumaSwaySession *session,
+    const char *plan_json,
+    double strength,
+    char **err_out
+);
+
+/* Undo / Redo; returns updated ProjectInspect JSON. */
+char *lumasway_session_undo(LumaSwaySession *session, char **err_out);
+char *lumasway_session_redo(LumaSwaySession *session, char **err_out);
+
+/* Propose an EditPlan via BYOK OpenAI-compatible provider or offline mock advisor. */
+char *lumasway_session_ai_plan_json(
+    const LumaSwaySession *session,
+    const char *request_json,
+    char **err_out
+);
+
+/* Full-resolution export (format: "jpeg"|"png"|"tiff16"|"webp", color_space: "srgb"|"display-p3"). */
+char *lumasway_session_export_json(
+    const LumaSwaySession *session,
+    const char *out_path,
+    const char *format,
+    const char *color_space,
+    uint8_t quality,
+    uint32_t max_edge,
+    char **err_out
+);
+
+/* Memory release helpers. */
+void lumasway_string_free(char *ptr);
+void lumasway_buffer_free(LumaSwayRgbaBuffer buf);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* LUMASWAY_FFI_H */
