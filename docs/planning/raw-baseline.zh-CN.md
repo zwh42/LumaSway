@@ -1,15 +1,28 @@
-# M0 · RAW 样本索引
+# RAW 样本库与开源画质评测基线
 
-这七个文件对应[项目计划第 03 节](project-plan.zh-CN.md#raw)的 macOS 探针。Apple Silicon、macOS 26.6.2（25G83）上，各样本均写出并重开了 16 位 TIFF。该结果只覆盖这些文件和该系统。分机型画质、真实解码路径与 iOS 真机验证仍属于后续任务。
+本文件与 [fixtures/raw-corpus.json](../../fixtures/raw-corpus.json) 共同维护 LumaSway 的多厂商 CC0 RAW 样本索引与开源画质评测规范。实物照片不进入 Git 仓库，测试时通过 `scripts/fetch_raw_corpus.py` 按需下载并逐一核对 SHA-256。
 
-下表取自固定版本的 [LightCraft RAW 样本索引](https://github.com/storytold/lightcraft/blob/84fad67b66816941bd8b35adf86f60ec5155413c/xtask/src/raw_samples.rs)，SHA-256 已与先前实验的本地文件逐一复算。复测时从对应来源获取，核对哈希，并记录 OS、解码器、有效尺寸、方向、图像路径与输出 ICC。样片和输出图未加入仓库。向产品或测试包分发素材前，逐项核对原始授权。
+## 前期 Apple 探针基线（macOS 26.6.2）
 
-| 样本 | 来源 | SHA-256 |
-| :--- | :--- | :--- |
-| `arw-sony-a7m4-lossless-m.arw` | [原始来源](https://raw.pixls.us/data/Sony/ILCE-7M4/ILCE-7M4_DSC06675_FullFrame-LossLess-Compressed-Medium.ARW) | `d453005714327addd75bcb99c1c6223173dc92f2a59542d82e6761ef0e0e7571` |
-| `cr3-canon-r6m2-craw.cr3` | [原始来源](https://raw.pixls.us/getfile.php/6409/nice/Canon%20-%20EOS%20R6%20Mark%20II%20-%203:2.cr3) | `409eb724212abde94e18fbd3170abf3264951fab13384c36cbf6fb4f22ea4201` |
-| `dng-apple-iphone12pro-proraw.dng` | [原始来源](https://raw.pixls.us/data/Apple/iPhone%2012%20Pro/IMG_1361.DNG) | `e91e77a4533ed7cce551d83330676ea5c47dd5e55fb38adda7819366afdbdfc2` |
-| `nef-nikon-zf-he.nef` | [原始来源](https://raw.pixls.us/download/data/Nikon/Z%20f/DSC_0043.NEF) | `98d6ca8e6c98048ca7ffed68ccaeda7b2b9f03807f0d320d97d5678db21748c2` |
-| `nef-nikon-zf-lossless.nef` | [原始来源](https://raw.pixls.us/download/data/Nikon/Z%20f/DSC_0040.NEF) | `83c82be0be8865d796096dfbcc8ef2abf5af1bd37db44dfad6715070b0c99d15` |
-| `orf-olympus-em10iii.orf` | [原始来源](https://raw.pixls.us/getfile.php/1787/nice/Olympus%20-%20E-M10%20Mark%20III%20-%2016bit%20%284:3%29.ORF) | `11d90cbb564ad2c660c7a8d5d81d99c2c018aa27fdec45ed6c461fa5d24f942b` |
-| `raf-fuji-xt5-6122.raf` | [原始来源](https://raw.pixls.us/getfile.php/6122/nice/Fujifilm%20-%20X-T5%20-%2014bit%2014bit%20compressed%20%283:2%29.RAF) | `b2a067e7fda16338f15c2532caa12b238b2415dc1c75a96a6d24d3445cfd0ae3` |
+在 Apple Silicon、macOS 26.6.2（25G83）上，核心 7 张样本通过 `CIRAWFilter(imageURL:)` 均写出并重开了 16 位 TIFF。LightCraft v0.22.0 对其中 5 张完成纯 Rust 真 RAW 解码，对 Nikon Z f HE 与 Olympus E-M10 Mark III ORF 回退为内嵌预览。这两张样本因此被标记为混合解码回退压力用例。
+
+## 多厂商 CC0 样本清单（来源 raw.pixls.us）
+
+| 层级 | 样本 | 厂商与机型 | 传感器 / 变体 | SHA-256 |
+| :--- | :--- | :--- | :--- | :--- |
+| core | `arw-sony-a7m4-lossless-m.arw` | Sony α7 IV | Bayer / Lossless M | `d453005714327addd75bcb99c1c6223173dc92f2a59542d82e6761ef0e0e7571` |
+| core | `cr3-canon-r6m2-craw.cr3` | Canon EOS R6 Mark II | Bayer / C-RAW | `409eb724212abde94e18fbd3170abf3264951fab13384c36cbf6fb4f22ea4201` |
+| core | `dng-apple-iphone12pro-proraw.dng` | Apple iPhone 12 Pro | LinearRaw / ProRAW | `e91e77a4533ed7cce551d83330676ea5c47dd5e55fb38adda7819366afdbdfc2` |
+| core | `nef-nikon-zf-lossless.nef` | Nikon Z f | Bayer / Lossless | `83c82be0be8865d796096dfbcc8ef2abf5af1bd37db44dfad6715070b0c99d15` |
+| core | `nef-nikon-zf-he.nef` | Nikon Z f | HE（混合回退重点） | `98d6ca8e6c98048ca7ffed68ccaeda7b2b9f03807f0d320d97d5678db21748c2` |
+| core | `orf-olympus-em10iii.orf` | Olympus E-M10 Mark III | ORF（混合回退重点） | `11d90cbb564ad2c660c7a8d5d81d99c2c018aa27fdec45ed6c461fa5d24f942b` |
+| core | `raf-fuji-xt5-6122.raf` | Fujifilm X-T5 | X-Trans / 14-bit | `b2a067e7fda16338f15c2532caa12b238b2415dc1c75a96a6d24d3445cfd0ae3` |
+| extended | `dng-google-pixel8pro-7751.dng` | Google Pixel 8 Pro | Mobile DNG | `45420c595401547cca950ae58d552bc82b32d31ce1d58c082df33004016197f5` |
+| extended | `dng-hasselblad-l2d20c-5140.dng` | Hasselblad L2D-20c | Drone DNG | `dbe98cb202f884ff11e0144899613b26d33cf9cddd9f1a62226f4352397f18e4` |
+| extended | `dng-dji-fc9287-8041.dng` | DJI FC9287 | Drone DNG | `901b7970f02f7197c782f111363feef02108f75811342d8cc4a2b66757bb7af0` |
+
+## 开源客观评测方法
+
+- **色彩准确度**：内置 **CIEDE2000 ΔE**（在 `lumasway-color` 中实现），配合 ColorChecker Classic 24 色卡与合成色条测试白平衡、色空间转换与 CPU/GPU 一致性。
+- **结构与像素保真**：内置 **PSNR** 与 **SSIM**，用于验证编解码无损度、锐化伪影与跨版本画质回归。
+- **公开修图数据集对接**：评测脚本支持对 **MIT-Adobe FiveK**（5,000 张多场景 RAW + 5 位专家调色参考）和 **PPR10K**（11,000+ 人像 RAW + 肤色保护基准）运行批量离线配方评估，统计平均 ΔE、SSIM 与过曝率。

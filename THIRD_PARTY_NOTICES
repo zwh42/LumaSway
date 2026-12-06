@@ -1,42 +1,50 @@
 LumaSway / 弄影
 Third-party provenance and notices / 第三方来源与声明
 
-M0 documentation baseline, 2026-12-06
+Copyright (c) 2026 LumaSway Contributors.
+Original LumaSway source code and documentation are licensed under the
+Apache License, Version 2.0 (see LICENSE in repository root).
+
+------------------------------------------------------------------------
+Upstream components and references
+------------------------------------------------------------------------
 
 LightCraft
 Copyright (c) 2026 ArtCraft Team and the LightCraft contributors.
 Source: https://github.com/storytold/lightcraft
 Revision: 84fad67b66816941bd8b35adf86f60ec5155413c (v0.22.0)
-The upstream root offers MIT OR Apache-2.0. Component and asset exceptions
-are described in the archived upstream notices. See LICENSES/lightcraft/
-for the original texts, attribution and separate ArtCraft brand terms.
-LumaSway has identified the tone curve as a candidate for a future port.
+License elected for eligible code: Apache License, Version 2.0
+(upstream offers MIT OR Apache-2.0; component and asset exceptions are
+described in LICENSES/lightcraft/NOTICE, LICENSES/lightcraft/ATTRIBUTION.md,
+and LICENSES/lightcraft/LICENSE-brand.txt).
+ArtCraft brand marks and trademarks are NOT open source and are excluded
+from LumaSway.
+Ported/derived components:
+- Tone curve (MonotoneCurve) derived from crates/color/src/spline.rs.
 
 craft-libs
 Copyright (c) 2026 ArtCraft Team and the craft-libs contributors.
 Source: https://github.com/storytold/craft-libs
 Revision: b2d2a1e948c43d95aa769d4f0a06fe6b869edc39
-The upstream root offers MIT OR Apache-2.0. See LICENSES/craft-libs/ for
-the original license texts, NOTICE and attribution. This repository is
-the upstream source of the candidate 3D LUT parser and reference sampler.
+License elected for eligible code: Apache License, Version 2.0
+(upstream offers MIT OR Apache-2.0; see LICENSES/craft-libs/).
+Ported/derived components:
+- 3D .cube LUT parser and trilinear reference sampler derived from
+  crates/develop/src/lut.rs.
 
 CLI-Anything
 Project: HKUDS/CLI-Anything
 Source: https://github.com/HKUDS/CLI-Anything
 Revision: 34f519533bc175d2fe287ab8316b0dd99bb9cc43
-The project is cited for its CLI design and testing guidance. The original
-Apache License 2.0 text is archived at LICENSES/CLI-Anything/LICENSE.
+License: Apache License, Version 2.0 (LICENSES/CLI-Anything/LICENSE).
+Cited for CLI discoverability and end-to-end backend testing methodology.
+No CLI-Anything code is redistributed in LumaSway.
 
-Scope of this record / 本次归档范围
+------------------------------------------------------------------------
+致谢 / Acknowledgments
+------------------------------------------------------------------------
 
-The initial repository contains documentation, provenance metadata and
-upstream legal texts. The inventory of imported implementation files is
-empty. The exact source paths and file hashes are recorded in
-ThirdParty/UPSTREAM.lock.json. No release binary has been produced.
-
-感谢 ArtCraft Team、LightCraft 和 craft-libs 贡献者，以及 HKUDS/CLI-Anything
-贡献者。当前仅归档法律文本与出处。实行移植时，按实际采用的文件更新版权、
-修改说明及随包声明。上游 NOTICE 中列出的组件属于各自上游发行物的范围。
-
-A license for original LumaSway materials has not been selected.
-LumaSway 自有内容的许可由项目负责人另行确定。
+本产品的单调色调曲线衍生自 LightCraft，3D LUT 解析与参考采样衍生自其依赖
+craft-libs，CLI 设计参考了 CLI-Anything。感谢 ArtCraft Team、LightCraft、
+craft-libs 以及 HKUDS/CLI-Anything 社区贡献者。
+所有上游文件与修订标识均记录于 ThirdParty/UPSTREAM.lock.json。

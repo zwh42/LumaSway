@@ -1,37 +1,24 @@
-# M0 交接 · Repository and provenance
+# M0/M1 交接 · Architecture, provenance and Rust core kickoff
 
-**2026-12-06 · 文档基线。** 项目由 `zwh42` 在独立仓库 [zwh42/LumaSway](https://github.com/zwh42/LumaSway) 维护，工作分支为 `main`。本阶段启动了 M0 的仓库、资料和溯源工作。M0 的编译、移动端探针及原型验收仍待开发。完整立项计划仅保留[一份中文正文](project-plan.zh-CN.md)。
+**2026-12-06 · 规划 v2.0 升级并启动核心实现。** 项目由 `zwh42` 在独立仓库 [zwh42/LumaSway](https://github.com/zwh42/LumaSway) 维护，工作分支为 `main`。本轮已根据跨平台路线（macOS、iOS、Windows、Android）将核心引擎确定为纯 Rust 深度模块架构，选定自有代码许可为 **Apache-2.0**，并正式启动 T01b 到 T05 的 Rust Workspace 与 CLI/MCP 实现。
 
-## 已就绪的输入
+## 核心架构决策（v2.0 已锁定）
 
-| 项目 | 证据 | 边界 |
+| 决策项 | 锁定方案 | 依据 |
 | :--- | :--- | :--- |
-| 产品立项 | [计划 v1.2](project-plan.zh-CN.md) | 包含 12 项带依赖的任务与验收方式。CLI 示例描述拟开发的接口。 |
-| 上游登记 | [候选来源与固定版本](../../ThirdParty/UPSTREAM.lock.json) | 已核对 Git commit 和文件 blob；引入实现文件数为零。 |
-| 许可证与致谢 | [授权原文索引](../../ThirdParty/README.md)及[第三方声明](../../THIRD_PARTY_NOTICES) | 归档的许可证、NOTICE 和归属说明可追溯至各自的固定版本。未来实际打包时按使用范围整理声明。 |
-| RAW 样本 | [七张样片的来源和哈希](raw-baseline.zh-CN.md)及[计划中的输出尺寸](project-plan.zh-CN.md#raw) | 继承立项阶段的 macOS 可行性实验。实物照片、账户凭据和探针程序均未入库。 |
-| 国产模型 | [服务商与订阅资格表](project-plan.zh-CN.md#providers) | 已区分普通 API 与个人订阅。四家真 Key、实际传图及无人值守资格分别验收。 |
+| 项目自有许可 | `Apache-2.0`（根目录 [LICENSE](../../LICENSE)） | 兼容全部 `MIT OR Apache-2.0` 与 Apache-2.0 上游组件，专利条款明确，支持商业与跨平台分发。 |
+| 核心语言与架构 | 纯 Rust 深度模块内核 + UniFFI 跨端壳 + 同源 Rust CLI/MCP | 支持 macOS/iOS 与未来 Windows/Android 共用同一套色彩科学、存储与校验引擎，见 [architecture.md](../architecture/architecture.md)。 |
+| RAW 与多格式策略 | 纯 Rust 多格式 + `lightcraft-raw`（Apache-2.0）主路径 + 可选平台回退缝隙 | 规避 LibRaw/`rawler`（LGPL-2.1）静态链接风险；支持 JPEG/PNG/TIFF/WebP/BMP 与主流相机 RAW。 |
+| AI 与 Agent 双模式 | App 内 BYOK 通用 OpenAI 兼容 API（去 Coding Plan 状态机）+ 外部 Agent（CLI + stdio MCP + Skill） | 零未确认订阅包袱；支持国产四家、国际平台与本地 Ollama，外部 Agent 无需二次付费。 |
+| 目标受众体验 | 契约内置 Basic（白话提示/画面诊断/场景预设/整体强度）与 Pro（全参数/曲线/LUT/16位导出）双层，中英双语 | 降低爱好者上手门槛，同时不牺牲专业用户的可控性与效率。 |
+| 系统版本基线 | 近一年现代系统：macOS 15+、iOS 18+、Windows 11+、Android 14+ | 不背负老旧系统兼容成本。 |
 
-## 后续任务从哪里开始
+## 已就绪与推进中交付
 
-| 计划任务 | 下一份交付及验收依据 |
-| :--- | :--- |
-| T01 · 仓库与溯源 | 本次完成独立仓库与授权文档。进入实现阶段后，对实际选中的文件产生原样导入提交，登记目标路径、授权与修改情况。 |
-| T02 · 编辑契约 | 从 `light.exposure` 与 `look.lut` 定义数值范围、输入适用性、错误和有效/无效样例。与 CLI、GUI、AI 共用同一份契约。 |
-| T03 · 影像基线 | 按固定版本准备曲线与 LUT 对照用例，核对 Mac 和 iOS 切片，登记最低系统版本、基准机与测量方法。已有的七张 RAW 样本可用于复测。 |
-| T07 / T11 · 供应商与文档 | 以 T02 契约为输入接入四家普通 API，逐模型保存脱敏验证结果。用户和 Agent 文档随接口演进同步提供中英文。 |
-
-首次实现演示以一张 DNG、一张 JPEG 和一份非恒等 3D LUT 为起点，目标是让 GUI 与 CLI 在同一环境重现同一张成片。项目计划第 10 节给出完整依赖顺序。工期、内存和延迟均是目标预算。
-
-## 术语
-
-| 中文 | English | 在本项目中的含义 |
+| 任务 | 状态 | 产物与验收依据 |
 | :--- | :--- | :--- |
-| 编辑配方 | Edit recipe | 可保存、重放的非破坏性参数。 |
-| 编辑计划 | Edit plan | 模型或 Agent 针对某个项目版本提出的一组待应用操作。 |
-| 原片 | Original asset | 原始输入文件，编辑与导出保留其内容。 |
-| 内嵌预览 | Embedded preview | RAW 容器中的预览图，与经 RAW 解码器得到的画面分别标注。 |
-| 用户自带密钥 | Bring your own key / BYOK | 用户对选定地区、服务商和账户类型提供凭据。 |
-| 固定上游版本 | Pinned upstream revision | 来源仓库中的确切提交，结合文件 blob 标识用于复现与审计。 |
+| T01a · 仓库、许可与规划 v2.0 | 已完成 | [项目计划 v2.0](project-plan.zh-CN.md)、[架构设计](../architecture/architecture.md)、[LICENSE](../../LICENSE)、[RAW 样本清单](../../fixtures/raw-corpus.json)。 |
+| T01b · 上游源码原样快照 | 进行中 | 从固定 SHA 原样导入 `spline.rs` 与 `lut.rs` 并更新 [UPSTREAM.lock.json](../../ThirdParty/UPSTREAM.lock.json)。 |
+| T02–T05 · Rust 核心、CLI、MCP 与 Skill | 进行中 | `lumasway-contract`、`lumasway-color`、`lumasway-imaging`、`lumasway-store`、`lumasway-ai`、`lumasway-cli`（含 `mcp`）与 `skills/lumasway/SKILL.md`。 |
 
-**English handoff.** The repository and attribution groundwork is in place. Implementation starts with the edit contract and audited curve/LUT inputs. No app, CLI executable or provider integration has shipped. See the [English entry point](../../README.md) for the project summary and evidence index.
+**English summary.** LumaSway v2.0 commits to an Apache-2.0, cross-platform Rust deep-module core targeting macOS, iOS, Windows, and Android, with a dual Basic/Pro bilingual UX, BYOK OpenAI-compatible AI, and native CLI, stdio MCP, and Agent Skill support. Implementation of the Rust workspace and CLI/MCP foundation is now underway.

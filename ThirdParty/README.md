@@ -25,6 +25,6 @@ LightCraft 的 [LUT 入口](https://github.com/storytold/lightcraft/blob/84fad67
 3. 对照实际打包范围更新根目录第三方声明、归属和许可证。保留适用的上游 NOTICE 内容。App 与 CLI 分别提供离线查看入口，复核分发包中的文件。品牌、示例照片、LUT 素材和模型权重按各自条款处理。
 4. 升级时记录新旧提交和变动文件，重跑曲线与 LUT 数值对照，确认 CLI 与 GUI 的渲染结果，再调整清单。
 
-LumaSway 自有内容的产品许可证尚未选定。`LICENSES/` 内各项原文按所属上游项目归档。
+LumaSway 自有内容采用 Apache-2.0 许可（见根目录 [LICENSE](../LICENSE)）。`LICENSES/` 内各项原文按所属上游项目归档。
 
 **English summary.** The lock manifest distinguishes candidate source files, references and archived legal documents. The originals of the license and attribution documents were verified against the pinned Git blobs. Future imports need their own file inventory, license election, modification history and release notices. The archived third-party licenses apply to their respective materials.
