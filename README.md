@@ -1,67 +1,107 @@
-# LumaSway · 弄影
+<p align="center">
+  <img src="assets/brand/lumasway-icon.png" width="144" height="144" alt="LumaSway macOS App Icon" />
+</p>
 
-**Cross-platform, non-destructive RAW and raster photo editor built on a pure-Rust core (Apache-2.0) with a first-principles color grading handbook, explainable Agent Studio, native macOS SwiftUI app, CLI, and stdio MCP server.**
+<h1 align="center">LumaSway · 弄影</h1>
 
-English (default) · [简体中文](README.zh-CN.md) · [First-Principles Grading Guide](docs/guides/color-grading-first-principles.md) · [Architecture](docs/architecture/architecture.md)
+<p align="center">
+  <strong>Non-destructive RAW &amp; raster photo editor powered by a pure-Rust engine, an explainable Agent Studio, and a First-Principles Color Grading Handbook.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/zwh42/LumaSway/releases"><img src="https://img.shields.io/github/v/release/zwh42/LumaSway?include_prereleases&style=flat-square&color=F59E0B&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/zwh42/LumaSway/actions/workflows/ci.yml"><img src="https://github.com/zwh42/LumaSway/actions/workflows/ci.yml/badge.svg" alt="macOS CI" /></a>
+  <a href="https://github.com/zwh42/LumaSway/actions/workflows/release-macos.yml"><img src="https://github.com/zwh42/LumaSway/actions/workflows/release-macos.yml/badge.svg" alt="Release macOS App" /></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-111114?style=flat-square&logo=apple&logoColor=white" alt="macOS 15+ Apple Silicon" />
+  <img src="https://img.shields.io/badge/Core-Pure%20Rust%20%2B%20SwiftUI-EA580C?style=flat-square&logo=rust&logoColor=white" alt="Pure Rust + SwiftUI" />
+  <img src="https://img.shields.io/badge/Automation-CLI%20%2B%20MCP%20%2B%20Skill-0D9488?style=flat-square" alt="CLI + MCP + Agent Skill" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="Apache-2.0 License" /></a>
+  <a href="https://github.com/zwh42/LumaSway/stargazers"><img src="https://img.shields.io/github/stars/zwh42/LumaSway?style=flat-square&color=2DD4BF" alt="GitHub Stars" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/zwh42/LumaSway/releases/latest"><strong>Download macOS App (.dmg)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/guides/color-grading-first-principles.md"><strong>First-Principles Grading Guide</strong></a>
+  &nbsp;·&nbsp;
+  <a href="README.zh-CN.md"><strong>简体中文</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/architecture/architecture.md"><strong>Architecture</strong></a>
+</p>
 
 ---
 
-## Why LumaSway
+## One Rust Engine. Three Audiences.
 
-Most photo editors either hide everything behind opaque one-click filters or drop beginners into 60 unlabeled sliders without explaining why an adjustment works. LumaSway unifies three audiences on one deterministic Rust engine:
-
-- **Photography Enthusiasts:** Plain-language photo diagnostics, 16 source-attributed photography style presets with a 0–100% strength dial, and a dedicated **Agent Studio** (BYOK) that explains how it understood your goal, cites color-grading sources, and lets you toggle individual operations before applying.
-- **Pro Photographers:** 58 parametric controls in a Linear Rec.2020 + perceptual display pipeline, including Dehaze, Clarity, Texture, 8-band HSL mixer, 3-way Color Grading, 4-channel Master/R/G/B monotonic tone curves, 3D `.cube` LUTs, film grain, fade, straighten, 32-bin RGB+Luma wave histogram, and 16-bit TIFF export.
-- **External AI Agents:** Deterministic headless automation via `lumasway --json` CLI, `lumasway mcp` (newline-delimited JSON-RPC 2.0 stdio server), and the bundled [Agent Skill](skills/lumasway/SKILL.md) grounded in the First-Principles Decision Protocol.
-
----
-
-## Highlights
-
-- **First-Principles Color Grading Guide (Humans + Agents):** Decomposes photo post-processing from light physics, Weber-Fechner perception, Ansel Adams Zones, and Dominant/Focal/Subordinate color roles all the way to exact LumaSway control IDs, numeric thresholds, and guardrails ([English](docs/guides/color-grading-first-principles.md) · [简体中文](docs/guides/color-grading-first-principles.zh-CN.md)).
-- **Fast Native macOS App (macOS 15+):** 3-zone Zen x Pixelmator Pro darkroom layout with a dedicated left Agent Studio (`Cmd+L`), floating HUD canvas with split before/after comparison, and right Basic/Pro/Presets inspector. Powered by zero-copy `CGDataProvider` FFI transfer, an off-main-thread coalescing render worker, a 4096-entry sRGB LUT, and a 3-tier resolution pyramid (`~4.8 ms` p50 interactive `768px` scrub on Apple Silicon).
-- **16 Source-Attributed Photography Styles:** Curated recipes across Film, Cinematic, Japanese, Landscape, and Monochrome categories in [knowledge/grading-styles.json](knowledge/grading-styles.json), with explicit author/article/video attribution and per-operation rationales driving both the preset gallery and AI RAG.
-- **Non-Destructive & Cross-Platform by Design:** Originals are never modified. Edits live in portable `.photoproj` bundles with content-addressed LUTs, crash-safe atomic manifests, cross-process locking, and idempotent `requestId` commits. Pure-Rust crates (`crates/`) target macOS today and iOS 18+, Windows 11+, and Android 14+ next via FFI/UniFFI.
-- **Privacy-First AI:** Local editing, CLI, and MCP make zero network requests. In-app BYOK supports OpenAI-compatible endpoints (OpenAI, GLM, DeepSeek, MiniMax, Kimi, OpenRouter, Ollama/custom) plus an offline deterministic advisor (`mock`). Sending a 1024px EXIF-stripped preview requires explicit user opt-in.
+| Photography Enthusiasts | Pro Photographers | AI Agents (CLI & MCP) |
+| :--- | :--- | :--- |
+| Plain-language exposure & color diagnosis | **58 parametric controls** in Linear Rec.2020 + display domain | Deterministic `lumasway --json` CLI with exit codes `0..8` |
+| **16 source-attributed styles** with 0–100% strength dial | 8-band HSL mixer, 3-way Color Grading, 4-channel monotonic curves | Native `lumasway mcp` stdio JSON-RPC 2.0 server |
+| Dedicated **Agent Studio** (BYOK) with intent, rationale & toggles | Dehaze, Clarity, Texture, 3D `.cube` LUTs, Film Grain, Fade, Straighten | Bundled [Agent Skill](skills/lumasway/SKILL.md) grounded in First Principles |
+| Non-destructive `.photoproj` bundles (originals never touched) | 32-bin RGB+Luma wave histogram & lossless 16-bit TIFF export | Idempotent `requestId` commits + CAS concurrency protection |
 
 ---
 
-## Quick Start (macOS 15+, Apple Silicon)
+## Core Highlights
 
-### Prerequisites
-- Rust toolchain (`cargo`, `rustc`)
-- Xcode / Swift 6 toolchain (for the macOS SwiftUI app)
+- **First-Principles Color Grading Guide (Humans + Agents):** Moves beyond blind presets by decomposing light physics, Weber-Fechner perception, Ansel Adams Zones, and Dominant/Focal/Subordinate color roles directly into exact LumaSway controls and guardrails ([English](docs/guides/color-grading-first-principles.md) · [简体中文](docs/guides/color-grading-first-principles.zh-CN.md)).
+- **Zen x Pixelmator Pro macOS App (Apple Silicon):** 3-zone darkroom layout with a dedicated left **Agent Studio** (`Cmd+L`), `#111113` floating-HUD canvas with split before/after comparison (`\`), and right Basic/Pro/Presets inspector.
+- **Zero-Lag Interactive Pipeline:** Off-main-thread `CoalescingRenderWorker`, isolated `CanvasFrameStore`, zero-copy `CGDataProvider` FFI transfer, 4096-entry sRGB LUT, and a 3-tier resolution pyramid deliver **`~4.8 ms` p50** (`768px` interactive scrub) and **`~11.5 ms` p50** (`1200px` hi-res) on Apple Silicon.
+- **16 Source-Attributed Photography Styles:** Curated Film, Cinematic, Japanese, Landscape, and Monochrome recipes in [knowledge/grading-styles.json](knowledge/grading-styles.json) with explicit author/article/video citations powering both presets and AI RAG.
+- **Privacy-First BYOK & Local Core:** Local editing, CLI, and MCP make zero network requests. Agent Studio supports OpenAI-compatible endpoints (OpenAI, GLM, DeepSeek, MiniMax, Kimi, OpenRouter, Ollama/custom) plus an offline advisor (`mock`). Preview uploads require explicit opt-in and strip EXIF metadata.
 
-### Build & Run
+---
+
+## Install & Quick Start (macOS 15+ Apple Silicon)
+
+### Option 1: Download Prebuilt macOS Release
+
+1. Download `LumaSway-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/zwh42/LumaSway/releases/latest).
+2. Drag `LumaSway.app` into `/Applications`.
+3. For ad-hoc signed open-source builds, clear Gatekeeper quarantine once:
+   ```sh
+   xattr -cr /Applications/LumaSway.app
+   ```
+4. Optional: link the bundled CLI into your `PATH`:
+   ```sh
+   ln -sf /Applications/LumaSway.app/Contents/Helpers/lumasway /usr/local/bin/lumasway
+   ```
+
+### Option 2: Build from Source
+
+Requires Rust (`cargo`, `rustc`) and Xcode / Swift 6 on macOS 15+.
 
 ```sh
-# 1. Run the full Rust workspace test suite (color, contract, imaging, store, AI, CLI, MCP, FFI)
+# Run the full Rust test suite (color, contract, imaging, store, AI, CLI, MCP, FFI)
 cargo test --workspace
 
-# 2. Build the bilingual macOS SwiftUI app (bundles Contents/Helpers/lumasway CLI)
+# Build LumaSway.app (bundles AppIcon.icns and Contents/Helpers/lumasway CLI)
 ./scripts/build_macos_app.sh
 
-# 3. Launch LumaSway.app
+# Run Swift FFI bridge tests & scrub benchmark, then launch the app
+swift test --package-path Apps/Mac
 open build/LumaSway.app
 ```
 
-### Headless CLI & MCP for External Agents
+---
+
+## Headless CLI & MCP Server
 
 ```sh
-# Create a non-destructive project (original image stays untouched)
+# Create a non-destructive project (original file stays read-only)
 lumasway project create --input photo.jpg --project scene.photoproj --json
 
-# Inspect current recipe, 32-bin histogram, percentiles, and automated diagnosis
+# Inspect recipe, 32-bin RGB+Luma histogram, percentiles, and diagnosis
 lumasway inspect --project scene.photoproj --include-stats --json
 
-# Apply a curated style preset with strength 0..1
+# Apply a curated style preset with 0..1 strength
 lumasway preset apply --project scene.photoproj --preset kodak-portra-400 --strength 0.75 --json
 
 # Export 16-bit TIFF or web JPEG without modifying the original
 lumasway export --project scene.photoproj --out final.tif --format tiff16 --json
 ```
 
-Configure `lumasway mcp` in any MCP-compatible client:
+Add `lumasway mcp` to any MCP-compatible client:
 
 ```json
 {
@@ -80,12 +120,11 @@ Configure `lumasway mcp` in any MCP-compatible client:
 
 | Document | Audience & Contents |
 | :--- | :--- |
-| [First-Principles Grading Guide (EN)](docs/guides/color-grading-first-principles.md) / [简体中文](docs/guides/color-grading-first-principles.zh-CN.md) | **Flagship handbook for humans and AI Agents:** light physics, perceptual psychology, Ansel Adams zones, Dominant/Focal/Subordinate color roles, subjective-style-to-parameter decomposition, and deterministic Agent guardrails. |
-| [Grading Knowledge Base](knowledge/grading-styles.json) | 16 photography styles and methodology references with explicit copyright/source attribution, guidance, pitfalls, and per-action rationales for presets and AI RAG. |
-| [Software Architecture (EN)](docs/architecture/architecture.md) / [简体中文](docs/architecture/architecture.zh-CN.md) | Deep-module Rust workspace design, Linear Rec.2020 + display rendering pipeline, hybrid RAW strategy, `.photoproj` protocol, and CLI/MCP contracts. |
-| [Agent Skill](skills/lumasway/SKILL.md) | Ready-to-use skill with the First-Principles Decision Protocol for external AI agents driving `lumasway` via CLI or MCP. |
+| [First-Principles Grading Guide (EN)](docs/guides/color-grading-first-principles.md) / [简体中文](docs/guides/color-grading-first-principles.zh-CN.md) | **Flagship handbook for humans and AI Agents:** light physics, perceptual psychology, Ansel Adams zones, Dominant/Focal/Subordinate color roles, style-to-parameter decomposition, and Agent guardrails. |
+| [Grading Knowledge Base](knowledge/grading-styles.json) | 16 photography styles + methodology references with explicit copyright/source attribution, guidance, pitfalls, and per-action rationales. |
+| [Software Architecture (EN)](docs/architecture/architecture.md) / [简体中文](docs/architecture/architecture.zh-CN.md) | Deep-module Rust workspace design, Linear Rec.2020 + display pipeline, hybrid RAW strategy, `.photoproj` protocol, and CLI/MCP contracts. |
+| [Agent Skill](skills/lumasway/SKILL.md) | Ready-to-use skill with the First-Principles Decision Protocol for external AI agents driving `lumasway`. |
 | [Project Plan v2.0 (Chinese)](docs/planning/project-plan.zh-CN.md) | Dual-audience scope, LightCraft reuse, BYOK & external Agent workflows, milestones, and acceptance gates. |
-| [Agent Instructions](AGENTS.md) & [M0/M1 Handoff](docs/planning/m0-handoff.md) | Repository conventions, locked decisions, and implementation provenance. |
 | [RAW Corpus & Metrics](docs/planning/raw-baseline.zh-CN.md) & [raw-corpus.json](fixtures/raw-corpus.json) | Verified CC0 multi-vendor RAW sample manifest and quantitative image quality metrics (CIEDE2000, PSNR, SSIM). |
 | [Upstream Provenance](ThirdParty/README.md) & [UPSTREAM.lock.json](ThirdParty/UPSTREAM.lock.json) | Exact pinned commits, hashes, and imported pure-Rust files from LightCraft and craft-libs. |
 

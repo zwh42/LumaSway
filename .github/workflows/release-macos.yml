@@ -1,0 +1,105 @@
+name: Release macOS App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release-macos:
+    name: Build & Publish macOS App (arm64)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Verify repository provenance and docs links
+        run: python3 scripts/verify_repo.py
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
+
+      - name: Build macOS app bundle (LumaSway.app + Helpers/lumasway)
+        env:
+          LUMASWAY_VERSION: ${{ steps.meta.outputs.version }}
+          LUMASWAY_BUILD_NUMBER: ${{ github.run_number }}
+        run: ./scripts/build_macos_app.sh
+
+      - name: Run Swift bridge tests
+        run: swift test --package-path Apps/Mac
+
+      - name: Package DMG, ZIP, standalone CLI, and SHA256SUMS
+        env:
+          LUMASWAY_VERSION: ${{ steps.meta.outputs.version }}
+        run: ./scripts/package_macos_release.sh
+
+      - name: Generate release notes
+        id: notes
+        shell: bash
+        run: |
+          cat > build/release/RELEASE_NOTES.md <<'EOF'
+          ## LumaSway (弄影) ${{ steps.meta.outputs.tag }} for macOS (Apple Silicon)
+
+          ### Downloads
+          - **`LumaSway-${{ steps.meta.outputs.version }}-macos-arm64.dmg`**: Drag-to-Applications installer containing `LumaSway.app` (with bundled `Contents/Helpers/lumasway` CLI & MCP server).
+          - **`LumaSway-${{ steps.meta.outputs.version }}-macos-arm64.zip`**: Direct archive of `LumaSway.app`.
+          - **`lumasway-cli-${{ steps.meta.outputs.version }}-macos-arm64.tar.gz`**: Standalone `lumasway` headless CLI & `lumasway mcp` stdio server.
+          - **`SHA256SUMS.txt`**: SHA-256 verification hashes for all release files.
+
+          ### Highlights
+          - Pure-Rust non-destructive photo editing core (Apache-2.0) with 58 parametric controls in Linear Rec.2020 + perceptual display space.
+          - Zen x Pixelmator Pro 3-zone macOS SwiftUI darkroom with dedicated explainable **Agent Studio** (BYOK) and zero-copy off-main-thread rendering (~4.8 ms p50 interactive scrub).
+          - 16 source-attributed photography styles and bilingual [First-Principles Color Grading Guide](https://github.com/zwh42/LumaSway/blob/main/docs/guides/color-grading-first-principles.md).
+
+          ### First-Launch Note (Ad-Hoc Signed Build)
+          Until Apple Developer ID notarization is configured, macOS Gatekeeper may warn on first launch. After dragging `LumaSway.app` to `/Applications`, clear the quarantine attribute once:
+
+          ```sh
+          xattr -cr /Applications/LumaSway.app
+          ```
+
+          > **中文提示**：当前版本为开源自动构建的本地自签名版本。将 `LumaSway.app` 拖入「应用程序」后，如遇 macOS Gatekeeper 提示，请执行一次 `xattr -cr /Applications/LumaSway.app` 即可打开。
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: LumaSway ${{ steps.meta.outputs.tag }} (macOS Apple Silicon)
+          body_path: build/release/RELEASE_NOTES.md
+          generate_release_notes: true
+          files: |
+            build/release/LumaSway-*-macos-*.dmg
+            build/release/LumaSway-*-macos-*.zip
+            build/release/lumasway-cli-*-macos-*.tar.gz
+            build/release/SHA256SUMS.txt
