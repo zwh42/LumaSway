@@ -924,6 +924,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumasway-ffi"
+version = "0.1.0"
+dependencies = [
+ "lumasway-ai",
+ "lumasway-color",
+ "lumasway-contract",
+ "lumasway-imaging",
+ "lumasway-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "lumasway-imaging"
 version = "0.1.0"
 dependencies = [
