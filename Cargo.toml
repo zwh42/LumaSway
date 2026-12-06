@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/lumasway-contract",
+    "crates/lumasway-color",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.89"
+repository = "https://github.com/zwh42/LumaSway"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+rayon = "1.10"
+proptest = "1.6"
+tempfile = "3.15"
+lumasway-contract = { path = "crates/lumasway-contract" }
+lumasway-color = { path = "crates/lumasway-color" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

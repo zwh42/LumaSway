@@ -1,10 +1,19 @@
+//! Copyright (c) 2026 ArtCraft Team and the craft-libs contributors.
+//! Licensed under the Apache License, Version 2.0 (elected from MIT OR Apache-2.0).
+//! Modified by LumaSway Contributors, 2026-12-06: added LumaSway v1 resource limits
+//! (`MAX_LUT_3D_SIZE = 65`, `MAX_LUT_BYTES = 32 MiB`) via `parse_cube_checked` and
+//! `apply_with_strength` with strict strength-0 bypass.
+//! Upstream: craft-libs@b2d2a1e948c43d95aa769d4f0a06fe6b869edc39/crates/develop/src/lut.rs.
+//!
 //! 3D LUT profiles: `.cube` files (the plain-text Cube LUT format: `LUT_3D_SIZE`, optional
 //! `DOMAIN_MIN` / `DOMAIN_MAX`, then size³ "r g b" lines with red changing fastest), applied to
-//! the display-encoded output colour and blended by the profile amount. Profiles are registered
-//! here by id (`lut:…`) and found by the finishing stage (CPU loop and GPU kernel alike).
+//! the display-encoded output colour and blended by the profile amount.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
+
+pub const MAX_LUT_3D_SIZE: usize = 65;
+pub const MAX_LUT_BYTES: usize = 32 * 1024 * 1024;
 
 /// A 3D colour lookup table.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,6 +93,41 @@ impl Lut3d {
         let c01 = lerp(at(r, g, b + 1), at(r + 1, g, b + 1), frac[0]);
         let c11 = lerp(at(r, g + 1, b + 1), at(r + 1, g + 1, b + 1), frac[0]);
         lerp(lerp(c00, c10, frac[1]), lerp(c01, c11, frac[1]), frac[2])
+    }
+
+    /// Parse a `.cube` file enforcing LumaSway resource limits (`size <= 65`, `bytes <= 32 MiB`).
+    pub fn parse_cube_checked(text: &str) -> Result<Lut3d, String> {
+        if text.len() > MAX_LUT_BYTES {
+            return Err(format!(
+                ".cube file exceeds maximum size of {} bytes",
+                MAX_LUT_BYTES
+            ));
+        }
+        let lut = Self::parse_cube(text)?;
+        if lut.size > MAX_LUT_3D_SIZE {
+            return Err(format!(
+                "LUT_3D_SIZE {} exceeds v1 maximum of {}",
+                lut.size, MAX_LUT_3D_SIZE
+            ));
+        }
+        Ok(lut)
+    }
+
+    /// Apply the 3D LUT blended by `strength` in `[0, 1]`. Strength 0 strictly bypasses.
+    pub fn apply_with_strength(&self, c: [f32; 3], strength: f32) -> [f32; 3] {
+        let s = strength.clamp(0.0, 1.0);
+        if s == 0.0 {
+            return c;
+        }
+        let mapped = self.apply(c);
+        if s == 1.0 {
+            return mapped;
+        }
+        [
+            c[0] + (mapped[0] - c[0]) * s,
+            c[1] + (mapped[1] - c[1]) * s,
+            c[2] + (mapped[2] - c[2]) * s,
+        ]
     }
 }
 

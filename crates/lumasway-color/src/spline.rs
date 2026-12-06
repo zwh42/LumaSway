@@ -1,10 +1,12 @@
-//! Curves for tone mapping: monotone cubic Hermite splines (Fritsch–Carlson) and lookup tables.
+//! Copyright (c) 2026 ArtCraft Team and the LightCraft contributors.
+//! Licensed under the Apache License, Version 2.0 (elected from MIT OR Apache-2.0).
+//! Modified by LumaSway Contributors, 2026-12-06: re-pointed `Lut1` and `MAX_LUT` to
+//! `crate::lut1` for standalone use in `lumasway-color`.
+//! Upstream: lightcraft@84fad67b66816941bd8b35adf86f60ec5155413c/crates/color/src/spline.rs.
 //!
-//! `Lut1` is re-exported from `craft_color_transform::curve` (for `compose_len` / `resample` at
-//! `CURVE_N = 1024`), while `MonotoneCurve` preserves the legacy constructor that keeps every
-//! finite control point before sorting (so saved curves with > 1024 points keep their endpoints).
+//! Curves for tone mapping: monotone cubic Hermite splines (Fritsch–Carlson) and lookup tables.
 
-pub use craft_color_transform::curve::{Lut1, MAX_LUT};
+pub use crate::lut1::{Lut1, MAX_LUT};
 use serde::{Deserialize, Serialize};
 
 /// A curve through control points in `0..1 × 0..1` (x strictly increasing after normalization).

@@ -1,0 +1,16 @@
+[package]
+name = "lumasway-color"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "LumaSway color science: monotone tone curves, 3D .cube LUTs, Linear Rec.2020 transforms, Bradford WB, display transforms, and CIEDE2000/PSNR/SSIM metrics (L0)."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
