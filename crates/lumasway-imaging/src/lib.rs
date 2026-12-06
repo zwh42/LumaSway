@@ -639,7 +639,9 @@ fn resize_buffer(w: u32, h: u32, pixels: &[[f32; 3]], nw: u32, nh: u32) -> Vec<[
         let r32 = resized.to_rgb32f();
         return r32
             .as_raw()
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|c| [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0)])
             .collect();
     }
@@ -851,8 +853,10 @@ mod tests {
         let img = synthetic_gradient_image(32, 24);
         let id = render_cpu(&img, &EditRecipe::default(), None, RenderOptions::default()).unwrap();
 
-        let mut brighter_recipe = EditRecipe::default();
-        brighter_recipe.light_exposure = 1.0;
+        let brighter_recipe = EditRecipe {
+            light_exposure: 1.0,
+            ..Default::default()
+        };
         let bright = render_cpu(&img, &brighter_recipe, None, RenderOptions::default()).unwrap();
 
         let report = compare_srgb_buffers(&id.pixels, &bright.pixels).unwrap();
@@ -874,11 +878,13 @@ mod tests {
         let lut = Lut3d::parse_cube_checked(&swap_cube).unwrap();
 
         let base = render_cpu(&img, &EditRecipe::default(), None, RenderOptions::default()).unwrap();
-        let mut zero_recipe = EditRecipe::default();
-        zero_recipe.look_lut = Some(lumasway_contract::LutRef {
-            sha256: "a".repeat(64),
-            strength: 0.0,
-        });
+        let zero_recipe = EditRecipe {
+            look_lut: Some(lumasway_contract::LutRef {
+                sha256: "a".repeat(64),
+                strength: 0.0,
+            }),
+            ..Default::default()
+        };
         let zero = render_cpu(&img, &zero_recipe, Some(&lut), RenderOptions::default()).unwrap();
         assert_eq!(base.pixels, zero.pixels, "LUT strength 0 must strictly bypass");
 
@@ -920,13 +926,15 @@ mod tests {
     #[test]
     fn rotation_then_crop_applies_in_post_rotation_coordinates() {
         let img = synthetic_gradient_image(40, 20);
-        let mut recipe = EditRecipe::default();
-        recipe.geometry_rotate90 = 90; // 40x20 -> 20x40
-        recipe.geometry_crop = lumasway_contract::CropRect {
-            x: 0.0,
-            y: 0.0,
-            width: 0.5,
-            height: 0.5,
+        let recipe = EditRecipe {
+            geometry_rotate90: 90, // 40x20 -> 20x40
+            geometry_crop: lumasway_contract::CropRect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.5,
+                height: 0.5,
+            },
+            ..Default::default()
         };
         let rendered = render_cpu(&img, &recipe, None, RenderOptions::default()).unwrap();
         assert_eq!((rendered.width, rendered.height), (10, 20));

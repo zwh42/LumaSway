@@ -1,0 +1,406 @@
+use serde_json::Value;
+use std::fs;
+use std::io::Write;
+use std::process::{Command, Stdio};
+use tempfile::tempdir;
+
+fn lumasway_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_lumasway")
+}
+
+fn run_json(args: &[&str]) -> (i32, Value) {
+    let out = Command::new(lumasway_bin())
+        .args(args)
+        .output()
+        .expect("spawn lumasway");
+    let code = out.status.code().unwrap_or(-1);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let parsed: Value = serde_json::from_str(&stdout)
+        .unwrap_or_else(|e| panic!("non-JSON stdout (code {code}): {e}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&out.stderr)));
+    (code, parsed)
+}
+
+fn write_test_png(path: &std::path::Path) {
+    let mut img = lumasway_imaging::RenderedImage {
+        width: 48,
+        height: 36,
+        target_color_space: lumasway_color::TargetColorSpace::Srgb,
+        pixels: Vec::with_capacity(48 * 36),
+    };
+    for y in 0..36 {
+        for x in 0..48 {
+            img.pixels.push([
+                0.15 + 0.65 * (x as f32 / 47.0),
+                0.12 + 0.55 * (y as f32 / 35.0),
+                0.20,
+            ]);
+        }
+    }
+    lumasway_imaging::export_image(
+        &img,
+        path,
+        lumasway_imaging::ExportOptions {
+            format: lumasway_imaging::ExportFormat::Png,
+            jpeg_quality: 95,
+        },
+    )
+    .unwrap();
+}
+
+fn write_non_identity_lut(path: &std::path::Path) {
+    let mut s = String::from("TITLE \"Warm Boost\"\nLUT_3D_SIZE 2\n");
+    for b in [0.0f32, 1.0] {
+        for g in [0.0f32, 1.0] {
+            for r in [0.0f32, 1.0] {
+                let nr = (r * 0.9 + 0.08).clamp(0.0, 1.0);
+                let ng = (g * 0.95 + 0.02).clamp(0.0, 1.0);
+                let nb = (b * 0.85).clamp(0.0, 1.0);
+                s.push_str(&format!("{nr} {ng} {nb}\n"));
+            }
+        }
+    }
+    fs::write(path, s).unwrap();
+}
+
+#[test]
+fn full_cli_workflow_preserves_original_and_enforces_contracts() {
+    let dir = tempdir().unwrap();
+    // Include spaces in directory and filename to verify safe path handling.
+    let work = dir.path().join("my photo shoot");
+    fs::create_dir_all(&work).unwrap();
+    let input = work.join("test scene.png");
+    write_test_png(&input);
+    let orig_hash_before = lumasway_store::sha256_file(&input).unwrap();
+
+    let project = work.join("scene.photoproj");
+    let lut_file = work.join("warm.cube");
+    write_non_identity_lut(&lut_file);
+    let plan_file = work.join("plan.json");
+    let preview_file = work.join("preview.jpg");
+    let export_tif = work.join("final.tif");
+    let export_jpg = work.join("web.jpg");
+
+    let (code, schema) = run_json(&["schema", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(schema["ok"], true);
+    assert!(schema["result"]["controls"].as_array().unwrap().len() >= 15);
+
+    let (code, lic) = run_json(&["licenses", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(lic["result"]["projectLicense"], "Apache-2.0");
+
+    let (code, created) = run_json(&[
+        "project",
+        "create",
+        "--input",
+        input.to_str().unwrap(),
+        "--project",
+        project.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(created["result"]["currentRevision"], 0);
+
+    let (code, inspected) = run_json(&[
+        "inspect",
+        "--project",
+        project.to_str().unwrap(),
+        "--include-stats",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert!(inspected["result"]["stats"]["lumaP50"].is_number());
+
+    let (code, lut_res) = run_json(&[
+        "lut",
+        "import",
+        "--project",
+        project.to_str().unwrap(),
+        "--file",
+        lut_file.to_str().unwrap(),
+        "--name",
+        "Warm Boost",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(lut_res["result"]["size"], 2);
+
+    // Privacy gate: preview mode without --allow-media-to must fail with exit code 8.
+    let (code, refused) = run_json(&[
+        "ai",
+        "plan",
+        "--project",
+        project.to_str().unwrap(),
+        "--profile",
+        "mock",
+        "--input-mode",
+        "preview",
+        "--prompt",
+        "cool sky",
+        "--json",
+    ]);
+    assert_eq!(code, 8);
+    assert_eq!(refused["ok"], false);
+    assert_eq!(refused["error"]["code"], "ERR_POLICY_REFUSED");
+
+    // Summary mode offline mock plan.
+    let (code, ai_res) = run_json(&[
+        "ai",
+        "plan",
+        "--project",
+        project.to_str().unwrap(),
+        "--profile",
+        "mock",
+        "--input-mode",
+        "summary",
+        "--prompt",
+        "Keep sky detail and cool slightly",
+        "--out",
+        plan_file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(ai_res["result"]["sentImageBytes"], 0);
+    assert!(plan_file.exists());
+
+    let (code, val_res) = run_json(&[
+        "recipe",
+        "validate",
+        "--project",
+        project.to_str().unwrap(),
+        "--plan",
+        plan_file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(val_res["result"]["valid"], true);
+
+    let (code, dry) = run_json(&[
+        "recipe",
+        "apply",
+        "--project",
+        project.to_str().unwrap(),
+        "--plan",
+        plan_file.to_str().unwrap(),
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(dry["result"]["applied"], false);
+    assert_eq!(dry["result"]["dryRun"], true);
+
+    let (code, prev) = run_json(&[
+        "preview",
+        "--project",
+        project.to_str().unwrap(),
+        "--plan",
+        plan_file.to_str().unwrap(),
+        "--out",
+        preview_file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert!(prev["result"]["bytesWritten"].as_u64().unwrap() > 0);
+
+    let (code, applied) = run_json(&[
+        "recipe",
+        "apply",
+        "--project",
+        project.to_str().unwrap(),
+        "--plan",
+        plan_file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(applied["result"]["applied"], true);
+    assert_eq!(applied["result"]["committedRevision"], 1);
+
+    // Idempotent replay succeeds with exit 0 and idempotentReplay: true.
+    let (code, replay) = run_json(&[
+        "recipe",
+        "apply",
+        "--project",
+        project.to_str().unwrap(),
+        "--plan",
+        plan_file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(replay["result"]["idempotentReplay"], true);
+    assert_eq!(replay["result"]["committedRevision"], 1);
+
+    // Preset apply + undo + redo.
+    let (code, preset_res) = run_json(&[
+        "preset",
+        "apply",
+        "--project",
+        project.to_str().unwrap(),
+        "--preset",
+        "airy-daylight",
+        "--strength",
+        "0.6",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(preset_res["result"]["committedRevision"], 2);
+
+    let (code, undone) = run_json(&[
+        "history",
+        "undo",
+        "--project",
+        project.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(undone["result"]["currentRevision"], 3);
+
+    let (code, redone) = run_json(&[
+        "history",
+        "redo",
+        "--project",
+        project.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(redone["result"]["currentRevision"], 4);
+
+    // Export 16-bit TIFF and JPEG, and verify original asset overwrite is refused.
+    let (code, refused_ow) = run_json(&[
+        "export",
+        "--project",
+        project.to_str().unwrap(),
+        "--out",
+        input.to_str().unwrap(),
+        "--overwrite",
+        "--json",
+    ]);
+    assert_eq!(code, 8);
+    assert_eq!(refused_ow["error"]["code"], "ERR_POLICY_REFUSED");
+
+    let (code, tif) = run_json(&[
+        "export",
+        "--project",
+        project.to_str().unwrap(),
+        "--out",
+        export_tif.to_str().unwrap(),
+        "--format",
+        "tiff16",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert!(tif["result"]["bytesWritten"].as_u64().unwrap() > 0);
+
+    let (code, jpg) = run_json(&[
+        "export",
+        "--project",
+        project.to_str().unwrap(),
+        "--out",
+        export_jpg.to_str().unwrap(),
+        "--format",
+        "jpeg",
+        "--quality",
+        "90",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert!(jpg["result"]["bytesWritten"].as_u64().unwrap() > 0);
+
+    // Original file hash must be bit-identical before and after entire workflow.
+    let orig_hash_after = lumasway_store::sha256_file(&input).unwrap();
+    assert_eq!(orig_hash_before, orig_hash_after);
+}
+
+#[test]
+fn mcp_stdio_server_handles_initialize_list_and_tool_calls() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("mcp.png");
+    write_test_png(&input);
+    let project = dir.path().join("mcp.photoproj");
+    let export_out = dir.path().join("mcp_out.jpg");
+
+    let (code, _) = run_json(&[
+        "project",
+        "create",
+        "--input",
+        input.to_str().unwrap(),
+        "--project",
+        project.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+
+    let mut child = Command::new(lumasway_bin())
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn lumasway mcp");
+
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        let reqs = [
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18", "clientInfo": {"name": "test", "version": "1"}}
+            }),
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/initialized"
+            }),
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/list"
+            }),
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "apply_preset",
+                    "arguments": {
+                        "project": project.to_str().unwrap(),
+                        "presetId": "cinematic-cool",
+                        "requestId": "mcp-preset-1",
+                        "strength": 0.8
+                    }
+                }
+            }),
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "export_image",
+                    "arguments": {
+                        "project": project.to_str().unwrap(),
+                        "out": export_out.to_str().unwrap(),
+                        "format": "jpeg"
+                    }
+                }
+            }),
+        ];
+        for r in reqs {
+            writeln!(stdin, "{r}").unwrap();
+        }
+    }
+
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let replies: Vec<Value> = stdout
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 4);
+    assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
+    assert!(replies[1]["result"]["tools"].as_array().unwrap().len() >= 8);
+    assert_eq!(replies[2]["result"]["isError"], false);
+    assert_eq!(replies[2]["result"]["structuredContent"]["committedRevision"], 1);
+    assert_eq!(replies[3]["result"]["isError"], false);
+    assert!(export_out.exists());
+}

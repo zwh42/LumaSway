@@ -1,0 +1,28 @@
+[package]
+name = "lumasway-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "LumaSway native cross-platform CLI (`lumasway`) and stdio MCP server (L3)."
+
+[[bin]]
+name = "lumasway"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { workspace = true }
+lumasway-ai = { workspace = true }
+lumasway-color = { workspace = true }
+lumasway-contract = { workspace = true }
+lumasway-imaging = { workspace = true }
+lumasway-store = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
