@@ -1,6 +1,6 @@
 # 储卫民《给摄影爱好者的色彩课》逐节核验 / Lesson review
 
-[弄影第一性原理指南](color-grading-first-principles.zh-CN.md#reference-grading) · [LumaSway first-principles guide](color-grading-first-principles.md#reference-grading)
+[弄影第一性原理指南](color-grading-first-principles.zh-CN.md#reference-grading) · [调色案例练习](grading-examples.zh-CN.md) · [LumaSway first-principles guide](color-grading-first-principles.md#reference-grading) · [Grading examples](grading-examples.md)
 
 2026-12-06 核对了 B 站已购播放器中的 45 节正课（目录第 2–46 项）和第 1 项公开先导片。45 节正课的字幕时间轴合计约 30 小时 12 分钟，全目录取得 45,391 条字幕提示。逐节记录支持下文提炼的段落，另核对了第 31、32 课的直方图与取样演示画面。自动字幕可能识别错专名或软件控件，操作语义以画面和弄影的实现为准。编号采用网页课程目录，录屏内编号可能不同。目录第 47、48 项只有预计上线信息。 [B 站官方课程](https://www.bilibili.com/cheese/play/ep72758)
 

@@ -124,6 +124,7 @@ lumasway export --project scene.photoproj --out final.tif --format tiff16 --colo
 | 文档入口 | 面向受众与内容 |
 | :--- | :--- |
 | [调色第一性原理指南（中文）](docs/guides/color-grading-first-principles.zh-CN.md) / [English](docs/guides/color-grading-first-principles.md) | **人类学习与 AI Agent 决策核心教材**：光学与人眼感知、亚当斯分区、主/聚焦/辅助三色理论、主观风格到精确参数拆解与护栏。 |
+| [调色案例练习](docs/guides/grading-examples.zh-CN.md) / [English](docs/guides/grading-examples.md) | 16 个拍摄场景和四个可跟做的色卡练习。 |
 | [调色知识库与预设来源](knowledge/grading-styles.json) | 16 套摄影风格预设与方法论参考文献，保留完整作者/出处版权链接，驱动预设库与 AI RAG。 |
 | [储卫民色彩课逐节核验](docs/guides/thomas-color-course-audit.md) | 45 节正课和先导片的原课定位及双语练习。 |
 | [软件架构设计（中文）](docs/architecture/architecture.zh-CN.md) / [English](docs/architecture/architecture.md) | 深度模块 Rust 架构、Linear Rec.2020 + 显示域管线、混合 RAW 策略、`.photoproj` 协议与 CLI/MCP 契约。 |

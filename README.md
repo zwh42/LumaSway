@@ -124,6 +124,7 @@ Add `lumasway mcp` to any MCP-compatible client:
 | Document | Audience & Contents |
 | :--- | :--- |
 | [First-Principles Grading Guide (EN)](docs/guides/color-grading-first-principles.md) / [简体中文](docs/guides/color-grading-first-principles.zh-CN.md) | **Flagship handbook for humans and AI Agents:** light physics, perceptual psychology, Ansel Adams zones, Dominant/Focal/Subordinate color roles, style-to-parameter decomposition, and Agent guardrails. |
+| [Grading Examples](docs/guides/grading-examples.md) / [简体中文](docs/guides/grading-examples.zh-CN.md) | 16 scene examples and four runnable exercises with original color charts. |
 | [Grading Knowledge Base](knowledge/grading-styles.json) | 16 photography styles + methodology references with explicit copyright/source attribution, guidance, pitfalls, and per-action rationales. |
 | [Thomas Chu course review](docs/guides/thomas-color-course-audit.md) | Source moments and exercises for all 45 paid lessons and the trailer, in Chinese and English. |
 | [Software Architecture (EN)](docs/architecture/architecture.md) / [简体中文](docs/architecture/architecture.zh-CN.md) | Deep-module Rust workspace design, Linear Rec.2020 + display pipeline, hybrid RAW strategy, `.photoproj` protocol, and CLI/MCP contracts. |

@@ -1,6 +1,6 @@
 # 弄影调色第一性原理指南：从光学感知、主观风格到精确参数的完整拆解
 
-[English](color-grading-first-principles.md) · [返回中文主页](../../README.zh-CN.md) · [调色知识库 JSON](../../knowledge/grading-styles.json) · [Agent 技能说明](../../skills/lumasway/SKILL.md)
+[English](color-grading-first-principles.md) · [调色案例练习](grading-examples.zh-CN.md) · [返回中文主页](../../README.zh-CN.md) · [调色知识库 JSON](../../knowledge/grading-styles.json) · [Agent 技能说明](../../skills/lumasway/SKILL.md)
 
 > **文档定位（双受众核心文档）**
 > 1. **给人类摄影爱好者与专业玩家学习**：不背「神秘参数表」，从光线物理、人眼感知与美术配色出发，理解每一个滑块为什么存在、何时该动、何时绝不能动。
@@ -332,6 +332,8 @@
 三原色校准改的是通道基础，可选颜色按颜色类别调节补色分量，通道混合把多路输入组合成一个输出通道。弄影的 `curve.red` / `curve.green` / `curve.blue` 各自对当前通道做一维映射，`curve.master` 则把同一条曲线应用到三个通道，因此也需要检查彩色区域。`grading.balance` 调整暗部与高光的分界，过渡由内核权重决定。课程里调整 ACR 混合范围、交叠区域和着色图层时，可把这些操作作为选区思路来理解。弄影此处提供取样和复核。 [课程第 21–30 项](thomas-color-course-audit.md#tools-and-techniques)
 
 ### 8.4 用本地报告做一次前后对照
+
+手头没有原片或参考图时，可以用随仓库附带的色卡练习。曝光、分级、旋转前后取样和提交导出都有实测结果。 [色卡练习](grading-examples.zh-CN.md#color-chart-labs)
 
 ```sh
 lumasway project create --input photo.jpg --project study.photoproj --json

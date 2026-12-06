@@ -1,6 +1,6 @@
 # LumaSway First-Principles Photo Editing & Color Grading Guide
 
-[简体中文](color-grading-first-principles.zh-CN.md) · [Back to README](../../README.md) · [Grading Knowledge Base JSON](../../knowledge/grading-styles.json) · [Agent Skill](../../skills/lumasway/SKILL.md)
+[简体中文](color-grading-first-principles.zh-CN.md) · [Grading examples](grading-examples.md) · [Back to README](../../README.md) · [Grading Knowledge Base JSON](../../knowledge/grading-styles.json) · [Agent Skill](../../skills/lumasway/SKILL.md)
 
 > **Dual-Audience Design**
 > 1. **For human photographers (enthusiasts & pros):** Build a lasting mental model grounded in light physics, human visual perception, and color harmony instead of memorizing arbitrary slider recipes.
@@ -216,6 +216,8 @@ Assign each color a role before adjusting it. If both the white wall and gray ro
 Primary calibration changes channel foundations, selective color changes complementary components by color category, and a channel mixer combines inputs into an output channel. LumaSway's individual RGB curves each map one channel. `curve.master` applies the same mapping to all three, so check its effect on colored areas too. `grading.balance` changes the shadow-to-highlight pivot, while the renderer determines the falloffs. The course's ACR blending control, intersected masks and color layers illustrate how to choose adjustments by scope. The LumaSway exercise below measures and reviews those effects. [Course items 21–30](thomas-color-course-audit.md#tools-and-techniques)
 
 ### 8.4 Run a Local Before-and-After Check
+
+The included color charts are enough to practice exposure, shadow tint, sampling after a rotation and exporting a committed edit. [Color chart exercises](grading-examples.md#color-chart-labs)
 
 ```sh
 lumasway project create --input photo.jpg --project study.photoproj --json
