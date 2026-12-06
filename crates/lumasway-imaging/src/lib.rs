@@ -8,7 +8,10 @@
 //!   Basic & Pro controls (Light, Dehaze, WB, 8-Band HSL, 3-Way Grading, 4-Channel Curves,
 //!   Clarity, Texture, Sharpness, Denoise, Vignette, Grain, Fade, 3D LUT, Straighten, Flip, Crop).
 
+mod grading_scope;
 mod icc;
+
+pub use grading_scope::{GradingScope, render_grading_scope, render_grading_scope_with_samples};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
@@ -215,7 +218,7 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
             continue;
         }
         let srgb = linear_rec2020_to_display(px, decoded.scene_referred, TargetColorSpace::Srgb);
-        let luma = (0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2]).clamp(0.0, 1.0);
+        let luma = display_luma(srgb);
         hist16[((luma * 16.0) as usize).min(15)] += 1;
         hist_l32[((luma * 32.0) as usize).min(31)] += 1;
         hist_r32[((srgb[0] * 32.0) as usize).min(31)] += 1;
@@ -251,13 +254,7 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
     }
 
     lumas.sort_by(|a, b| a.total_cmp(b));
-    let pct = |q: f32| -> f32 {
-        if lumas.is_empty() {
-            return 0.0;
-        }
-        let idx = ((q * (lumas.len() - 1) as f32).round() as usize).min(lumas.len() - 1);
-        lumas[idx]
-    };
+    let pct = |q| luma_percentile(&lumas, q);
 
     let luma_p05 = pct(0.05);
     let luma_p25 = pct(0.25);
@@ -373,6 +370,15 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
         mean_srgb,
         diagnoses,
     }
+}
+
+fn display_luma([r, g, b]: [f32; 3]) -> f32 {
+    (0.2126 * r + 0.7152 * g + 0.0722 * b).clamp(0.0, 1.0)
+}
+
+fn luma_percentile(sorted: &[f32], q: f32) -> f32 {
+    let index = (q * sorted.len().saturating_sub(1) as f32).round() as usize;
+    sorted.get(index).copied().unwrap_or_default()
 }
 
 #[derive(Clone, Copy, Debug)]

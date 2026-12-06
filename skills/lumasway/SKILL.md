@@ -12,23 +12,22 @@ Drive **LumaSway (`lumasway`)** deterministically from any external coding or mu
 Before choosing sliders or presets, ground every plan in LumaSway's first-principles color-grading handbook ([English](../../docs/guides/color-grading-first-principles.md) · [简体中文](../../docs/guides/color-grading-first-principles.zh-CN.md)):
 
 1. **Measure first (`inspect --include-stats --json`):**
-   - If `highlightClipRatio > 0.04`, prioritize negative `light.highlights` (`-25..-65`) before stylizing.
-   - If `lumaP50 < 0.28`, avoid stacking negative `light.exposure`; open `light.shadows` or lift exposure first.
-   - If `lumaP95 - lumaP05 < 0.48` and the user asked for clarity/pop, anchor `light.blacks`, `light.whites`, and `light.dehaze` instead of pushing saturation.
+   - Use the decoded input statistics as observations. Check whether deep shadows, bright practical lights or a narrow tonal span are intentional.
+   - With a local reference, use `lumasway compare --project scene.photoproj --reference reference.jpg --json`. Add `--plan plan.json` to measure an unapplied candidate and `--samples samples.json` to compare spatially corresponding regions using Lab lightness and chroma. MCP `compare_grading` accepts the sample array directly. Use the [reference grading exercise](../../docs/guides/color-grading-first-principles.md#reference-grading) for examples and measurement definitions.
 2. **Tone before Color (Luminance builds the skeleton; Color sets the mood):**
    - Pick the target Tonal Quadrant (`High/Mid/Low-Key` × `Hard/Soft`) and set primary tone controls first.
 3. **Assign functional color roles:**
-   - **Dominant color (60–70%):** establish atmosphere with `color.temperature`/`color.tint` and `grading.shadows`/`grading.midtones`.
-   - **Focal accent (5–15%):** preserve or boost the subject's band via `hsl.<band>.sat` and `hsl.<band>.lum`.
-   - **Subordinate cleanup (15–30%):** mute competing distracting hues via negative `hsl.<band>.sat` instead of cranking global saturation.
-4. **Emit operations in pipeline order with per-op `reason` and `intentUnderstanding`:**
-   - Order: `Geometry` -> `Primary Tone` -> `Primary WB/Chroma` -> `Secondary HSL / 3-Way Grading / 4-Ch Curves` -> `Spatial Detail & Finishing (Clarity/Texture/Fade/Vignette/Grain)`.
+   - **Dominant color:** establish atmosphere with global WB or tonal grading. Use `color.warmth`/`color.tint` for raster and `wb.kelvin`/`wb.tint` for RAW.
+   - **Focal accent:** preserve subject separation. HSL changes affect every matching hue, so visually check other objects in the same band.
+   - **Supporting color:** preserve useful transitions and believable object colors. Treat roles as hypotheses when working with aggregate statistics alone.
+4. **Explain operations with per-op `reason` and `intentUnderstanding`:**
+   - Set the framing and tonal goal, settle white balance, choose the scope of color adjustments, then review texture and finishing. The renderer applies its own fixed stage order.
    - Always explain **how you understood the user's intent + photo telemetry** in `intentUnderstanding`, and give every operation a causal `reason`.
 5. **Enforce guardrails:**
    - Protect skin tones (`hsl.orange.sat` within `[-20, +15]`, lift `hsl.orange.lum` slightly when cooling).
    - Deepen washed-out skies with negative `hsl.blue.lum` (`-15..-35`) rather than extreme `hsl.blue.sat`.
    - Do not combine `light.blacks < -25` with `effects.fade > 15` (they cancel each other).
-   - Avoid `light.clarity > 10` on portraits or soft airy styles.
+   - Use `detail.clarity` gently on portraits or soft airy styles.
 
 ## Recommended headless workflow (CLI)
 
@@ -90,10 +89,10 @@ Run `lumasway mcp` as a newline-delimited JSON-RPC 2.0 stdio server. Logs go to 
 }
 ```
 
-Available MCP tools: `list_controls`, `list_presets`, `inspect_project`, `list_luts`, `validate_plan`, `preview_plan`, `apply_plan`, `undo_project`, `redo_project`, `export_image`.
+Available MCP tools: `list_controls`, `list_presets`, `inspect_project`, `compare_grading`, `validate_plan`, `apply_plan`, `apply_preset`, `undo_project`, `redo_project`, `export_image`.
 
 ## Privacy rules for `lumasway ai plan`
 
-- Local editing, `inspect`, `preset`, `preview`, `export`, and `lumasway mcp` make **zero network requests**.
+- Local editing, `inspect`, `compare`, `preset`, `preview`, `export`, and `lumasway mcp` make **zero network requests**.
 - `lumasway ai plan --profile mock` runs offline using local image diagnosis for deterministic testing.
 - Sending a scrubbed 1024px sRGB preview image to an external provider requires explicit opt-in: `--input-mode preview --allow-media-to <profile>`.

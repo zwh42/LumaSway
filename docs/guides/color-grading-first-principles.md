@@ -10,15 +10,16 @@
 
 ## 1. First Principles: Why Certain Edits Work and Others Fall Apart
 
-Every photo editor exposes dozens of sliders, yet almost all visual outcomes are governed by **three physical and perceptual laws**.
+Start with three distinct questions. How much light reached the sensor, how is the image encoded for display, and how does it appear under the viewing conditions?
 
-### 1.1 Photons Are Linear; Human Vision Is Logarithmic (Linear vs. Display Domain)
+### 1.1 From Linear Light to Display Encoding
 
-- **Camera sensor:** Photon counts are linear. Adding `+1.0 EV` doubles physical scene radiance (`× 2.0`).
-- **Human eye:** Under the Weber-Fechner law, perceived brightness scales roughly logarithmically (`γ ≈ 2.2`). Physical `18%` reflectance (middle gray, Zone V) sits near the visual midpoint between black and white.
+- **Scene and sensor.** In the sensor's linear range, the signal above black level is approximately proportional to incident exposure. `light.exposure` multiplies the working signal by `2^EV`, so `+1 EV` doubles that signal. Sensor saturation limits the detail available to the renderer.
+- **Display encoding and vision.** Linear RGB gray at `0.18` encodes to about `0.461` in standard sRGB. Display encoding, viewing conditions and perceived brightness describe different parts of the process. [W3C sRGB definition](https://www.w3.org/TR/css-color-4/#predefined-sRGB)
+- **Illumination and the object.** For an opaque matte surface, approximate the reflected spectrum as `incident illumination × surface reflectance`. This explains why the same gray fabric can look warm in direct light and cool in shade. Sample both areas. If they are lit by different sources, one global white-balance transform will act on both. Preserve local differences that convey the light in the scene. [Course item 3 at 05:35](https://www.bilibili.com/cheese/play/ep72454)
 - **Engine consequence in LumaSway:**
-  - **Exposure (`light.exposure`), White Balance (`color.temperature` / `color.tint`), Highlight/Shadow recovery, Dehaze, Clarity/Sharpening** run in **Linear Rec.2020** so luminance scaling preserves hue and avoids synthetic bright halos.
-  - **8-band HSL Mixer, 3-Way Color Grading, 4-Channel Tone Curves, 3D `.cube` LUTs, Fade, Vignette, and Grain** run in **perceptual display space (sRGB / Display P3)** so hue bands and lifted-black curves match visual intuition.
+  - **Exposure, white balance, basic tone and spatial detail** run in Linear Rec.2020. RAW uses `wb.kelvin` and `wb.tint`. Raster uses `color.warmth` and `color.tint`. Warmth percentages below use the raster control.
+  - **HSL, three-way grading, curves, LUTs and finishing** use encoded sRGB or Display P3. Equal HSL angles are convenient bins. Perceived distances also depend on hue, lightness and chroma.
 
 ### 1.2 Luminance Before Chroma (Tone Is the Skeleton; Color Is the Skin)
 
@@ -32,14 +33,14 @@ Every photo editor exposes dozens of sliders, yet almost all visual outcomes are
 
 1. **Visual gravity:** Eyes lock onto the **brightest, highest-contrast, and most saturated** regions first. Good grading uses selective subtraction (darkening and desaturating distractions) as much as addition to guide the viewer's eye to the subject.
 2. **Opponent color axes:** Human vision balances color along two opponent axes:
-   - **Blue–Yellow (`color.temperature`):** Mirrors natural lighting shifts (blue shade vs. golden sunset). High aesthetic tolerance; primary tool for global mood warmth or coolness.
+   - **Blue–Yellow (`color.warmth`):** Mirrors natural lighting shifts (blue shade vs. golden sunset). High aesthetic tolerance; primary tool for global mood warmth or coolness.
    - **Green–Magenta (`color.tint`):** Associated with fluorescent/LED casts. Human eyes spot green casts on skin immediately. Keep `color.tint` restrained (`±12`) unless intentionally mimicking fluorescent cinema (e.g., Wong Kar-wai Hong Kong neon).
 
 ---
 
 ## 2. Turning Intuition into Numbers: Histograms, the Zone System & Tonal Quadrants
 
-Human eyes adapt to ambient room light and screen brightness, while AI Agents operate on quantitative telemetry. LumaSway's `ImageStats` (returned by `lumasway inspect --include-stats --json`) digitizes Ansel Adams' **Zone System (Zones 0–X)**.
+LumaSway's `inspect --include-stats` measures display-encoded luma from the decoded input. The table borrows Ansel Adams' vocabulary to give intuition for these statistics. Its ranges are working landmarks in LumaSway. The original Zone System describes exposure and print control. A median gives no information about the position of a histogram peak, and the endpoint ratios measure area near black or white.
 
 ### 2.1 Ansel Adams Zones Mapped to LumaSway `ImageStats`
 
@@ -47,11 +48,13 @@ Human eyes adapt to ambient room light and screen brightness, while AI Agents op
 | :--- | :--- | :--- | :--- | :--- |
 | **Zone 0–I** | Pure black, no texture | `0.00 – 0.05` | `shadowClipRatio` (`<0.02`), `lumaP05` | Dramatic hard styles allow `1%–3%` black anchor; airy/portrait styles lift via `light.blacks` or `effects.fade` |
 | **Zone II–III** | Deep textured shadows (rock, dark hair, foliage) | `0.05 – 0.25` | `lumaP05` to `lumaP25` | Recover separation with `light.shadows`; infuse mood tint with `grading.shadows` |
-| **Zone IV–VI** | Midtone skeleton (`18%` gray, most skin tones, facades) | `0.25 – 0.70` | `lumaP50` (balanced anchor `0.38–0.56`) | Set baseline with `light.exposure`; sculpt depth with `light.contrast`, `light.clarity`, `curve.master` |
+| **Zone IV–VI** | Midtone skeleton (`18%` gray, most skin tones, facades) | `0.25 – 0.70` | `lumaP50` (balanced anchor `0.38–0.56`) | Set baseline with `light.exposure`; sculpt depth with `light.contrast`, `detail.clarity`, `curve.master` |
 | **Zone VII–VIII** | Textured highlights (clouds, snow, sunlit skin, white cloth) | `0.70 – 0.94` | `lumaP75` to `lumaP95` | Critical band for clarity and roll-off; protect with negative `light.highlights`, set clean ceiling with `light.whites` |
 | **Zone IX–X** | Specular glare, light sources, blown clipping | `0.94 – 1.00` | `highlightClipRatio` (`>0.97`) | Keep non-specular details below Zone IX; `highlightClipRatio > 0.04` triggers mandatory highlight recovery |
 
 ### 2.2 The Four Tonal Quadrants
+
+High, middle and low key describe where a broad share of the pixels fall on the tonal axis. A long or short tonal range describes the spread. Local softness depends on edges, transitions and lighting contrast. A bright background and a small area of dark hair can produce a high-key image with a long range and soft transitions. Read `lumaP50` and `lumaSpan`, then inspect the distribution and the actual regions. [Course item 11 at 08:21 and 26:58](https://www.bilibili.com/cheese/play/ep72460)
 
 Every subjective look starts by choosing a quadrant along **Key Brightness (High / Mid / Low)** and **Contrast Span (Hard / Soft)**:
 
@@ -67,7 +70,7 @@ Every subjective look starts by choosing a quadrant along **Key Brightness (High
 Beginners often equate "hazy/flat" with "needs more exposure and saturation," which washes out the image. True visual clarity comes from **four physical factors**:
 1. **Anchored dynamic range:** When `lumaP95 - lumaP05 < 0.45`, set clean black (`light.blacks -8..-22`) and white (`light.whites +8..+22`) endpoints instead of lifting exposure.
 2. **Veil removal:** Backlight haze adds a uniform grey floor to shadows; `light.dehaze +10..+28` subtracts atmospheric veil.
-3. **Mid-frequency micro-contrast:** Moderate `light.clarity +8..+20` (landscapes/architecture) or `light.texture +6..+15` restores tactile crispness without haloing.
+3. **Mid-frequency micro-contrast:** Moderate `detail.clarity +8..+20` (landscapes/architecture) or `detail.texture +6..+15` restores tactile crispness without haloing.
 4. **Chromatic cleanliness (subtraction beats addition):** Competing high-saturation colors create visual mud; reducing non-primary HSL bands makes the remaining palette look cleaner and more luminous.
 
 ---
@@ -78,9 +81,9 @@ Synthesizing graphic design color hierarchy and Thomas Chu's (Thomas看看世界
 
 ### 3.1 The Three Color Roles
 
-1. **Dominant Color (~60%–70% of frame area):** Sets the emotional climate (cool slate-blue, warm amber, moody emerald). Driven by `color.temperature` / `color.tint`, `grading.shadows` / `grading.midtones`, and nudging neighboring HSL hues toward one unified family.
-2. **Focal / Accent Color (~5%–15%):** Breaks monotony and locks viewer attention (a red tent on snow, warm neon in green shadow, orange light trails in steel-blue night). Preserved or subtly boosted via `hsl.<band>.sat` and `hsl.<band>.lum`.
-3. **Subordinate Color (~15%–30%):** Bridges dominant and focal colors while keeping real-world believability (foliage green, natural skin orange, sky blue). Moderately restrained (`sat -10..-35`) without grotesque hue distortion.
+1. **Dominant color** establishes the environment. It can be neutral gray as readily as slate blue, amber or emerald. Use white balance, tonal grading or a coordinated group of hues to shape it.
+2. **Focal color** draws attention through position and contrast with its surroundings. Check whether the subject needs greater separation in lightness, chroma or hue.
+3. **Supporting colors** connect the other roles and maintain believable object colors. Preserve useful transitions and reduce competing details selectively. [Thomas Chu's essay on color roles](https://thomaskksj.tuchong.com/t/46608705/)
 
 ### 3.2 Four Practical Color Harmony Models
 
@@ -89,11 +92,11 @@ Synthesizing graphic design color hierarchy and Thomas Chu's (Thomas看看世界
 | **Complementary Warm/Cool** | ~`180°` (e.g., Cyan-Blue `205°` vs. Amber-Orange `32°`) | Maximum depth and cinematic tension | `grading.shadows.hue = 200..215`, `grading.highlights.hue = 30..45`; converge HSL blues/oranges, mute purple/magenta/green |
 | **Analogous Harmony** | ~`30°–60°` neighbors (e.g., yellow-green + forest + teal) | Cohesive, organic, painterly calm | Shift adjacent HSL `hue` sliders toward a shared center; suppress opposing hues |
 | **Monochrome + Single Accent** | Restrained neutral/cool base + 1 distinct hue | Editorial minimalism, Black & Gold urban | Global `color.saturation -15..-30` or mute 6–7 HSL bands; keep only `orange` or `red` active |
-| **Black & White Luminance** | Zero chroma; pure tonal geometry | Street documentary, architectural minimalism | `color.saturation = -100`; use **HSL `lum` as virtual B&W glass filters** (darken `hsl.blue.lum` for dramatic skies, lift `hsl.orange.lum` for faces) |
+| **Black and White** | Tonal separation | Street documentary, architectural minimalism | Set `color.saturation = -100`, reset downstream colorizing grades, RGB curves and LUTs as needed, and shape the grayscale with the master curve |
 
 ### 3.3 Non-Negotiable Guardrails: Skin Tones & Deep Skies
 
-- **Skin-tone line:** Across all complexions, healthy human skin lies tightly along **`20°–45°` (orange with slight red/yellow)**, controlled by `hsl.orange` and `hsl.red`. When cooling an image, protect skin with subtle `hsl.orange.lum +5..+15` and keep `hsl.orange.sat` within `[-20, +15]`.
+- **Skin colors.** Red, orange and adjacent bands can be starting points under natural light. White balance, mixed lighting and earlier edits shift the samples. Inspect the person and other objects sharing that hue after every HSL adjustment.
 - **Deep sky rule:** To deepen a washed-out sky, **lower `hsl.blue.lum` (`-15..-35`) and `hsl.aqua.lum`** rather than cranking `hsl.blue.sat` (which produces artificial neon banding).
 
 ---
@@ -104,9 +107,9 @@ Combining Great Big Photography World's 12-step editing workflow, Alexis Van Hur
 
 ```text
 [Decision Order (Human & Agent)]          [LumaSway Rust Engine Pipeline]
-1. Geometry & Framing            ──────►  Stage D: Rotate / Straighten / Flip / Crop
-2. Primary Tone Skeleton         ──────►  Stage A1 (Linear Rec.2020): Exposure -> Highlights/Shadows -> Whites/Blacks/Dehaze -> Contrast
-3. Primary WB & Global Chroma    ──────►  Stage A2 (Linear Rec.2020): Temperature/Tint -> Vibrance/Saturation
+1. Geometry & Framing            ──────►  Stage D: Rotate / Flip / Straighten / Crop / Resize
+2. Primary Tone Skeleton         ──────►  Stage A (Linear Rec.2020): WB × Exposure -> Tone -> Global Saturation
+3. Primary WB & Global Chroma    ──────►  Stage A above
 4. Spatial Detail & Micro-Tone   ──────►  Stage B (Linear Rec.2020): Clarity / Texture / Sharpness / Denoise
 5. Secondary Color & Curves      ──────►  Stage C (Display sRGB/P3): 8-Band HSL -> 3-Way Grading -> 4-Ch Curves -> 3D LUT
 6. Darkroom Finishing            ──────►  Stage C-end: Fade -> Vignette -> Grain
@@ -125,26 +128,26 @@ Every subjective prompt flows through a **5-layer derivation chain**:
 - **Target mood:** Bright, weightless, cool pastel cyan-blue tint, open shadows, restrained saturation.
 - **Tonal quadrant:** High-Key + Soft.
 - **Color roles:** Dominant pale cyan-blue & soft white; Focal clean skin / soft pastel foliage; muted clutter.
-- **Key parameters:** `light.exposure +0.35` (clamp to `+0.10` if `lumaP50 > 0.55`), `light.highlights -26`, `light.shadows +38`, `light.contrast -14`, `color.temperature -6`, `color.tint +2`, `color.vibrance -8`, `color.saturation -10`, `hsl.blue.hue -12`, `hsl.blue.sat -18`, `hsl.blue.lum +18`, `hsl.green.hue +12`, `hsl.green.sat -24`, `hsl.orange.lum +10`, `grading.shadows.hue 205`, `grading.shadows.sat 14`, `effects.fade 8`, `effects.grain 10`.
+- **Key parameters:** `light.exposure +0.35` (clamp to `+0.10` if `lumaP50 > 0.55`), `light.highlights -26`, `light.shadows +38`, `light.contrast -14`, `color.warmth -6`, `color.tint +2`, `color.vibrance -8`, `color.saturation -10`, `hsl.blue.hue -12`, `hsl.blue.sat -18`, `hsl.blue.lum +18`, `hsl.green.hue +12`, `hsl.green.sat -24`, `hsl.orange.lum +10`, `grading.shadows.hue 205`, `grading.shadows.sat 14`, `effects.fade 8`, `effects.grain 10`.
 - **Pitfall:** Never combine with positive `clarity` or clipped highlights (`highlightClipRatio > 0.05`).
 
 ### Archetype 2: Wong Kar-wai Hong Kong Neon Cinema
 - **Target mood:** Humid night neon, fluorescent green shadows, warm amber-red highlights, pushed film grain.
 - **Tonal quadrant:** Low-Key + Soft matte shadows.
 - **Color roles:** Dominant emerald-cyan shadows; Focal amber-red neon signs; subdued blues/purples.
-- **Key parameters:** `light.highlights -32`, `light.shadows +14`, `light.contrast +12`, `effects.fade 16`, `color.temperature +8`, `color.tint -12`, `grading.shadows.hue 152`, `grading.shadows.sat 32`, `grading.highlights.hue 38`, `grading.highlights.sat 22`, `hsl.red.sat +18`, `hsl.yellow.hue -12`, `hsl.green.hue +18`, `curve.green [[0,0.04],[0.5,0.52],[1,0.97]]`, `effects.grain 30`, `effects.vignette -24`.
+- **Key parameters:** `light.highlights -32`, `light.shadows +14`, `light.contrast +12`, `effects.fade 16`, `color.warmth +8`, `color.tint -12`, `grading.shadows.hue 152`, `grading.shadows.sat 32`, `grading.highlights.hue 38`, `grading.highlights.sat 22`, `hsl.red.sat +18`, `hsl.yellow.hue -12`, `hsl.green.hue +18`, `curve.green [[0,0.04],[0.5,0.52],[1,0.97]]`, `effects.grain 30`, `effects.vignette -24`.
 - **Pitfall:** For close-up portraits, dial `color.tint` back to `-5` and lift `hsl.orange.lum +8` to keep skin healthy.
 
 ### Archetype 3: Nordic Moody / Urban Black & Gold (Thomas Chu Warm-Cool Contrast Paradigm)
 - **Target mood:** Deep graphite/steel-blue shadows, razor-sharp golden light accents, zero visual clutter.
 - **Tonal quadrant:** Low-Key + Hard.
 - **Color roles:** Dominant dark steel-blue/slate; Focal warm gold-orange light; all other hues silenced.
-- **Key parameters:** `light.exposure -0.25` (skip if `lumaP50 < 0.28`), `light.blacks -22`, `light.highlights -28`, `light.whites +14`, `light.contrast +22`, `light.dehaze +20`, `light.clarity +18`, `color.temperature -14`, `hsl.green.sat -65`, `hsl.purple.sat -60`, `hsl.magenta.sat -60`, `hsl.blue.sat -30`, `hsl.blue.lum -28`, `hsl.orange.sat +22`, `hsl.orange.lum +10`, `grading.shadows.hue 212`, `grading.shadows.sat 22`, `grading.highlights.hue 36`, `grading.highlights.sat 18`, `effects.vignette -26`.
+- **Key parameters:** `light.exposure -0.25` (skip if `lumaP50 < 0.28`), `light.blacks -22`, `light.highlights -28`, `light.whites +14`, `light.contrast +22`, `light.dehaze +20`, `detail.clarity +18`, `color.warmth -14`, `hsl.green.sat -65`, `hsl.purple.sat -60`, `hsl.magenta.sat -60`, `hsl.blue.sat -30`, `hsl.blue.lum -28`, `hsl.orange.sat +22`, `hsl.orange.lum +10`, `grading.shadows.hue 212`, `grading.shadows.sat 22`, `grading.highlights.hue 36`, `grading.highlights.sat 18`, `effects.vignette -26`.
 
 ### Archetype 4: Kodak Portra 400 Warm Film Portrait
 - **Target mood:** Luminous natural skin, creamy highlight roll-off, olive-toned foliage, subtle grain.
 - **Tonal quadrant:** Mid-High + Soft roll-off.
-- **Key parameters:** `light.highlights -28`, `light.shadows +22`, `light.contrast +6`, `light.clarity -6`, `color.temperature +10`, `color.tint +4`, `hsl.orange.hue -4`, `hsl.orange.sat -6`, `hsl.orange.lum +8`, `hsl.green.hue -18`, `hsl.green.sat -24`, `hsl.blue.sat -20`, `grading.highlights.hue 42`, `grading.highlights.sat 14`, `grading.shadows.hue 190`, `grading.shadows.sat 8`, `effects.fade 10`, `effects.grain 16`.
+- **Key parameters:** `light.highlights -28`, `light.shadows +22`, `light.contrast +6`, `detail.clarity -6`, `color.warmth +10`, `color.tint +4`, `hsl.orange.hue -4`, `hsl.orange.sat -6`, `hsl.orange.lum +8`, `hsl.green.hue -18`, `hsl.green.sat -24`, `hsl.blue.sat -20`, `grading.highlights.hue 42`, `grading.highlights.sat 14`, `grading.shadows.hue 190`, `grading.shadows.sat 8`, `effects.fade 10`, `effects.grain 16`.
 
 ### Archetype 5: Hollywood Teal & Orange Cinema
 - **Target mood:** Theatrical warm-cool depth separation with an S-curve film base.
@@ -153,7 +156,7 @@ Every subjective prompt flows through a **5-layer derivation chain**:
 
 ### Archetype 6: High-Contrast Street Monochrome (Daido Moriyama / Tri-X Push)
 - **Target mood:** Graphic shadow geometry, coarse silver grain, zero color distraction.
-- **Key parameters:** `color.saturation -100`, `light.contrast +38`, `light.blacks -30`, `light.whites +24`, `light.clarity +28`, `light.texture +18`, `hsl.blue.lum -32` (virtual red filter darkening skies), `hsl.orange.lum +10` (lifting faces), `effects.grain 42`, `effects.vignette -30`.
+- **Key parameters.** Start with `color.saturation -100`, `light.contrast +38`, `light.blacks -30`, `light.whites +24`, `detail.clarity +28`, `detail.texture +18`, `effects.grain 42` and `effects.vignette -30`. Check downstream grades, channel curves and LUTs for residual color. A hue-dependent grayscale conversion requires a separate monochrome channel mixer because the HSL stage receives the desaturated image.
 
 ---
 
@@ -161,11 +164,11 @@ Every subjective prompt flows through a **5-layer derivation chain**:
 
 | User Phrase | Underlying Physical / Visual Issue | Preferred LumaSway Controls | Anti-Pattern to Avoid |
 | :--- | :--- | :--- | :--- |
-| "Flat / hazy / washed out" | Narrow dynamic span + atmospheric veil | `light.blacks -10..-22`, `light.whites +8..+18`, `light.dehaze +12..+26`, `light.clarity +8..+16` | Raising `exposure` alone or blasting `saturation` |
+| "Flat / hazy / washed out" | Narrow dynamic span + atmospheric veil | `light.blacks -10..-22`, `light.whites +8..+18`, `light.dehaze +12..+26`, `detail.clarity +8..+16` | Raising `exposure` alone or blasting `saturation` |
 | "Too dark / muddy shadows" | Low `lumaP50` / `lumaP25` | `light.shadows +22..+48`, `light.exposure +0.2..+0.5`, `hsl.orange.lum +8..+15` | Pushing `exposure +1.5` and blowing out the sky |
 | "Blown / pale sky" | High `highlightClipRatio` | `light.highlights -35..-70`, `hsl.blue.lum -15..-35`, `light.dehaze +10..+18` | Darkening global `exposure` until the subject turns black |
 | "Messy / clashing colors" | 4+ competing high-chroma hues | Mute non-primary HSL bands (`sat -25..-65`), unify neighbor `hue` | Increasing global `vibrance` |
-| "Film look / less digital" | Harsh digital contrast & sterile shadow floor | `effects.fade 8..18`, `effects.grain 14..28`, `light.highlights -20..-35`, `light.clarity -8..0` | High `detail.sharpness` + positive `clarity` |
+| "Film look / less digital" | Harsh digital contrast & sterile shadow floor | `effects.fade 8..18`, `effects.grain 14..28`, `light.highlights -20..-35`, `detail.clarity -8..0` | High `detail.sharpness` + positive `clarity` |
 | "Editorial / muted luxury" | Excessive global chroma, weak hierarchy | `color.saturation -12..-24`, `light.contrast +8..+16`, single focal HSL band | Over-saturated social-media filters |
 | "Yellow / flushed skin" | `orange`/`red` chroma or hue imbalance | Yellowish: `hsl.orange.hue -5`, `sat -10`, `lum +8`; Reddish: `hsl.red.hue +6`, `sat -12` | Heavy global blue `temperature` that ruins the background |
 
@@ -175,17 +178,93 @@ Every subjective prompt flows through a **5-layer derivation chain**:
 
 Every AI Agent driving LumaSway (in-app BYOK Agent Studio, `lumasway CLI`, or `lumasway mcp`) must execute this 5-step protocol:
 
-1. **Measure first:** Read `ImageStats` (`lumaP05..p95`, `shadowClipRatio`, `highlightClipRatio`, `meanSrgb`, `diagnoses`). Never apply negative `exposure` to an underexposed photo (`lumaP50 < 0.28`); always recover highlights when `highlightClipRatio > 0.04`.
-2. **State `intentUnderstanding` in 3 parts:** (a) current photo telemetry diagnosis, (b) decomposition of user intent into Tonal Quadrant + Dominant/Focal/Subordinate color roles, and (c) protective constraints (sky/skin preservation).
-3. **Emit operations in pipeline order with causal `reason`:** Primary Tone -> Primary WB/Color -> Secondary HSL/Grading/Curves -> Spatial Detail & Finishing. Each `reason` must explain the visual target and avoided side-effect.
+1. **Measure first.** Read `ImageStats` for luminance landmarks, near-black and near-white area, mean RGB and diagnosis hints. Interpret these in context and preserve intentional silhouettes, haze and practical lights. With a reference, measure the current and candidate renders using the [local comparison](#reference-grading).
+2. **State `intentUnderstanding` in three parts.** Describe the evidence, your interpretation of the requested tone and color roles, and the visual features to preserve. Frame local details and color roles as hypotheses when working from aggregates alone.
+3. **Choose controls by scope and supply a `reason`.** Set framing, base tone and white balance first. Select tonal grading, HSL or curves according to the intended reach and then review details and finishing. The engine applies its fixed pixel order. Explain a visible target and a side effect to check for each edit.
 4. **Enforce guardrails:**
    - Restrained single-pass bounds unless explicitly stylized: `exposure ∈ [-0.8, +0.8]`, `saturation ∈ [-35, +25]` (except B&W `-100`), `grading.*.sat ∈ [0, 35]`.
-   - Avoid self-canceling conflicts: do not combine `light.blacks < -25` with `effects.fade > 15`; avoid `light.clarity > +10` on portraits/airy looks; do not max both `detail.denoise` and `detail.sharpness`.
+   - Avoid self-canceling conflicts: do not combine `light.blacks < -25` with `effects.fade > 15`; avoid `detail.clarity > +10` on portraits/airy looks; do not max both `detail.denoise` and `detail.sharpness`.
 5. **Validate & preview non-destructively:** Always pass candidate plans through `recipe validate` / local render before committing.
 
 ---
 
-## 8. References & Copyright Attribution
+<a id="reference-grading"></a>
+
+## 8. Practice with a Reference Photo
+
+These exercises draw on all 45 paid lessons and the public trailer of Thomas Chu's *A Color Course for Photographers*, along with the LumaSway implementation. The review uses the official Chinese captions for each lesson and visual checks of the tone and color matching demonstrations. See the review for source moments and applications. [Lesson-by-lesson review](thomas-color-course-audit.md) · [Color harmony](https://chuweimin.com/tutorials/a/color-schemes-guide/) · [Style analysis](https://chuweimin.com/tutorials/a/analyze-photographer-style/)
+
+| Course topics | Practice in LumaSway |
+| :--- | :--- |
+| 1–9 · Color foundations | Identify evidence of illumination, object reflectance and editing. Use one image to test exposure, white balance and display encoding, then check the export gamut. |
+| 10–19 · Color relationships | Read the grayscale structure, assess warm and cool relationships, then assign dominant, focal and supporting roles through hue, value and chroma. Chu's public harmony article uses an RYB artist's wheel. LumaSway reports RGB/HSL angles. |
+| 20–33 · Tools and techniques | Choose the scope of each adjustment. White balance is global, curves map input to output, HSL selects existing hues, and grading targets tonal ranges. Primary calibration, selective color and spatial masks each have their own behavior. Study tone, color and texture in three passes with the same reference. |
+| 34–46 · Style studies | Test teal and orange on night, overcast and portrait scenes. Compare teal-green with stylized daylight and dusk to see how much the source light contributes. Practice selective restraint with black and gold, warm-cool contrasts and quiet low-chroma images. For each finished image, infer lighting conditions, protected colors and export choices. |
+
+### 8.1 Prepare Comparable Inputs
+
+Choose a reference with similar subject matter, light direction and lighting contrast. Write an intent such as “Keep the soft gray of a rainy day and let the orange coat stand out against a cooler environment.” Name two things to protect, such as the face and gray road. Set the crop and baseline white balance first. LumaSway honors embedded RGB or grayscale ICC profiles, treats untagged raster images as sRGB, and measures both renders in sRGB. A malformed or unsupported embedded profile returns a decode error.
+
+### 8.2 Compare Tone and Choose What to Transfer
+
+Read `lumaP50` for the center of the tonal distribution and `lumaSpan` (`lumaP95 - lumaP05`) for the spread between the tails. If the medians are close and the reference has a narrower spread, check which end makes the difference. Then try a small change to `light.blacks`, `light.highlights` or the master curve. A curve maps input on the horizontal axis to output on the vertical axis. A steeper segment expands separations in that range. A gradual shoulder compresses bright values. Check the shirt, clouds or lamp for texture. `nearWhiteRatio` describes area near white. Assess sensor or single-channel clipping separately.
+
+### 8.3 Choose the Tool by Its Reach
+
+Assign each color a role before adjusting it. If both the white wall and gray road look green, check the light and the green–magenta white balance. For blue-green shadows with credible neutrals, try `grading.shadows`. If only a blue road sign draws too much attention, try `hsl.blue.sat` and check the blue coat and sky for spillover. A subject and background that share a hue require spatial selection for independent local changes. Study a film reference in three passes. Look at the black and white transitions, follow the color across tonal ranges, then examine grain at the output size.
+
+Primary calibration changes channel foundations, selective color changes complementary components by color category, and a channel mixer combines inputs into an output channel. LumaSway's individual RGB curves each map one channel. `curve.master` applies the same mapping to all three, so check its effect on colored areas too. `grading.balance` changes the shadow-to-highlight pivot, while the renderer determines the falloffs. The course's ACR blending control, intersected masks and color layers illustrate how to choose adjustments by scope. The LumaSway exercise below measures and reviews those effects. [Course items 21–30](thomas-color-course-audit.md#tools-and-techniques)
+
+### 8.4 Run a Local Before-and-After Check
+
+```sh
+lumasway project create --input photo.jpg --project study.photoproj --json
+lumasway compare --project study.photoproj --reference reference.jpg --json
+lumasway ai plan --profile mock --project study.photoproj --prompt 'Protect highlights and cool the scene slightly' --out draft.json --json
+lumasway compare --project study.photoproj --reference reference.jpg --plan draft.json --strength 0.5 --json
+lumasway preview --project study.photoproj --plan draft.json --strength 0.5 --out draft.png --json
+```
+
+The `mock` profile supplies a local starting plan. Use the photo and the report to decide which relationships to transfer. A handwritten `EditPlan` also works with `--plan`. Agents can call the MCP `compare_grading` tool and pass `plan` as an object. `current` describes the current recipe, `reference` uses the default recipe, and `candidate` describes the optional plan rendered against `baseRevision`. With no plan, `candidate` is `null`. Each scope measures an sRGB render with a longest edge of at most 512 pixels and reports the actual input classification and decoder.
+
+`shadows`, `midtones` and `highlights` divide encoded luma at `0.25` and `0.70`. `pixelRatio` is the band's share of the frame. Within each band, `neutralRatio` counts pixels whose largest and smallest RGB channels differ by less than `0.08`. `hueRatios` reports the shares in twelve 30° bins, starting with `[0°,30°)`. Reds near `360°` occur in the last bin. The neutral share and hue bins sum to approximately 1 in a populated band. An empty band reports zeros. Inspect the image to confirm focal points, skin colors and local transitions.
+
+<a id="paired-sampling"></a>
+
+### 8.5 Sample Corresponding Areas
+
+Read the whole-frame tonal structure first. Then pick the same visual role in each image, such as a lit white shirt, midtone skin or shaded sky. The locations can differ. Match material, light direction and visual role as closely as the scenes allow. If the reference face has higher `L*`, check the direction and occlusion of the light before lifting the subject. Then check the chroma separation between the face and a neutral surface. A red coat in your photo and a navy coat in the reference can share a similar lightness relationship while keeping their own colors. [Course item 17 at 16:45](https://www.bilibili.com/cheese/play/ep72466) · [Item 32 at 09:40 and 17:35](https://www.bilibili.com/cheese/play/ep72483) · [Item 33 at 15:18](https://www.bilibili.com/cheese/play/ep72480)
+
+Save the paired regions to `samples.json`. Use `0–1` fractions from the top-left corner of each rendered frame for `x`, `y`, `width` and `height`.
+
+```json
+[
+  {
+    "label": "lit white shirt",
+    "current": {"x": 0.45, "y": 0.51, "width": 0.06, "height": 0.05},
+    "reference": {"x": 0.32, "y": 0.58, "width": 0.05, "height": 0.05}
+  }
+]
+```
+
+```sh
+lumasway compare --project study.photoproj --reference reference.jpg --plan draft.json \
+  --strength 0.5 --samples samples.json --json
+```
+
+MCP `compare_grading` accepts the same array in `samples`. The candidate uses the `current` region by default. Supply a `candidate` rectangle when a crop or rotation moves the intended patch. Each sample reports `pixelCount`, `meanSrgb` encoded from a linear-light average, and `labD65` (`L*`, `a*`, `b*`) and `chroma` for that average color. `hueDegrees` gives the Lab-derived LCh hue angle and is `null` for chroma below 1. Use a common reference white and color-management path when comparing Lab values. Samples come from the same render at up to 512 px on the longest side. Inspect small patches and patches that cross boundaries in the image. Try two areas within one shirt and check whether the shaded patch keeps a believable lightness and color relationship to the lit patch.
+
+### 8.6 Test One Teal-and-Orange Relationship in Three Scenes
+
+| Scene | First experiment | What to check |
+| :--- | :--- | :--- |
+| City at night | Preserve detail in lamps and wet reflections, add a little teal to shadows, and keep existing warm signs. | Sign lettering and street or building outlines are still legible. |
+| Overcast street | Keep the bright gray base, draw the background hues closer together, and let a raincoat or lamp provide a small warm accent. | Check the gray road, the haze, and the coat edges. The scene can keep its naturally soft contrast. |
+| Environmental portrait | Confirm the light and color on the face, then start with cool hues present in the background. Apply any global cooling or teal shadow grade gently. | Compare skin, the whites of the eyes, clothing and hair edges to check for spillover. |
+
+Rewrite the goal as a visible check. “The background is cooler, the raincoat is the clearest warm accent, and the gray road and face still look natural.” Keep previews at 50% and 100% strength and use this check at the intended output size before committing the recipe.
+
+## 9. References & Copyright Attribution
 
 This handbook is an original technical synthesis by LumaSway built on optical/colorimetric first principles, drawing conceptual inspiration from the following educators, authors, and open-source projects. All rights belong to their respective creators:
 

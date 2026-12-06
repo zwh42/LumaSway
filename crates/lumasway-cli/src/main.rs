@@ -1,5 +1,6 @@
 //! LumaSway cross-platform CLI (`lumasway`) and stdio MCP server (L3).
 
+mod compare;
 mod mcp;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -56,6 +57,21 @@ enum Commands {
         project: PathBuf,
         #[arg(long)]
         include_stats: bool,
+    },
+    /// Compare the current render and optional unapplied plan with a local reference photo.
+    Compare {
+        #[arg(long)]
+        project: PathBuf,
+        #[arg(long)]
+        reference: PathBuf,
+        /// EditPlan file, or `-` for stdin.
+        #[arg(long)]
+        plan: Option<String>,
+        #[arg(long, requires = "plan")]
+        strength: Option<f64>,
+        /// JSON file with labeled pairs of normalized sample rectangles.
+        #[arg(long)]
+        samples: Option<PathBuf>,
     },
     /// Import or list 3D .cube LUTs in a project.
     Lut {
@@ -420,6 +436,19 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             };
             Ok(json!({"project": info, "stats": stats}))
         }
+        Commands::Compare {
+            project,
+            reference,
+            plan,
+            strength,
+            samples,
+        } => compare::compare_grading(compare::CompareArgs {
+            project,
+            reference,
+            plan: plan.as_deref().map(read_plan_input).transpose()?,
+            strength,
+            samples: samples.as_deref().map(compare::read_samples).transpose()?.unwrap_or_default(),
+        }),
         Commands::Lut { action } => match action {
             LutCmd::Import {
                 project,

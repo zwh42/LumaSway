@@ -93,5 +93,5 @@
 ## 6. CLI、MCP 与评测基线
 
 - **CLI 契约**：`--json` 输出严格单对象 JSON，固定退出码 `0–8`，支持 `--plan -` 标准输入管道。
-- **MCP 服务器**：`lumasway mcp` 提供零 C 依赖的换行分隔 JSON-RPC 2.0 stdio 服务，暴露查表、诊断、校验、预览、提交、撤销/重做与导出工具。
+- **MCP 服务器** `lumasway mcp` 提供换行分隔的 JSON-RPC 2.0 stdio 服务，支持发现、诊断、校验、提交、撤销/重做和导出。`compare_grading` 和 CLI 的 `compare` 共用本地 sRGB 成片测量，可对照当前配方、参考图和未提交方案，也能在各自画面坐标下取样并读取 Lab D65。 [参考图仿色练习](../guides/color-grading-first-principles.zh-CN.md#reference-grading)
 - **画质与算法验证**：内置 `CIEDE2000 ΔE`、`PSNR`、`SSIM` 指标与多厂商 CC0 RAW 样片清单（[fixtures/raw-corpus.json](../../fixtures/raw-corpus.json)）。

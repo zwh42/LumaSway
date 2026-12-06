@@ -311,12 +311,104 @@ fn full_cli_workflow_preserves_original_and_enforces_contracts() {
 }
 
 #[test]
+fn reference_comparison_measures_an_unapplied_plan_without_writing() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("color.png");
+    let project = dir.path().join("scene.photoproj");
+    let plan = dir.path().join("mono.json");
+    write_test_png(&input);
+    let (input, project, plan) = (
+        input.to_str().unwrap(),
+        project.to_str().unwrap(),
+        plan.to_str().unwrap(),
+    );
+    let (code, created) = run_json(&[
+        "project", "create", "--input", input, "--project", project, "--portable", "--json",
+    ]);
+    assert_eq!(code, 0, "{created}");
+    let manifest = std::path::Path::new(project).join("manifest.json");
+    let manifest_before = fs::read(&manifest).unwrap();
+    let original_before = fs::read(input).unwrap();
+    let mut draft = serde_json::json!({
+        "schemaVersion": 1,
+        "assetId": created["result"]["assetId"],
+        "baseRevision": 0,
+        "requestId": "scope-draft",
+        "operations": [{"op": "set", "id": "color.saturation", "value": -100.0}]
+    });
+    fs::write(plan, draft.to_string()).unwrap();
+
+    let (code, report) = run_json(&[
+        "compare", "--project", project, "--reference", input, "--plan", plan, "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    let result = &report["result"];
+    assert_eq!(result["baseRevision"], 0);
+    assert_eq!(result["current"], result["reference"]);
+    assert_eq!(result["current"]["classification"], "raster");
+    assert!(result["reference"]["midtones"]["neutralRatio"].as_f64().unwrap() < 1.0);
+    assert_eq!(result["candidate"]["midtones"]["neutralRatio"], 1.0);
+    assert!(result["candidate"]["midtones"]["hueRatios"].as_array().unwrap()
+        .iter().all(|ratio| ratio == 0.0));
+    assert_eq!(fs::read(&manifest).unwrap(), manifest_before);
+    assert_eq!(fs::read(input).unwrap(), original_before);
+
+    let samples_file = dir.path().join("samples.json");
+    let samples_path = samples_file.to_str().unwrap();
+    let mut samples = serde_json::json!([{
+        "label": "jacket",
+        "current": {"x": 0.05, "y": 0.05, "width": 0.25, "height": 0.25},
+        "reference": {"x": 0.6, "y": 0.6, "width": 0.25, "height": 0.25}
+    }]);
+    fs::write(samples_path, samples.to_string()).unwrap();
+    let (code, sampled) = run_json(&[
+        "compare", "--project", project, "--reference", input,
+        "--plan", plan, "--samples", samples_path, "--json",
+    ]);
+    assert_eq!(code, 0, "{sampled}");
+    let current = &sampled["result"]["current"]["samples"][0];
+    let reference = &sampled["result"]["reference"]["samples"][0];
+    let candidate = &sampled["result"]["candidate"]["samples"][0];
+    assert_eq!(current["label"], "jacket");
+    assert_eq!(current["pixelCount"], 108);
+    assert_ne!(current["meanSrgb"], reference["meanSrgb"]);
+    assert_eq!(candidate["region"], current["region"]);
+    assert!(candidate["chroma"].as_f64().unwrap() < 1.0);
+    assert!(candidate["hueDegrees"].is_null());
+
+    samples[0]["reference"]["x"] = 0.9.into();
+    fs::write(samples_path, samples.to_string()).unwrap();
+    let (code, invalid) = run_json(&[
+        "compare", "--project", project, "--reference", input, "--samples", samples_path, "--json",
+    ]);
+    assert_eq!(code, 2, "{invalid}");
+    assert_eq!(invalid["error"]["code"], "ERR_INVALID_INPUT");
+
+    draft["baseRevision"] = 1.into();
+    fs::write(plan, draft.to_string()).unwrap();
+    let (code, stale) = run_json(&[
+        "compare", "--project", project, "--reference", input, "--plan", plan, "--json",
+    ]);
+    assert_eq!(code, 6, "{stale}");
+    assert_eq!(stale["error"]["code"], "ERR_REVISION_CONFLICT");
+    assert_eq!(fs::read(&manifest).unwrap(), manifest_before);
+    assert_eq!(fs::read(input).unwrap(), original_before);
+}
+
+#[test]
 fn mcp_stdio_server_handles_initialize_list_and_tool_calls() {
     let dir = tempdir().unwrap();
     let input = dir.path().join("mcp.png");
     write_test_png(&input);
     let project = dir.path().join("mcp.photoproj");
     let export_out = dir.path().join("mcp_out.jpg");
+    let samples_path = dir.path().join("samples.json");
+    let samples = serde_json::json!([{
+        "label": "light",
+        "current": {"x": 0.7, "y": 0.5, "width": 0.2, "height": 0.2},
+        "reference": {"x": 0.6, "y": 0.5, "width": 0.2, "height": 0.2}
+    }]);
+    fs::write(&samples_path, samples.to_string()).unwrap();
 
     let (code, _) = run_json(&[
         "project",
@@ -382,6 +474,15 @@ fn mcp_stdio_server_handles_initialize_list_and_tool_calls() {
                     }
                 }
             }),
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "compare_grading",
+                    "arguments": {"project": project, "reference": input, "samples": samples}
+                }
+            }),
         ];
         for r in reqs {
             writeln!(stdin, "{r}").unwrap();
@@ -396,11 +497,20 @@ fn mcp_stdio_server_handles_initialize_list_and_tool_calls() {
         .filter(|l| !l.trim().is_empty())
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(replies.len(), 4);
+    assert_eq!(replies.len(), 5);
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
     assert!(replies[1]["result"]["tools"].as_array().unwrap().len() >= 8);
     assert_eq!(replies[2]["result"]["isError"], false);
     assert_eq!(replies[2]["result"]["structuredContent"]["committedRevision"], 1);
     assert_eq!(replies[3]["result"]["isError"], false);
     assert!(export_out.exists());
+    assert_eq!(replies[4]["result"]["isError"], false);
+    let (code, comparison) = run_json(&[
+        "compare", "--project", project.to_str().unwrap(),
+        "--reference", input.to_str().unwrap(), "--samples", samples_path.to_str().unwrap(), "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(replies[4]["result"]["structuredContent"], comparison["result"]);
+    assert!(comparison["result"]["candidate"].is_null());
+    assert_ne!(comparison["result"]["current"], comparison["result"]["reference"]);
 }

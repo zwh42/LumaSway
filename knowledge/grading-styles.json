@@ -7,7 +7,32 @@
       "author": "Thomas Chu (Thomas看看世界)",
       "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
       "url": "https://thomaskksj.tuchong.com/t/46608705/",
-      "principle": "Dominant / Focal / Subordinate functional color roles, warm-cool separation, and tone-before-color hierarchy."
+      "principle": "Assign dominant, focal and supporting roles based on atmosphere, subject separation and believable transitions."
+    },
+    {
+      "author": "Thomas Chu (Thomas看看世界)",
+      "title": "托马斯：给摄影爱好者的色彩课",
+      "url": "https://www.bilibili.com/cheese/play/ep72469",
+      "principle": "Lesson-by-lesson caption review of paid catalog items 2–46 with visual checks of tone and color matching demonstrations in items 31–32. Compare whole-frame tone first, then pair meaningful sample regions and preserve the source lighting relationships.",
+      "reviewPath": "docs/guides/thomas-color-course-audit.md"
+    },
+    {
+      "author": "Thomas Chu (Thomas看看世界)",
+      "title": "学会常见的配色原理，再也不怕后期调色啦",
+      "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/",
+      "principle": "Color harmony in photography using the RYB artist's wheel. LumaSway scope bins are in RGB/HSL degrees."
+    },
+    {
+      "author": "Thomas Chu (Thomas看看世界)",
+      "title": "如何分析和模仿一位摄影师的前后期风格",
+      "url": "https://chuweimin.com/tutorials/a/analyze-photographer-style/",
+      "principle": "Study composition, tonal structure and color relationships separately before transferring selected traits to a suitably lit image."
+    },
+    {
+      "author": "Thomas Chu (Thomas看看世界)",
+      "title": "照片分析与仿色",
+      "url": "https://chuweimin.com/photo-analysis/",
+      "principle": "Design reference for using side-by-side local photo measurements to support visual comparison."
     },
     {
       "author": "JustYøu",
@@ -31,7 +56,7 @@
       "author": "Ansel Adams",
       "title": "The Negative (Zone System 0-X)",
       "url": "https://en.wikipedia.org/wiki/Zone_System",
-      "principle": "Quantitative luminance zones mapped to histogram percentiles and highlight/shadow clipping anchors."
+      "principle": "Exposure and print-control vocabulary for describing tonal separation. LumaSway display stats use their own encoded ranges."
     }
   ],
   "styles": [

@@ -94,6 +94,9 @@ lumasway project create --input photo.jpg --project scene.photoproj --json
 # 查看当前配方、32 格 RGB+亮度直方图、亮度分位与自动诊断
 lumasway inspect --project scene.photoproj --include-stats --json
 
+# 用本地参考图比较成片。加 --samples samples.json 可对照指定样区。
+lumasway compare --project scene.photoproj --reference reference.jpg --json
+
 # 按强度（0..1）应用风格预设
 lumasway preset apply --project scene.photoproj --preset kodak-portra-400 --strength 0.75 --json
 
@@ -122,6 +125,7 @@ lumasway export --project scene.photoproj --out final.tif --format tiff16 --colo
 | :--- | :--- |
 | [调色第一性原理指南（中文）](docs/guides/color-grading-first-principles.zh-CN.md) / [English](docs/guides/color-grading-first-principles.md) | **人类学习与 AI Agent 决策核心教材**：光学与人眼感知、亚当斯分区、主/聚焦/辅助三色理论、主观风格到精确参数拆解与护栏。 |
 | [调色知识库与预设来源](knowledge/grading-styles.json) | 16 套摄影风格预设与方法论参考文献，保留完整作者/出处版权链接，驱动预设库与 AI RAG。 |
+| [储卫民色彩课逐节核验](docs/guides/thomas-color-course-audit.md) | 45 节正课和先导片的原课定位及双语练习。 |
 | [软件架构设计（中文）](docs/architecture/architecture.zh-CN.md) / [English](docs/architecture/architecture.md) | 深度模块 Rust 架构、Linear Rec.2020 + 显示域管线、混合 RAW 策略、`.photoproj` 协议与 CLI/MCP 契约。 |
 | [Agent 技能说明](skills/lumasway/SKILL.md) | 供外部 Agent 通过 CLI 或 MCP 按第一性原理驱动 `lumasway` 的即用型 Skill。 |
 | [完整项目计划 v2.0](docs/planning/project-plan.zh-CN.md) | 双层受众定位、LightCraft 复用策略、BYOK 与外部 Agent 双模式、里程碑与验收门槛。 |

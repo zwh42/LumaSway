@@ -172,6 +172,7 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 | :--- | :--- |
 | `lumasway schema`、`lumasway doctor`、`lumasway licenses` | 输出完整参数/预设/错误码 JSON Schema、离线环境诊断、离线第三方开源声明与许可文本。 |
 | `lumasway project create`、`lumasway project relink`、`lumasway inspect` | 创建项目（支持 `--portable` 拷贝原片）、按原片 SHA-256 重连迁移文件、查看当前完整配方、LUT 列表、输入分类、只读状态及 `--include-stats` 画面诊断。 |
+| `lumasway compare`、MCP `compare_grading` | 本地对照当前成片、参考照片和可选候选方案，给出影调分位数、分明暗色相分布及指定区域的 Lab D65 读数。支持计划强度和基线修订校验，比较过程只读。 |
 | `lumasway lut import`、`lumasway lut list`、`lumasway preset list`、`lumasway preset apply` | 校验并内容寻址登记 `.cube` LUT（可加 `--name` 便于人与 AI 识别）；列出并应用带 `--strength` 的内置风格预设。 |
 | `lumasway recipe validate`、`lumasway recipe apply`、`lumasway history list|undo|redo` | 校验配方或计划；支持 `--dry-run`、`--strength`、`--plan -`（stdin）；幂等 CAS 提交；完整历史列出、撤销与重做。 |
 | `lumasway preview`、`lumasway export` | 渲染当前状态或未提交的 `--plan` 预览图；导出 JPEG/PNG/16 位 TIFF/WebP，支持 `--quality`、`--max-edge`、`--color-space srgb|display-p3`、`--overwrite`，永远禁止覆盖原片与项目目录。 |
@@ -225,6 +226,12 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 **提交故障回归（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1）。** 在临时栅格项目中用同名目录阻断 `manifest.json.tmp` 写入。历史文件已生成时，提交返回 I/O 错误，当前版本和历史列表仍停在 0。移除故障后，以同一 `requestId` 重试将曝光值 `0.4` 写入版本 1，再次发送返回版本 1 的幂等回执。[存储层回归测试](../../crates/lumasway-store/src/lib.rs)
 
 **ICC 回归（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1）。** 合成 RGB16 TIFF 验证 sRGB 默认值、Display P3 原色和自定义线性传递曲线。对两个目标色域直接读取 TIFF IFD 和像素，确认三个通道均为无符号 16 位、ICC 标签 34675 的类型为 `UNDEFINED`，编码样本与渲染结果逐值相等。重开图像后，测试色块在 Linear Rec.2020 中的逐通道误差小于 `0.0003`。用附有系统 Display P3 ICC 的合成 PNG 走 CLI，macOS `sips` 分别识别出导出 TIFF 的 sRGB 和 Display P3 配置文件及 16 位样本。[ICC 回归测试](../../crates/lumasway-imaging/tests/icc_color_management.rs)
+
+**参考图仿色验收（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1，合成栅格与本地 mock）。** 4 个 sRGB 色块验证明暗分段、中性比例和色相分桶。用合成 PNG 执行 CLI 和 stdio MCP 对照，结果一致。全去饱和候选的中间调为中性，过期配方返回退出码 6。用两组色阶生成的 JPEG 跑通双语指南的五条命令，得到 50% 强度候选报告和 PNG 预览，原片字节与项目版本保持一致。本次仿色验收使用栅格图和离线替身响应。 [影像统计](../../crates/lumasway-imaging/src/grading_scope.rs) · [CLI/MCP 共用入口](../../crates/lumasway-cli/src/compare.rs) · [端到端测试](../../crates/lumasway-cli/tests/e2e_cli_and_mcp.rs) · [AI 提示](../../crates/lumasway-ai/src/lib.rs) · [调色知识库](../../knowledge/grading-styles.json) · [Agent Skill](../../skills/lumasway/SKILL.md) · [双语练习](../guides/color-grading-first-principles.zh-CN.md#reference-grading) / [English](../guides/color-grading-first-principles.md#reference-grading)
+
+**正课核验与成对取样验收（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1）。** 正课第 2–46 项通过官方字幕逐节定位要点，第 31、32 项另看实际画面。两块黑白合成像素验证线性平均后编码得到 sRGB `≈0.7354`，对应 `L*≈76.07`。用合成 PNG 验证不同位置的样区可以比较，越界矩形返回退出码 2，旧版候选仍返回退出码 6。CLI 和 stdio MCP 的采样报告一致。用两张合成 JPEG 跑通双语示例的当前图、参考图和 50% 强度候选取样，原片字节与项目版本保持一致。 [逐节核验表](../guides/thomas-color-course-audit.md) · [区域取样示例](../guides/color-grading-first-principles.zh-CN.md#paired-sampling) · [影像取样实现](../../crates/lumasway-imaging/src/grading_scope.rs) · [CLI/MCP 共用入口](../../crates/lumasway-cli/src/compare.rs) · [端到端测试](../../crates/lumasway-cli/tests/e2e_cli_and_mcp.rs)
+
+**仿色取样与 ICC 联合验收（2026-12-06）。** 对 RGB 编码值相同的未标记 PNG 和带 Display P3 ICC 的 PNG 进行成对取样，确认两者在 sRGB 成片上得到不同的 Lab D65 读数。原片哈希和项目版本保持一致。
 
 ## 资料索引
 

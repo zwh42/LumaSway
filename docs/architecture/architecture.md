@@ -174,7 +174,7 @@ scene.photoproj/
 
 - `--json` outputs exactly one UTF-8 JSON object to `stdout`: `{"schemaVersion":1,"ok":true|false,"requestId":"...","result":...}` or `{"schemaVersion":1,"ok":false,"error":{"code":"...","message":"...","retryable":bool}}`. Diagnostics go to `stderr`.
 - Stable exit codes: `0` success, `1` unexpected internal error, `2` invalid input/schema, `3` unsupported format/capability/read-only newer project, `4` auth/permission failure, `5` transient network/rate-limit error, `6` revision or idempotency conflict, `7` I/O or render failure, `8` privacy or media-consent policy refusal.
-- **MCP server (`lumasway mcp`):** Hand-written newline-delimited JSON-RPC 2.0 over stdio (matching LightCraft's zero-C-dep pattern), supporting MCP revisions `2024-11-05`, `2025-03-26`, and `2025-06-18`. Exposes read-only tools (`inspect_project`, `list_controls`, `list_presets`, `list_luts`, `validate_plan`, `preview_plan`) and mutating tools (`apply_plan`, `undo`, `redo`, `export_image`).
+- **MCP server (`lumasway mcp`).** Newline-delimited JSON-RPC 2.0 over stdio with discovery, inspection, plan validation, editing, history and export. `compare_grading` and CLI `compare` share the same local sRGB render measurements for a current recipe, reference photo and optional unapplied plan, including Lab D65 readings for user-selected regions. [Reference grading guide](../guides/color-grading-first-principles.md#reference-grading)
 - **Agent Skill (`skills/lumasway/SKILL.md`):** Ships in-repo so coding and multimodal agents discover exact commands, privacy flags, and recovery flows on first load.
 
 ---

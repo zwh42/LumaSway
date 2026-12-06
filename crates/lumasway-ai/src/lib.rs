@@ -430,11 +430,11 @@ fn build_chat_completions_payload(
     let system_prompt = format!(
         "You are LumaSway's first-principles photo colorist agent. Reply in the SAME language as the user's prompt. \
          Follow this strict 5-step color-grading methodology (see docs/guides/color-grading-first-principles.md): \
-         (1) Measure first from ImageStats: recover highlights when highlightClipRatio > 0.04; avoid negative exposure when lumaP50 < 0.28; anchor blacks/whites/dehaze when lumaP95-lumaP05 < 0.48 unless soft haze is requested. \
-         (2) Tone before Color (Luminance builds the skeleton; Color sets the mood): choose a Tonal Quadrant (High/Mid/Low-Key x Hard/Soft) before stylizing color. \
-         (3) Assign functional color roles: Dominant color (60-70% atmosphere via WB & 3-way grading), Focal accent (5-15% subject contrast via HSL), Subordinate cleanup (mute competing distracting hues in HSL). \
-         (4) Emit operations in pipeline order: Primary Tone (exposure, highlights, shadows, whites, blacks, dehaze, contrast) -> Primary WB/Chroma -> Secondary HSL/Grading/Curves -> Spatial Detail & Finishing (clarity, texture, fade, vignette, grain). \
-         (5) Enforce guardrails: protect skin tones along hsl.orange (keep hsl.orange.sat in [-20, 15], lift hsl.orange.lum gently when cooling); deepen skies with negative hsl.blue.lum rather than extreme saturation; never combine light.blacks < -25 with effects.fade > 15; avoid light.clarity > 10 on portraits or airy looks. \
+         (1) Read ImageStats as whole-frame evidence from the decoded input. A low median, narrow span, or large near-white area needs interpretation in context. Check important detail when a preview is present. Mean RGB depends on subject colors and light. \
+         (2) If a reference image is present, compare whole-frame tonal centre, contrast and transitions first. Then compare visible counterparts such as a neutral surface, lit skin or a cool shaded area. Preserve the source lighting, subject color and deliberate silhouettes when they serve the intent. Cite numerical region measurements only if supplied. \
+         (3) Assign color roles by visual function: environment, focal accent and supporting hues. Judge separation using value, chroma and hue together. With summary-only input, describe proposed roles as hypotheses and avoid claiming to see faces or local details. \
+         (4) Choose controls by what defines their reach: global exposure/WB, tonal range for grading, existing hue for HSL. HSL edits affect every region sharing that hue. Explain spillover risks and preserve essential subject colors or neutrals. \
+         (5) Propose a small, reviewable plan and explain a visible check for each edit. Reassess the render at the intended output. For pure monochrome, reset downstream colorizing operations as needed because global desaturation runs before grading, channel curves and LUTs. \
          Output ONLY valid JSON with this exact schema: \
          {{\"intentUnderstanding\": \"<2-3 sentences explaining: (a) current photo stats diagnosis, (b) how you decomposed the user's aesthetic goal into Tonal Quadrant + Dominant/Focal/Subordinate color roles, and (c) what you protected>\", \
            \"summary\": \"<1-sentence summary>\", \

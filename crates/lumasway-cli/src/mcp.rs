@@ -3,6 +3,7 @@
 //! Protocol messages are newline-delimited JSON on `stdout`; diagnostics go to `stderr`.
 //! Zero async runtime or C dependencies, matching LightCraft's clean-room stdio pattern.
 
+use crate::compare::compare_grading;
 use lumasway_color::TargetColorSpace;
 use lumasway_contract::{
     EditPlan, control_catalog, find_preset, smart_presets, validate_plan,
@@ -121,6 +122,48 @@ fn mcp_tool_definitions() -> Value {
                     "project": {"type": "string"},
                     "includeStats": {"type": "boolean", "default": true}
                 }
+            }
+        },
+        {
+            "name": "compare_grading",
+            "description": "Compare tone, hue distributions and optional labeled color samples for a project's current render, a local reference photo, and an optional unapplied plan.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["project", "reference"],
+                "properties": {
+                    "project": {"type": "string"},
+                    "reference": {"type": "string"},
+                    "plan": {"type": "object"},
+                    "strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+                    "samples": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["label", "current", "reference"],
+                            "properties": {
+                                "label": {"type": "string"},
+                                "current": {"$ref": "#/$defs/region"},
+                                "reference": {"$ref": "#/$defs/region"},
+                                "candidate": {"$ref": "#/$defs/region"}
+                            },
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "$defs": {"region": {
+                    "type": "object",
+                    "description": "Normalized rectangle in that frame's final rendered coordinates, measured from the top left.",
+                    "required": ["x", "y", "width", "height"],
+                    "properties": {
+                        "x": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
+                        "y": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
+                        "width": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+                        "height": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+                    }
+                }},
+                "dependentRequired": {"strength": ["plan"]},
+                "additionalProperties": false
             }
         },
         {
@@ -252,6 +295,9 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
             };
             Ok(json!({"project": inspect, "stats": stats}))
         })(),
+        "compare_grading" => serde_json::from_value(args)
+            .map_err(|error| error.to_string())
+            .and_then(|parsed| compare_grading(parsed).map_err(|error| error.message)),
         "validate_plan" => (|| {
             let proj = args
                 .get("project")

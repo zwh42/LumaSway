@@ -94,6 +94,9 @@ lumasway project create --input photo.jpg --project scene.photoproj --json
 # Inspect recipe, 32-bin RGB+Luma histogram, percentiles, and diagnosis
 lumasway inspect --project scene.photoproj --include-stats --json
 
+# Compare with a local reference photo. Add --samples samples.json to compare selected areas.
+lumasway compare --project scene.photoproj --reference reference.jpg --json
+
 # Apply a curated style preset with 0..1 strength
 lumasway preset apply --project scene.photoproj --preset kodak-portra-400 --strength 0.75 --json
 
@@ -122,6 +125,7 @@ Add `lumasway mcp` to any MCP-compatible client:
 | :--- | :--- |
 | [First-Principles Grading Guide (EN)](docs/guides/color-grading-first-principles.md) / [简体中文](docs/guides/color-grading-first-principles.zh-CN.md) | **Flagship handbook for humans and AI Agents:** light physics, perceptual psychology, Ansel Adams zones, Dominant/Focal/Subordinate color roles, style-to-parameter decomposition, and Agent guardrails. |
 | [Grading Knowledge Base](knowledge/grading-styles.json) | 16 photography styles + methodology references with explicit copyright/source attribution, guidance, pitfalls, and per-action rationales. |
+| [Thomas Chu course review](docs/guides/thomas-color-course-audit.md) | Source moments and exercises for all 45 paid lessons and the trailer, in Chinese and English. |
 | [Software Architecture (EN)](docs/architecture/architecture.md) / [简体中文](docs/architecture/architecture.zh-CN.md) | Deep-module Rust workspace design, Linear Rec.2020 + display pipeline, hybrid RAW strategy, `.photoproj` protocol, and CLI/MCP contracts. |
 | [Agent Skill](skills/lumasway/SKILL.md) | Ready-to-use skill with the First-Principles Decision Protocol for external AI agents driving `lumasway`. |
 | [Project Plan v2.0 (Chinese)](docs/planning/project-plan.zh-CN.md) | Dual-audience scope, LightCraft reuse, BYOK & external Agent workflows, milestones, and acceptance gates. |
