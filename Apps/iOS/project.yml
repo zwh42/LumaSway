@@ -1,0 +1,88 @@
+name: LumaSway
+options:
+  bundleIdPrefix: com.lumasway
+  deploymentTarget:
+    iOS: '18.0'
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    'ARCHS[sdk=iphonesimulator*]': arm64
+    SWIFT_INCLUDE_PATHS: '$(SRCROOT)/../../crates/lumasway-ffi/include'
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    MARKETING_VERSION: '0.1.0'
+    CURRENT_PROJECT_VERSION: 1
+    CODE_SIGN_STYLE: Automatic
+targets:
+  LumaSway:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - ../Mac/Sources/LumaSwayCore/Bridge/RustEngineBridge.swift
+      - ../Mac/Sources/LumaSwayCore/Models/EditorModels.swift
+      - path: Resources
+        buildPhase: resources
+      - path: ../../docs/planning/ios-prototype/rainy-street.jpg
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lumasway.ios
+        TARGETED_DEVICE_FAMILY: '1'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: 'ReleaseInfo.plist'
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: LumaSway
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_LSRequiresIPhoneOS: YES
+        'LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]': '$(SRCROOT)/../../target/aarch64-apple-ios-sim/release'
+        'LIBRARY_SEARCH_PATHS[sdk=iphoneos*]': '$(SRCROOT)/../../target/aarch64-apple-ios/release'
+        OTHER_LDFLAGS: ['$(inherited)', '-llumasway_ffi', '-framework', Security]
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+    preBuildScripts:
+      - name: Build LumaSway Rust engine
+        script: '"${SRCROOT}/../../scripts/build_ios_engine.sh"'
+        basedOnDependencyAnalysis: false
+  LumaSwayUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+      - TestSupport
+      - path: ../../docs/planning/ios-prototype/rainy-street.jpg
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lumasway.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: LumaSway
+  LumaSwayTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - TestSupport
+      - path: ../../fixtures/ios/orientation.heic
+        buildPhase: resources
+      - path: ../../fixtures/raw-corpus.json
+        buildPhase: resources
+      - path: ../../fixtures/ios/agent-quality-cases.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lumasway.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: LumaSway
+schemes:
+  LumaSway:
+    build:
+      targets:
+        LumaSway: all
+        LumaSwayUITests: [test]
+        LumaSwayTests: [test]
+    test:
+      targets: [LumaSwayTests, LumaSwayUITests]

@@ -15,6 +15,7 @@ public struct InspectorSidebarView: View {
                 tabButton(.basic, title: vm.strings.basicMode)
                 tabButton(.pro, title: vm.strings.proMode)
                 tabButton(.presets, title: vm.strings.presetsMode)
+                tabButton(.analysis, title: vm.strings.analysisMode)
             }
             .padding(4)
             .background(Color.black.opacity(0.30), in: Capsule())
@@ -33,9 +34,16 @@ public struct InspectorSidebarView: View {
                         ProPanelView(vm: vm)
                     case .presets:
                         PresetsGalleryView(vm: vm)
+                    case .analysis:
+                        AnalysisScopesView(vm: vm)
                     }
                 }
                 .padding(14)
+            }
+            .onChange(of: vm.inspectorTab) { _, newTab in
+                if newTab == .analysis && vm.analysisEnvelope == nil {
+                    vm.refreshAnalysis(includeScopes: true)
+                }
             }
 
             Divider().overlay(Color.white.opacity(0.08))

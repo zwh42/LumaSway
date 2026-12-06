@@ -12,7 +12,8 @@ use lumasway_contract::{
 };
 use lumasway_imaging::{
     ExportFormat, ExportOptions, RenderOptions, analyze_image, decode_file,
-    encode_scrubbed_preview_jpeg, export_image, render_cpu,
+    encode_scrubbed_preview_jpeg, export_image, render_cpu, render_grading_scope,
+    render_photo_analysis,
 };
 use lumasway_store::ProjectStore;
 use serde_json::{Value, json};
@@ -57,6 +58,21 @@ enum Commands {
         project: PathBuf,
         #[arg(long)]
         include_stats: bool,
+    },
+    /// Run full read-only tonal, palette, harmony, zone Lab, skin, composition, and optional scope analysis.
+    Analyze {
+        #[arg(long, conflicts_with = "file")]
+        project: Option<PathBuf>,
+        #[arg(long, conflicts_with = "project")]
+        file: Option<PathBuf>,
+        /// EditPlan file, or `-` for stdin (requires --project).
+        #[arg(long, requires = "project")]
+        plan: Option<String>,
+        #[arg(long, requires = "plan")]
+        strength: Option<f64>,
+        /// Include compact base64 waveform, RGB parade, and vectorscope density grids.
+        #[arg(long)]
+        include_scopes: bool,
     },
     /// Compare the current render and optional unapplied plan with a local reference photo.
     Compare {
@@ -436,6 +452,19 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             };
             Ok(json!({"project": info, "stats": stats}))
         }
+        Commands::Analyze {
+            project,
+            file,
+            plan,
+            strength,
+            include_scopes,
+        } => compare::analyze_photo(compare::AnalyzeArgs {
+            project,
+            file,
+            plan: plan.as_deref().map(read_plan_input).transpose()?,
+            strength,
+            include_scopes,
+        }),
         Commands::Compare {
             project,
             reference,
@@ -722,15 +751,16 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 let stats = analyze_image(&decoded);
                 let mode: AiInputMode = input_mode.into();
 
+                let lut = match &info.recipe.look_lut {
+                    Some(r) => Some(
+                        store
+                            .load_lut(&r.sha256)
+                            .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?,
+                    ),
+                    None => None,
+                };
+
                 let preview_jpeg = if mode == AiInputMode::Preview {
-                    let lut = match &info.recipe.look_lut {
-                        Some(r) => Some(
-                            store
-                                .load_lut(&r.sha256)
-                                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?,
-                        ),
-                        None => None,
-                    };
                     let (bytes, _, _) =
                         encode_scrubbed_preview_jpeg(&decoded, &info.recipe, lut.as_ref(), 1024)
                             .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
@@ -754,6 +784,11 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     None
                 };
 
+                let grading_scope = render_grading_scope(&decoded, &info.recipe, lut.as_ref()).ok();
+                let photo_analysis =
+                    render_photo_analysis(&decoded, &info.recipe, lut.as_ref(), false)
+                        .ok()
+                        .map(|(analysis, _)| analysis);
                 let req = AiPlanRequest {
                     profile,
                     model_override: model,
@@ -769,6 +804,8 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     classification: info.classification,
                     current_recipe: info.recipe,
                     stats,
+                    grading_scope,
+                    photo_analysis,
                     luts: info.luts,
                     preview_jpeg,
                     reference_jpeg,

@@ -211,6 +211,10 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 | T07 · UniFFI 与 macOS 双语 App | M2 · T05、T06 | `lumasway-ffi` 与 `Apps/Mac/` 原生 SwiftUI 双层界面（中英双语、滑块 ≤33ms、内置 CLI） | 干净 Mac 离线/BYOK/VoiceOver 全通 |
 | T08 · 跨平台扩展与发布候选 | M3 · T07 | iOS/Windows/Android 探针、四家真 Key 20 条评测、双语手册、公证打包与回滚流程 | 通过第 10 节全部发布门槛 |
 
+iOS 交互提案与原型见 [弄影 iOS 产品与交互设计](ios-app-design.zh-CN.md) / [English](ios-app-design.md)。原生首版见 [运行说明](../../Apps/iOS/README.zh-CN.md) 和 [iOS 验证记录](ios-verification.md)。
+
+iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C II，利用同一 Wi‑Fi 中的被动 FTP 发送原始 ARW 和 JPEG，接收后由用户确认创建项目。真机验收需覆盖同网连接、单张与批量原片、传输中断后重试，以及与存储卡原片逐字节一致。其他品牌按机型与固件逐一验证。 [相机设置与导入流程](../../Apps/iOS/README.zh-CN.md)
+
 <a id="acceptance"></a>
 
 ## 10　验收门槛与性能预算

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>LumaSwayAppFilingNumber</key>
+    <string>$(LUMASWAY_APP_FILING_NUMBER)</string>
+    <key>LumaSwaySupportURL</key>
+    <string>$(LUMASWAY_SUPPORT_URL)</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Receive original photos from your camera on the same Wi-Fi network.</string>
+</dict>
+</plist>

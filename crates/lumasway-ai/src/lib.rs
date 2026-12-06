@@ -6,13 +6,14 @@
 //! - `knowledge_references`: cited photography style guides & sources that grounded the plan.
 //! - Per-operation `reason`: why each specific slider/curve/HSL/grading action is proposed.
 
+pub mod first_principles;
+
 use base64::Engine as _;
 use lumasway_contract::{
     ContractError, EditOperation, EditPlan, EditRecipe, ErrorCode, InputClassification,
-    LocalizedText, SCHEMA_VERSION, SmartPreset, StyleSource, control_catalog, smart_presets,
-    validate_plan,
+    LocalizedText, SCHEMA_VERSION, SmartPreset, StyleSource, control_catalog, validate_plan,
 };
-use lumasway_imaging::ImageStats;
+use lumasway_imaging::{GradingScope, ImageStats, PhotoAnalysis};
 use lumasway_store::LutRecord;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -61,6 +62,8 @@ pub struct AiPlanRequest {
     pub classification: InputClassification,
     pub current_recipe: EditRecipe,
     pub stats: ImageStats,
+    pub grading_scope: Option<GradingScope>,
+    pub photo_analysis: Option<PhotoAnalysis>,
     pub luts: Vec<LutRecord>,
     pub preview_jpeg: Option<Vec<u8>>,
     pub reference_jpeg: Option<Vec<u8>>,
@@ -225,30 +228,9 @@ fn validate_endpoint_security(url: &str) -> Result<(), AiError> {
     Err(AiError::InsecureEndpoint(url.to_string()))
 }
 
-/// Retrieve top matching photography grading styles from the embedded Knowledge Base.
+/// Retrieve top matching photography grading styles using lexical + first-principles axis matching.
 pub fn retrieve_matching_styles(prompt: &str, max_results: usize) -> Vec<SmartPreset> {
-    let q = prompt.to_lowercase();
-    let mut scored: Vec<(usize, SmartPreset)> = smart_presets()
-        .into_iter()
-        .filter_map(|style| {
-            let mut score = 0usize;
-            if q.contains(&style.id.to_lowercase())
-                || q.contains(&style.name.en.to_lowercase())
-                || q.contains(&style.name.zh_cn.to_lowercase())
-            {
-                score += 10;
-            }
-            for tag in &style.tags {
-                let t = tag.to_lowercase();
-                if t.len() >= 2 && q.contains(&t) {
-                    score += 3;
-                }
-            }
-            (score > 0).then_some((score, style))
-        })
-        .collect();
-    scored.sort_by_key(|a| std::cmp::Reverse(a.0));
-    scored.into_iter().take(max_results).map(|(_, s)| s).collect()
+    first_principles::retrieve_matching_styles_first_principles(prompt, max_results)
 }
 
 pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
@@ -276,7 +258,7 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
         .collect();
 
     if preset.id == "mock" {
-        let (intent, plan) = build_offline_knowledge_plan(req, &matched_styles);
+        let (intent, plan) = first_principles::synthesize_first_principles_plan(req, &matched_styles);
         let lut_hashes: Vec<String> = req.luts.iter().map(|l| l.sha256.clone()).collect();
         validate_plan(&plan, req.classification, &lut_hashes)?;
         return Ok(AiPlanResponse {
@@ -375,6 +357,10 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
     plan.base_revision = req.base_revision;
     plan.request_id = req.request_id.clone();
 
+    let decoded_intent = first_principles::parse_subjective_intent(&req.prompt);
+    let _guardrail_notes =
+        first_principles::sanitize_and_enforce_guardrails(&mut plan, req, &decoded_intent);
+
     let lut_hashes: Vec<String> = req.luts.iter().map(|l| l.sha256.clone()).collect();
     validate_plan(&plan, req.classification, &lut_hashes)?;
 
@@ -419,6 +405,8 @@ fn build_chat_completions_payload(
             serde_json::json!({
                 "id": s.id,
                 "name": s.name,
+                "tonalProfile": s.tonal_profile,
+                "colorRoles": s.color_roles,
                 "guidance": s.guidance,
                 "pitfalls": s.pitfalls,
                 "referenceOperations": s.operations,
@@ -427,32 +415,51 @@ fn build_chat_completions_payload(
         })
         .collect();
 
+    let decoded_intent = first_principles::parse_subjective_intent(&req.prompt);
+    let wb_hint = first_principles::wb_controls_hint(req.classification);
+
     let system_prompt = format!(
         "You are LumaSway's first-principles photo colorist agent. Reply in the SAME language as the user's prompt. \
          Follow this strict 5-step color-grading methodology (see docs/guides/color-grading-first-principles.md): \
-         (1) Read ImageStats as whole-frame evidence from the decoded input. A low median, narrow span, or large near-white area needs interpretation in context. Check important detail when a preview is present. Mean RGB depends on subject colors and light. \
-         (2) If a reference image is present, compare whole-frame tonal centre, contrast and transitions first. Then compare visible counterparts such as a neutral surface, lit skin or a cool shaded area. Preserve the source lighting, subject color and deliberate silhouettes when they serve the intent. Cite numerical region measurements only if supplied. \
-         (3) Assign color roles by visual function: environment, focal accent and supporting hues. Judge separation using value, chroma and hue together. With summary-only input, describe proposed roles as hypotheses and avoid claiming to see faces or local details. \
-         (4) Choose controls by what defines their reach: global exposure/WB, tonal range for grading, existing hue for HSL. HSL edits affect every region sharing that hue. Explain spillover risks and preserve essential subject colors or neutrals. \
-         (5) Propose a small, reviewable plan and explain a visible check for each edit. Reassess the render at the intended output. For pure monochrome, reset downstream colorizing operations as needed because global desaturation runs before grading, channel curves and LUTs. \
+         (1) Read ImageStats, GradingScope, and PhotoAnalysis (10-class tonal key, OKLab dominant/focal palette, harmony template, zone CIE Lab cast, split-tone distance, verified portrait skin-tone telemetry, and horizon tilt, when supplied) as whole-frame evidence. A low median, narrow span, or large near-white area needs interpretation in context. Preserve deliberate silhouettes, haze and practical lights; when verified skin telemetry is present, keep skin hue natural and avoid harsh clarity or green tint. \
+         (2) If a reference image is present, compare whole-frame tonal centre, contrast and transitions first. Then compare visible counterparts such as a neutral surface, lit skin or a cool shaded area. Cite numerical region measurements only if supplied. \
+         (3) Assign color roles by visual function: dominant atmosphere, focal accent and supporting hues. With summary-only input, frame proposed roles as hypotheses and avoid claiming to see faces or local details. \
+         (4) Choose controls by exact reach and engine math: for this {:?} input use {} for white balance. Exact HSL hue sign directions: hsl.green.hue < 0 shifts green toward warm olive/yellow, > 0 shifts toward cool emerald/cyan; hsl.blue.hue < 0 shifts blue toward cyan/teal, > 0 shifts toward cobalt/violet; hsl.orange.hue < 0 shifts orange toward rosy red, > 0 shifts toward golden yellow. \
+         (5) Propose a small, reviewable plan with a visible check for each edit. Guardrails: do not stack light.blacks < -25 with effects.fade > 15; keep detail.clarity gentle on portraits/airy looks; for pure monochrome (color.saturation = -100), omit HSL ops and reset downstream colorizing controls (grading.*.sat, curve.red/green/blue, look.lut). \
          Output ONLY valid JSON with this exact schema: \
-         {{\"intentUnderstanding\": \"<2-3 sentences explaining: (a) current photo stats diagnosis, (b) how you decomposed the user's aesthetic goal into Tonal Quadrant + Dominant/Focal/Subordinate color roles, and (c) what you protected>\", \
+         {{\"intentUnderstanding\": \"<2-3 sentences explaining: (a) measured telemetry diagnosis, (b) how you decomposed the user's aesthetic goal into Tonal Quadrant + Dominant/Focal/Supporting color roles, and (c) what you protected>\", \
            \"summary\": \"<1-sentence summary>\", \
-           \"operations\": [{{\"op\": \"set\", \"id\": \"...\", \"value\": ..., \"reason\": \"<causal explanation of the visual target and avoided side-effect>\"}}]}}. \
+           \"operations\": [{{\"op\": \"set\", \"id\": \"...\", \"value\": ..., \"reason\": \"<causal explanation of the visual target and a visible check / avoided side-effect>\"}}]}}. \
          Allowed controls for {:?}: {}. \
          Imported LUTs: {}. \
-         Relevant Photography Knowledge Base references (adapt to this photo's histogram rather than blindly copying): {}.",
+         Relevant Photography Knowledge Base references (adapt to this photo's telemetry rather than blindly copying): {}.",
+        req.classification,
+        wb_hint,
         req.classification,
         serde_json::to_string(&applicable_controls).unwrap_or_default(),
         serde_json::to_string(&req.luts).unwrap_or_default(),
         serde_json::to_string(&kb_context).unwrap_or_default(),
     );
 
+    let scope_json = req
+        .grading_scope
+        .as_ref()
+        .map(|s| serde_json::to_string(s).unwrap_or_default())
+        .unwrap_or_else(|| "null".into());
+    let analysis_json = req
+        .photo_analysis
+        .as_ref()
+        .map(|a| serde_json::to_string(&a.compact_ai_summary()).unwrap_or_default())
+        .unwrap_or_else(|| "null".into());
+
     let user_text = format!(
-        "User request: {}\nCurrent recipe: {}\nPhoto statistics & diagnoses: {}",
+        "User request: {}\nDecoded first-principles axes hint: {}\nCurrent recipe: {}\nPhoto statistics & diagnoses: {}\n3-band tonal/hue GradingScope: {}\nPhotographic PhotoAnalysis summary: {}",
         req.prompt,
+        decoded_intent.describe_axes(),
         serde_json::to_string(&req.current_recipe).unwrap_or_default(),
         serde_json::to_string(&req.stats).unwrap_or_default(),
+        scope_json,
+        analysis_json,
     );
 
     let mut sent_bytes = 0usize;
@@ -527,247 +534,6 @@ pub fn parse_model_plan_json(raw: &str, req: &AiPlanRequest) -> Result<EditPlan,
     })
 }
 
-fn build_offline_knowledge_plan(
-    req: &AiPlanRequest,
-    matched_styles: &[SmartPreset],
-) -> (String, EditPlan) {
-    let is_zh = req.prompt.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
-    let p = req.prompt.to_lowercase();
-    let mut ops: Vec<EditOperation> = Vec::new();
-    let mut intent_parts: Vec<String> = Vec::new();
-
-    // 1. Diagnose photo state first so the agent explains what it observed.
-    if req.stats.luma_p50 < 0.30 {
-        intent_parts.push(if is_zh {
-            format!("当前画面中位亮度偏低（p50={:.2}），整体略暗", req.stats.luma_p50)
-        } else {
-            format!("Photo median luminance is dark (p50={:.2})", req.stats.luma_p50)
-        });
-    } else if req.stats.highlight_clip_ratio > 0.04 {
-        intent_parts.push(if is_zh {
-            format!("当前高光溢出占比 {:.1}%，需要保护天空与亮部细节", req.stats.highlight_clip_ratio * 100.0)
-        } else {
-            format!("Highlights are near clipping ({:.1}%)", req.stats.highlight_clip_ratio * 100.0)
-        });
-    } else {
-        intent_parts.push(if is_zh {
-            format!("当前画面曝光基础均衡（p50={:.2}）", req.stats.luma_p50)
-        } else {
-            format!("Baseline exposure is balanced (p50={:.2})", req.stats.luma_p50)
-        });
-    }
-
-    // 2. If a knowledge-base photography style matched, ground the plan in that style!
-    if let Some(style) = matched_styles.first() {
-        intent_parts.push(if is_zh {
-            format!(
-                "识别到你的目标风格接近知识库中的「{}」（{}），已结合当前照片影调生成可微调的逐项配方。",
-                style.name.zh_cn, style.description.zh_cn
-            )
-        } else {
-            format!(
-                "Matched your intent to '{}' from the grading knowledge base ({}) and adapted the operations to this photo.",
-                style.name.en, style.description.en
-            )
-        });
-        ops.extend(style.operations.clone());
-    } else {
-        intent_parts.push(if is_zh {
-            format!("你希望「{}」，将结合画面直方图针对性调整光影、色彩与通透度。", req.prompt)
-        } else {
-            format!("Targeting your request '{}' using the photo's histogram and tonal distribution.", req.prompt)
-        });
-    }
-
-    // 3. Layer targeted user intents (sky/highlights, brighten, cool/warm, bw) on top cleanly.
-    let upsert_op = |ops: &mut Vec<EditOperation>, id: &str, value: serde_json::Value, reason: String| {
-        if let Some(existing) = ops.iter_mut().find(|o| o.control_id() == id) {
-            *existing = EditOperation::Set {
-                id: id.into(),
-                value,
-                reason: Some(reason),
-            };
-        } else {
-            ops.push(EditOperation::Set {
-                id: id.into(),
-                value,
-                reason: Some(reason),
-            });
-        }
-    };
-
-    if req.stats.luma_p50 < 0.30 || p.contains("bright") || p.contains("亮") || p.contains("通透")
-    {
-        upsert_op(
-            &mut ops,
-            "light.exposure",
-            serde_json::json!(0.4),
-            if is_zh {
-                "适度提高整体曝光 +0.40 EV，改善偏暗观感并提升通透度".into()
-            } else {
-                "Lift exposure +0.40 EV to brighten the overall frame cleanly".into()
-            },
-        );
-        upsert_op(
-            &mut ops,
-            "light.shadows",
-            serde_json::json!(26.0),
-            if is_zh {
-                "打开暗部细节 +26，避免前景或人物阴影死黑".into()
-            } else {
-                "Open shadows +26 to reveal detail in darker regions".into()
-            },
-        );
-    }
-
-    if req.stats.highlight_clip_ratio > 0.04
-        || p.contains("sky")
-        || p.contains("天空")
-        || p.contains("高光")
-    {
-        upsert_op(
-            &mut ops,
-            "light.highlights",
-            serde_json::json!(-32.0),
-            if is_zh {
-                "压低高光 -32，回收天空云层与亮部层次避免发白".into()
-            } else {
-                "Pull highlights -32 to recover sky and bright highlight detail".into()
-            },
-        );
-    }
-
-    if p.contains("cool") || p.contains("冷") {
-        if req.classification.is_raw() {
-            upsert_op(
-                &mut ops,
-                "wb.kelvin",
-                serde_json::json!(4800.0),
-                if is_zh {
-                    "将 RAW 白平衡降至 4800 K，营造清爽冷调氛围".into()
-                } else {
-                    "Shift RAW white balance to 4800 K for a cooler mood".into()
-                },
-            );
-        } else {
-            upsert_op(
-                &mut ops,
-                "color.warmth",
-                serde_json::json!(-18.0),
-                if is_zh {
-                    "色温向左微调 -18，让画面整体呈现清爽冷色调".into()
-                } else {
-                    "Shift warmth -18 to cool the overall color cast".into()
-                },
-            );
-        }
-    } else if p.contains("warm") || p.contains("暖") || p.contains("日落") {
-        if req.classification.is_raw() {
-            upsert_op(
-                &mut ops,
-                "wb.kelvin",
-                serde_json::json!(6400.0),
-                if is_zh {
-                    "将 RAW 白平衡升至 6400 K，增强暖阳金色氛围".into()
-                } else {
-                    "Warm RAW white balance to 6400 K for golden sunlight".into()
-                },
-            );
-        } else {
-            upsert_op(
-                &mut ops,
-                "color.warmth",
-                serde_json::json!(18.0),
-                if is_zh {
-                    "色温向右微调 +18，增添温暖金黄光线感".into()
-                } else {
-                    "Warm color balance +18 for golden sunlight warmth".into()
-                },
-            );
-        }
-    }
-
-    if p.contains("bw") || p.contains("black and white") || p.contains("黑白") {
-        upsert_op(
-            &mut ops,
-            "color.saturation",
-            serde_json::json!(-100.0),
-            if is_zh {
-                "将饱和度拉至 -100，转为纯粹黑白影像".into()
-            } else {
-                "Desaturate fully (-100) for pure monochrome".into()
-            },
-        );
-        upsert_op(
-            &mut ops,
-            "light.contrast",
-            serde_json::json!(28.0),
-            if is_zh {
-                "增强对比度 +28，突出黑白影调结构与张力".into()
-            } else {
-                "Boost contrast +28 to strengthen monochrome tonal depth".into()
-            },
-        );
-    }
-
-    if ops.is_empty() {
-        upsert_op(
-            &mut ops,
-            "light.contrast",
-            serde_json::json!(14.0),
-            if is_zh {
-                "适度增加对比度 +14，拉开主体与背景明暗层次".into()
-            } else {
-                "Add +14 contrast to separate tonal depth cleanly".into()
-            },
-        );
-        upsert_op(
-            &mut ops,
-            "light.dehaze",
-            serde_json::json!(10.0),
-            if is_zh {
-                "轻度去雾 +10，提升空气通透感".into()
-            } else {
-                "Apply subtle +10 dehaze for clearer atmospheric depth".into()
-            },
-        );
-        upsert_op(
-            &mut ops,
-            "color.vibrance",
-            serde_json::json!(12.0),
-            if is_zh {
-                "温和提升自然饱和度 +12，让色彩鲜活同时保护肤色".into()
-            } else {
-                "Lift vibrance +12 to liven muted hues while protecting skin".into()
-            },
-        );
-    }
-
-    let intent_text = intent_parts.join("；");
-    let summary = if let Some(style) = matched_styles.first() {
-        if is_zh {
-            format!("基于「{}」风格与画面诊断生成 {} 项调色动作", style.name.zh_cn, ops.len())
-        } else {
-            format!("Proposed {} adjustments grounded in '{}'", ops.len(), style.name.en)
-        }
-    } else if is_zh {
-        format!("根据你的意图与直方图诊断生成 {} 项调色动作", ops.len())
-    } else {
-        format!("Proposed {} histogram-aware adjustments", ops.len())
-    };
-
-    let plan = EditPlan {
-        schema_version: SCHEMA_VERSION,
-        asset_id: req.asset_id.clone(),
-        base_revision: req.base_revision,
-        request_id: req.request_id.clone(),
-        summary: Some(summary),
-        intent_understanding: Some(intent_text.clone()),
-        operations: ops,
-    };
-    (intent_text, plan)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -793,6 +559,17 @@ mod tests {
         }
     }
 
+    fn balanced_hazy_stats() -> ImageStats {
+        let mut s = dummy_stats();
+        s.luma_p05 = 0.22;
+        s.luma_p25 = 0.36;
+        s.luma_p50 = 0.46;
+        s.luma_p75 = 0.56;
+        s.luma_p95 = 0.64;
+        s.highlight_clip_ratio = 0.0;
+        s
+    }
+
     fn base_req(prompt: &str, mode: AiInputMode) -> AiPlanRequest {
         AiPlanRequest {
             profile: "mock".into(),
@@ -808,6 +585,8 @@ mod tests {
             classification: InputClassification::Raster,
             current_recipe: EditRecipe::default(),
             stats: dummy_stats(),
+            grading_scope: None,
+            photo_analysis: None,
             luts: vec![],
             preview_jpeg: None,
             reference_jpeg: None,
@@ -817,7 +596,10 @@ mod tests {
     #[test]
     fn preview_mode_without_consent_refused_with_exit_8() {
         let req = base_req("cool sky", AiInputMode::Preview);
-        assert_eq!(propose_plan(&req).unwrap_err().error_code(), ErrorCode::ErrPolicyRefused);
+        assert_eq!(
+            propose_plan(&req).unwrap_err().error_code(),
+            ErrorCode::ErrPolicyRefused
+        );
     }
 
     #[test]
@@ -829,5 +611,128 @@ mod tests {
         assert_eq!(res.knowledge_references[0].style_id, "wong-kar-wai-hk");
         assert!(!res.knowledge_references[0].sources.is_empty());
         assert!(res.plan.operations.iter().all(|o| o.reason().is_some()));
+    }
+
+    #[test]
+    fn flat_hazy_prompt_uses_endpoints_and_dehaze_instead_of_blind_exposure() {
+        let mut req = base_req("照片太灰了不够通透，帮我变得干净立体", AiInputMode::Summary);
+        req.stats = balanced_hazy_stats();
+        let res = propose_plan(&req).unwrap();
+        let ids: Vec<&str> = res.plan.operations.iter().map(|o| o.control_id()).collect();
+        assert!(ids.contains(&"light.blacks"), "expected black endpoint anchor, got {ids:?}");
+        assert!(ids.contains(&"light.whites"), "expected white endpoint anchor, got {ids:?}");
+        assert!(ids.contains(&"light.dehaze"), "expected dehaze, got {ids:?}");
+        assert!(
+            !ids.contains(&"light.exposure"),
+            "hazy balanced frame should not blindly boost exposure: {ids:?}"
+        );
+    }
+
+    #[test]
+    fn dark_moody_intent_on_dark_photo_does_not_force_brightening() {
+        let req = base_req("保持暗调情绪和剪影感，不要提亮，压低高光", AiInputMode::Summary);
+        let res = propose_plan(&req).unwrap();
+        let exp = res.plan.operations.iter().find(|o| o.control_id() == "light.exposure");
+        assert!(exp.is_none(), "low-key silhouette prompt must not force exposure lift");
+    }
+
+    #[test]
+    fn subjective_axes_match_style_without_naming_preset() {
+        let matched = retrieve_matching_styles("想要低调硬朗反差、冷暖分离且克制杂色的画面", 2);
+        assert!(!matched.is_empty(), "expected multi-axis first-principles style match");
+        assert_eq!(matched[0].id, "black-gold-night");
+    }
+
+    #[test]
+    fn sanitizer_normalizes_llm_aliases_and_enforces_guardrails() {
+        let mut req = base_req("柔和人像风格，保护肤色", AiInputMode::Summary);
+        req.current_recipe.grading.shadows.sat = 22.0;
+        let intent = first_principles::parse_subjective_intent(&req.prompt);
+
+        let mut plan = EditPlan {
+            schema_version: SCHEMA_VERSION,
+            asset_id: req.asset_id.clone(),
+            base_revision: 0,
+            request_id: "ai-guard".into(),
+            summary: Some("test".into()),
+            intent_understanding: None,
+            operations: vec![
+                EditOperation::Set {
+                    id: "color.temperature".into(),
+                    value: serde_json::json!(-12.0),
+                    reason: Some("cool".into()),
+                },
+                EditOperation::Set {
+                    id: "light.clarity".into(),
+                    value: serde_json::json!(28.0),
+                    reason: Some("crisp".into()),
+                },
+                EditOperation::Set {
+                    id: "light.blacks".into(),
+                    value: serde_json::json!(-35.0),
+                    reason: Some("deep blacks".into()),
+                },
+                EditOperation::Set {
+                    id: "effects.fade".into(),
+                    value: serde_json::json!(20.0),
+                    reason: Some("matte".into()),
+                },
+            ],
+        };
+
+        let notes = first_principles::sanitize_and_enforce_guardrails(&mut plan, &req, &intent);
+        assert!(!notes.is_empty());
+        assert!(plan.operations.iter().any(|o| o.control_id() == "color.warmth"));
+        let clarity = plan
+            .operations
+            .iter()
+            .find_map(|o| match o {
+                EditOperation::Set { id, value, .. } if id == "detail.clarity" => value.as_f64(),
+                _ => None,
+            })
+            .unwrap();
+        assert!(clarity <= 10.0, "portrait clarity should be capped, got {clarity}");
+        let blacks = plan
+            .operations
+            .iter()
+            .find_map(|o| match o {
+                EditOperation::Set { id, value, .. } if id == "light.blacks" => value.as_f64(),
+                _ => None,
+            })
+            .unwrap();
+        assert!(blacks >= -20.0, "blacks-vs-fade conflict should be eased, got {blacks}");
+        validate_plan(&plan, req.classification, &[]).unwrap();
+
+        // Also test monochrome guardrail strips dead HSL and resets downstream grading.
+        let bw_req = base_req("高反差黑白", AiInputMode::Summary);
+        let mut bw_req = bw_req;
+        bw_req.current_recipe.grading.shadows.sat = 25.0;
+        let bw_intent = first_principles::parse_subjective_intent(&bw_req.prompt);
+        let mut bw_plan = EditPlan {
+            schema_version: SCHEMA_VERSION,
+            asset_id: bw_req.asset_id.clone(),
+            base_revision: 0,
+            request_id: "ai-bw".into(),
+            summary: None,
+            intent_understanding: None,
+            operations: vec![
+                EditOperation::Set {
+                    id: "color.saturation".into(),
+                    value: serde_json::json!(-100.0),
+                    reason: None,
+                },
+                EditOperation::Set {
+                    id: "hsl.blue.lum".into(),
+                    value: serde_json::json!(-30.0),
+                    reason: None,
+                },
+            ],
+        };
+        first_principles::sanitize_and_enforce_guardrails(&mut bw_plan, &bw_req, &bw_intent);
+        assert!(!bw_plan.operations.iter().any(|o| o.control_id().starts_with("hsl.")));
+        assert!(bw_plan.operations.iter().any(|o| {
+            matches!(o, EditOperation::Reset { id, .. } if id == "grading.shadows.sat")
+        }));
+        validate_plan(&bw_plan, bw_req.classification, &[]).unwrap();
     }
 }

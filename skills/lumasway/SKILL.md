@@ -11,9 +11,9 @@ Drive **LumaSway (`lumasway`)** deterministically from any external coding or mu
 
 Before choosing sliders or presets, ground every plan in LumaSway's first-principles color-grading handbook ([English](../../docs/guides/color-grading-first-principles.md) · [简体中文](../../docs/guides/color-grading-first-principles.zh-CN.md)):
 
-1. **Measure first (`inspect --include-stats --json`):**
-   - Use the decoded input statistics as observations. Check whether deep shadows, bright practical lights or a narrow tonal span are intentional.
-   - With a local reference, use `lumasway compare --project scene.photoproj --reference reference.jpg --json`. Add `--plan plan.json` to measure an unapplied candidate and `--samples samples.json` to compare spatially corresponding regions using Lab lightness and chroma. MCP `compare_grading` accepts the sample array directly. Use the [reference grading exercise](../../docs/guides/color-grading-first-principles.md#reference-grading) for examples and measurement definitions.
+1. **Measure first (`inspect --include-stats --json` and `analyze --project ... --json`):**
+   - Use the decoded input statistics and full `PhotoAnalysis` (11-zone tonal class, OKLab dominant/focal palette, color harmony, zone Lab color bias & split-tone distance, verified portrait skin-tone telemetry, and horizon tilt) as observations. Check whether deep shadows, bright practical lights or a narrow tonal span are intentional.
+   - With a local reference, use `lumasway compare --project scene.photoproj --reference reference.jpg --json`. Add `--plan plan.json` to measure an unapplied candidate and `--samples samples.json` to compare spatially corresponding regions using Lab lightness and chroma. Output includes both `GradingScope` and `analysisDiff` (6D radar deltas, shadow/midtone/highlight Lab ΔE00, skin delta, and bilingual grading highlights). MCP `compare_grading` accepts the sample array directly. Use the [reference grading exercise](../../docs/guides/color-grading-first-principles.md#reference-grading) for examples and measurement definitions.
 2. **Tone before Color (Luminance builds the skeleton; Color sets the mood):**
    - Pick the target Tonal Quadrant (`High/Mid/Low-Key` × `Hard/Soft`) and set primary tone controls first.
 3. **Assign functional color roles:**
@@ -42,9 +42,11 @@ Always pass `--json` when invoking `lumasway` from an agent. Check the JSON enve
    ```sh
    lumasway project create --input photo.jpg --project scene.photoproj --json
    ```
-3. **Inspect current recipe, LUTs, and automated image diagnosis:**
+3. **Inspect current recipe, LUTs, and automated image diagnosis / full photo analysis:**
    ```sh
    lumasway inspect --project scene.photoproj --include-stats --json
+   lumasway analyze --project scene.photoproj --include-scopes --json
+   lumasway analyze --file photo.jpg --json
    ```
 4. **Optionally import a 3D `.cube` LUT:**
    ```sh
@@ -89,10 +91,10 @@ Run `lumasway mcp` as a newline-delimited JSON-RPC 2.0 stdio server. Logs go to 
 }
 ```
 
-Available MCP tools: `list_controls`, `list_presets`, `inspect_project`, `compare_grading`, `validate_plan`, `apply_plan`, `apply_preset`, `undo_project`, `redo_project`, `export_image`.
+Available MCP tools: `list_controls`, `list_presets`, `inspect_project`, `analyze_photo`, `compare_grading`, `validate_plan`, `apply_plan`, `apply_preset`, `undo_project`, `redo_project`, `export_image`.
 
 ## Privacy rules for `lumasway ai plan`
 
-- Local editing, `inspect`, `compare`, `preset`, `preview`, `export`, and `lumasway mcp` make **zero network requests**.
+- Local editing, `inspect`, `analyze`, `compare`, `preset`, `preview`, `export`, and `lumasway mcp` make **zero network requests**.
 - `lumasway ai plan --profile mock` runs offline using local image diagnosis for deterministic testing.
 - Sending a scrubbed 1024px sRGB preview image to an external provider requires explicit opt-in: `--input-mode preview --allow-media-to <profile>`.

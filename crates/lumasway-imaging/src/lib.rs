@@ -10,8 +10,16 @@
 
 mod grading_scope;
 mod icc;
+pub mod photo_analysis;
 
 pub use grading_scope::{GradingScope, render_grading_scope, render_grading_scope_with_samples};
+pub use photo_analysis::{
+    BroadcastScopes, ColorHarmony, ColorRole, CompositionAnalysis, HarmonyKind, PaletteSwatch,
+    PhotoAnalysis, PhotoAnalysisAiSummary, PhotoAnalysisDiff, RadarAxis, RadarDelta,
+    SkinToneAnalysis, TonalAnalysis, TonalKeyClass, TonalSpanClass, ZoneBiasDelta, ZoneBiasEntry,
+    ZoneColorBias, analyze_rendered_photo, compute_broadcast_scopes, diff_photo_analyses,
+    render_photo_analysis,
+};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
@@ -199,25 +207,55 @@ pub struct ImageStats {
 }
 
 pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
+    let count = decoded.pixels.len();
+    let stride = (count / 65536).max(1);
+    let samples = decoded.pixels.iter().step_by(stride).map(|&px| {
+        linear_rec2020_to_display(px, decoded.scene_referred, TargetColorSpace::Srgb)
+    });
+    analyze_srgb_samples(decoded.width, decoded.height, decoded.classification, samples)
+}
+
+/// Measures an sRGB display frame produced by the RGBA8 preview renderer.
+pub fn analyze_preview_rgba8(
+    width: u32,
+    height: u32,
+    classification: InputClassification,
+    rgba: &[u8],
+) -> ImageStats {
+    let stride = (rgba.len() / 4 / 65536).max(1);
+    let samples = rgba.as_chunks::<4>().0.iter().step_by(stride).map(|pixel| {
+        [pixel[0], pixel[1], pixel[2]].map(|channel| f32::from(channel) / 255.0)
+    });
+    analyze_srgb_samples(width, height, classification, samples)
+}
+
+/// Measures the display-encoded values of a render in the sRGB preview space.
+pub fn analyze_srgb_render(rendered: &RenderedImage, classification: InputClassification) -> ImageStats {
+    let stride = (rendered.pixels.len() / 65536).max(1);
+    let samples = rendered.pixels.iter().step_by(stride).copied();
+    analyze_srgb_samples(rendered.width, rendered.height, classification, samples)
+}
+
+fn analyze_srgb_samples(
+    width: u32,
+    height: u32,
+    classification: InputClassification,
+    samples: impl ExactSizeIterator<Item = [f32; 3]>,
+) -> ImageStats {
     let mut hist16 = [0u64; 16];
     let mut hist_l32 = [0u64; 32];
     let mut hist_r32 = [0u64; 32];
     let mut hist_g32 = [0u64; 32];
     let mut hist_b32 = [0u64; 32];
 
-    let stride = (decoded.pixels.len() / 65536).max(1);
-    let mut lumas = Vec::with_capacity(decoded.pixels.len().min(65536));
+    let mut lumas = Vec::with_capacity(samples.len());
 
     let mut shadow_clip = 0u64;
     let mut highlight_clip = 0u64;
     let mut sum_rgb = [0.0f64; 3];
     let mut count = 0u64;
 
-    for (idx, &px) in decoded.pixels.iter().enumerate() {
-        if idx % stride != 0 {
-            continue;
-        }
-        let srgb = linear_rec2020_to_display(px, decoded.scene_referred, TargetColorSpace::Srgb);
+    for srgb in samples {
         let luma = display_luma(srgb);
         hist16[((luma * 16.0) as usize).min(15)] += 1;
         hist_l32[((luma * 32.0) as usize).min(31)] += 1;
@@ -328,7 +366,7 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
                 "Color balance leans warm/yellow; shifting cooler can neutralize whites.",
                 "整体色调偏暖发黄，如需更清爽可适当向冷色调微调。",
             ),
-            suggested_control: if decoded.classification.is_raw() {
+            suggested_control: if classification.is_raw() {
                 "wb.kelvin".into()
             } else {
                 "color.warmth".into()
@@ -343,7 +381,7 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
                 "Color balance leans cool/blue; warming slightly makes skin and sunlight friendlier.",
                 "整体色调偏冷偏蓝，如需更温暖自然可向右微调色温。",
             ),
-            suggested_control: if decoded.classification.is_raw() {
+            suggested_control: if classification.is_raw() {
                 "wb.kelvin".into()
             } else {
                 "color.warmth".into()
@@ -353,8 +391,8 @@ pub fn analyze_image(decoded: &DecodedImage) -> ImageStats {
     }
 
     ImageStats {
-        width: decoded.width,
-        height: decoded.height,
+        width,
+        height,
         histogram_luma_16,
         histogram_luma_32,
         histogram_r_32,

@@ -18,6 +18,23 @@ public enum InspectorTab: String, CaseIterable, Sendable, Identifiable {
     case basic
     case pro
     case presets
+    case analysis
+
+    public var id: String { rawValue }
+}
+
+public enum AnalysisDisplayMode: String, CaseIterable, Sendable, Identifiable {
+    case current
+    case reference
+    case compare
+
+    public var id: String { rawValue }
+}
+
+public enum BroadcastScopeKind: String, CaseIterable, Sendable, Identifiable {
+    case waveform
+    case parade
+    case vectorscope
 
     public var id: String { rawValue }
 }
@@ -122,6 +139,7 @@ public struct ControlSpec: Codable, Identifiable, Equatable, Sendable {
     public let min: Double?
     public let max: Double?
     public let step: Double?
+    public let defaultValue: JSONValue?
     public let renderOrder: UInt32
 }
 
@@ -500,6 +518,7 @@ public struct RevisionRecord: Codable, Identifiable, Equatable, Sendable {
 public struct SessionInspectEnvelope: Codable, Sendable {
     public let project: ProjectInspect
     public let stats: ImageStats?
+    public let controlValues: [String: JSONValue]?
     public let history: [RevisionRecord]
 }
 
@@ -578,4 +597,171 @@ public struct AgentTurn: Identifiable, Equatable, Sendable {
     public var enabledOperationIds: Set<String>
     public var strength: Double
     public var status: ProposalStatus
+}
+
+// MARK: - Photographic Analysis, Scopes & Reference Comparison
+
+public struct TonalAnalysisData: Codable, Equatable, Sendable {
+    public let zones: [Float]
+    public let key: String
+    public let contrast: String
+    public let isFullRange: Bool
+    public let label: LocalizedText
+    public let description: LocalizedText
+    public let meanLuma: Float
+    public let medianLuma: Float
+    public let stdLuma: Float
+    public let lumaP01: Float
+    public let lumaP99: Float
+    public let lumaSpan: Float
+    public let overClipRatio: Float
+    public let underClipRatio: Float
+    public let warmthScore: Float
+    public let approxCctKelvin: UInt32?
+}
+
+public struct PaletteSwatchData: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { "\(hex)-\(role)-\(Int(weight * 1000))" }
+    public let hex: String
+    public let srgb: [Float]
+    public let hsl: [Float]
+    public let weight: Float
+    public let isAccent: Bool
+    public let role: String
+}
+
+public struct ColorHarmonyData: Codable, Equatable, Sendable {
+    public let kind: String
+    public let score: Float
+    public let keyHues: [Float]
+    public let label: LocalizedText
+    public let description: LocalizedText
+    public let chromaticRatio: Float
+    public let meanHueDegrees: Float?
+    public let hueHist36: [Float]
+    public let satHist20: [Float]
+    public let meanSaturation: Float
+    public let saturationStd: Float
+}
+
+public struct ZoneBiasEntryData: Codable, Equatable, Sendable {
+    public let share: Float
+    public let hex: String
+    public let labD65: [Double]
+    public let chromaSpread: Float
+    public let castLabel: LocalizedText
+}
+
+public struct ZoneColorBiasData: Codable, Equatable, Sendable {
+    public let shadows: ZoneBiasEntryData?
+    public let midtones: ZoneBiasEntryData?
+    public let highlights: ZoneBiasEntryData?
+    public let overall: ZoneBiasEntryData
+    public let splitToneDistance: Float
+}
+
+public struct RadarAxisData: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let label: LocalizedText
+    public let value: UInt8
+}
+
+public struct SkinToneAnalysisData: Codable, Equatable, Sendable {
+    public let pixelRatio: Float
+    public let hex: String
+    public let labD65: [Double]
+    public let hueDegrees: Float
+    public let saturation: Float
+    public let value: Float
+    public let inNaturalRange: Bool
+    public let note: LocalizedText
+}
+
+public struct CompositionAnalysisData: Codable, Equatable, Sendable {
+    public let edgeDensity: Float
+    public let orientations12: [Float]
+    public let dominantAngleDegrees: UInt16
+    public let horizonAngleDegrees: Float?
+    public let horizonConfidence: Float
+    public let visualCenter: [Float]
+    public let thirdsDistance: Float
+    public let nearRuleOfThirds: Bool
+    public let horizontalSymmetry: Float
+    public let brightnessGrid3x3: [Float]
+    public let centerLuma: Float
+    public let edgeLuma: Float
+    public let sharpnessScore: Float
+    public let noiseSigma: Float
+}
+
+public struct PhotoAnalysisData: Codable, Equatable, Sendable {
+    public let width: UInt32
+    public let height: UInt32
+    public let classification: String
+    public let decoder: String
+    public let tonal: TonalAnalysisData
+    public let palette: [PaletteSwatchData]
+    public let harmony: ColorHarmonyData
+    public let zoneBias: ZoneColorBiasData
+    public let radar: [RadarAxisData]
+    public let skin: SkinToneAnalysisData?
+    public let composition: CompositionAnalysisData
+}
+
+public struct BroadcastScopesData: Codable, Equatable, Sendable {
+    public let waveformCols: UInt16
+    public let waveformBins: UInt16
+    public let lumaWaveformB64: String
+    public let paradeCols: UInt16
+    public let paradeBins: UInt16
+    public let paradeRB64: String
+    public let paradeGB64: String
+    public let paradeBB64: String
+    public let vectorscopeSize: UInt16
+    public let vectorscopeB64: String
+    public let skinLineDegrees: Float
+}
+
+public struct RadarDeltaData: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let label: LocalizedText
+    public let current: UInt8
+    public let reference: UInt8
+    public let delta: Int16
+}
+
+public struct ZoneBiasDeltaData: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { zone }
+    public let zone: String
+    public let deltaL: Double
+    public let deltaA: Double
+    public let deltaB: Double
+    public let deltaE2000: Double
+}
+
+public struct PhotoAnalysisDiffData: Codable, Equatable, Sendable {
+    public let meanLumaDelta: Float
+    public let lumaSpanDelta: Float
+    public let warmthDelta: Float
+    public let splitToneDelta: Float
+    public let tonalKeyMatches: Bool
+    public let harmonyMatches: Bool
+    public let radarDeltas: [RadarDeltaData]
+    public let zoneDeltas: [ZoneBiasDeltaData]
+    public let skinDeltaE2000: Double?
+    public let skinHueDelta: Float?
+    public let highlights: [LocalizedText]
+}
+
+public struct SessionAnalyzeEnvelope: Codable, Equatable, Sendable {
+    public let analysis: PhotoAnalysisData
+    public let scopes: BroadcastScopesData?
+}
+
+public struct ReferenceCompareEnvelope: Codable, Equatable, Sendable {
+    public let current: PhotoAnalysisData
+    public let reference: PhotoAnalysisData
+    public let currentScopes: BroadcastScopesData?
+    public let referenceScopes: BroadcastScopesData?
+    public let diff: PhotoAnalysisDiffData
 }

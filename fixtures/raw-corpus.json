@@ -16,6 +16,18 @@
       "expectedSensor": "bayer"
     },
     {
+      "id": "sony-a7c2-arw-aps-c",
+      "vendor": "Sony",
+      "camera": "ILCE-7CM2 (Alpha 7C II)",
+      "format": "ARW",
+      "variant": "14-bit 3:2, lossy compressed, APS-C crop",
+      "filename": "arw-sony-a7c2-aps-c.arw",
+      "url": "https://raw.pixls.us/data/Sony/ILCE-7CM2/DSC02436.ARW",
+      "sha256": "002c86d38a16b08a2438780728b4fda8efcc745fa6c26231dad6af67b383b11e",
+      "tier": "extended",
+      "expectedSensor": "bayer"
+    },
+    {
       "id": "canon-r6m2-craw",
       "vendor": "Canon",
       "camera": "EOS R6 Mark II",
@@ -82,7 +94,7 @@
       "format": "RAF",
       "variant": "14-bit Compressed X-Trans 3:2",
       "filename": "raf-fuji-xt5-6122.raf",
-      "url": "https://raw.pixls.us/getfile.php/6122/nice/Fujifilm%20-%20X-T5%20-%2014bit%2014bit%20compressed%20%283:2%29.RAF",
+      "url": "https://raw.pixls.us/download/data/Fujifilm/X-T5/DSCF0021.RAF",
       "sha256": "b2a067e7fda16338f15c2532caa12b238b2415dc1c75a96a6d24d3445cfd0ae3",
       "tier": "core",
       "expectedSensor": "x-trans"
@@ -94,7 +106,7 @@
       "format": "DNG",
       "variant": "16-bit 4:3 Mobile DNG",
       "filename": "dng-google-pixel8pro-7751.dng",
-      "url": "https://raw.pixls.us/getfile.php/7751/nice/Google%20-%20Pixel%208%20Pro%20-%2016bit%20%284:3%29.dng",
+      "url": "https://raw.pixls.us/download/data/Google/Pixel%208%20Pro/PXL_20240415_103400204.RAW-02.ORIGINAL.dng",
       "sha256": "45420c595401547cca950ae58d552bc82b32d31ce1d58c082df33004016197f5",
       "tier": "extended",
       "expectedSensor": "bayer"
@@ -106,7 +118,7 @@
       "format": "DNG",
       "variant": "16-bit 4:3 Drone DNG",
       "filename": "dng-hasselblad-l2d20c-5140.dng",
-      "url": "https://raw.pixls.us/getfile.php/5140/nice/Hasselblad%20-%20L2D-20c%20-%2016bit%20%284:3%29.DNG",
+      "url": "https://raw.pixls.us/download/data/Hasselblad/L2D-20c/DJI_0023.DNG",
       "sha256": "dbe98cb202f884ff11e0144899613b26d33cf9cddd9f1a62226f4352397f18e4",
       "tier": "extended",
       "expectedSensor": "bayer"
@@ -118,7 +130,7 @@
       "format": "DNG",
       "variant": "16-bit 16:9 Drone DNG",
       "filename": "dng-dji-fc9287-8041.dng",
-      "url": "https://raw.pixls.us/getfile.php/8041/nice/DJI%20-%20FC9287%20-%2016bit%20%2816:9%29.DNG",
+      "url": "https://raw.pixls.us/download/data/DJI/FC9287/DJI_20250528104510_0025_D.DNG",
       "sha256": "901b7970f02f7197c782f111363feef02108f75811342d8cc4a2b66757bb7af0",
       "tier": "extended",
       "expectedSensor": "bayer"

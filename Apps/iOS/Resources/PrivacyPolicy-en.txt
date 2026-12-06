@@ -1,0 +1,17 @@
+Photos and projects
+LumaSway imports the photo or file you select. The original copy, edit revisions, and project thumbnails stay in the app’s storage. Editing, rendering and the built-in photo advisor run on your device. You choose where to save or share an export using the system sheet. Files you export stay at the destination you select.
+
+Wi-Fi camera import
+Camera import starts a temporary receiver on the iPhone when you choose Start Wi-Fi receiver. The camera sends originals over FTP on the local Wi-Fi network. FTP is unencrypted. The receiver uses a session password, and unimported receipts are discarded when you close the camera import screen.
+
+Optional external AI
+You can configure an external AI endpoint. Before each photo-related request, LumaSway asks your permission to send your message, edit recipe, image statistics and diagnoses, the controls and LUT catalog, and selected proposal context. If you choose to attach a preview, the request also includes a JPEG of up to 1024 pixels on the longest edge with location and camera metadata removed. The selected provider receives and processes these data under its own terms. Its service may operate in another country or region. Use the built-in advisor to keep requests on the device.
+
+Provider keys
+The app stores a saved API key in the device’s Keychain and uses it to authenticate to the configured endpoint. You can remove the saved key in Settings. Finding available models contacts that endpoint for a model list using your key. Model discovery sends no project or photo data.
+
+Accounts and diagnostics
+LumaSway has no developer-operated account or photo upload service. The app does not use advertising or in-app analytics SDKs. If you contact support, the operator uses what you provide to respond to the request. Please keep private photos and API keys out of support messages.
+
+Removing local data
+Deleting the app removes its app data from this device. Remove saved provider keys in Settings before deleting the app. Source files outside LumaSway and exports you have saved are managed in Photos, Files or their destination app. For information already sent to a provider, use that provider’s data controls.

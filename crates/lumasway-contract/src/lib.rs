@@ -600,6 +600,34 @@ pub struct StyleSource {
     pub url: String,
 }
 
+/// First-principles tonal axis for a photography style (`key`, `contrast`, `finish`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TonalProfile {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub contrast: String,
+    #[serde(default)]
+    pub finish: String,
+}
+
+/// Functional color role layout (Dominant / Focal / Supporting) for a photography style.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorRoles {
+    #[serde(default)]
+    pub temperature: String,
+    #[serde(default)]
+    pub chroma: String,
+    #[serde(default)]
+    pub dominant: String,
+    #[serde(default)]
+    pub focal: String,
+    #[serde(default)]
+    pub supporting: String,
+}
+
 /// Curated photography style entry from `knowledge/grading-styles.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -609,6 +637,10 @@ pub struct SmartPreset {
     pub name: LocalizedText,
     pub description: LocalizedText,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub tonal_profile: TonalProfile,
+    #[serde(default)]
+    pub color_roles: ColorRoles,
     #[serde(default)]
     pub guidance: String,
     #[serde(default)]

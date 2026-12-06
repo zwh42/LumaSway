@@ -3,7 +3,7 @@
 //! Protocol messages are newline-delimited JSON on `stdout`; diagnostics go to `stderr`.
 //! Zero async runtime or C dependencies, matching LightCraft's clean-room stdio pattern.
 
-use crate::compare::compare_grading;
+use crate::compare::{analyze_photo, compare_grading};
 use lumasway_color::TargetColorSpace;
 use lumasway_contract::{
     EditPlan, control_catalog, find_preset, smart_presets, validate_plan,
@@ -122,6 +122,23 @@ fn mcp_tool_definitions() -> Value {
                     "project": {"type": "string"},
                     "includeStats": {"type": "boolean", "default": true}
                 }
+            }
+        },
+        {
+            "name": "analyze_photo",
+            "description": "Run read-only photographic analysis on a .photoproj bundle (or standalone photo file): 11-zone tonal classification, OKLab palette & focal accents, color harmony, zone CIE Lab cast & split-tone, 6D radar, verified skin-tone telemetry, composition/horizon tilt, and optional broadcast scopes.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {"type": "string"},
+                    "file": {"type": "string"},
+                    "plan": {"type": "object"},
+                    "strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+                    "includeScopes": {"type": "boolean", "default": false}
+                },
+                "dependentRequired": {"strength": ["plan"]},
+                "additionalProperties": false
             }
         },
         {
@@ -295,6 +312,9 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
             };
             Ok(json!({"project": inspect, "stats": stats}))
         })(),
+        "analyze_photo" => serde_json::from_value(args)
+            .map_err(|error| error.to_string())
+            .and_then(|parsed| analyze_photo(parsed).map_err(|error| error.message)),
         "compare_grading" => serde_json::from_value(args)
             .map_err(|error| error.to_string())
             .and_then(|parsed| compare_grading(parsed).map_err(|error| error.message)),

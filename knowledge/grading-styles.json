@@ -63,12 +63,37 @@
     {
       "id": "kodak-portra-400",
       "category": "film",
-      "name": { "en": "Kodak Portra 400", "zhCn": "柯达 Portra 400 暖胶片" },
+      "name": {
+        "en": "Kodak Portra 400",
+        "zhCn": "柯达 Portra 400 暖胶片"
+      },
       "description": {
         "en": "Warm, pastel skin tones, soft highlight roll-off, desaturated emerald greens, and subtle lifted blacks.",
         "zhCn": "经典暖调人像胶片：柔润奶油肤色、高光顺滑滚降、收敛荧光绿并微抬胶片黑位。"
       },
-      "tags": ["film", "portra", "kodak", "portrait", "warm", "胶片", "柯达", "暖调", "人像"],
+      "tags": [
+        "film",
+        "portra",
+        "kodak",
+        "portrait",
+        "warm",
+        "胶片",
+        "柯达",
+        "暖调",
+        "人像"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "muted",
+        "dominant": "warm cream & soft olive",
+        "focal": "luminous peach skin",
+        "supporting": "desaturated sky blue"
+      },
       "guidance": "Lift exposure gently (+0.25 EV), lower contrast and highlights for negative-film latitude, lift shadows, raise orange luminance for creamy skin, pull green saturation down and shift toward olive, warm highlights in split toning, add fine film grain and subtle fade.",
       "pitfalls": "Avoid pushing global saturation too high; keep orange saturation controlled so skin stays natural peach rather than neon orange.",
       "sources": [
@@ -84,30 +109,120 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": 0.25, "reason": "略提曝光呈现负片宽容度与通透感" },
-        { "op": "set", "id": "light.contrast", "value": -12.0, "reason": "柔和反差，避免数码硬影调" },
-        { "op": "set", "id": "light.highlights", "value": -34.0, "reason": "柔和压回高光，模拟胶片高光滚降" },
-        { "op": "set", "id": "light.shadows", "value": 24.0, "reason": "打开暗部层次，还原扫描负片质感" },
-        { "op": "set", "id": "hsl.orange.lum", "value": 14.0, "reason": "提亮橙色明度让人物肤色更白皙柔润" },
-        { "op": "set", "id": "hsl.orange.sat", "value": -8.0, "reason": "微降橙色饱和度防止暖调下肤色发橘" },
-        { "op": "set", "id": "hsl.green.hue", "value": 16.0, "reason": "将树叶偏青橄榄绿，去除数码荧光绿" },
-        { "op": "set", "id": "hsl.green.sat", "value": -28.0, "reason": "降低绿色饱和度突出主体暖色" },
-        { "op": "set", "id": "hsl.blue.sat", "value": -18.0, "reason": "让天空呈现克制的复古浅蓝" },
-        { "op": "set", "id": "grading.highlights.hue", "value": 42.0, "reason": "高光注入暖金奶油色调" },
-        { "op": "set", "id": "grading.highlights.sat", "value": 16.0, "reason": "保持高光暖意温和不过度" },
-        { "op": "set", "id": "effects.fade", "value": 14.0, "reason": "微抬黑位营造胶片雾面感" },
-        { "op": "set", "id": "effects.grain", "value": 22.0, "reason": "加入细腻 400 度胶片颗粒" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.25,
+          "reason": "略提曝光呈现负片宽容度与通透感"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -12.0,
+          "reason": "柔和反差，避免数码硬影调"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -34.0,
+          "reason": "柔和压回高光，模拟胶片高光滚降"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 24.0,
+          "reason": "打开暗部层次，还原扫描负片质感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 14.0,
+          "reason": "提亮橙色明度让人物肤色更白皙柔润"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -8.0,
+          "reason": "微降橙色饱和度防止暖调下肤色发橘"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.hue",
+          "value": -14.0,
+          "reason": "绿色向暖橄榄方向微移（负值偏向黄绿橄榄），去除数码荧光绿"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -28.0,
+          "reason": "降低绿色饱和度突出主体暖色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -18.0,
+          "reason": "让天空呈现克制的复古浅蓝"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 42.0,
+          "reason": "高光注入暖金奶油色调"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 16.0,
+          "reason": "保持高光暖意温和不过度"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 14.0,
+          "reason": "微抬黑位营造胶片雾面感"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 22.0,
+          "reason": "加入细腻 400 度胶片颗粒"
+        }
       ]
     },
     {
       "id": "cinestill-800t",
       "category": "film",
-      "name": { "en": "CineStill 800T Night", "zhCn": "CineStill 800T 钨丝夜景" },
+      "name": {
+        "en": "CineStill 800T Night",
+        "zhCn": "CineStill 800T 钨丝夜景"
+      },
       "description": {
         "en": "Cool cyan tungsten shadows, glowing amber street lights, and gritty ISO 800 movie film character.",
         "zhCn": "经典电影夜景卷：冷青色暗部与暖琥珀街灯强烈对比，辅以 800 度粗粝电影颗粒。"
       },
-      "tags": ["film", "cinestill", "800t", "night", "neon", "tungsten", "夜景", "霓虹", "胶片"],
+      "tags": [
+        "film",
+        "cinestill",
+        "800t",
+        "night",
+        "neon",
+        "tungsten",
+        "夜景",
+        "霓虹",
+        "胶片"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm-cool",
+        "chroma": "balanced",
+        "dominant": "tungsten cyan-blue shadows",
+        "focal": "glowing amber-red street lights",
+        "supporting": "deep architectural neutrals"
+      },
       "guidance": "Cool white balance/shadows strongly toward cyan-blue (210°), tame harsh neon highlights (-42), warm highlights toward amber (36°), boost red/orange signage saturation, lift blue channel shadows slightly, and apply pronounced film grain.",
       "pitfalls": "Do not crush shadows completely; keep enough shadow detail so the cool teal ambience reads clearly.",
       "sources": [
@@ -118,30 +233,132 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": -0.15, "reason": "微降曝光突出夜景灯火与暗部氛围" },
-        { "op": "set", "id": "light.contrast", "value": 18.0, "reason": "强化明暗电影立体感" },
-        { "op": "set", "id": "light.highlights", "value": -42.0, "reason": "压住街头霓虹与路灯避免过曝发白" },
-        { "op": "set", "id": "light.shadows", "value": 16.0, "reason": "保留暗部建筑纹理承载冷青色" },
-        { "op": "set", "id": "hsl.blue.hue", "value": -18.0, "reason": "将夜空蓝色向电影青色偏移" },
-        { "op": "set", "id": "hsl.red.sat", "value": 22.0, "reason": "强化尾灯与霓虹红的胶片感" },
-        { "op": "set", "id": "grading.shadows.hue", "value": 208.0, "reason": "暗部注入钨丝卷标志性深青蓝" },
-        { "op": "set", "id": "grading.shadows.sat", "value": 34.0, "reason": "建立鲜明冷暗基调" },
-        { "op": "set", "id": "grading.highlights.hue", "value": 36.0, "reason": "高光灯光偏移至暖琥珀色" },
-        { "op": "set", "id": "grading.highlights.sat", "value": 24.0, "reason": "形成冷暗暖亮的冷暖互补" },
-        { "op": "set", "id": "curve.blue", "value": [[0.0, 0.06], [0.5, 0.52], [1.0, 0.94]], "reason": "蓝色通道暗部微抬、高光微压，塑造电影青黄分离" },
-        { "op": "set", "id": "effects.grain", "value": 38.0, "reason": "模拟 ISO 800 高感胶片颗粒" },
-        { "op": "set", "id": "effects.vignette", "value": -22.0, "reason": "收束边缘视线聚焦夜景主体" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.15,
+          "reason": "微降曝光突出夜景灯火与暗部氛围"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 18.0,
+          "reason": "强化明暗电影立体感"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -42.0,
+          "reason": "压住街头霓虹与路灯避免过曝发白"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 16.0,
+          "reason": "保留暗部建筑纹理承载冷青色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -18.0,
+          "reason": "将夜空蓝色向电影青色偏移"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": 22.0,
+          "reason": "强化尾灯与霓虹红的胶片感"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 208.0,
+          "reason": "暗部注入钨丝卷标志性深青蓝"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 34.0,
+          "reason": "建立鲜明冷暗基调"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 36.0,
+          "reason": "高光灯光偏移至暖琥珀色"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 24.0,
+          "reason": "形成冷暗暖亮的冷暖互补"
+        },
+        {
+          "op": "set",
+          "id": "curve.blue",
+          "value": [
+            [
+              0.0,
+              0.06
+            ],
+            [
+              0.5,
+              0.52
+            ],
+            [
+              1.0,
+              0.94
+            ]
+          ],
+          "reason": "蓝色通道暗部微抬、高光微压，塑造电影青黄分离"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 38.0,
+          "reason": "模拟 ISO 800 高感胶片颗粒"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -22.0,
+          "reason": "收束边缘视线聚焦夜景主体"
+        }
       ]
     },
     {
       "id": "fuji-classic-chrome",
       "category": "film",
-      "name": { "en": "Fujifilm Classic Chrome", "zhCn": "富士 Classic Chrome 纪实" },
+      "name": {
+        "en": "Fujifilm Classic Chrome",
+        "zhCn": "富士 Classic Chrome 纪实"
+      },
       "description": {
         "en": "Documentary magazine look with deep shadow contrast, muted saturation, and cool desaturated blues.",
         "zhCn": "人文纪实杂志质感：深沉硬朗的暗部层次、克制的色彩饱和度与发青的经典蓝天。"
       },
-      "tags": ["fuji", "classic chrome", "cc", "documentary", "street", "富士", "纪实", "扫街"],
+      "tags": [
+        "fuji",
+        "classic chrome",
+        "cc",
+        "documentary",
+        "street",
+        "富士",
+        "纪实",
+        "扫街"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "muted",
+        "dominant": "restrained slate & cyan-blue",
+        "focal": "documentary subject luminance",
+        "supporting": "desaturated foliage green"
+      },
       "guidance": "Strengthen shadow contrast, restrain global saturation (-14) while keeping micro-clarity (+14), pull blue toward cyan and lower its luminance, desaturate greens, and add subtle cool shadow tint.",
       "pitfalls": "Classic Chrome relies on tonal separation rather than vivid color; avoid boosting saturation.",
       "sources": [
@@ -152,26 +369,95 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.contrast", "value": 18.0, "reason": "打造纪实正片般硬朗的明暗过渡" },
-        { "op": "set", "id": "light.highlights", "value": -22.0, "reason": "控制高光保持杂志印刷般的克制感" },
-        { "op": "set", "id": "light.blacks", "value": -14.0, "reason": "压实暗部增强画面沉稳度" },
-        { "op": "set", "id": "detail.clarity", "value": 14.0, "reason": "提升街头材质与光影微反差" },
-        { "op": "set", "id": "color.saturation", "value": -14.0, "reason": "整体克制饱和度，回归纪实胶片耐看度" },
-        { "op": "set", "id": "hsl.blue.hue", "value": -16.0, "reason": "富士 CC 标志性的青蓝色调" },
-        { "op": "set", "id": "hsl.blue.lum", "value": -14.0, "reason": "压暗蓝天增加厚重感" },
-        { "op": "set", "id": "hsl.green.sat", "value": -24.0, "reason": "压低植被鲜艳度，突出人文主体" },
-        { "op": "set", "id": "effects.grain", "value": 16.0, "reason": "增加轻微纪实颗粒质感" }
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 18.0,
+          "reason": "打造纪实正片般硬朗的明暗过渡"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -22.0,
+          "reason": "控制高光保持杂志印刷般的克制感"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -14.0,
+          "reason": "压实暗部增强画面沉稳度"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 14.0,
+          "reason": "提升街头材质与光影微反差"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -14.0,
+          "reason": "整体克制饱和度，回归纪实胶片耐看度"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -16.0,
+          "reason": "富士 CC 标志性的青蓝色调"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -14.0,
+          "reason": "压暗蓝天增加厚重感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -24.0,
+          "reason": "压低植被鲜艳度，突出人文主体"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 16.0,
+          "reason": "增加轻微纪实颗粒质感"
+        }
       ]
     },
     {
       "id": "fuji-classic-neg",
       "category": "film",
-      "name": { "en": "Fujifilm Classic Negative", "zhCn": "富士 NC 复古负片" },
+      "name": {
+        "en": "Fujifilm Classic Negative",
+        "zhCn": "富士 NC 复古负片"
+      },
       "description": {
         "en": "High-contrast nostalgic Superia negative look with teal-green shadows and rusty warm reds.",
         "zhCn": "富士 NC 经典负片：高反差怀旧影调，暗部发青绿，红橙色深沉浓郁。"
       },
-      "tags": ["fuji", "classic neg", "nc", "superia", "nostalgic", "富士", "负片", "复古"],
+      "tags": [
+        "fuji",
+        "classic neg",
+        "nc",
+        "superia",
+        "nostalgic",
+        "富士",
+        "负片",
+        "复古"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm-cool",
+        "chroma": "balanced",
+        "dominant": "teal-green shadows",
+        "focal": "rusty warm reds & oranges",
+        "supporting": "warm cream highlights"
+      },
       "guidance": "Strong S-curve contrast, shift greens toward cool teal-green, darken reds slightly for rust richness, add cool green-cyan shadow grading and slight warm highlights.",
       "pitfalls": "Keep shadow green subtle so portraits do not look sickly.",
       "sources": [
@@ -182,28 +468,107 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.contrast", "value": 24.0, "reason": "重现 NC 负片高反差光影张力" },
-        { "op": "set", "id": "light.highlights", "value": -20.0, "reason": "压住亮部保留高光细节" },
-        { "op": "set", "id": "hsl.red.hue", "value": 10.0, "reason": "红色微偏复古铁锈橘红" },
-        { "op": "set", "id": "hsl.red.lum", "value": -12.0, "reason": "压暗红色增加油润厚重感" },
-        { "op": "set", "id": "hsl.green.hue", "value": 26.0, "reason": "绿色偏向冷翠青绿，体现负片色偏" },
-        { "op": "set", "id": "hsl.green.lum", "value": -16.0, "reason": "压低绿叶明度衬托光影" },
-        { "op": "set", "id": "grading.shadows.hue", "value": 172.0, "reason": "暗部带淡淡冷绿青调" },
-        { "op": "set", "id": "grading.shadows.sat", "value": 18.0, "reason": "营造怀旧胶片冷暗底色" },
-        { "op": "set", "id": "grading.highlights.hue", "value": 38.0, "reason": "高光带柔和暖黄" },
-        { "op": "set", "id": "grading.highlights.sat", "value": 12.0, "reason": "形成微妙冷暖层次" },
-        { "op": "set", "id": "effects.grain", "value": 24.0, "reason": "添加负片颗粒感" }
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 24.0,
+          "reason": "重现 NC 负片高反差光影张力"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -20.0,
+          "reason": "压住亮部保留高光细节"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.hue",
+          "value": 10.0,
+          "reason": "红色微偏复古铁锈橘红"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.lum",
+          "value": -12.0,
+          "reason": "压暗红色增加油润厚重感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.hue",
+          "value": 26.0,
+          "reason": "绿色偏向冷翠青绿，体现负片色偏"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.lum",
+          "value": -16.0,
+          "reason": "压低绿叶明度衬托光影"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 172.0,
+          "reason": "暗部带淡淡冷绿青调"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 18.0,
+          "reason": "营造怀旧胶片冷暗底色"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 38.0,
+          "reason": "高光带柔和暖黄"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 12.0,
+          "reason": "形成微妙冷暖层次"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 24.0,
+          "reason": "添加负片颗粒感"
+        }
       ]
     },
     {
       "id": "kodak-gold-200",
       "category": "film",
-      "name": { "en": "Kodak Gold 200", "zhCn": "柯达 Gold 200 怀旧暖阳" },
+      "name": {
+        "en": "Kodak Gold 200",
+        "zhCn": "柯达 Gold 200 怀旧暖阳"
+      },
       "description": {
         "en": "Golden nostalgic afternoon sunlight, rich warm yellows, and gentle consumer-film softness.",
         "zhCn": "午后黄金阳光胶片：温暖明快的金黄氛围、略柔和的反差与怀旧夏日回忆感。"
       },
-      "tags": ["kodak", "gold 200", "warm", "sunny", "summer", "柯达", "暖阳", "夏日"],
+      "tags": [
+        "kodak",
+        "gold 200",
+        "warm",
+        "sunny",
+        "summer",
+        "柯达",
+        "暖阳",
+        "夏日"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "vivid",
+        "dominant": "golden afternoon amber",
+        "focal": "sunlit yellow & warm skin",
+        "supporting": "soft blue shade"
+      },
       "guidance": "Warm overall tone, boost golden yellow and amber highlights, soften harsh shadows, lift blacks slightly, and add fine vintage grain.",
       "pitfalls": "Avoid clipping yellow highlights on sunlit walls or sand.",
       "sources": [
@@ -214,26 +579,95 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": 0.2, "reason": "明亮温暖的晴日基调" },
-        { "op": "set", "id": "light.highlights", "value": -26.0, "reason": "保护暖阳下的亮部层次" },
-        { "op": "set", "id": "light.shadows", "value": 20.0, "reason": "柔和提亮暗部，温暖不压抑" },
-        { "op": "set", "id": "hsl.yellow.sat", "value": 22.0, "reason": "增强柯达 Gold 标志性的明快暖黄" },
-        { "op": "set", "id": "hsl.yellow.hue", "value": -12.0, "reason": "黄色向暖琥珀方向偏移" },
-        { "op": "set", "id": "grading.highlights.hue", "value": 45.0, "reason": "高光染上金黄色午后阳光" },
-        { "op": "set", "id": "grading.highlights.sat", "value": 22.0, "reason": "强化暖阳氛围" },
-        { "op": "set", "id": "effects.fade", "value": 10.0, "reason": "微弱胶片褪色增加回忆感" },
-        { "op": "set", "id": "effects.grain", "value": 18.0, "reason": "200 度细腻暖调颗粒" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.2,
+          "reason": "明亮温暖的晴日基调"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -26.0,
+          "reason": "保护暖阳下的亮部层次"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 20.0,
+          "reason": "柔和提亮暗部，温暖不压抑"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": 22.0,
+          "reason": "增强柯达 Gold 标志性的明快暖黄"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": -12.0,
+          "reason": "黄色向暖琥珀方向偏移"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 45.0,
+          "reason": "高光染上金黄色午后阳光"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 22.0,
+          "reason": "强化暖阳氛围"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 10.0,
+          "reason": "微弱胶片褪色增加回忆感"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 18.0,
+          "reason": "200 度细腻暖调颗粒"
+        }
       ]
     },
     {
       "id": "teal-and-orange",
       "category": "cinematic",
-      "name": { "en": "Cinematic Teal & Orange", "zhCn": "好莱坞青橙电影感" },
+      "name": {
+        "en": "Cinematic Teal & Orange",
+        "zhCn": "好莱坞青橙电影感"
+      },
       "description": {
         "en": "Classic complementary cinema grade: deep teal shadows, warm orange highlights, and protected skin tones.",
         "zhCn": "经典好莱坞互补色调：冷青色阴影衬托暖橙色高光与健康肤色，立体感强烈。"
       },
-      "tags": ["cinematic", "teal", "orange", "movie", "blockbuster", "青橙", "电影", "大片"],
+      "tags": [
+        "cinematic",
+        "teal",
+        "orange",
+        "movie",
+        "blockbuster",
+        "青橙",
+        "电影",
+        "大片"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm-cool",
+        "chroma": "balanced",
+        "dominant": "deep cinema teal shadows",
+        "focal": "warm orange highlights & skin",
+        "supporting": "muted greens & purples"
+      },
       "guidance": "Follow color-wheel complementarity: push shadows to teal (195–210°), highlights to warm orange (35–42°), shift blues toward cyan, mute distracting greens/purples, and protect orange skin-tone luminance.",
       "pitfalls": "Per Darktable Color Balance RGB guides, keep midtones near neutral so human skin never turns cyan/grey.",
       "sources": [
@@ -249,29 +683,116 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.contrast", "value": 20.0, "reason": "增强电影光影戏剧反差" },
-        { "op": "set", "id": "light.highlights", "value": -28.0, "reason": "收束高光便于承载暖橙色彩" },
-        { "op": "set", "id": "light.blacks", "value": -12.0, "reason": "加深黑位凸显电影银幕感" },
-        { "op": "set", "id": "color.saturation", "value": -8.0, "reason": "适度收低整体饱和度避免艳俗" },
-        { "op": "set", "id": "hsl.blue.hue", "value": -28.0, "reason": "蓝色统一向电影青色偏移" },
-        { "op": "set", "id": "hsl.green.sat", "value": -32.0, "reason": "压低杂乱绿色让青橙主次分明" },
-        { "op": "set", "id": "hsl.orange.lum", "value": 10.0, "reason": "保护人物肤色在橙区保持透亮健康" },
-        { "op": "set", "id": "grading.shadows.hue", "value": 200.0, "reason": "阴影推入冷青色" },
-        { "op": "set", "id": "grading.shadows.sat", "value": 30.0, "reason": "强化环境暗部的电影冷调" },
-        { "op": "set", "id": "grading.highlights.hue", "value": 38.0, "reason": "高光推入暖橙色" },
-        { "op": "set", "id": "grading.highlights.sat", "value": 22.0, "reason": "让光源与高光温暖跃出" },
-        { "op": "set", "id": "effects.vignette", "value": -18.0, "reason": "轻暗角引导视线向画面中心聚集" }
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 20.0,
+          "reason": "增强电影光影戏剧反差"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -28.0,
+          "reason": "收束高光便于承载暖橙色彩"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -12.0,
+          "reason": "加深黑位凸显电影银幕感"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -8.0,
+          "reason": "适度收低整体饱和度避免艳俗"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -28.0,
+          "reason": "蓝色统一向电影青色偏移"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -32.0,
+          "reason": "压低杂乱绿色让青橙主次分明"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 10.0,
+          "reason": "保护人物肤色在橙区保持透亮健康"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 200.0,
+          "reason": "阴影推入冷青色"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 30.0,
+          "reason": "强化环境暗部的电影冷调"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 38.0,
+          "reason": "高光推入暖橙色"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 22.0,
+          "reason": "让光源与高光温暖跃出"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -18.0,
+          "reason": "轻暗角引导视线向画面中心聚集"
+        }
       ]
     },
     {
       "id": "wong-kar-wai-hk",
       "category": "cinematic",
-      "name": { "en": "Wong Kar-wai Hong Kong Neon", "zhCn": "王家卫港风复古霓虹" },
+      "name": {
+        "en": "Wong Kar-wai Hong Kong Neon",
+        "zhCn": "王家卫港风复古霓虹"
+      },
       "description": {
         "en": "Moody emerald-green shadows, nostalgic crimson/amber neon highlights, deep contrast, and 90s film grain.",
         "zhCn": "九十年代港片美学：深邃幽绿暗部、浓郁红橙霓虹高光、强对比与粗粝胶片颗粒。"
       },
-      "tags": ["wong kar wai", "hong kong", "hk", "neon", "green", "retro", "王家卫", "港风", "复古", "重庆森林", "花样年华"],
+      "tags": [
+        "wong kar wai",
+        "hong kong",
+        "hk",
+        "neon",
+        "green",
+        "retro",
+        "王家卫",
+        "港风",
+        "复古",
+        "重庆森林",
+        "花样年华"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm-cool",
+        "chroma": "vivid",
+        "dominant": "fluorescent emerald-green shadows",
+        "focal": "crimson & amber neon",
+        "supporting": "subdued night blues"
+      },
       "guidance": "Deepen blacks and mid-shadows, inject emerald green into shadows via split toning and green curve lift, intensify crimson/red-orange neon, add noticeable vignette and coarse 90s film grain.",
       "pitfalls": "Balance the green shadow cast with warm red-amber highlights so the image feels nostalgic rather than merely tinted green.",
       "sources": [
@@ -282,30 +803,133 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": -0.2, "reason": "压暗整体影调营造潮湿暧昧的夜色氛围" },
-        { "op": "set", "id": "light.contrast", "value": 24.0, "reason": "拉高明暗反差塑造港片胶片戏剧感" },
-        { "op": "set", "id": "light.blacks", "value": -18.0, "reason": "压实暗部增强浓重阴影" },
-        { "op": "set", "id": "detail.clarity", "value": 16.0, "reason": "凸显老街霓虹与潮湿空气质感" },
-        { "op": "set", "id": "hsl.red.sat", "value": 24.0, "reason": "强化标志性复古霓虹红" },
-        { "op": "set", "id": "hsl.yellow.hue", "value": -16.0, "reason": "黄色向浓郁暖橘红偏移" },
-        { "op": "set", "id": "grading.shadows.hue", "value": 152.0, "reason": "暗部注入九十年代港片标志性幽绿" },
-        { "op": "set", "id": "grading.shadows.sat", "value": 34.0, "reason": "奠定浓郁绿暗影基调" },
-        { "op": "set", "id": "grading.highlights.hue", "value": 28.0, "reason": "高光偏复古暖橙红，与幽绿形成张力" },
-        { "op": "set", "id": "grading.highlights.sat", "value": 22.0, "reason": "让灯火与人物高光充满故事感" },
-        { "op": "set", "id": "curve.green", "value": [[0.0, 0.05], [0.45, 0.50], [1.0, 0.96]], "reason": "绿色通道暗部微抬形成胶片绿雾" },
-        { "op": "set", "id": "effects.grain", "value": 36.0, "reason": "加入港产胶片特有的粗粝颗粒" },
-        { "op": "set", "id": "effects.vignette", "value": -28.0, "reason": "强化暗角营造窥视感与电影构图" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.2,
+          "reason": "压暗整体影调营造潮湿暧昧的夜色氛围"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 24.0,
+          "reason": "拉高明暗反差塑造港片胶片戏剧感"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -18.0,
+          "reason": "压实暗部增强浓重阴影"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 16.0,
+          "reason": "凸显老街霓虹与潮湿空气质感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": 24.0,
+          "reason": "强化标志性复古霓虹红"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": -16.0,
+          "reason": "黄色向浓郁暖橘红偏移"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 152.0,
+          "reason": "暗部注入九十年代港片标志性幽绿"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 34.0,
+          "reason": "奠定浓郁绿暗影基调"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 28.0,
+          "reason": "高光偏复古暖橙红，与幽绿形成张力"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 22.0,
+          "reason": "让灯火与人物高光充满故事感"
+        },
+        {
+          "op": "set",
+          "id": "curve.green",
+          "value": [
+            [
+              0.0,
+              0.05
+            ],
+            [
+              0.45,
+              0.5
+            ],
+            [
+              1.0,
+              0.96
+            ]
+          ],
+          "reason": "绿色通道暗部微抬形成胶片绿雾"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 36.0,
+          "reason": "加入港产胶片特有的粗粝颗粒"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -28.0,
+          "reason": "强化暗角营造窥视感与电影构图"
+        }
       ]
     },
     {
       "id": "black-gold-night",
       "category": "landscape",
-      "name": { "en": "Black & Gold City Night", "zhCn": "黑金赛博城市夜景" },
+      "name": {
+        "en": "Black & Gold City Night",
+        "zhCn": "黑金赛博城市夜景"
+      },
       "description": {
         "en": "High-impact urban night palette stripping distracting hues while making golden city lights blaze.",
         "zhCn": "高冲击力城市夜景：大幅净化红绿紫等杂色，深邃墨黑建筑衬托耀眼流金灯火。"
       },
-      "tags": ["black gold", "night", "city", "cyber", "urban", "黑金", "夜景", "城市", "建筑"],
+      "tags": [
+        "black gold",
+        "night",
+        "city",
+        "cyber",
+        "urban",
+        "黑金",
+        "夜景",
+        "城市",
+        "建筑"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm-cool",
+        "chroma": "muted",
+        "dominant": "deep obsidian & graphite night",
+        "focal": "blazing gold-orange city lights",
+        "supporting": "silenced green/aqua/purple"
+      },
       "guidance": "Lower exposure and blacks for deep night sky, crush distracting green/aqua/purple/magenta saturation in HSL, boost orange and yellow saturation/luminance so lights glow gold, and cool deep shadows subtly.",
       "pitfalls": "Avoid raising highlights; keep building lights crisp and golden rather than blown white.",
       "sources": [
@@ -316,30 +940,121 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": -0.35, "reason": "压低整体曝光让夜色纯净深邃" },
-        { "op": "set", "id": "light.contrast", "value": 28.0, "reason": "拉大明暗对比让黑更纯、金更亮" },
-        { "op": "set", "id": "light.highlights", "value": -36.0, "reason": "压住灯牌高光保留建筑灯光纹理" },
-        { "op": "set", "id": "light.blacks", "value": -26.0, "reason": "压实暗部营造高级墨黑基调" },
-        { "op": "set", "id": "light.dehaze", "value": 22.0, "reason": "去除城市夜空雾霾提升通透感" },
-        { "op": "set", "id": "hsl.green.sat", "value": -85.0, "reason": "滤除夜景中杂乱的绿色灯光" },
-        { "op": "set", "id": "hsl.aqua.sat", "value": -75.0, "reason": "收掉杂乱青色保持黑白金秩序" },
-        { "op": "set", "id": "hsl.blue.sat", "value": -45.0, "reason": "压低蓝光避免画面偏冷发蓝" },
-        { "op": "set", "id": "hsl.purple.sat", "value": -85.0, "reason": "去除紫红杂色净化暗部" },
-        { "op": "set", "id": "hsl.orange.sat", "value": 34.0, "reason": "强化暖金橙色城市灯火" },
-        { "op": "set", "id": "hsl.yellow.sat", "value": 38.0, "reason": "点亮金色灯光与车轨" },
-        { "op": "set", "id": "grading.highlights.hue", "value": 44.0, "reason": "高光统一染上流金色泽" },
-        { "op": "set", "id": "grading.highlights.sat", "value": 24.0, "reason": "增强金色辉煌感" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.35,
+          "reason": "压低整体曝光让夜色纯净深邃"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 28.0,
+          "reason": "拉大明暗对比让黑更纯、金更亮"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -36.0,
+          "reason": "压住灯牌高光保留建筑灯光纹理"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -26.0,
+          "reason": "压实暗部营造高级墨黑基调"
+        },
+        {
+          "op": "set",
+          "id": "light.dehaze",
+          "value": 22.0,
+          "reason": "去除城市夜空雾霾提升通透感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -85.0,
+          "reason": "滤除夜景中杂乱的绿色灯光"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": -75.0,
+          "reason": "收掉杂乱青色保持黑白金秩序"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -45.0,
+          "reason": "压低蓝光避免画面偏冷发蓝"
+        },
+        {
+          "op": "set",
+          "id": "hsl.purple.sat",
+          "value": -85.0,
+          "reason": "去除紫红杂色净化暗部"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": 34.0,
+          "reason": "强化暖金橙色城市灯火"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": 38.0,
+          "reason": "点亮金色灯光与车轨"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 44.0,
+          "reason": "高光统一染上流金色泽"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 24.0,
+          "reason": "增强金色辉煌感"
+        }
       ]
     },
     {
       "id": "hamada-airy-jp",
       "category": "japanese",
-      "name": { "en": "Japanese Airy Daylight", "zhCn": "日系空气感（滨田英明风）" },
+      "name": {
+        "en": "Japanese Airy Daylight",
+        "zhCn": "日系空气感（滨田英明风）"
+      },
       "description": {
         "en": "Luminous overexposed clarity, soft shadows, clean cyan-tinted blues, and porcelain-clear skin.",
         "zhCn": "清新明亮的空气感：高明调、无死黑阴影、清爽浅青蓝天空与干净通透肤色。"
       },
-      "tags": ["japanese", "airy", "hamada", "clean", "bright", "日系", "空气感", "滨田英明", "小清新", "通透"],
+      "tags": [
+        "japanese",
+        "airy",
+        "hamada",
+        "clean",
+        "bright",
+        "日系",
+        "空气感",
+        "滨田英明",
+        "小清新",
+        "通透"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "muted",
+        "dominant": "airy pastel cyan & white",
+        "focal": "porcelain-clean skin & soft subject",
+        "supporting": "desaturated pale greens"
+      },
       "guidance": "Lift exposure (+0.45 EV) and shadows (+36) while softening contrast (-12) and highlights (-28) to tame harsh sun; shift blue slightly toward cyan and keep orange luminance high with reduced saturation for clean skin; add cool cyan shadow tint.",
       "pitfalls": "Over-lifting exposure without pulling highlights causes chalky blown skies.",
       "sources": [
@@ -350,28 +1065,106 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": 0.45, "reason": "提升整体明度营造日系标志性微过曝空气感" },
-        { "op": "set", "id": "light.contrast", "value": -12.0, "reason": "降低硬反差让光线柔和呼吸" },
-        { "op": "set", "id": "light.highlights", "value": -28.0, "reason": "拉回亮部天空避免高光发白死白" },
-        { "op": "set", "id": "light.shadows", "value": 36.0, "reason": "大幅打开暗部，告别沉重死黑" },
-        { "op": "set", "id": "hsl.orange.lum", "value": 16.0, "reason": "提亮肤色呈现干净通透感" },
-        { "op": "set", "id": "hsl.orange.sat", "value": -12.0, "reason": "轻降肤色饱和避免偏黄" },
-        { "op": "set", "id": "hsl.blue.hue", "value": -14.0, "reason": "天空微偏清爽日系浅青蓝" },
-        { "op": "set", "id": "hsl.blue.sat", "value": -12.0, "reason": "让蓝色清淡不艳俗" },
-        { "op": "set", "id": "grading.shadows.hue", "value": 198.0, "reason": "阴影带极淡清冷空气青" },
-        { "op": "set", "id": "grading.shadows.sat", "value": 12.0, "reason": "保持画面清爽通透" },
-        { "op": "set", "id": "effects.fade", "value": 8.0, "reason": "轻微抬黑模拟日系中画幅胶片柔和感" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.45,
+          "reason": "提升整体明度营造日系标志性微过曝空气感"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -12.0,
+          "reason": "降低硬反差让光线柔和呼吸"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -28.0,
+          "reason": "拉回亮部天空避免高光发白死白"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 36.0,
+          "reason": "大幅打开暗部，告别沉重死黑"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 16.0,
+          "reason": "提亮肤色呈现干净通透感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -12.0,
+          "reason": "轻降肤色饱和避免偏黄"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -14.0,
+          "reason": "天空微偏清爽日系浅青蓝"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -12.0,
+          "reason": "让蓝色清淡不艳俗"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 198.0,
+          "reason": "阴影带极淡清冷空气青"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 12.0,
+          "reason": "保持画面清爽通透"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 8.0,
+          "reason": "轻微抬黑模拟日系中画幅胶片柔和感"
+        }
       ]
     },
     {
       "id": "soft-portrait",
       "category": "japanese",
-      "name": { "en": "Luminous Skin Portrait", "zhCn": "通透自然人像" },
+      "name": {
+        "en": "Luminous Skin Portrait",
+        "zhCn": "通透自然人像"
+      },
       "description": {
         "en": "Flattering shadow fill, gentle skin-smoothing micro-contrast, and healthy peach skin balance.",
         "zhCn": "专为人物打造：提亮面部阴影、柔和皮肤微反差并精准提亮橙色通透肤质。"
       },
-      "tags": ["portrait", "skin", "beauty", "soft", "人像", "肤色", "温柔"],
+      "tags": [
+        "portrait",
+        "skin",
+        "beauty",
+        "soft",
+        "人像",
+        "肤色",
+        "温柔"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "soft balanced backdrop",
+        "focal": "clean luminous peach skin",
+        "supporting": "gentle natural environment"
+      },
       "guidance": "Lift shadows gently, soften clarity (-10) to flatter skin texture without blurring eyes, boost vibrance subtly (+10), brighten orange luminance (+14) and keep reds natural.",
       "pitfalls": "Avoid high positive clarity or sharpness on portraits, which exaggerates pores and blemishes.",
       "sources": [
@@ -382,25 +1175,90 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": 0.2, "reason": "轻微提亮人物整体气色" },
-        { "op": "set", "id": "light.contrast", "value": -8.0, "reason": "柔和面部光比过渡" },
-        { "op": "set", "id": "light.highlights", "value": -18.0, "reason": "避免额头与鼻梁高光油腻过曝" },
-        { "op": "set", "id": "light.shadows", "value": 28.0, "reason": "均匀提亮眼下与背光面部阴影" },
-        { "op": "set", "id": "detail.clarity", "value": -10.0, "reason": "轻降清晰度柔化皮肤粗糙纹理" },
-        { "op": "set", "id": "color.vibrance", "value": 10.0, "reason": "温和提升环境活力同时保护肤色" },
-        { "op": "set", "id": "hsl.orange.lum", "value": 14.0, "reason": "让肤色更干净透亮" },
-        { "op": "set", "id": "hsl.orange.sat", "value": -6.0, "reason": "控制肤色不发黄发橘" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.2,
+          "reason": "轻微提亮人物整体气色"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -8.0,
+          "reason": "柔和面部光比过渡"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -18.0,
+          "reason": "避免额头与鼻梁高光油腻过曝"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 28.0,
+          "reason": "均匀提亮眼下与背光面部阴影"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": -10.0,
+          "reason": "轻降清晰度柔化皮肤粗糙纹理"
+        },
+        {
+          "op": "set",
+          "id": "color.vibrance",
+          "value": 10.0,
+          "reason": "温和提升环境活力同时保护肤色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 14.0,
+          "reason": "让肤色更干净透亮"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -6.0,
+          "reason": "控制肤色不发黄发橘"
+        }
       ]
     },
     {
       "id": "morandi-muted",
       "category": "japanese",
-      "name": { "en": "Morandi Muted Palette", "zhCn": "莫兰迪高级灰" },
+      "name": {
+        "en": "Morandi Muted Palette",
+        "zhCn": "莫兰迪高级灰"
+      },
       "description": {
         "en": "Calm, low-saturation painterly tones bathed in soft grey equilibrium for architecture and still life.",
         "zhCn": "平静克制的低饱和高级灰：柔和对比、全色系收敛纯度并微抬黑位，适合静物、极简建筑与穿搭。"
       },
-      "tags": ["morandi", "muted", "minimal", "grey", "pastel", "莫兰迪", "高级灰", "低饱和", "极简"],
+      "tags": [
+        "morandi",
+        "muted",
+        "minimal",
+        "grey",
+        "pastel",
+        "莫兰迪",
+        "高级灰",
+        "低饱和",
+        "极简"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "calm low-chroma warm-grey",
+        "focal": "subtle shape & value contrast",
+        "supporting": "sage green & dusty blue"
+      },
       "guidance": "Lower contrast (-18), lift blacks and fade for airy grey shadows, significantly reduce saturation across all vivid HSL bands while keeping brightness clean so the photo feels serene rather than muddy.",
       "pitfalls": "Must keep midtone brightness clean; low saturation plus dark exposure looks muddy instead of Morandi.",
       "sources": [
@@ -411,24 +1269,84 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": 0.15, "reason": "保持清爽明度避免高级灰显得脏暗" },
-        { "op": "set", "id": "light.contrast", "value": -18.0, "reason": "大幅降低强烈视觉冲突营造宁静秩序感" },
-        { "op": "set", "id": "light.blacks", "value": 18.0, "reason": "提亮暗部形成柔和灰调基础" },
-        { "op": "set", "id": "color.saturation", "value": -34.0, "reason": "全体色彩蒙上一层温柔灰度" },
-        { "op": "set", "id": "hsl.green.sat", "value": -30.0, "reason": "将草绿收束为高级鼠尾草灰绿" },
-        { "op": "set", "id": "hsl.blue.sat", "value": -26.0, "reason": "将亮蓝柔化为雾霾莫兰迪蓝" },
-        { "op": "set", "id": "effects.fade", "value": 18.0, "reason": "抬高黑阶带来油画哑光感" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.15,
+          "reason": "保持清爽明度避免高级灰显得脏暗"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -18.0,
+          "reason": "大幅降低强烈视觉冲突营造宁静秩序感"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": 18.0,
+          "reason": "提亮暗部形成柔和灰调基础"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -34.0,
+          "reason": "全体色彩蒙上一层温柔灰度"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -30.0,
+          "reason": "将草绿收束为高级鼠尾草灰绿"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -26.0,
+          "reason": "将亮蓝柔化为雾霾莫兰迪蓝"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 18.0,
+          "reason": "抬高黑阶带来油画哑光感"
+        }
       ]
     },
     {
       "id": "summer-anime-sky",
       "category": "landscape",
-      "name": { "en": "Vivid Summer Sky", "zhCn": "宫崎骏夏日青空" },
+      "name": {
+        "en": "Vivid Summer Sky",
+        "zhCn": "宫崎骏夏日青空"
+      },
       "description": {
         "en": "Bright cobalt-cyan skies, fresh sunlit foliage, crisp clouds, and vibrant nostalgic summer energy.",
         "zhCn": "清澈治愈的夏日晴空：微青钴蓝天空、明亮翠绿草木与立体云层层次。"
       },
-      "tags": ["summer", "sky", "anime", "clouds", "vivid", "夏日", "晴空", "宫崎骏", "清新"],
+      "tags": [
+        "summer",
+        "sky",
+        "anime",
+        "clouds",
+        "vivid",
+        "夏日",
+        "晴空",
+        "宫崎骏",
+        "清新"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "vivid",
+        "dominant": "bright cobalt-cyan summer sky",
+        "focal": "crisp sunlit clouds & bright foliage",
+        "supporting": "clean shadow fill"
+      },
       "guidance": "Recover clouds with highlights (-30), add gentle dehaze (+14) for sky clarity, boost vibrance (+26), shift blues slightly toward refreshing cyan while keeping greens lively and bright.",
       "pitfalls": "Avoid oversaturating shadows; rely on vibrance and selective blue/green HSL.",
       "sources": [
@@ -439,25 +1357,90 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": 0.2, "reason": "营造明亮炽热的盛夏阳光感" },
-        { "op": "set", "id": "light.highlights", "value": -30.0, "reason": "立体呈现夏日积云亮部轮廓" },
-        { "op": "set", "id": "light.shadows", "value": 24.0, "reason": "提亮树荫与建筑暗部" },
-        { "op": "set", "id": "light.dehaze", "value": 14.0, "reason": "提升远景与蓝天通透度" },
-        { "op": "set", "id": "color.vibrance", "value": 26.0, "reason": "自然点亮晴空与夏日色彩活力" },
-        { "op": "set", "id": "hsl.blue.hue", "value": -12.0, "reason": "蓝天微偏治愈系青蓝" },
-        { "op": "set", "id": "hsl.blue.sat", "value": 18.0, "reason": "增强晴空纯粹饱和度" },
-        { "op": "set", "id": "hsl.green.lum", "value": 14.0, "reason": "提亮草木呈现阳光穿透叶片感" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.2,
+          "reason": "营造明亮炽热的盛夏阳光感"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -30.0,
+          "reason": "立体呈现夏日积云亮部轮廓"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 24.0,
+          "reason": "提亮树荫与建筑暗部"
+        },
+        {
+          "op": "set",
+          "id": "light.dehaze",
+          "value": 14.0,
+          "reason": "提升远景与蓝天通透度"
+        },
+        {
+          "op": "set",
+          "id": "color.vibrance",
+          "value": 26.0,
+          "reason": "自然点亮晴空与夏日色彩活力"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -12.0,
+          "reason": "蓝天微偏治愈系青蓝"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": 18.0,
+          "reason": "增强晴空纯粹饱和度"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.lum",
+          "value": 14.0,
+          "reason": "提亮草木呈现阳光穿透叶片感"
+        }
       ]
     },
     {
       "id": "nordic-moody-forest",
       "category": "landscape",
-      "name": { "en": "Nordic Moody Forest", "zhCn": "北欧冷峻森林" },
+      "name": {
+        "en": "Nordic Moody Forest",
+        "zhCn": "北欧冷峻森林"
+      },
       "description": {
         "en": "Atmospheric dark-emerald woods, muted earth tones, misty contrast, and quiet Scandinavian mood.",
         "zhCn": "北欧深邃冷森氛围：压暗树影与黄绿杂色、加深青翠松柏质感并收束暗角。"
       },
-      "tags": ["nordic", "moody", "forest", "landscape", "dark", "北欧", "暗调", "森林", "情绪"],
+      "tags": [
+        "nordic",
+        "moody",
+        "forest",
+        "landscape",
+        "dark",
+        "北欧",
+        "暗调",
+        "森林",
+        "情绪"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "muted",
+        "dominant": "dark pine emerald & mist blue",
+        "focal": "light beams & warm earth accents",
+        "supporting": "muted bronze-brown leaves"
+      },
       "guidance": "Pull exposure slightly down (-0.25 EV), shift yellow/green toward dark muted pine, darken green luminance (-28), add subtle dehaze and atmospheric vignette.",
       "pitfalls": "Keep fog/mist highlights soft rather than harshly clipped.",
       "sources": [
@@ -468,28 +1451,108 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.exposure", "value": -0.25, "reason": "营造沉静深邃的北欧阴天氛围" },
-        { "op": "set", "id": "light.contrast", "value": 16.0, "reason": "拉开林间光束与暗影层次" },
-        { "op": "set", "id": "light.highlights", "value": -26.0, "reason": "保留山雾与阴天云层柔光" },
-        { "op": "set", "id": "light.dehaze", "value": 12.0, "reason": "增强森林纵深层次感" },
-        { "op": "set", "id": "hsl.yellow.hue", "value": -20.0, "reason": "枯叶黄色转为深沉大地褐" },
-        { "op": "set", "id": "hsl.green.hue", "value": 24.0, "reason": "树叶偏向冷松柏墨绿" },
-        { "op": "set", "id": "hsl.green.sat", "value": -34.0, "reason": "去除鲜艳草绿增强冷峻情绪" },
-        { "op": "set", "id": "hsl.green.lum", "value": -26.0, "reason": "压暗林木打造电影级深绿" },
-        { "op": "set", "id": "grading.shadows.hue", "value": 205.0, "reason": "暗部注入清冷北欧雾蓝" },
-        { "op": "set", "id": "grading.shadows.sat", "value": 20.0, "reason": "统一冷峻环境底色" },
-        { "op": "set", "id": "effects.vignette", "value": -24.0, "reason": "四周压暗聚焦林间主体" }
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.25,
+          "reason": "营造沉静深邃的北欧阴天氛围"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 16.0,
+          "reason": "拉开林间光束与暗影层次"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -26.0,
+          "reason": "保留山雾与阴天云层柔光"
+        },
+        {
+          "op": "set",
+          "id": "light.dehaze",
+          "value": 12.0,
+          "reason": "增强森林纵深层次感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": -20.0,
+          "reason": "枯叶黄色转为深沉大地褐"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.hue",
+          "value": 24.0,
+          "reason": "树叶偏向冷松柏墨绿"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -34.0,
+          "reason": "去除鲜艳草绿增强冷峻情绪"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.lum",
+          "value": -26.0,
+          "reason": "压暗林木打造电影级深绿"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 205.0,
+          "reason": "暗部注入清冷北欧雾蓝"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 20.0,
+          "reason": "统一冷峻环境底色"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -24.0,
+          "reason": "四周压暗聚焦林间主体"
+        }
       ]
     },
     {
       "id": "golden-hour-landscape",
       "category": "landscape",
-      "name": { "en": "Golden Hour Sunset", "zhCn": "黄金时刻暖调风光" },
+      "name": {
+        "en": "Golden Hour Sunset",
+        "zhCn": "黄金时刻暖调风光"
+      },
       "description": {
         "en": "Glowing sunset warmth, recovered horizon sky detail, crisp texture, and balanced foreground shadows.",
         "zhCn": "日出日落黄金光影：回收晚霞高光层次、提亮前景细节并渲染通透琥珀金光。"
       },
-      "tags": ["sunset", "golden hour", "landscape", "warm", "sunrise", "日落", "晚霞", "黄金时刻", "风光"],
+      "tags": [
+        "sunset",
+        "golden hour",
+        "landscape",
+        "warm",
+        "sunrise",
+        "日落",
+        "晚霞",
+        "黄金时刻",
+        "风光"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "vivid",
+        "dominant": "amber sunset horizon",
+        "focal": "lit clouds & golden terrain",
+        "supporting": "lifted foreground shadows"
+      },
       "guidance": "Recover bright sky highlights (-40), open foreground shadows (+30), add clarity (+14) and dehaze (+10) for distant mountains, and enrich warm orange/yellow sunset glow.",
       "pitfalls": "Watch red channel clipping in intense sunsets.",
       "sources": [
@@ -500,25 +1563,90 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "light.highlights", "value": -40.0, "reason": "充分拉回日落天际与晚霞细节" },
-        { "op": "set", "id": "light.shadows", "value": 30.0, "reason": "提亮逆光山峦与前景纹理" },
-        { "op": "set", "id": "light.dehaze", "value": 10.0, "reason": "增加远山与云层的通透度" },
-        { "op": "set", "id": "detail.clarity", "value": 14.0, "reason": "提升山石与水面微反差" },
-        { "op": "set", "id": "color.vibrance", "value": 18.0, "reason": "增强晚霞层次而不令高光溢出" },
-        { "op": "set", "id": "hsl.orange.sat", "value": 16.0, "reason": "丰富日落橙红晚霞色彩" },
-        { "op": "set", "id": "grading.highlights.hue", "value": 36.0, "reason": "高光沐浴黄金时刻暖阳" },
-        { "op": "set", "id": "grading.highlights.sat", "value": 24.0, "reason": "增强落日余晖氛围" }
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -40.0,
+          "reason": "充分拉回日落天际与晚霞细节"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 30.0,
+          "reason": "提亮逆光山峦与前景纹理"
+        },
+        {
+          "op": "set",
+          "id": "light.dehaze",
+          "value": 10.0,
+          "reason": "增加远山与云层的通透度"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 14.0,
+          "reason": "提升山石与水面微反差"
+        },
+        {
+          "op": "set",
+          "id": "color.vibrance",
+          "value": 18.0,
+          "reason": "增强晚霞层次而不令高光溢出"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": 16.0,
+          "reason": "丰富日落橙红晚霞色彩"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 36.0,
+          "reason": "高光沐浴黄金时刻暖阳"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 24.0,
+          "reason": "增强落日余晖氛围"
+        }
       ]
     },
     {
       "id": "moriyama-street-bw",
       "category": "monochrome",
-      "name": { "en": "Moriyama Street B&W", "zhCn": "森山大道粗颗粒黑白" },
+      "name": {
+        "en": "Moriyama Street B&W",
+        "zhCn": "森山大道粗颗粒黑白"
+      },
       "description": {
         "en": "Raw high-contrast Tokyo street monochrome with crushed blacks, dramatic whites, and heavy film grain.",
         "zhCn": "街头摄影师森山大道美学：极端强对比黑白、深邃死黑、锐利反差与浓烈粗颗粒。"
       },
-      "tags": ["bw", "monochrome", "moriyama", "street", "grain", "黑白", "森山大道", "高反差", "街头"],
+      "tags": [
+        "bw",
+        "monochrome",
+        "moriyama",
+        "street",
+        "grain",
+        "黑白",
+        "森山大道",
+        "高反差",
+        "街头"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "monochrome",
+        "chroma": "muted",
+        "dominant": "crushed deep street blacks",
+        "focal": "graphic bright highlights",
+        "supporting": "coarse pushed film grain"
+      },
       "guidance": "Desaturate fully (-100), push contrast (+48) and clarity (+34), crush blacks (-32) while popping whites (+24), apply bold S-curve and heavy grain (+52).",
       "pitfalls": "Best suited for high-energy street, neon shadows, and geometric architecture.",
       "sources": [
@@ -529,24 +1657,84 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "color.saturation", "value": -100.0, "reason": "转为纯粹黑白影像" },
-        { "op": "set", "id": "light.contrast", "value": 48.0, "reason": "打造极具冲击力的极端明暗反差" },
-        { "op": "set", "id": "light.whites", "value": 24.0, "reason": "提亮高光反光点增强张力" },
-        { "op": "set", "id": "light.blacks", "value": -32.0, "reason": "压沉黑位还原暗房迫冲黑白" },
-        { "op": "set", "id": "detail.clarity", "value": 34.0, "reason": "强化街头粗糙墙面与光影边缘" },
-        { "op": "set", "id": "effects.grain", "value": 52.0, "reason": "加入标志性粗犷高感颗粒" },
-        { "op": "set", "id": "effects.vignette", "value": -26.0, "reason": "加强暗角聚焦瞬间情绪" }
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -100.0,
+          "reason": "转为纯粹黑白影像"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 48.0,
+          "reason": "打造极具冲击力的极端明暗反差"
+        },
+        {
+          "op": "set",
+          "id": "light.whites",
+          "value": 24.0,
+          "reason": "提亮高光反光点增强张力"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -32.0,
+          "reason": "压沉黑位还原暗房迫冲黑白"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 34.0,
+          "reason": "强化街头粗糙墙面与光影边缘"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 52.0,
+          "reason": "加入标志性粗犷高感颗粒"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -26.0,
+          "reason": "加强暗角聚焦瞬间情绪"
+        }
       ]
     },
     {
       "id": "leica-classic-mono",
       "category": "monochrome",
-      "name": { "en": "Leica Silver Monochrome", "zhCn": "徕卡经典银盐黑白" },
+      "name": {
+        "en": "Leica Silver Monochrome",
+        "zhCn": "徕卡经典银盐黑白"
+      },
       "description": {
         "en": "Refined tonal gradation across all 10 zones, crisp micro-texture, and subtle darkroom richness.",
         "zhCn": "细腻银盐灰度过渡：丰富中间调层次、丝滑暗部细节与典雅克制的经典黑白。"
       },
-      "tags": ["leica", "bw", "monochrome", "silver", "zone", "徕卡", "黑白", "银盐", "高级"],
+      "tags": [
+        "leica",
+        "bw",
+        "monochrome",
+        "silver",
+        "zone",
+        "徕卡",
+        "黑白",
+        "银盐",
+        "高级"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "monochrome",
+        "chroma": "muted",
+        "dominant": "full-range silver midtones",
+        "focal": "micro-contrast texture & form",
+        "supporting": "preserved shadow & highlight gradation"
+      },
       "guidance": "Desaturate fully (-100), use moderate contrast (+24) with balanced highlight/shadow retention, enhance fine texture (+18) and subtle sharpness (+20) for micro-contrast without crushing midtones.",
       "pitfalls": "Preserve smooth highlight-to-shadow gradation rather than clipping blacks.",
       "sources": [
@@ -557,13 +1745,48 @@
         }
       ],
       "operations": [
-        { "op": "set", "id": "color.saturation", "value": -100.0, "reason": "转为经典银盐单色" },
-        { "op": "set", "id": "light.contrast", "value": 24.0, "reason": "建立扎实立体的黑白影调" },
-        { "op": "set", "id": "light.highlights", "value": -18.0, "reason": "保住高光细腻灰阶" },
-        { "op": "set", "id": "light.shadows", "value": 12.0, "reason": "保留暗部丰富层次不死黑" },
-        { "op": "set", "id": "detail.texture", "value": 18.0, "reason": "凸显经典镜头微反差质感" },
-        { "op": "set", "id": "detail.sharpness", "value": 20.0, "reason": "微锐化呈现清晰轮廓" },
-        { "op": "set", "id": "effects.grain", "value": 12.0, "reason": "极轻微银盐颗粒提升耐看度" }
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -100.0,
+          "reason": "转为经典银盐单色"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 24.0,
+          "reason": "建立扎实立体的黑白影调"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -18.0,
+          "reason": "保住高光细腻灰阶"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 12.0,
+          "reason": "保留暗部丰富层次不死黑"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 18.0,
+          "reason": "凸显经典镜头微反差质感"
+        },
+        {
+          "op": "set",
+          "id": "detail.sharpness",
+          "value": 20.0,
+          "reason": "微锐化呈现清晰轮廓"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 12.0,
+          "reason": "极轻微银盐颗粒提升耐看度"
+        }
       ]
     }
   ]

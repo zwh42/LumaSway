@@ -45,7 +45,7 @@
 ## 核心亮点
 
 - **《调色第一性原理指南》（人类教材 + Agent 决策协议）**：告别盲目套预设，从光学线性与人眼对数感知、亚当斯分区、主色调/聚焦色/辅助色功能理论出发，一路抽丝剥茧映射到精确 LumaSway 参数与防翻车护栏（[简体中文](docs/guides/color-grading-first-principles.zh-CN.md) · [English](docs/guides/color-grading-first-principles.md)）。
-- **Zen x Pixelmator Pro 风格 macOS 原生应用**：三栏暗房工作区，左侧独立 **Agent Studio**（`Cmd+L`），中央 `#111113` 悬浮 HUD 画布与左右分屏原图对比（`\`），右侧基础/专业/预设精调栏。
+- **Zen x Pixelmator Pro 风格 macOS 原生应用**：三栏暗房工作区，左侧独立 **Agent Studio**（`Cmd+L`），中央 `#111113` 悬浮 HUD 画布与左右分屏原图对比（`\`），右侧基础/专业/预设/分析栏（内置 11 分区影调识别、OKLab 主色卡与点睛色、36 格色环与配色和谐度、分区 Lab 色彩倾向、6D 色彩雷达、亮度波形/RGB 分量/矢量示波器、人像肤色校验、地平线倾角一键拉直与双图参考对比）。
 - **零卡顿实时渲染管线**：后台合并渲染队列（`CoalescingRenderWorker`）、画布状态隔离（`CanvasFrameStore`）、FFI 零拷贝 `CGDataProvider`、4096 项 sRGB LUT 与三级分辨率金字塔，在 Apple Silicon 上实测 **`768px` 拖动 p50 约 `4.8 ms`**、**`1200px` 精修 p50 约 `11.5 ms`**，主线程零阻塞。
 - **16 套带完整版权溯源的摄影风格知识库**：覆盖胶片、电影、日系、风光、黑白五大类，完整保留摄影师/教程/视频出处，统一驱动预设库与 AI RAG 推理（[knowledge/grading-styles.json](knowledge/grading-styles.json)）。
 - **隐私优先的 BYOK 与本地引擎**：本地修图、CLI 与 MCP 零网络请求；Agent Studio 支持 OpenAI 兼容接口（智谱 GLM、DeepSeek、MiniMax、Kimi、OpenAI、OpenRouter、Ollama/自定义）及离线顾问（`mock`），上传 1024px 脱敏预览需显式授权。
@@ -85,6 +85,10 @@ open build/LumaSway.app
 
 ---
 
+## iOS
+
+原生 iPhone App 复用 Rust 内核。构建、运行与模拟器测试见 [iOS 开发说明](Apps/iOS/README.zh-CN.md) · [English](Apps/iOS/README.md)。
+
 ## 无头 CLI 与 MCP 服务器
 
 ```sh
@@ -94,7 +98,11 @@ lumasway project create --input photo.jpg --project scene.photoproj --json
 # 查看当前配方、32 格 RGB+亮度直方图、亮度分位与自动诊断
 lumasway inspect --project scene.photoproj --include-stats --json
 
-# 用本地参考图比较成片。加 --samples samples.json 可对照指定样区。
+# 运行只读全套照片分析（11 分区影调、OKLab 色卡与点睛色、色环和谐度、分区 Lab 色偏、肤色、地平线与示波器）
+lumasway analyze --project scene.photoproj --include-scopes --json
+lumasway analyze --file photo.jpg --json
+
+# 用本地参考图比较成片（含 6D 雷达差、分区 Lab ΔE00 与可选 --samples 指定样区）
 lumasway compare --project scene.photoproj --reference reference.jpg --json
 
 # 按强度（0..1）应用风格预设

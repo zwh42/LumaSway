@@ -90,6 +90,14 @@ public final class EditorViewModel {
     public var history: [RevisionRecord] = []
     public var draftRecipe: EditRecipe = .neutral
 
+    // Read-only photographic analysis, broadcast scopes & reference comparison state
+    public var analysisEnvelope: SessionAnalyzeEnvelope?
+    public var referenceCompare: ReferenceCompareEnvelope?
+    public var referencePhotoURL: URL?
+    public var analysisMode: AnalysisDisplayMode = .current
+    public var selectedScopeKind: BroadcastScopeKind = .waveform
+    public var isAnalyzing: Bool = false
+
     // Canvas interaction state
     public var showSplitCompare: Bool = false
     public var splitPosition: CGFloat = 0.5
@@ -115,6 +123,7 @@ public final class EditorViewModel {
 
     private var session: RustSession?
     private var settleTask: Task<Void, Never>?
+    private var analysisTask: Task<Void, Never>?
     private var requestCounter: Int = 0
     private var lastAppliedGeneration: UInt64 = 0
     private var renderWorker: CoalescingRenderWorker?
@@ -265,7 +274,14 @@ public final class EditorViewModel {
         self.showSplitCompare = false
         self.peekingOriginal = false
         self.canvas.originalImage = original
+        self.analysisEnvelope = nil
+        self.referenceCompare = nil
+        self.referencePhotoURL = nil
+        self.analysisMode = .current
         requestHiResRender()
+        if inspectorTab == .analysis {
+            refreshAnalysis()
+        }
     }
 
     public func refreshInspection() {
@@ -277,9 +293,95 @@ public final class EditorViewModel {
             self.history = env.history
             self.draftRecipe = env.project.recipe
             requestHiResRender()
+            if inspectorTab == .analysis {
+                refreshAnalysis()
+            }
         } catch {
             self.errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - Photographic Analysis, Scopes & Reference Comparison
+
+    public func refreshAnalysis(includeScopes: Bool = true) {
+        guard let session else { return }
+        let recipe = draftRecipe
+        let refURL = referencePhotoURL
+        analysisTask?.cancel()
+        isAnalyzing = true
+        analysisTask = Task {
+            do {
+                if let refURL {
+                    let cmp = try await Task.detached(priority: .userInitiated) {
+                        try session.compareReference(recipe: recipe, referenceURL: refURL, includeScopes: includeScopes)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    self.referenceCompare = cmp
+                    self.analysisEnvelope = SessionAnalyzeEnvelope(analysis: cmp.current, scopes: cmp.currentScopes)
+                } else {
+                    let env = try await Task.detached(priority: .userInitiated) {
+                        try session.analyze(recipe: recipe, includeScopes: includeScopes)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    self.analysisEnvelope = env
+                    self.referenceCompare = nil
+                }
+                self.isAnalyzing = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.isAnalyzing = false
+                self.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    public func pickReferencePhotoPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.jpeg, .png, .tiff, .webP, .bmp]
+        if panel.runModal() == .OK, let url = panel.url {
+            self.referencePhotoURL = url
+            self.analysisMode = .compare
+            refreshAnalysis(includeScopes: true)
+        }
+    }
+
+    public func clearReferencePhoto() {
+        referencePhotoURL = nil
+        referenceCompare = nil
+        analysisMode = .current
+        refreshAnalysis(includeScopes: true)
+    }
+
+    public func applyDetectedHorizonStraighten() {
+        guard let angle = analysisEnvelope?.analysis.composition.horizonAngleDegrees else { return }
+        let correction = max(-45.0, min(45.0, Double(-angle)))
+        draftRecipe.geometryStraighten = correction
+        commitScalarChange(
+            id: "geometry.straighten",
+            value: correction,
+            summary: language == .zhCN ? "按地平线检测拉直" : "Auto-straighten horizon"
+        )
+        showToast(
+            language == .zhCN
+                ? String(format: "已按地平线检测拉直 %+.1f°", correction)
+                : String(format: "Straightened horizon by %+.1f°", correction)
+        )
+    }
+
+    public func askAiToMatchReference() {
+        guard let cmp = referenceCompare else { return }
+        let highlightsText = cmp.diff.highlights
+            .map { $0.text(for: language) }
+            .joined(separator: " ")
+        let prompt = language == .zhCN
+            ? "请参考选定参考图的定量分析结果调色，使当前图贴近参考图的影调（\(cmp.reference.tonal.label.zhCn)）、配色（\(cmp.reference.harmony.label.zhCn)）与分区色彩倾向。定量差异：\(highlightsText)"
+            : "Grade the current photo to move closer to the reference photo's tonal class (\(cmp.reference.tonal.label.en)), color harmony (\(cmp.reference.harmony.label.en)), and zone color balance. Measured deltas: \(highlightsText)"
+        showAgentStudio = true
+        aiPrompt = prompt
+        requestAiProposal()
     }
 
     // MARK: - 120 FPS Off-Main-Thread Rendering Pipeline

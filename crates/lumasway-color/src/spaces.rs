@@ -360,13 +360,17 @@ pub fn apply_color_grading(
     ]
 }
 
-pub fn srgb_to_lab_d65(srgb: [f32; 3]) -> [f64; 3] {
+pub fn srgb_to_xyz_d65(srgb: [f32; 3]) -> [f64; 3] {
     let lin = [
         srgb_to_linear(srgb[0]),
         srgb_to_linear(srgb[1]),
         srgb_to_linear(srgb[2]),
     ];
     let xyz = mul3(&SRGB_TO_XYZ_D65, lin);
+    [f64::from(xyz[0]), f64::from(xyz[1]), f64::from(xyz[2])]
+}
+
+pub fn xyz_d65_to_lab(xyz: [f64; 3]) -> [f64; 3] {
     let xn = 0.950_47_f64;
     let yn = 1.000_00_f64;
     let zn = 1.088_83_f64;
@@ -378,14 +382,89 @@ pub fn srgb_to_lab_d65(srgb: [f32; 3]) -> [f64; 3] {
             7.787_037_037 * t + 16.0 / 116.0
         }
     };
-    let fx = f(f64::from(xyz[0]) / xn);
-    let fy = f(f64::from(xyz[1]) / yn);
-    let fz = f(f64::from(xyz[2]) / zn);
+    let fx = f(xyz[0] / xn);
+    let fy = f(xyz[1] / yn);
+    let fz = f(xyz[2] / zn);
 
     let l = 116.0 * fy - 16.0;
     let a = 500.0 * (fx - fy);
     let b = 200.0 * (fy - fz);
     [l, a, b]
+}
+
+pub fn srgb_to_lab_d65(srgb: [f32; 3]) -> [f64; 3] {
+    xyz_d65_to_lab(srgb_to_xyz_d65(srgb))
+}
+
+/// Convert display sRGB `[0, 1]` to Björn Ottosson's perceptual OKLab `[L, a, b]`.
+#[inline]
+pub fn srgb_to_oklab(srgb: [f32; 3]) -> [f64; 3] {
+    let r = f64::from(srgb_to_linear(srgb[0].clamp(0.0, 1.0)));
+    let g = f64::from(srgb_to_linear(srgb[1].clamp(0.0, 1.0)));
+    let b = f64::from(srgb_to_linear(srgb[2].clamp(0.0, 1.0)));
+
+    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+
+    [
+        0.210_454_255_3 * l + 0.793_617_785_0 * m - 0.004_072_046_8 * s,
+        1.977_998_495_1 * l - 2.428_592_205_0 * m + 0.450_593_709_9 * s,
+        0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766_0 * s,
+    ]
+}
+
+/// Convert perceptual OKLab `[L, a, b]` back to clamped display sRGB `[0, 1]`.
+#[inline]
+pub fn oklab_to_srgb(lab: [f64; 3]) -> [f32; 3] {
+    let (big_l, a, b) = (lab[0], lab[1], lab[2]);
+    let l_ = big_l + 0.396_337_777_4 * a + 0.215_803_757_3 * b;
+    let m_ = big_l - 0.105_561_345_8 * a - 0.063_854_172_8 * b;
+    let s_ = big_l - 0.089_484_177_5 * a - 1.291_485_548_0 * b;
+
+    let l = l_ * l_ * l_;
+    let m = m_ * m_ * m_;
+    let s = s_ * s_ * s_;
+
+    let r = (4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s).clamp(0.0, 1.0);
+    let g = (-1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s).clamp(0.0, 1.0);
+    let b_out = (-0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701_0 * s).clamp(0.0, 1.0);
+
+    [
+        linear_to_srgb_exact(r as f32),
+        linear_to_srgb_exact(g as f32),
+        linear_to_srgb_exact(b_out as f32),
+    ]
+}
+
+/// Perceptual chroma magnitude in OKLab (`hypot(a, b)`).
+#[inline]
+pub fn oklab_chroma(lab: [f64; 3]) -> f64 {
+    lab[1].hypot(lab[2])
+}
+
+/// Approximate Correlated Color Temperature (Kelvin) from CIE XYZ via McCamy's cubic formula.
+/// Returns `None` outside the valid photographic domain (`1500..=15000 K`).
+pub fn approx_cct_from_xyz(xyz: [f64; 3]) -> Option<u32> {
+    let sum = xyz[0] + xyz[1] + xyz[2];
+    if !sum.is_finite() || sum <= 1e-9 {
+        return None;
+    }
+    let x = xyz[0] / sum;
+    let y = xyz[1] / sum;
+    let denom = 0.1858 - y;
+    if denom.abs() < 1e-6 {
+        return None;
+    }
+    let n = (x - 0.3320) / denom;
+    if !n.is_finite() || n.abs() > 0.55 {
+        return None;
+    }
+    let cct = 449.0 * n * n * n + 3525.0 * n * n + 6823.3 * n + 5520.33;
+    if !(1500.0..=15000.0).contains(&cct) {
+        return None;
+    }
+    Some(cct.round() as u32)
 }
 
 #[cfg(test)]
@@ -440,5 +519,26 @@ mod tests {
         let b = linear_rec2020_to_display([3.0, 3.0, 3.0], true, TargetColorSpace::Srgb);
         assert!(b[0] > a[0]);
         assert!(b[0] <= 1.0);
+    }
+
+    #[test]
+    fn oklab_roundtrip_and_mccamy_cct_match_references() {
+        let samples = [
+            [0.0, 0.0, 0.0],
+            [0.5, 0.5, 0.5],
+            [0.92, 0.42, 0.18],
+            [0.14, 0.52, 0.84],
+            [1.0, 1.0, 1.0],
+        ];
+        for s in samples {
+            let lab = srgb_to_oklab(s);
+            let back = oklab_to_srgb(lab);
+            for k in 0..3 {
+                assert!((s[k] - back[k]).abs() < 1e-4, "oklab mismatch for {s:?}: {back:?}");
+            }
+        }
+        assert!(oklab_chroma(srgb_to_oklab([0.5, 0.5, 0.5])) < 1e-6);
+        let d65_cct = approx_cct_from_xyz(srgb_to_xyz_d65([1.0, 1.0, 1.0])).unwrap();
+        assert!((6450..=6560).contains(&d65_cct), "expected ~6504K, got {d65_cct}");
     }
 }

@@ -73,6 +73,18 @@ import Testing
     #expect(applied.applied)
     #expect(applied.committedRevision == 1)
 
+    // Verify full photographic analysis, broadcast scopes, and reference comparison over FFI.
+    let analysisEnv = try session.analyze(recipe: applied.recipe, includeScopes: true)
+    #expect(analysisEnv.analysis.tonal.zones.count == 11)
+    #expect(analysisEnv.analysis.radar.count == 6)
+    #expect(!analysisEnv.analysis.palette.isEmpty)
+    #expect(analysisEnv.scopes?.waveformCols == 128)
+    #expect(analysisEnv.scopes?.vectorscopeSize == 128)
+
+    let cmpEnv = try session.compareReference(recipe: applied.recipe, referenceURL: demoURL, includeScopes: false)
+    #expect(cmpEnv.diff.radarDeltas.count == 6)
+    #expect(!cmpEnv.diff.highlights.isEmpty)
+
     let outTiff = tmp.appendingPathComponent("out.tif")
     let report = try session.export(to: outTiff, format: "tiff16", colorSpace: "srgb", quality: 92, maxEdge: 0)
     #expect(report.bytesWritten > 0)

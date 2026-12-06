@@ -108,6 +108,21 @@
   - 给画面做冷调（降低 `color.warmth` 或给暗部加青 `grading.shadows.hue ≈ 200°`）时，如果画面含有人像，**必须检查 `hsl.orange`**：通常微提 `hsl.orange.lum`（`+5` 到 `+15`）令肤色通透，同时避免 `hsl.orange.sat` 超过 `+15`（防蜡黄/猪肝色）或跌破 `-20`（防死灰）。
   - 想让天空更深邃、更具质感时，**优先降低 `hsl.blue.lum`（`-15` 到 `-35`）与 `hsl.aqua.lum`**，而不是暴拉 `hsl.blue.sat`——暴拉蓝色饱和度会产生廉价的「阿凡达蓝」和色彩断层。
 
+### 3.4 弄影 8 色 HSL 色相正负方向速查（对应引擎精确数学）
+
+`crates/lumasway-color/src/spaces.rs` 中 8 色中心角为红 `0°`、橙 `30°`、黄 `60°`、绿 `120°`、青 `180°`、蓝 `225°`、紫 `280°`、品红 `325°`，`hue` 滑块在 `[-100, +100]` 对应最高 `±35°` 平滑偏移：
+
+| 色带 Control ID | 中心角 | 负值方向（`< 0`） | 正值方向（`> 0`） | 典型风格应用 |
+| :--- | :--- | :--- | :--- | :--- |
+| `hsl.red.hue` | `0°` | 偏洋红 / 玫红 | 偏橘红 / 铁锈红 | 港风霓虹、富士 NC 铁锈红用正值 |
+| `hsl.orange.hue` | `30°` | 偏红润 / 桃粉 | 偏金黄 / 琥珀 | 肤色去蜡黄用轻微负值（`-4` 到 `-8`） |
+| `hsl.yellow.hue` | `60°` | 偏暖橙 / 琥珀 | 偏柠檬黄绿 | 电影青橙、秋叶、Kodak Gold 暖黄用负值 |
+| `hsl.green.hue` | `120°` | 偏暖橄榄 / 黄绿 | 偏冷翠 / 墨绿 / 青绿 | Portra 暖橄榄绿用负值（`-14`）；北欧冷森/富士 NC 青绿用正值（`+18..+26`） |
+| `hsl.aqua.hue` | `180°` | 偏青绿 | 偏天蓝 | 青橙海水/雨街压青用负值 |
+| `hsl.blue.hue` | `225°` | 偏青蓝 / 电影青（Teal） | 偏钴蓝 / 紫蓝 | 日系空气天、电影青橙、富士 CC 均用负值（`-12..-28`） |
+| `hsl.purple.hue` | `280°` | 偏蓝紫 | 偏品红紫 | 夜景霓虹分离 |
+| `hsl.magenta.hue` | `325°` | 偏紫红 | 偏朱红 | 花卉/晚霞偏红收拢 |
+
 ---
 
 ## 四、标准 6 步后期工作流与 LumaSway 精确渲染管线
@@ -160,7 +175,7 @@
   9. `hsl.orange.lum = +10`、`hsl.orange.sat = -8` — 保证人物肤色白净通透不发黄。
   10. `grading.shadows.hue = 205`、`grading.shadows.sat = 14` — 暗部注入极轻的日系青蓝空气层。
   11. `effects.fade = 8`、`effects.grain = 10` — 轻抬黑位与细腻颗粒，模仿中画幅负片（如 Portra 400 +1 EV 过曝）的绵密感。
-- **翻车警戒线**：切忌高光溢出（`highlightClipRatio > 0.05` 时停加 `exposure`）；切忌把 `clarity` 拉正（正清晰度会瞬间毁掉柔和空气感）。
+- **翻车警戒线**：切忌高光溢出（`highlightClipRatio > 0.05` 时停加 `light.exposure`）；切忌把 `detail.clarity` 拉正（正清晰度会瞬间毁掉柔和空气感）。
 
 ### 案例 2：王家卫港风霓虹 / 复古青绿电影（杜可风 / 《重庆森林》《堕落天使》方向）
 
@@ -210,7 +225,7 @@
   6. `hsl.blue.hue = -10`、`hsl.blue.sat = -20` — 柔和胶片天空蓝。
   7. `grading.highlights.hue = 42`、`grading.highlights.sat = 14`、`grading.shadows.hue = 190`、`grading.shadows.sat = 8` — 暖高光配极淡中性偏青阴影，避免整张图「全黄一片」。
   8. `effects.fade = 10`、`effects.grain = 16` — 负片细腻银盐质感。
-- **翻车警戒线**：切忌在暖光室内再次叠加 `temperature > +15`，否则白墙与皮肤会彻底发橙。
+- **翻车警戒线**：切忌在暖光室内再次叠加 `color.warmth > +15`（或过高 `wb.kelvin`），否则白墙与皮肤会彻底发橙。
 
 ### 案例 5：好莱坞电影青橙（Teal & Orange）
 
@@ -248,7 +263,7 @@
 | 「颜色太杂 / 看起来很乱、显脏」 | 超过 3 种高饱和色相竞争 | 识别主色调后，在 HSL 中把无关色带 `sat -25~-65`，邻近色 `hue` 向主色靠拢 | 整体拉高 `vibrance`（越拉越杂） |
 | 「想要胶片感 / 不要数码味」 | 数码对比生硬、黑位死黑、无银盐颗粒 | `effects.fade 8~18`, `effects.grain 14~28`, `light.highlights -20~-35`, `detail.clarity -8~0`, 轻微冷暖 `grading` | 拉高 `detail.sharpness` + `clarity`（加重数码感） |
 | 「想要高级感 / 莫兰迪 / 杂志风」 | 色彩纯度过高、主次不分 | `color.saturation -12~-24`, `light.contrast +8~+16`, HSL 精准压杂色留单一聚焦色 | 套用高饱和网红滤镜 |
-| 「肤色发黄 / 发红 / 气色差」 | `orange` 饱和度过高或色偏 | 发黄：`hsl.orange.hue -5`, `hsl.orange.sat -10`, `hsl.orange.lum +8`；发红：`hsl.red.hue +6`, `hsl.red.sat -12` | 大幅调全局 `temperature` 导致背景彻底偏蓝 |
+| 「肤色发黄 / 发红 / 气色差」 | `orange` 饱和度过高或色偏 | 发黄：`hsl.orange.hue -5`, `hsl.orange.sat -10`, `hsl.orange.lum +8`；发红：`hsl.red.hue +6`, `hsl.red.sat -12` | 大幅调全局 `color.warmth` / `wb.kelvin` 导致背景彻底偏蓝 |
 | 「更有立体感 / 电影层次」 | 缺少明暗反差与冷暖纵深 | `curve.master` 轻 S 曲线、`grading.shadows` 偏冷 + `grading.highlights` 偏暖、`effects.vignette -14~-24` | 仅拉 `contrast +60`（死黑死白且色彩过爆） |
 
 ---
@@ -276,7 +291,8 @@
    - 不要同时把 `light.blacks < -25` 和 `effects.fade > 15` 叠用（前者压黑、后者抬灰，互相抵消浪费动态范围）。
    - 人像/柔美日系场景避免 `detail.clarity > +10`（会显皮肤粗糙斑驳）。
    - 降噪（`detail.denoise > 20`）与高锐化（`detail.sharpness > 40`）不要盲目同时拉满。
-3. **非破坏与幂等**：所有输出必须经过 `recipe validate` / 本地内核渲染验证，绝不改动原片。
+3. **非破坏、自动归一化与幂等**：`lumasway-ai` 在校验前会对在线 BYOK 与离线方案统一执行第一性原理护栏（自动映射常见别名如 `color.temperature` -> `color.warmth`/`wb.kelvin`、按目录边界裁剪、黑白模式移除无效 HSL 并重置下游着色、缓和黑位/褪色冲突与人像清晰度上限），再经 `recipe validate` 与本地内核验证，绝不改动原片。
+4. **三段色相遥测**：当调用方提供 `GradingScope`（`shadows`/`midtones`/`highlights` 占比与 12 桶色相分布）时，Agent 应结合各影调段现有色相判断主色与溢出风险，而非仅凭全图均值猜测。
 
 ### Step 5：标准输出范例（JSON）
 

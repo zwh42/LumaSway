@@ -513,4 +513,45 @@ fn mcp_stdio_server_handles_initialize_list_and_tool_calls() {
     assert_eq!(replies[4]["result"]["structuredContent"], comparison["result"]);
     assert!(comparison["result"]["candidate"].is_null());
     assert_ne!(comparison["result"]["current"], comparison["result"]["reference"]);
+    assert!(comparison["result"]["analysisDiff"]["radarDeltas"].is_array());
+    assert_eq!(
+        comparison["result"]["analysisDiff"]["radarDeltas"]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+    assert!(comparison["result"]["currentAnalysis"]["tonal"]["zones"].is_array());
+    assert_eq!(
+        comparison["result"]["currentAnalysis"]["tonal"]["zones"]
+            .as_array()
+            .unwrap()
+            .len(),
+        11
+    );
+
+    // Standalone read-only file analysis and project analysis with broadcast scopes.
+    let (code, standalone) = run_json(&[
+        "analyze",
+        "--file",
+        input.to_str().unwrap(),
+        "--include-scopes",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(standalone["ok"], true);
+    assert!(standalone["result"]["analysis"]["palette"].is_array());
+    assert!(standalone["result"]["analysis"]["harmony"]["kind"].is_string());
+    assert!(standalone["result"]["scopes"]["lumaWaveformB64"].is_string());
+    assert!(standalone["result"]["scopes"]["vectorscopeB64"].is_string());
+
+    let (code, proj_analyzed) = run_json(&[
+        "analyze",
+        "--project",
+        project.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert_eq!(proj_analyzed["result"]["baseRevision"], 1);
+    assert!(proj_analyzed["result"]["scopes"].is_null());
 }

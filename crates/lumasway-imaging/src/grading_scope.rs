@@ -12,7 +12,7 @@ const MAX_EDGE: u32 = 512;
 const NEUTRAL_RGB_SPREAD: f32 = 0.08;
 const HUE_BIN_COUNT: usize = 12;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GradingScope {
     pub classification: InputClassification,
@@ -32,7 +32,7 @@ pub struct GradingScope {
     pub samples: Vec<GradingSample>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GradingSample {
     pub label: String,
@@ -44,7 +44,7 @@ pub struct GradingSample {
     pub hue_degrees: Option<f64>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToneBand {
     pub pixel_ratio: f32,

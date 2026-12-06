@@ -22,6 +22,7 @@ public struct AppStrings: Sendable {
     public var basicMode: String { t("基础", "Basic") }
     public var proMode: String { t("专业", "Pro") }
     public var presetsMode: String { t("预设", "Presets") }
+    public var analysisMode: String { t("分析", "Scopes") }
     public var compareSplit: String { t("前后对比", "Compare") }
     public var holdOriginal: String { t("原片", "Original") }
     public var edited: String { t("成片", "Edited") }
@@ -137,4 +138,29 @@ public struct AppStrings: Sendable {
     public var saveAs: String { t("选择位置并导出", "Choose Location & Export") }
     public var close: String { t("关闭", "Close") }
     public var done: String { t("完成", "Done") }
+
+    // Analysis & Scopes panel
+    public var analysisCurrent: String { t("当前图", "Current") }
+    public var analysisReference: String { t("参考图", "Reference") }
+    public var analysisCompare: String { t("双图对比", "Compare") }
+    public var pickReference: String { t("选择参考图…", "Pick Reference…") }
+    public var clearReference: String { t("清除参考", "Clear") }
+    public var refreshAnalysis: String { t("刷新", "Refresh") }
+    public var tonalCardTitle: String { t("影调与 11 分区曝光", "Tonal Key & 11 Zones") }
+    public var paletteCardTitle: String { t("OKLab 主色卡与点睛色", "OKLab Palette & Accents") }
+    public var hueWheelCardTitle: String { t("色环与色相关系", "Hue Wheel & Harmony") }
+    public var zoneBiasCardTitle: String { t("分区 Lab 色彩倾向", "Zone Lab Color Bias") }
+    public var radarCardTitle: String { t("六维色彩雷达", "6D Aesthetic Radar") }
+    public var scopesCardTitle: String { t("广播级示波器", "Broadcast Scopes") }
+    public var skinCardTitle: String { t("人像肤色诊断", "Portrait Skin Tone") }
+    public var structureCardTitle: String { t("构图方向与地平线", "Composition & Horizon") }
+    public var diffCardTitle: String { t("双图定量差异", "Reference Delta") }
+    public var matchReferenceWithAi: String { t("让 AI 参考此图调色", "Match Reference with AI") }
+    public var applyHorizonStraighten: String { t("按检测角度拉直", "Straighten Horizon") }
+    public var scopeWaveform: String { t("亮度波形", "Waveform") }
+    public var scopeParade: String { t("RGB 分量", "RGB Parade") }
+    public var scopeVectorscope: String { t("矢量示波器", "Vectorscope") }
+    public var noReferenceHint: String {
+        t("点上方「选择参考图…」加载磁盘照片，可查看参考图全套图表并与当前成片定量对比。", "Click Pick Reference to analyze any local photo and compare tone, Lab casts, and radar against your edit.")
+    }
 }

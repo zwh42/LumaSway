@@ -1,0 +1,344 @@
+[
+  {
+    "id": "lift-en",
+    "locale": "en",
+    "prompt": "Brighten the whole image gently and reveal shadow detail.",
+    "checks": [
+      {
+        "control": "light.exposure",
+        "direction": "increase"
+      },
+      {
+        "control": "light.shadows",
+        "direction": "increase"
+      }
+    ],
+    "review": "Confirm the shadows open and the brightest texture remains visible."
+  },
+  {
+    "id": "lift-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "轻轻提亮整体画面，保留暗部细节。",
+    "checks": [
+      {
+        "control": "light.exposure",
+        "direction": "increase"
+      },
+      {
+        "control": "light.shadows",
+        "direction": "increase"
+      }
+    ],
+    "review": "Confirm the shadows open and the brightest texture remains visible."
+  },
+  {
+    "id": "highlights-en",
+    "locale": "en",
+    "prompt": "Hold back the bright sky without brightening the whole image.",
+    "checks": [
+      {
+        "control": "light.highlights",
+        "direction": "decrease"
+      },
+      {
+        "control": "light.exposure",
+        "direction": "unchanged"
+      }
+    ],
+    "review": "Confirm sky detail improves while the overall exposure remains anchored."
+  },
+  {
+    "id": "highlights-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "压低天空高光，但不要提亮整体画面。",
+    "checks": [
+      {
+        "control": "light.highlights",
+        "direction": "decrease"
+      },
+      {
+        "control": "light.exposure",
+        "direction": "unchanged"
+      }
+    ],
+    "review": "Confirm sky detail improves while the overall exposure remains anchored."
+  },
+  {
+    "id": "cool-en",
+    "locale": "en",
+    "prompt": "Make the overall color balance feel cooler.",
+    "checks": [
+      {
+        "control": "color.warmth",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that the white and gray surfaces shift gently toward cooler tones."
+  },
+  {
+    "id": "cool-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "让画面整体色温冷一点。",
+    "checks": [
+      {
+        "control": "color.warmth",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that the white and gray surfaces shift gently toward cooler tones."
+  },
+  {
+    "id": "warm-en",
+    "locale": "en",
+    "prompt": "Warm the overall color balance a little.",
+    "checks": [
+      {
+        "control": "color.warmth",
+        "direction": "increase"
+      }
+    ],
+    "review": "Check that the white and gray surfaces shift gently toward warmer tones."
+  },
+  {
+    "id": "warm-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "让画面的整体色温暖一点。",
+    "checks": [
+      {
+        "control": "color.warmth",
+        "direction": "increase"
+      }
+    ],
+    "review": "Check that the white and gray surfaces shift gently toward warmer tones."
+  },
+  {
+    "id": "mono-en",
+    "locale": "en",
+    "prompt": "Convert this existing grade to pure black and white.",
+    "checks": [
+      {
+        "control": "color.saturation",
+        "direction": "decrease"
+      },
+      {
+        "control": "grading.midtones.sat",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that the existing color grade leaves no tint in the monochrome preview.",
+    "seed": [
+      {
+        "op": "set",
+        "id": "grading.midtones.hue",
+        "value": 215
+      },
+      {
+        "op": "set",
+        "id": "grading.midtones.sat",
+        "value": 35
+      },
+      {
+        "op": "set",
+        "id": "curve.red",
+        "value": [
+          [
+            0,
+            0
+          ],
+          [
+            0.5,
+            0.67
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      }
+    ],
+    "monochrome": true
+  },
+  {
+    "id": "mono-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "把已有调色的照片转成纯黑白。",
+    "checks": [
+      {
+        "control": "color.saturation",
+        "direction": "decrease"
+      },
+      {
+        "control": "grading.midtones.sat",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that the existing color grade leaves no tint in the monochrome preview.",
+    "seed": [
+      {
+        "op": "set",
+        "id": "grading.midtones.hue",
+        "value": 215
+      },
+      {
+        "op": "set",
+        "id": "grading.midtones.sat",
+        "value": 35
+      },
+      {
+        "op": "set",
+        "id": "curve.red",
+        "value": [
+          [
+            0,
+            0
+          ],
+          [
+            0.5,
+            0.67
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      }
+    ],
+    "monochrome": true
+  },
+  {
+    "id": "darken-en",
+    "locale": "en",
+    "prompt": "Darken the whole scene slightly.",
+    "checks": [
+      {
+        "control": "light.exposure",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that the image becomes subtly darker and important shadows remain legible."
+  },
+  {
+    "id": "darken-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "把画面整体压暗一点。",
+    "checks": [
+      {
+        "control": "light.exposure",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that the image becomes subtly darker and important shadows remain legible."
+  },
+  {
+    "id": "saturation-en",
+    "locale": "en",
+    "prompt": "Reduce overall saturation a little without shifting hue.",
+    "checks": [
+      {
+        "control": "color.saturation",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that colors settle and recognizable surfaces keep their hue."
+  },
+  {
+    "id": "saturation-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "稍微降低整体饱和度，避免明显偏色。",
+    "checks": [
+      {
+        "control": "color.saturation",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that colors settle and recognizable surfaces keep their hue."
+  },
+  {
+    "id": "contrast-en",
+    "locale": "en",
+    "prompt": "Soften the contrast a little.",
+    "checks": [
+      {
+        "control": "light.contrast",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that strong gradients soften and the scene keeps depth."
+  },
+  {
+    "id": "contrast-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "把整体对比度稍微降低一点。",
+    "checks": [
+      {
+        "control": "light.contrast",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check that strong gradients soften and the scene keeps depth."
+  },
+  {
+    "id": "morandi-en",
+    "locale": "en",
+    "prompt": "Give this a Morandi Muted Palette.",
+    "checks": [
+      {
+        "control": "color.saturation",
+        "direction": "decrease"
+      },
+      {
+        "control": "light.contrast",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check for a restrained palette and soft contrast without a muddy cast."
+  },
+  {
+    "id": "morandi-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "把画面调成莫兰迪高级灰。",
+    "checks": [
+      {
+        "control": "color.saturation",
+        "direction": "decrease"
+      },
+      {
+        "control": "light.contrast",
+        "direction": "decrease"
+      }
+    ],
+    "review": "Check for a restrained palette and soft contrast without a muddy cast."
+  },
+  {
+    "id": "teal-orange-en",
+    "locale": "en",
+    "prompt": "Give it a Cinematic Teal & Orange look.",
+    "checks": [
+      {
+        "control": "grading.shadows.sat",
+        "direction": "increase"
+      },
+      {
+        "control": "grading.highlights.sat",
+        "direction": "increase"
+      }
+    ],
+    "review": "Check the separation between cooler shadows and warmer highlights."
+  },
+  {
+    "id": "teal-orange-zh-CN",
+    "locale": "zh-CN",
+    "prompt": "把画面调成好莱坞青橙电影感。",
+    "checks": [
+      {
+        "control": "grading.shadows.sat",
+        "direction": "increase"
+      },
+      {
+        "control": "grading.highlights.sat",
+        "direction": "increase"
+      }
+    ],
+    "review": "Check the separation between cooler shadows and warmer highlights."
+  }
+]

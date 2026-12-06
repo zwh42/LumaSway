@@ -1,0 +1,4 @@
+module CLumaSway {
+  header "lumasway_ffi.h"
+  export *
+}

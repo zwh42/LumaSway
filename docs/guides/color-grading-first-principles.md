@@ -99,6 +99,21 @@ Synthesizing graphic design color hierarchy and Thomas Chu's (Thomas看看世界
 - **Skin colors.** Red, orange and adjacent bands can be starting points under natural light. White balance, mixed lighting and earlier edits shift the samples. Inspect the person and other objects sharing that hue after every HSL adjustment.
 - **Deep sky rule:** To deepen a washed-out sky, **lower `hsl.blue.lum` (`-15..-35`) and `hsl.aqua.lum`** rather than cranking `hsl.blue.sat` (which produces artificial neon banding).
 
+### 3.4 Exact LumaSway HSL Hue Sign Directions (Engine Reference)
+
+In `crates/lumasway-color/src/spaces.rs`, the 8 HSL band centers sit at Red `0°`, Orange `30°`, Yellow `60°`, Green `120°`, Aqua `180°`, Blue `225°`, Purple `280°`, and Magenta `325°`. Slider values in `[-100, +100]` apply up to `±35°` smooth shift:
+
+| Control ID | Center | Negative (`< 0`) | Positive (`> 0`) | Typical Usage |
+| :--- | :--- | :--- | :--- | :--- |
+| `hsl.red.hue` | `0°` | Toward magenta/rose | Toward orange-red/rust | HK neon & Fuji Classic Neg rust reds use positive |
+| `hsl.orange.hue` | `30°` | Toward rosy peach/red | Toward golden yellow | Slight negative (`-4..-8`) removes sallow yellow skin cast |
+| `hsl.yellow.hue` | `60°` | Toward warm amber/orange | Toward lemon/yellow-green | Teal & Orange, autumn, Kodak Gold use negative |
+| `hsl.green.hue` | `120°` | Toward warm olive/yellow | Toward cool emerald/pine/cyan | Portra warm olive uses negative (`-14`); Nordic pine & Fuji NC use positive (`+18..+26`) |
+| `hsl.aqua.hue` | `180°` | Toward teal-green | Toward sky blue | Cinema teal shadows use negative |
+| `hsl.blue.hue` | `225°` | Toward cyan/teal | Toward cobalt/violet | Airy Japanese sky, Teal & Orange, Fuji CC use negative (`-12..-28`) |
+| `hsl.purple.hue` | `280°` | Toward blue-violet | Toward magenta-purple | Night neon separation |
+| `hsl.magenta.hue` | `325°` | Toward purple-magenta | Toward crimson-red | Sunset / floral tint alignment |
+
 ---
 
 ## 4. Standard 6-Stage Workflow Mapped to LumaSway's Exact Pixel Pipeline
@@ -129,7 +144,7 @@ Every subjective prompt flows through a **5-layer derivation chain**:
 - **Tonal quadrant:** High-Key + Soft.
 - **Color roles:** Dominant pale cyan-blue & soft white; Focal clean skin / soft pastel foliage; muted clutter.
 - **Key parameters:** `light.exposure +0.35` (clamp to `+0.10` if `lumaP50 > 0.55`), `light.highlights -26`, `light.shadows +38`, `light.contrast -14`, `color.warmth -6`, `color.tint +2`, `color.vibrance -8`, `color.saturation -10`, `hsl.blue.hue -12`, `hsl.blue.sat -18`, `hsl.blue.lum +18`, `hsl.green.hue +12`, `hsl.green.sat -24`, `hsl.orange.lum +10`, `grading.shadows.hue 205`, `grading.shadows.sat 14`, `effects.fade 8`, `effects.grain 10`.
-- **Pitfall:** Never combine with positive `clarity` or clipped highlights (`highlightClipRatio > 0.05`).
+- **Pitfall:** Never combine with positive `detail.clarity` or clipped highlights (`highlightClipRatio > 0.05`).
 
 ### Archetype 2: Wong Kar-wai Hong Kong Neon Cinema
 - **Target mood:** Humid night neon, fluorescent green shadows, warm amber-red highlights, pushed film grain.
@@ -170,7 +185,7 @@ Every subjective prompt flows through a **5-layer derivation chain**:
 | "Messy / clashing colors" | 4+ competing high-chroma hues | Mute non-primary HSL bands (`sat -25..-65`), unify neighbor `hue` | Increasing global `vibrance` |
 | "Film look / less digital" | Harsh digital contrast & sterile shadow floor | `effects.fade 8..18`, `effects.grain 14..28`, `light.highlights -20..-35`, `detail.clarity -8..0` | High `detail.sharpness` + positive `clarity` |
 | "Editorial / muted luxury" | Excessive global chroma, weak hierarchy | `color.saturation -12..-24`, `light.contrast +8..+16`, single focal HSL band | Over-saturated social-media filters |
-| "Yellow / flushed skin" | `orange`/`red` chroma or hue imbalance | Yellowish: `hsl.orange.hue -5`, `sat -10`, `lum +8`; Reddish: `hsl.red.hue +6`, `sat -12` | Heavy global blue `temperature` that ruins the background |
+| "Yellow / flushed skin" | `orange`/`red` chroma or hue imbalance | Yellowish: `hsl.orange.hue -5`, `sat -10`, `lum +8`; Reddish: `hsl.red.hue +6`, `sat -12` | Heavy global blue `color.warmth` / `wb.kelvin` that ruins the background |
 
 ---
 
@@ -184,7 +199,7 @@ Every AI Agent driving LumaSway (in-app BYOK Agent Studio, `lumasway CLI`, or `l
 4. **Enforce guardrails:**
    - Restrained single-pass bounds unless explicitly stylized: `exposure ∈ [-0.8, +0.8]`, `saturation ∈ [-35, +25]` (except B&W `-100`), `grading.*.sat ∈ [0, 35]`.
    - Avoid self-canceling conflicts: do not combine `light.blacks < -25` with `effects.fade > 15`; avoid `detail.clarity > +10` on portraits/airy looks; do not max both `detail.denoise` and `detail.sharpness`.
-5. **Validate & preview non-destructively:** Always pass candidate plans through `recipe validate` / local render before committing.
+5. **Validate, sanitize & preview non-destructively:** `lumasway-ai` applies deterministic post-generation normalization and guardrails to both online BYOK and offline plans (mapping aliases such as `color.temperature` to `color.warmth`/`wb.kelvin`, clamping catalog bounds, resetting downstream colorizers and stripping dead HSL under pure monochrome, easing `blacks`-vs-`fade` conflicts, and capping portrait/soft `detail.clarity`) before `validate_plan`. When `GradingScope` (3-band tonal shares and 12-bin hue distributions) is supplied, use it to ground color-role decisions in observed band hues.
 
 ---
 

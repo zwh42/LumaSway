@@ -45,7 +45,7 @@
 ## Core Highlights
 
 - **First-Principles Color Grading Guide (Humans + Agents):** Moves beyond blind presets by decomposing light physics, Weber-Fechner perception, Ansel Adams Zones, and Dominant/Focal/Subordinate color roles directly into exact LumaSway controls and guardrails ([English](docs/guides/color-grading-first-principles.md) · [简体中文](docs/guides/color-grading-first-principles.zh-CN.md)).
-- **Zen x Pixelmator Pro macOS App (Apple Silicon):** 3-zone darkroom layout with a dedicated left **Agent Studio** (`Cmd+L`), `#111113` floating-HUD canvas with split before/after comparison (`\`), and right Basic/Pro/Presets inspector.
+- **Zen x Pixelmator Pro macOS App (Apple Silicon):** 3-zone darkroom layout with a dedicated left **Agent Studio** (`Cmd+L`), `#111113` floating-HUD canvas with split before/after comparison (`\`), and right Basic/Pro/Presets/Scopes inspector (including 11-zone tonal key, OKLab palette & focal accents, hue wheel & color harmony, zone Lab color bias, 6D radar, broadcast Waveform/RGB Parade/Vectorscope, verified skin-tone check, horizon tilt auto-straighten, and dual-photo reference comparison).
 - **Zero-Lag Interactive Pipeline:** Off-main-thread `CoalescingRenderWorker`, isolated `CanvasFrameStore`, zero-copy `CGDataProvider` FFI transfer, 4096-entry sRGB LUT, and a 3-tier resolution pyramid deliver **`~4.8 ms` p50** (`768px` interactive scrub) and **`~11.5 ms` p50** (`1200px` hi-res) on Apple Silicon.
 - **16 Source-Attributed Photography Styles:** Curated Film, Cinematic, Japanese, Landscape, and Monochrome recipes in [knowledge/grading-styles.json](knowledge/grading-styles.json) with explicit author/article/video citations powering both presets and AI RAG.
 - **Privacy-First BYOK & Local Core:** Local editing, CLI, and MCP make zero network requests. Agent Studio supports OpenAI-compatible endpoints (OpenAI, GLM, DeepSeek, MiniMax, Kimi, OpenRouter, Ollama/custom) plus an offline advisor (`mock`). Preview uploads require explicit opt-in and strip EXIF metadata.
@@ -85,6 +85,10 @@ open build/LumaSway.app
 
 ---
 
+## iOS
+
+Build the native iPhone app with the shared Rust engine and run its simulator tests. [iOS setup and testing](Apps/iOS/README.md) · [简体中文](Apps/iOS/README.zh-CN.md)
+
 ## Headless CLI & MCP Server
 
 ```sh
@@ -94,7 +98,11 @@ lumasway project create --input photo.jpg --project scene.photoproj --json
 # Inspect recipe, 32-bin RGB+Luma histogram, percentiles, and diagnosis
 lumasway inspect --project scene.photoproj --include-stats --json
 
-# Compare with a local reference photo. Add --samples samples.json to compare selected areas.
+# Run full read-only tonal, OKLab palette, harmony, zone Lab, skin, horizon, and broadcast scope analysis
+lumasway analyze --project scene.photoproj --include-scopes --json
+lumasway analyze --file photo.jpg --json
+
+# Compare with a local reference photo (includes 6D radar, zone Lab ΔE00, and optional --samples regions)
 lumasway compare --project scene.photoproj --reference reference.jpg --json
 
 # Apply a curated style preset with 0..1 strength

@@ -18,6 +18,16 @@ typedef struct LumaSwayRgbaBuffer {
     size_t len;
 } LumaSwayRgbaBuffer;
 
+/* Top-down, tightly packed, linear Rec.2020 RGBA32F, borrowed during the call.
+ * source_kind: 0 platform raster, 1 platform RAW, 2 embedded preview. */
+typedef struct LumaSwayLinearFrame {
+    uint32_t width;
+    uint32_t height;
+    const float *rgba;
+    size_t len;
+    uint32_t source_kind;
+} LumaSwayLinearFrame;
+
 /* Static metadata queries (caller frees returned string with lumasway_string_free). */
 char *lumasway_schema_json(void);
 char *lumasway_providers_json(void);
@@ -37,6 +47,15 @@ LumaSwaySession *lumasway_session_create(
 LumaSwaySession *lumasway_session_open(
     const char *project_dir,
     char **err_out
+);
+
+LumaSwaySession *lumasway_session_create_with_linear_frame(
+    const char *input_path, const char *project_dir, bool portable,
+    const LumaSwayLinearFrame *frame, char **err_out
+);
+
+LumaSwaySession *lumasway_session_open_with_linear_frame(
+    const char *project_dir, const LumaSwayLinearFrame *frame, char **err_out
 );
 
 void lumasway_session_free(LumaSwaySession *session);
@@ -62,6 +81,30 @@ bool lumasway_session_render_original_rgba(
     const LumaSwaySession *session,
     uint32_t max_edge,
     LumaSwayRgbaBuffer *out_buf,
+    char **err_out
+);
+
+/* Analyze a live RGBA8 preview buffer without rendering the image a second time. */
+char *lumasway_session_preview_stats_json(
+    const LumaSwaySession *session,
+    const LumaSwayRgbaBuffer *frame,
+    char **err_out
+);
+
+/* Full read-only tonal, palette, harmony, zone Lab, skin, composition, and optional scope analysis. */
+char *lumasway_session_analyze_json(
+    const LumaSwaySession *session,
+    const char *recipe_json_or_null,
+    bool include_scopes,
+    char **err_out
+);
+
+/* Dual-photo analysis comparing the session's current/draft render with a disk reference photo. */
+char *lumasway_session_compare_reference_json(
+    const LumaSwaySession *session,
+    const char *recipe_json_or_null,
+    const char *reference_path,
+    bool include_scopes,
     char **err_out
 );
 
@@ -98,6 +141,19 @@ char *lumasway_session_redo(LumaSwaySession *session, char **err_out);
 char *lumasway_session_ai_plan_json(
     const LumaSwaySession *session,
     const char *request_json,
+    char **err_out
+);
+
+/* Uses CLI exit codes and an optional HTTP status. Provider error bodies are omitted. */
+typedef struct {
+    int32_t exit_code;
+    uint16_t http_status;
+} LumaSwayAiFailure;
+
+char *lumasway_session_ai_plan_with_status_json(
+    const LumaSwaySession *session,
+    const char *request_json,
+    LumaSwayAiFailure *failure_out,
     char **err_out
 );
 

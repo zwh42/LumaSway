@@ -1,0 +1,63 @@
+import XCTest
+
+@MainActor final class ProviderRecoveryUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    func testRateLimitRetryAsksForFreshConsent() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PROVIDER_RECOVERY_UI"] == "1",
+                          "Run the loopback substitute on port 11434 and use a dedicated QA simulator.")
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-ios.language", "en"]
+        app.launch()
+
+        let settings = app.buttons["library.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
+        let provider = app.descendants(matching: .any)["provider.profile"].firstMatch
+        XCTAssertTrue(provider.waitForExistence(timeout: 8))
+        provider.tap()
+        let ollama = app.buttons["Ollama (Local)"]
+        XCTAssertTrue(ollama.waitForExistence(timeout: 8))
+        ollama.tap()
+        app.buttons["provider.save"].tap()
+
+        let sample = app.buttons["library.sample"]
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND enabled == YES"),
+                                               object: sample)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 12), .completed)
+        if !sample.isHittable { app.swipeUp() }
+        sample.tap()
+        let chat = app.buttons["mode.chat"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 15))
+        chat.tap()
+
+        let prompt = app.textViews["chat.prompt"].exists ? app.textViews["chat.prompt"] : app.textFields["chat.prompt"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        prompt.tap()
+        let input = "QA recovery 429 \(UUID().uuidString.lowercased())"
+        prompt.typeText(input)
+        app.buttons["chat.send"].tap()
+        let consent = app.buttons["chat.consent.send"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 8))
+        consent.tap()
+
+        let retry = app.buttons["chat.provider.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["chat.provider.issue"].label.contains("rate limiting"))
+        XCTAssertEqual(prompt.value as? String, input)
+        retry.tap()
+        XCTAssertTrue(consent.waitForExistence(timeout: 8))
+        app.buttons["chat.consent.cancel"].tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["chat.proposal"].exists)
+        XCTAssertEqual(prompt.value as? String, input)
+
+        retry.tap()
+        XCTAssertTrue(consent.waitForExistence(timeout: 8))
+        consent.tap()
+        XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["chat.provider.issue"].exists)
+    }
+}

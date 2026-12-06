@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>弄影 · iOS 交互原型</title>
+  <style>
+    :root { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; --paper:#e7eaee; --ink:#20242a; --canvas:#141413; --panel:#1d1d1b; --rule:#383632; --text:#f2efe8; --muted:#b6b1a6; --accent:#eac88b; }
+    *, *::before, *::after { box-sizing:border-box; }
+    body { margin:0; min-height:100dvh; background:var(--paper); color:var(--ink); }
+    button, input, select { font:inherit; }
+    button { cursor:pointer; color:inherit; border:0; background:none; }
+    button:disabled { opacity:.42; cursor:default; }
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline:2px solid #bd8744; outline-offset:3px; }
+    [hidden] { display:none !important; }
+    .layout { min-height:100dvh; width:min(1024px, 100%); margin:auto; padding:28px 32px; display:grid; grid-template-columns:minmax(260px, 360px) minmax(360px, 410px); justify-content:space-between; align-items:center; gap:48px; }
+    .brief { align-self:center; }
+    .brand { display:flex; gap:10px; align-items:center; font-size:.95rem; font-weight:670; letter-spacing:.03em; }
+    .brand-mark { display:grid; place-items:center; width:32px; height:32px; border-radius:9px; color:#f5e3bb; background:#34302a; font-size:1.3rem; }
+    h1 { margin:28px 0 13px; font-size:clamp(2.55rem, 5vw, 4.15rem); line-height:1.05; font-weight:650; letter-spacing:-.035em; }
+    .lede { margin:0 0 25px; max-width:29ch; line-height:1.65; color:#4e5662; }
+    .scenarios { margin:0; padding:0; list-style:none; border-top:1px solid #bdc4ce; }
+    .scenarios button { width:100%; display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:54px; border-bottom:1px solid #bdc4ce; text-align:left; padding:8px 1px; }
+    .scenarios button[aria-pressed="true"] { font-weight:650; }
+    .scenarios button:hover, .scenarios button[aria-pressed="true"] { color:#704d22; }
+    .brief-footer { display:flex; gap:18px; align-items:center; margin-top:16px; font-size:.85rem; }
+    .brief-footer a { color:inherit; text-underline-offset:4px; }
+    .small-print { color:#4e5662; font-size:.8rem; line-height:1.55; }
+    .phone { position:relative; min-width:0; min-height:680px; height:min(842px, calc(100dvh - 56px)); color:var(--text); background:var(--canvas); border:1px solid #4b473f; border-radius:37px; box-shadow:0 24px 64px #00000020, 0 4px 14px #0000001c; overflow:hidden; display:grid; grid-template-rows:auto minmax(112px, 1fr) auto auto auto auto; }
+    .top { display:grid; grid-template-columns:minmax(44px, 1fr) auto minmax(88px, 1fr); align-items:center; padding:12px 12px 7px; }
+    .top h2 { margin:0; font-size:1.375rem; line-height:1.15; font-weight:650; text-align:center; }
+    .file-type { display:block; margin-top:3px; color:var(--muted); font-size:.75rem; font-weight:550; letter-spacing:.05em; }
+    .top-right { display:flex; justify-content:flex-end; }
+    .icon-button { min-width:44px; min-height:44px; display:grid; place-items:center; font-size:1.34rem; border-radius:12px; }
+    .icon-button:hover, .mode:hover, .quiet:hover { background:#ffffff0c; }
+    .export-open { color:var(--accent); }
+    .compare-open { justify-self:start; }
+    .icon { width:20px; height:20px; display:inline-grid; place-items:center; position:relative; font-size:1.1rem; line-height:1; }
+    .icon.comparison { width:17px; height:15px; border:1.5px solid currentColor; border-radius:3px; }
+    .icon.comparison::after { content:""; width:1px; height:19px; background:currentColor; }
+    .icon.export { border:1.5px solid currentColor; width:15px; height:13px; border-radius:3px; margin-top:6px; }
+    .icon.export::after { content:"↑"; position:absolute; top:-12px; left:2px; background:var(--canvas); font-size:17px; }
+    .icon.chat { width:16px; height:13px; border:1.5px solid currentColor; border-radius:5px; font-size:.66rem; margin-bottom:2px; }
+    .icon.chat::after { content:""; width:4px; height:4px; border-inline-start:1.5px solid; border-block-end:1.5px solid; background:var(--panel); position:absolute; bottom:-3px; left:2px; transform:skewY(-20deg); }
+    .icon.sliders { width:16px; height:12px; border-block:1.5px solid currentColor; }
+    .icon.sliders::before, .icon.sliders::after { content:""; position:absolute; width:4px; height:4px; border:1px solid; border-radius:50%; background:var(--panel); }
+    .icon.sliders::before { left:3px; top:-3px; }
+    .icon.sliders::after { right:3px; bottom:-3px; }
+    .canvas { min-height:0; margin:0 14px; display:grid; place-items:center; overflow:hidden; background:#0f0f0e; border-radius:5px; }
+    .canvas img { width:100%; height:100%; min-height:0; object-fit:contain; display:block; }
+    .canvas-bar { min-height:44px; display:flex; justify-content:space-between; align-items:center; gap:5px; padding:0 15px; }
+    .canvas-tools { display:flex; align-items:center; }
+    .histogram-toggle { color:var(--muted); }
+    .histogram-toggle[aria-expanded="true"] { color:var(--accent); }
+    .icon.bars { display:flex; align-items:flex-end; justify-content:center; gap:2px; height:16px; }
+    .icon.bars i { width:3px; height:42%; border-radius:1px; background:currentColor; }
+    .icon.bars i:nth-child(2) { height:90%; }
+    .icon.bars i:nth-child(3) { height:67%; }
+    .icon.bars i:nth-child(4) { height:26%; }
+    .histogram { display:grid; grid-template-columns:minmax(0, 1fr) minmax(104px, auto); align-items:center; gap:10px; padding:7px 10px; margin:0 14px 8px; background:#1b1b19; border:1px solid var(--rule); border-radius:9px; }
+    .histogram canvas { width:100%; height:44px; display:block; }
+    .histogram-title { font-size:.8125rem; font-weight:650; }
+    .histogram-summary { margin:3px 0 0; color:var(--muted); font-size:.75rem; line-height:1.4; white-space:pre-line; }
+    .canvas-status { color:var(--muted); font-size:.75rem; }
+    .canvas-status.preview { color:var(--accent); }
+    .compare { display:flex; gap:2px; }
+    .compare button { min-height:44px; min-width:44px; padding:0 7px; font-size:.72rem; color:var(--muted); }
+    .compare button[aria-pressed="true"] { color:var(--text); text-decoration:underline; text-underline-offset:.35em; }
+    .dock { background:var(--panel); border-top:1px solid var(--rule); min-width:0; }
+    .panel { min-width:0; padding:0 14px 5px; }
+    .chat-flow { display:flex; flex-direction:column; padding:11px 2px 2px; gap:8px; max-height:218px; overflow:auto; scrollbar-width:thin; scrollbar-color:#696154 transparent; }
+    .message { margin:0; padding:7px 11px; background:#30302b; border-radius:12px 12px 4px 12px; align-self:flex-end; font-size:.8rem; line-height:1.4; max-width:90%; overflow-wrap:anywhere; }
+    .proposal { padding:10px 11px 5px; border:1px solid #474237; border-radius:13px; background:#25241f; }
+    .proposal-title { margin:0; font-weight:650; font-size:1rem; }
+    .proposal-title span { color:var(--accent); margin-inline-end:4px; }
+    .proposal-text { margin:4px 0 0; color:#d6d0c3; font-size:.78rem; line-height:1.45; overflow-wrap:anywhere; }
+    .strength { display:grid; grid-template-columns:auto minmax(40px, 1fr) 38px; min-height:44px; align-items:center; gap:10px; font-size:.75rem; }
+    output { text-align:right; font-variant-numeric:tabular-nums; }
+    input[type="range"] { min-width:0; width:100%; min-height:36px; margin:0; accent-color:var(--accent); }
+    .actions { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+    .actions .primary { margin-inline-start:auto; }
+    .quiet, .primary, .pill { padding:0 9px; min-height:44px; border-radius:9px; font-size:.75rem; white-space:nowrap; }
+    .quiet { color:#e2dacb; }
+    .primary { color:#302413; background:var(--accent); font-weight:700; padding-inline:12px; }
+    .primary:hover { background:#f5d9a9; }
+    .details { border-top:1px solid var(--rule); margin-top:3px; padding:0 0 3px; }
+    .details label { min-height:44px; display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:.75rem; }
+    .details input { width:17px; height:17px; accent-color:var(--accent); }
+    .detail-value { margin-inline-start:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
+    .composer { margin-top:7px; display:grid; grid-template-columns:1fr 44px; align-items:center; border:1px solid var(--rule); border-radius:12px; background:#252522; }
+    .composer input { width:100%; min-height:44px; border:0; padding:8px 10px; background:transparent; color:var(--text); font-size:1rem; border-radius:12px; }
+    .composer input::placeholder { color:#aaa59a; font-size:.8rem; }
+    .send { color:var(--accent); }
+    .context { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 6px; align-items:center; color:var(--muted); font-size:.75rem; }
+    .context .quiet { min-height:44px; padding-inline:4px; }
+    .mode-bar { display:grid; grid-template-columns:repeat(3,1fr); padding:2px 12px 9px; gap:7px; background:var(--panel); border-top:1px solid var(--rule); }
+    .mode { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-height:48px; border-radius:10px; font-size:.73rem; color:var(--muted); }
+    .mode[aria-pressed="true"] { color:var(--accent); background:#393124; font-weight:650; }
+    .home-indicator { height:4px; width:104px; background:#d9d6ce; border-radius:5px; justify-self:center; margin:0 0 8px; }
+    .manual, .looks { padding-top:12px; padding-bottom:10px; }
+    .group-title { font-size:.82rem; font-weight:650; margin:0 0 6px; }
+    .options { display:flex; gap:6px; overflow:auto; scrollbar-width:thin; }
+    .pill { border:1px solid var(--rule); }
+    .pill[aria-pressed="true"] { border-color:#a78655; color:var(--accent); background:#393124; }
+    .look { min-width:84px; padding:4px; font-size:.72rem; }
+    .look img { width:100%; height:48px; object-fit:cover; border-radius:5px; display:block; margin-bottom:4px; }
+    .notice { padding:8px 0; color:var(--muted); font-size:.8rem; }
+    dialog { width:min(360px, calc(100% - 36px)); border:1px solid var(--rule); border-radius:20px; color:var(--text); background:#22211e; padding:18px; }
+    dialog::backdrop { background:#100f0fc0; }
+    dialog h3 { margin:0 0 10px; font-size:1.1rem; }
+    dialog p, dialog label, dialog li { color:#ded8ca; font-size:.82rem; line-height:1.5; }
+    dialog ul { padding-left:17px; }
+    dialog .actions { justify-content:flex-end; }
+    dialog select { min-height:44px; margin:0 6px; border:1px solid var(--rule); border-radius:8px; background:#2e2d28; color:var(--text); }
+    .sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+    @media (max-width:730px) {
+      .layout { width:min(450px, 100%); padding:0; gap:0; grid-template-columns:minmax(0, 1fr); }
+      .phone { grid-row:1; border-radius:0; border:0; min-height:640px; height:100dvh; box-shadow:none; }
+      .brief { grid-row:2; padding:28px 22px; }
+      .top { padding-top:max(8px, env(safe-area-inset-top)); }
+      .home-indicator { margin-bottom:max(8px, env(safe-area-inset-bottom)); }
+      h1 { margin-top:16px; }
+    }
+    @media (max-width:365px) { .canvas-bar { padding-inline:10px; } .panel { padding-inline:10px; } .quiet, .primary { padding-inline:6px; } }
+    @media (prefers-reduced-motion:no-preference) { .pill, .mode, .primary { transition:background-color 120ms ease, color 120ms ease; } }
+  </style>
+</head>
+<body>
+  <main class="layout">
+    <aside class="brief">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">✧</span><span data-copy="brand">弄影 / LumaSway</span></div>
+      <h1 data-copy="title">iOS 交互原型</h1>
+      <p class="lede" data-copy="lede">看着同一张照片，试风格、手动调色，或和 Agent 一起修。</p>
+      <ul class="scenarios">
+        <li><button type="button" data-open="chat" aria-pressed="true"><span data-copy="tryChat">从一句话开始</span><span aria-hidden="true">↗</span></button></li>
+        <li><button type="button" data-open="adjust" aria-pressed="false"><span data-copy="tryAdjust">微调一个参数</span><span aria-hidden="true">↗</span></button></li>
+        <li><button type="button" data-open="looks" aria-pressed="false"><span data-copy="tryLooks">对照不同风格</span><span aria-hidden="true">↗</span></button></li>
+      </ul>
+      <div class="brief-footer"><a id="design-link" href="../ios-app-design.zh-CN.md" data-copy="brief">设计提案</a><button class="quiet" style="color:inherit" id="language" type="button">English</button></div>
+      <p class="small-print" data-copy="mock">使用演示照片和本地模拟回复。可尝试输入「再自然一点」。</p>
+    </aside>
+
+    <section class="phone" aria-labelledby="photo-title">
+      <header class="top">
+        <button class="icon-button compare-open" type="button" id="compare-shortcut" data-label="toggleOriginal" aria-label="切换原片"><span class="icon comparison" aria-hidden="true"></span></button>
+        <h2 id="photo-title"><span data-copy="photo">雨后街角</span><span class="file-type">JPEG</span></h2>
+        <div class="top-right">
+          <button class="icon-button" type="button" id="open-history" data-label="history" aria-label="编辑历史"><span aria-hidden="true">↶</span></button>
+          <button class="icon-button export-open" type="button" id="open-export" data-label="export" aria-label="导出"><span class="icon export" aria-hidden="true"></span></button>
+        </div>
+      </header>
+      <figure class="canvas"><img id="canvas-image" src="rainy-street.jpg" alt="雨后街角，暖色墙面，一名骑车人经过"></figure>
+      <div class="canvas-bar">
+        <span id="canvas-status" class="canvas-status preview" role="status">方案预览</span>
+        <div class="canvas-tools">
+          <div class="compare" role="group" data-label="compare" aria-label="对比">
+            <button type="button" data-view="original" aria-pressed="false" data-copy="original">原片</button>
+            <button type="button" data-view="before" aria-pressed="false" data-copy="before">修改前</button>
+            <button type="button" data-view="result" aria-pressed="true" id="result-label">方案</button>
+          </div>
+          <button class="icon-button histogram-toggle" id="histogram-toggle" type="button" aria-expanded="false" aria-controls="histogram-panel" data-label="histogram" aria-label="RGB 直方图"><span class="icon bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
+        </div>
+      </div>
+      <figure class="histogram" id="histogram-panel" aria-labelledby="histogram-title" hidden>
+        <canvas id="histogram-chart" width="416" height="88" aria-hidden="true"></canvas>
+        <figcaption><span class="histogram-title" id="histogram-title" data-copy="histogram">RGB 直方图</span><p id="histogram-summary" class="histogram-summary"></p></figcaption>
+      </figure>
+      <div class="dock">
+        <section class="panel" id="panel-chat" data-label="chat" aria-label="对话">
+          <div class="chat-flow" id="chat-flow" tabindex="0" data-label="chat" aria-label="对话">
+            <p class="message" id="user-message">亮一点，保留墙面的层次。</p>
+            <article class="proposal" id="proposal">
+              <h3 class="proposal-title"><span aria-hidden="true">✧</span><span id="proposal-state">Agent 方案</span></h3>
+              <p class="proposal-text" id="proposal-text">轻提整体亮度，压住高光，留住墙面纹理。</p>
+              <div id="proposal-controls">
+                <label class="strength"><span data-copy="strength">强度</span><input id="strength" type="range" min="0" max="100" value="72"><output id="strength-value" for="strength">72%</output></label>
+                <div class="actions">
+                  <button class="quiet" type="button" id="detail-toggle" aria-controls="changes" aria-expanded="false">3 项调整</button>
+                  <button class="quiet" type="button" id="discard" data-copy="discard">放弃</button>
+                  <button class="primary" type="button" id="apply" data-copy="apply">应用方案</button>
+                </div>
+                <div class="details" id="changes" hidden></div>
+              </div>
+              <button class="quiet" type="button" id="regenerate" data-copy="regenerate" hidden>重新生成</button>
+            </article>
+          </div>
+          <form class="composer" id="composer">
+            <input id="prompt" type="text" autocomplete="off" maxlength="240" placeholder="说说你想怎么修…" data-label="promptLabel" aria-label="修图意图">
+            <button class="icon-button send" type="submit" data-label="send" aria-label="发送"><span aria-hidden="true">↑</span></button>
+          </form>
+          <div class="context"><span data-copy="local">本地演示 · 无外发</span><button id="follow" class="quiet" type="button" aria-pressed="false" data-copy="follow">基于此方案继续</button></div>
+        </section>
+        <section class="panel manual" id="panel-adjust" data-label="adjust" aria-label="调整" hidden>
+          <h3 class="group-title" data-copy="lightColor">光影与色彩</h3>
+          <div id="adjustments" class="options" role="group" data-label="adjust" aria-label="调整"></div>
+          <label class="strength"><span id="adjust-label">曝光</span><input id="adjust-value" type="range" min="-5" max="5" step="0.05" value="0"><output id="adjust-readout" for="adjust-value">0 EV</output></label>
+          <div class="actions"><button type="button" class="quiet" id="adjust-reset" data-copy="reset">重置</button><button type="button" class="quiet" id="adjust-cancel" data-copy="cancel">取消</button><button type="button" class="primary" id="adjust-apply" data-copy="done">完成</button></div>
+        </section>
+        <section class="panel looks" id="panel-looks" data-label="looks" aria-label="风格" hidden>
+          <h3 class="group-title" data-copy="looks">风格</h3>
+          <div id="look-options" class="options" role="group" data-label="looks" aria-label="风格"></div>
+          <label class="strength"><span data-copy="strength">强度</span><input id="look-strength" type="range" min="0" max="100" value="100"><output id="look-readout" for="look-strength">100%</output></label>
+          <div class="actions"><button class="quiet" type="button" id="look-cancel" data-copy="cancel">取消</button><button class="primary" type="button" id="look-apply" data-copy="applyLook">应用风格</button></div>
+        </section>
+        <nav class="mode-bar" data-label="editing" aria-label="编辑模式">
+          <button class="mode" type="button" data-open="looks" aria-pressed="false"><span class="icon" aria-hidden="true">◐</span><span data-copy="looks">风格</span></button>
+          <button class="mode" type="button" data-open="adjust" aria-pressed="false"><span class="icon sliders" aria-hidden="true"></span><span data-copy="adjust">调整</span></button>
+          <button class="mode" type="button" data-open="chat" aria-pressed="true"><span class="icon chat" aria-hidden="true">···</span><span data-copy="chat">对话</span></button>
+        </nav>
+      </div>
+      <div class="home-indicator" aria-hidden="true"></div>
+      <span class="sr" id="announcement" role="status"></span>
+      <dialog id="history-dialog" aria-labelledby="history-title">
+        <h3 id="history-title" data-copy="history">编辑历史</h3>
+        <ul id="history-list"></ul>
+        <form method="dialog" class="actions"><button class="quiet" type="button" id="undo" data-copy="undo">撤销上一步</button><button class="primary" data-copy="close">关闭</button></form>
+      </dialog>
+      <dialog id="export-dialog" aria-labelledby="export-title">
+        <h3 id="export-title" data-copy="export">导出</h3>
+        <p id="export-version"></p>
+        <label><span data-copy="format">格式</span><select><option>JPEG / sRGB</option><option>PNG / Display P3</option><option>TIFF 16-bit / Display P3</option></select></label>
+        <p data-copy="exportMock">此处为导出预览。</p>
+        <form method="dialog" class="actions"><button class="primary" data-copy="close">关闭</button></form>
+      </dialog>
+    </section>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const copy = {
+      brand:['弄影 / LumaSway','LumaSway / 弄影'], title:['iOS 交互原型','iOS design prototype'],
+      lede:['看着同一张照片，试风格、手动调色，或和 Agent 一起修。','Try a look, adjust by hand, or work with the Agent on the same photo.'],
+      tryChat:['从一句话开始','Start with a message'], tryAdjust:['微调一个参数','Fine-tune an adjustment'], tryLooks:['对照不同风格','Compare looks'],
+      brief:['设计提案','Design proposal'], mock:['使用演示照片和本地模拟回复。可尝试输入「再自然一点」。','Uses a sample photo and scripted local replies. Try “Make it more natural.”'],
+      photo:['雨后街角','After the rain'], alt:['雨后街角，暖色墙面，一名骑车人经过','A cyclist passes warm-toned buildings after the rain'],
+      toggleOriginal:['切换原片','Toggle original'], history:['编辑历史','Edit history'], export:['导出','Export'], compare:['对比','Compare'],
+      histogram:['RGB 直方图','RGB histogram'], nearBlack:['近黑','Near black'], nearWhite:['近白','Near white'],
+      readingHistogram:['正在读取演示照片…','Reading sample photo…'], histogramUnavailable:['此浏览器无法计算预览统计。','Preview statistics are unavailable in this browser.'],
+      original:['原片','Original'], before:['修改前','Before'], result:['当前','Current'], proposal:['方案','Proposal'], preview:['方案预览','Proposal preview'],
+      lookPreview:['风格预览','Look preview'], draft:['手动预览','Manual preview'], chat:['对话','Chat'], adjust:['调整','Adjust'], looks:['风格','Looks'], editing:['编辑模式','Editing modes'],
+      strength:['强度','Strength'], discard:['放弃','Discard'], apply:['应用方案','Apply proposal'], regenerate:['重新生成','Regenerate'], send:['发送','Send'],
+      promptLabel:['修图意图','Edit intent'], placeholder:['说说你想怎么修…','Describe your edit…'], local:['本地演示 · 无外发','Local demo · No data sent'],
+      follow:['基于此方案继续','Continue from proposal'], followOn:['已附上当前方案','Proposal attached'], lightColor:['光影与色彩','Light and color'],
+      reset:['重置','Reset'], cancel:['取消','Cancel'], done:['完成','Done'], applyLook:['应用风格','Apply look'], undo:['撤销上一步','Undo last edit'], close:['关闭','Close'],
+      format:['格式','Format'], exportMock:['此处为导出预览。','This is an export preview.'], staged:['Agent 方案','Agent proposal'], applied:['方案已应用','Proposal applied'],
+      discarded:['方案已放弃','Proposal discarded'], undone:['方案已撤销','Proposal undone'], stale:['基于旧编辑','Based on an earlier revision'], staleReason:['照片已有新的编辑，可在当前版本上重新生成。','The photo has changed. Regenerate from the current revision.'],
+      initial:['亮一点，保留墙面的层次。','Brighten it a little. Keep the texture in the walls.'], balanced:['轻提整体亮度，压住高光，留住墙面纹理。','Lift the overall brightness and hold back highlights to keep the wall texture.'],
+      natural:['把提亮和暖色收一点，保留原有光线。','Ease back the brightness and warmth to preserve the original light.'],
+      warm:['微微加暖，压低亮部反差。','Add a little warmth and soften the bright tones.'],
+      exposure:['曝光','Exposure'], highlights:['高光','Highlights'], warmth:['冷暖','Warmth'], neutralLook:['柔和日光','Soft daylight'], coolLook:['雨后冷调','Cool rain'], monoLook:['街头黑白','Street mono'],
+      edits:['项调整','adjustments'], manualHistory:['手动调整','Manual adjustment'], lookHistory:['应用风格','Look applied'], undoHistory:['撤销调整','Edit undone'],
+      revision:['版本','Revision'], exportSource:['导出来源','Export source'], pendingExport:['画布上的候选仍待应用。','The proposal on the canvas is pending.'], baseline:['导入照片','Photo imported']
+    };
+    let language = 0;
+    const t = key => copy[key][language];
+    const empty = {exposure:0, highlights:0, warmth:0, saturation:0};
+    const controls = {
+      exposure:{min:-5, max:5, step:.05, unit:' EV'},
+      highlights:{min:-100, max:100, step:1, unit:''},
+      warmth:{min:-100, max:100, step:1, unit:''}
+    };
+    const looks = {
+      neutralLook:{exposure:.3,highlights:-24,warmth:16,saturation:-12},
+      coolLook:{exposure:-.12,highlights:-16,warmth:-32,saturation:-13},
+      monoLook:{exposure:.1,highlights:15,warmth:0,saturation:-100}
+    };
+    const targets = {
+      balanced:{exposure:.45,highlights:-32,warmth:12},
+      natural:{exposure:.23,highlights:-17,warmth:5},
+      warm:{exposure:.18,highlights:-18,warmth:30}
+    };
+    let revision = 0;
+    let current = {...empty};
+    let previous = current;
+    const history = [{revision, kind:'baseline'}];
+    const undoStack = [];
+    const thread = [];
+    let mode = 'chat';
+    let view = 'result';
+    let detailOpen = false;
+    let follow = false;
+    let selectedControl = 'exposure';
+    let manualValue = null;
+    let selectedLook = null;
+    let lookStrength = 100;
+    const histogramSample = new Image();
+    const samplingCanvas = document.createElement('canvas');
+    const samplingContext = samplingCanvas.getContext('2d', {willReadFrequently:true});
+
+    function makeProposal(kind, message) {
+      return {kind, message, revision, base:current, state:'staged', active:new Set(Object.keys(targets[kind])), strength:72};
+    }
+    let proposal = makeProposal('balanced', null);
+
+    function signed(value, id) {
+      const number = Math.round(value * 100) / 100;
+      return `${number > 0 ? '+' : ''}${number}${controls[id].unit}`;
+    }
+
+    function blend(base, target, strength) {
+      const blended = {...base};
+      for (const [key, value] of Object.entries(target)) {
+        blended[key] += (value - base[key]) * strength / 100;
+      }
+      return blended;
+    }
+
+    function proposalRecipe() {
+      const operations = Object.fromEntries([...proposal.active].map(key => [key, targets[proposal.kind][key]]));
+      return blend(proposal.base, operations, proposal.strength);
+    }
+
+    function filter(recipe) {
+      const warmth = recipe.warmth / 100;
+      const brightness = Math.max(.15, 1 + recipe.exposure * .32 + recipe.highlights * .0015);
+      const contrast = Math.max(.15, 1 + recipe.highlights * .002);
+      return `brightness(${brightness}) contrast(${contrast}) saturate(${1 + recipe.saturation / 100}) sepia(${Math.abs(warmth) * .32}) hue-rotate(${Math.min(0,warmth) * -95}deg)`;
+    }
+
+    function renderHistogram(imageFilter) {
+      if (byId('histogram-panel').hidden) return;
+      const summary = byId('histogram-summary');
+      if (!samplingContext || !('filter' in samplingContext)) {
+        summary.textContent = t('histogramUnavailable');
+        return;
+      }
+      if (!histogramSample.naturalWidth) {
+        summary.textContent = t('readingHistogram');
+        return;
+      }
+      const {naturalWidth:width, naturalHeight:height} = histogramSample;
+      const count = width * height;
+      samplingContext.filter = imageFilter;
+      samplingContext.drawImage(histogramSample,0,0);
+      const {data} = samplingContext.getImageData(0,0,width,height);
+      const channels = Array.from({length:3}, () => new Uint32Array(32));
+      let nearBlack = 0;
+      let nearWhite = 0;
+      for (let pixel = 0; pixel < data.length; pixel += 4) {
+        const r = data[pixel];
+        const g = data[pixel + 1];
+        const b = data[pixel + 2];
+        channels[0][r >> 3]++;
+        channels[1][g >> 3]++;
+        channels[2][b >> 3]++;
+        const luma = (.2126 * r + .7152 * g + .0722 * b) / 255;
+        if (luma < .02) nearBlack++;
+        if (luma > .97) nearWhite++;
+      }
+      const chart = byId('histogram-chart');
+      const context = chart.getContext('2d');
+      const max = Math.max(1, ...channels.flatMap(channel => Array.from(channel)));
+      const colors = ['#ea9390','#98b89b','#99add1'];
+      const binWidth = chart.width / 32;
+      context.clearRect(0,0,chart.width,chart.height);
+      context.fillStyle = '#504e48';
+      for (let division = 0; division <= 4; division++) {
+        const x = Math.min(chart.width - 1, division * chart.width / 4);
+        context.fillRect(x,0,1,chart.height);
+      }
+      for (const [channel, bins] of channels.entries()) {
+        context.fillStyle = colors[channel];
+        for (const [bin, frequency] of bins.entries()) {
+          const bar = frequency / max * chart.height;
+          context.fillRect(bin * binWidth + channel * 4, chart.height - bar, 3, bar);
+        }
+      }
+      const percentage = value => `${(100 * value / count).toFixed(1)}%`;
+      summary.textContent = `${t('nearBlack')} ${percentage(nearBlack)}\n${t('nearWhite')} ${percentage(nearWhite)}`;
+    }
+
+    function renderCanvas() {
+      let result = current;
+      let before = previous;
+      let status = 'result';
+      let label = 'result';
+      if (mode === 'chat' && proposal.state === 'staged') {
+        result = proposalRecipe();
+        before = proposal.base;
+        status = 'preview';
+        label = 'proposal';
+      }
+      if (mode === 'adjust' && manualValue !== null) {
+        result = {...current, [selectedControl]:manualValue};
+        before = current;
+        status = 'draft';
+      }
+      if (mode === 'looks' && selectedLook) {
+        result = blend(current, looks[selectedLook], lookStrength);
+        before = current;
+        status = 'lookPreview';
+      }
+      const revisionImages = {original:empty, before, result};
+      const imageFilter = filter(revisionImages[view]);
+      byId('canvas-image').style.filter = imageFilter;
+      renderHistogram(imageFilter);
+      const canvasStatus = byId('canvas-status');
+      const showing = view === 'result' ? status : view;
+      canvasStatus.textContent = t(showing);
+      canvasStatus.classList.toggle('preview', view === 'result' && status !== 'result');
+      byId('result-label').textContent = t(label);
+      for (const button of document.querySelectorAll('[data-view]')) {
+        button.setAttribute('aria-pressed', button.dataset.view === view);
+      }
+    }
+
+    function renderDetails() {
+      const list = byId('changes');
+      list.replaceChildren();
+      const result = proposalRecipe();
+      for (const key of Object.keys(targets[proposal.kind])) {
+        const row = document.createElement('label');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = proposal.active.has(key);
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) proposal.active.add(key);
+          else proposal.active.delete(key);
+          updateProposalControls();
+          renderCanvas();
+        });
+        const name = document.createElement('span');
+        name.textContent = t(key);
+        const value = document.createElement('span');
+        value.className = 'detail-value';
+        value.dataset.valueFor = key;
+        value.textContent = `${signed(proposal.base[key],key)} → ${signed(result[key],key)}`;
+        row.append(checkbox, name, value);
+        list.append(row);
+      }
+    }
+
+    function updateProposalControls() {
+      const staged = proposal.state === 'staged';
+      const result = proposalRecipe();
+      byId('proposal-controls').hidden = !staged;
+      byId('regenerate').hidden = proposal.state !== 'stale';
+      byId('strength-value').value = `${proposal.strength}%`;
+      byId('strength').value = proposal.strength;
+      byId('apply').disabled = !staged || [...proposal.active].every(key => result[key] === proposal.base[key]);
+      const count = proposal.active.size;
+      byId('detail-toggle').textContent = language ? `${count} ${count === 1 ? 'adjustment' : t('edits')}` : `${count} ${t('edits')}`;
+      byId('detail-toggle').setAttribute('aria-expanded', detailOpen);
+      byId('changes').hidden = !detailOpen;
+      byId('follow').hidden = !staged;
+      byId('follow').setAttribute('aria-pressed', follow);
+      byId('follow').textContent = t(follow ? 'followOn' : 'follow');
+      for (const value of byId('changes').querySelectorAll('[data-value-for]')) {
+        const key = value.dataset.valueFor;
+        value.textContent = `${signed(proposal.base[key],key)} → ${signed(result[key],key)}`;
+      }
+    }
+
+    function renderChat(scrollToLatest = false) {
+      const user = byId('user-message');
+      user.textContent = proposal.message ?? t('initial');
+      for (const archived of document.querySelectorAll('[data-archived]')) archived.remove();
+      for (const turn of thread) {
+        const message = document.createElement('p');
+        message.className = 'message';
+        message.dataset.archived = '';
+        message.textContent = turn.message ?? t('initial');
+        const response = document.createElement('p');
+        response.className = 'proposal-text';
+        response.dataset.archived = '';
+        response.textContent = t(turn.kind);
+        user.before(message, response);
+      }
+      byId('proposal-state').textContent = t(proposal.state);
+      byId('proposal-text').textContent = t(proposal.state === 'stale' ? 'staleReason' : proposal.kind);
+      renderDetails();
+      updateProposalControls();
+      if (scrollToLatest) byId('chat-flow').scrollTop = byId('chat-flow').scrollHeight;
+    }
+
+    function renderManual() {
+      for (const button of byId('adjustments').children) {
+        button.textContent = t(button.dataset.control);
+        button.setAttribute('aria-pressed', button.dataset.control === selectedControl);
+      }
+      const slider = byId('adjust-value');
+      const settings = controls[selectedControl];
+      slider.min = settings.min;
+      slider.max = settings.max;
+      slider.step = settings.step;
+      slider.value = manualValue ?? current[selectedControl];
+      byId('adjust-label').textContent = t(selectedControl);
+      byId('adjust-readout').value = signed(Number(slider.value), selectedControl);
+      byId('adjust-apply').disabled = manualValue === null || manualValue === current[selectedControl];
+    }
+
+    function renderLooks() {
+      for (const button of byId('look-options').children) {
+        button.lastElementChild.textContent = t(button.dataset.look);
+        button.setAttribute('aria-pressed', button.dataset.look === selectedLook);
+      }
+      byId('look-strength').value = lookStrength;
+      byId('look-strength').disabled = !selectedLook;
+      byId('look-readout').value = `${lookStrength}%`;
+      byId('look-apply').disabled = !selectedLook || !lookStrength;
+    }
+
+    function renderHistory() {
+      const list = byId('history-list');
+      list.replaceChildren();
+      for (const entry of [...history].reverse()) {
+        const item = document.createElement('li');
+        item.textContent = `${t('revision')} ${entry.revision} · ${t(entry.kind)}`;
+        list.append(item);
+      }
+      byId('undo').disabled = undoStack.length === 0;
+    }
+
+    function render() {
+      renderCanvas();
+      renderChat();
+      renderManual();
+      renderLooks();
+      renderHistory();
+    }
+
+    function openMode(next) {
+      if (mode === next) return;
+      mode = next;
+      view = 'result';
+      manualValue = null;
+      selectedLook = null;
+      for (const button of document.querySelectorAll('[data-open]')) {
+        button.setAttribute('aria-pressed', button.dataset.open === mode);
+      }
+      for (const panel of ['chat','adjust','looks']) byId(`panel-${panel}`).hidden = panel !== mode;
+      render();
+      if (mode === 'chat') byId('chat-flow').scrollTop = byId('chat-flow').scrollHeight;
+    }
+
+    function revise(next, kind) {
+      previous = current;
+      current = next;
+      history.push({revision:++revision, kind});
+      if (proposal.state === 'staged' && proposal.revision !== revision) {
+        proposal.state = 'stale';
+        follow = false;
+      }
+      view = 'result';
+      byId('announcement').textContent = `${t(kind)} · ${t('revision')} ${revision}`;
+      render();
+    }
+
+    function commit(next, kind, appliedProposal = null) {
+      undoStack.push({recipe:current, appliedProposal});
+      revise(next, kind);
+    }
+
+    function propose(kind, message) {
+      thread.push(proposal);
+      proposal = makeProposal(kind, message);
+      detailOpen = false;
+      follow = false;
+      view = 'result';
+      renderChat(true);
+      renderCanvas();
+    }
+
+    for (const key of Object.keys(controls)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pill';
+      button.dataset.control = key;
+      button.addEventListener('click', () => {
+        if (selectedControl === key) return;
+        selectedControl = key;
+        manualValue = null;
+        view = 'result';
+        renderManual();
+        renderCanvas();
+      });
+      byId('adjustments').append(button);
+    }
+    for (const [key, look] of Object.entries(looks)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pill look';
+      button.dataset.look = key;
+      const image = document.createElement('img');
+      image.src = byId('canvas-image').getAttribute('src');
+      image.alt = '';
+      image.style.filter = filter(look);
+      button.append(image, document.createElement('span'));
+      button.addEventListener('click', () => {
+        selectedLook = key;
+        lookStrength = 100;
+        view = 'result';
+        render();
+      });
+      byId('look-options').append(button);
+    }
+    for (const button of document.querySelectorAll('[data-open]')) {
+      button.addEventListener('click', () => openMode(button.dataset.open));
+    }
+    for (const button of document.querySelectorAll('[data-view]')) {
+      button.addEventListener('click', () => {
+        view = button.dataset.view;
+        renderCanvas();
+      });
+    }
+    byId('compare-shortcut').addEventListener('click', () => {
+      view = view === 'original' ? 'result' : 'original';
+      renderCanvas();
+    });
+    byId('histogram-toggle').addEventListener('click', event => {
+      const panel = byId('histogram-panel');
+      panel.hidden = !panel.hidden;
+      event.currentTarget.setAttribute('aria-expanded', !panel.hidden);
+      renderCanvas();
+    });
+    byId('detail-toggle').addEventListener('click', () => {
+      detailOpen = !detailOpen;
+      updateProposalControls();
+      if (detailOpen) byId('chat-flow').scrollTop = byId('chat-flow').scrollHeight;
+    });
+    byId('strength').addEventListener('input', event => {
+      proposal.strength = Number(event.target.value);
+      view = 'result';
+      updateProposalControls();
+      renderCanvas();
+    });
+    byId('apply').addEventListener('click', () => {
+      if (proposal.state !== 'staged' || proposal.revision !== revision) return;
+      proposal.state = 'applied';
+      follow = false;
+      commit(proposalRecipe(), 'applied', proposal);
+      byId('prompt').focus({preventScroll:true});
+    });
+    byId('discard').addEventListener('click', () => {
+      proposal.state = 'discarded';
+      follow = false;
+      view = 'result';
+      render();
+      byId('prompt').focus({preventScroll:true});
+    });
+    byId('regenerate').addEventListener('click', () => propose(proposal.kind, proposal.message));
+    byId('follow').addEventListener('click', () => {
+      follow = !follow;
+      updateProposalControls();
+      byId('prompt').focus({preventScroll:true});
+    });
+    byId('composer').addEventListener('submit', event => {
+      event.preventDefault();
+      const prompt = byId('prompt');
+      const value = prompt.value.trim();
+      if (!value) return;
+      const kind = /自然|natural|less|subtle/i.test(value) ? 'natural' : /暖|warm/i.test(value) ? 'warm' : 'balanced';
+      const context = follow && proposal.state === 'staged' ? {active:[...proposal.active], strength:proposal.strength} : null;
+      propose(kind, value);
+      if (context) {
+        proposal.active = new Set(context.active);
+        proposal.strength = context.strength;
+        renderChat(true);
+        renderCanvas();
+      }
+      prompt.value = '';
+    });
+    byId('adjust-value').addEventListener('input', event => {
+      manualValue = Number(event.target.value);
+      view = 'result';
+      renderManual();
+      renderCanvas();
+    });
+    byId('adjust-reset').addEventListener('click', () => {
+      manualValue = 0;
+      view = 'result';
+      render();
+    });
+    byId('adjust-cancel').addEventListener('click', () => {
+      manualValue = null;
+      render();
+    });
+    byId('adjust-apply').addEventListener('click', () => {
+      const next = {...current, [selectedControl]:manualValue};
+      manualValue = null;
+      commit(next, 'manualHistory');
+    });
+    byId('look-strength').addEventListener('input', event => {
+      lookStrength = Number(event.target.value);
+      view = 'result';
+      renderLooks();
+      renderCanvas();
+    });
+    byId('look-cancel').addEventListener('click', () => {
+      selectedLook = null;
+      render();
+    });
+    byId('look-apply').addEventListener('click', () => {
+      const next = blend(current, looks[selectedLook], lookStrength);
+      selectedLook = null;
+      commit(next, 'lookHistory');
+    });
+    byId('open-history').addEventListener('click', () => byId('history-dialog').showModal());
+    byId('undo').addEventListener('click', () => {
+      manualValue = null;
+      selectedLook = null;
+      const entry = undoStack.pop();
+      if (entry.appliedProposal) entry.appliedProposal.state = 'undone';
+      revise(entry.recipe, 'undoHistory');
+      byId('history-dialog').close();
+    });
+    byId('open-export').addEventListener('click', () => {
+      const pending = proposal.state === 'staged' || selectedLook || manualValue !== null;
+      byId('export-version').textContent = `${t('exportSource')} · ${t('revision')} ${revision}${pending ? ` · ${t('pendingExport')}` : ''}`;
+      byId('export-dialog').showModal();
+    });
+
+    function translate() {
+      document.documentElement.lang = language ? 'en' : 'zh-CN';
+      document.title = `${t('brand')} · ${t('title')}`;
+      byId('language').textContent = language ? '简体中文' : 'English';
+      byId('language').lang = language ? 'zh-CN' : 'en';
+      byId('design-link').href = language ? '../ios-app-design.md' : '../ios-app-design.zh-CN.md';
+      byId('canvas-image').alt = t('alt');
+      byId('prompt').placeholder = t('placeholder');
+      for (const element of document.querySelectorAll('[data-copy]')) element.textContent = t(element.dataset.copy);
+      for (const element of document.querySelectorAll('[data-label]')) element.setAttribute('aria-label', t(element.dataset.label));
+      render();
+    }
+    byId('language').addEventListener('click', () => {
+      language = 1 - language;
+      translate();
+    });
+    histogramSample.addEventListener('load', () => {
+      samplingCanvas.width = histogramSample.naturalWidth;
+      samplingCanvas.height = histogramSample.naturalHeight;
+      renderCanvas();
+    });
+    // Embedded thumbnail makes pixel sampling work when the prototype is opened as a local file.
+    histogramSample.src = 'data:image/jpeg;base64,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';
+    translate();
+  </script>
+</body>
+</html>

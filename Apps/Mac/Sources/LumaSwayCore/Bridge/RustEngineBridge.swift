@@ -17,6 +17,11 @@ public enum BridgeError: LocalizedError, Sendable {
     }
 }
 
+public struct AgentPlanFailure: Error, Sendable {
+    public let exitCode: Int32
+    public let httpStatus: UInt16
+}
+
 /// Box passed as CGDataProvider `info` to release Rust's RGBA8 allocation directly (zero copy!).
 private final class RustRgbaBox {
     let buffer: LumaSwayRgbaBuffer
@@ -123,6 +128,24 @@ public final class RustSession: @unchecked Sendable {
         return RustSession(handle: ptr)
     }
 
+    public static func openPlatformDecoded(
+        projectDir: URL,
+        originalToImport: URL?,
+        frame: inout LumaSwayLinearFrame
+    ) throws -> RustSession {
+        var error: UnsafeMutablePointer<CChar>?
+        let pointer = projectDir.path.withCString { project in
+            if let originalToImport {
+                return originalToImport.path.withCString { source in
+                    lumasway_session_create_with_linear_frame(source, project, true, &frame, &error)
+                }
+            }
+            return lumasway_session_open_with_linear_frame(project, &frame, &error)
+        }
+        guard let pointer else { throw BridgeError.rustError(takeError(error)) }
+        return RustSession(handle: pointer)
+    }
+
     public func inspect(includeStats: Bool = true) throws -> SessionInspectEnvelope {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         var errPtr: UnsafeMutablePointer<CChar>?
@@ -135,6 +158,14 @@ public final class RustSession: @unchecked Sendable {
 
     /// Zero-copy render from Rust's cached pyramid (`<=768` uses fast scrub tier; `<=1600` uses work tier).
     public func renderPreview(recipe: EditRecipe?, maxEdge: UInt32 = 1600) throws -> CGImage {
+        try renderFrame(recipe: recipe, maxEdge: maxEdge).image
+    }
+
+    public func renderFrame(
+        recipe: EditRecipe?,
+        maxEdge: UInt32 = 1600,
+        includeStats: Bool = false
+    ) throws -> (image: CGImage, stats: ImageStats?) {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         var buf = LumaSwayRgbaBuffer(width: 0, height: 0, data: nil, len: 0)
         var errPtr: UnsafeMutablePointer<CChar>?
@@ -153,7 +184,22 @@ public final class RustSession: @unchecked Sendable {
         if !ok {
             throw BridgeError.rustError(Self.takeError(errPtr))
         }
-        return try Self.makeZeroCopyCGImage(takingOwnershipOf: buf)
+        let stats: ImageStats?
+        do {
+            if includeStats {
+                let rawPtr = lumasway_session_preview_stats_json(handle, &buf, &errPtr)
+                guard let raw = Self.takeString(rawPtr) else {
+                    throw BridgeError.rustError(Self.takeError(errPtr))
+                }
+                stats = try JSONDecoder().decode(ImageStats.self, from: Data(raw.utf8))
+            } else {
+                stats = nil
+            }
+        } catch {
+            lumasway_buffer_free(buf)
+            throw error
+        }
+        return (try Self.makeZeroCopyCGImage(takingOwnershipOf: buf), stats)
     }
 
     public func renderOriginal(maxEdge: UInt32 = 1600) throws -> CGImage {
@@ -165,6 +211,48 @@ public final class RustSession: @unchecked Sendable {
             throw BridgeError.rustError(Self.takeError(errPtr))
         }
         return try Self.makeZeroCopyCGImage(takingOwnershipOf: buf)
+    }
+
+    public func analyze(recipe: EditRecipe?, includeScopes: Bool = true) throws -> SessionAnalyzeEnvelope {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr: UnsafeMutablePointer<CChar>?
+        if let recipe {
+            let encoded = try JSONEncoder().encode(recipe)
+            let jsonStr = String(decoding: encoded, as: UTF8.self)
+            rawPtr = jsonStr.withCString { cRecipe in
+                lumasway_session_analyze_json(handle, cRecipe, includeScopes, &errPtr)
+            }
+        } else {
+            rawPtr = lumasway_session_analyze_json(handle, nil, includeScopes, &errPtr)
+        }
+        guard let raw = Self.takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(Self.takeError(errPtr))
+        }
+        return try JSONDecoder().decode(SessionAnalyzeEnvelope.self, from: data)
+    }
+
+    public func compareReference(
+        recipe: EditRecipe?,
+        referenceURL: URL,
+        includeScopes: Bool = true
+    ) throws -> ReferenceCompareEnvelope {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr: UnsafeMutablePointer<CChar>? = referenceURL.path.withCString { cRef in
+            if let recipe,
+               let encoded = try? JSONEncoder().encode(recipe) {
+                let jsonStr = String(decoding: encoded, as: UTF8.self)
+                return jsonStr.withCString { cRecipe in
+                    lumasway_session_compare_reference_json(handle, cRecipe, cRef, includeScopes, &errPtr)
+                }
+            }
+            return lumasway_session_compare_reference_json(handle, nil, cRef, includeScopes, &errPtr)
+        }
+        guard let raw = Self.takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(Self.takeError(errPtr))
+        }
+        return try JSONDecoder().decode(ReferenceCompareEnvelope.self, from: data)
     }
 
     public func importLut(cubeURL: URL, name: String? = nil) throws -> LutRecord {
@@ -239,7 +327,10 @@ public final class RustSession: @unchecked Sendable {
         apiKey: String?,
         sendPreview: Bool,
         prompt: String,
-        requestId: String
+        requestId: String,
+        expectedAssetId: String? = nil,
+        expectedRevision: UInt64? = nil,
+        classifyFailures: Bool = false
     ) throws -> AiPlanResponse {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         struct Req: Encodable {
@@ -250,6 +341,8 @@ public final class RustSession: @unchecked Sendable {
             let sendPreview: Bool
             let prompt: String
             let requestId: String
+            let expectedAssetId: String?
+            let expectedRevision: UInt64?
         }
         let body = Req(
             profile: profile,
@@ -258,15 +351,25 @@ public final class RustSession: @unchecked Sendable {
             apiKey: apiKey?.isEmpty == true ? nil : apiKey,
             sendPreview: sendPreview,
             prompt: prompt,
-            requestId: requestId
+            requestId: requestId,
+            expectedAssetId: expectedAssetId,
+            expectedRevision: expectedRevision
         )
         let encoded = try JSONEncoder().encode(body)
         let jsonStr = String(decoding: encoded, as: UTF8.self)
         var errPtr: UnsafeMutablePointer<CChar>?
+        var failure = LumaSwayAiFailure(exit_code: 0, http_status: 0)
         let rawPtr = jsonStr.withCString { cReq in
-            lumasway_session_ai_plan_json(handle, cReq, &errPtr)
+            if classifyFailures {
+                return lumasway_session_ai_plan_with_status_json(handle, cReq, &failure, &errPtr)
+            }
+            return lumasway_session_ai_plan_json(handle, cReq, &errPtr)
         }
         guard let raw = Self.takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            if classifyFailures, failure.exit_code != 0 {
+                if let errPtr { lumasway_string_free(errPtr) }
+                throw AgentPlanFailure(exitCode: failure.exit_code, httpStatus: failure.http_status)
+            }
             throw BridgeError.rustError(Self.takeError(errPtr))
         }
         return try JSONDecoder().decode(AiPlanResponse.self, from: data)

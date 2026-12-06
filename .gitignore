@@ -6,3 +6,5 @@
 **/*.photoproj
 *.tmp
 *.part
+/Apps/iOS/LumaSway.xcodeproj
+**/__pycache__/

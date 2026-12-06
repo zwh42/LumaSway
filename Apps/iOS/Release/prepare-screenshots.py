@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Verify and copy native screenshots exported from the StoreScreenshots suite."""
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+SIZES = {"1206x2622": "iphone-medium", "1320x2868": "iphone-large"}
+LOCALES = ("en-US", "zh-Hans")
+SHOTS = ("01-adjust", "02-agent", "03-looks")
+NAME = re.compile(r"Store-(en-US|zh-Hans)-(01-adjust|02-agent|03-looks)_[^/]+\.png")
+
+
+def prepare(raw, output, size):
+    manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
+    found = {}
+    for test in manifest:
+        for entry in test["attachments"]:
+            match = NAME.fullmatch(entry["suggestedHumanReadableName"])
+            if not match:
+                continue
+            source = raw / Path(entry["exportedFileName"]).name
+            key = match.groups()
+            if key in found:
+                raise ValueError(f"Duplicate screenshot {key}.")
+            dimensions = subprocess.check_output([
+                "sips", "-g", "pixelWidth", "-g", "pixelHeight", "-g", "hasAlpha", str(source),
+            ], text=True)
+            properties = dict(re.findall(r"^\s+(pixelWidth|pixelHeight|hasAlpha): (\S+)", dimensions, re.M))
+            width, height = size.split("x")
+            if properties != {"pixelWidth": width, "pixelHeight": height, "hasAlpha": "no"}:
+                raise ValueError(f"{source.name} requires {size} with no alpha channel, got {properties}.")
+            found[key] = source
+    expected = {(locale, shot) for locale in LOCALES for shot in SHOTS}
+    if found.keys() != expected:
+        raise ValueError(f"Missing screenshots {sorted(expected - found.keys())}.")
+    for (locale, shot), source in sorted(found.items()):
+        destination = output / locale / SIZES[size] / f"{shot}.png"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        print(destination)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("raw", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("size", choices=SIZES)
+    args = parser.parse_args()
+    try:
+        prepare(args.raw, args.output, args.size)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
