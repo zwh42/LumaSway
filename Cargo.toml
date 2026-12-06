@@ -3,6 +3,8 @@ resolver = "3"
 members = [
     "crates/lumasway-contract",
     "crates/lumasway-color",
+    "crates/lumasway-imaging",
+    "crates/lumasway-store",
 ]
 
 [workspace.package]
@@ -20,10 +22,13 @@ sha2 = "0.10"
 hex = "0.4"
 base64 = "0.22"
 rayon = "1.10"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp", "bmp", "qoi", "rayon"] }
 proptest = "1.6"
 tempfile = "3.15"
 lumasway-contract = { path = "crates/lumasway-contract" }
 lumasway-color = { path = "crates/lumasway-color" }
+lumasway-imaging = { path = "crates/lumasway-imaging" }
+lumasway-store = { path = "crates/lumasway-store" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
