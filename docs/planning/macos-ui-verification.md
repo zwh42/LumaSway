@@ -41,14 +41,16 @@ macOS 26.6.2 arm64，Swift 6.4.2，SwiftPM Release。输入为内置《雨后街
 
 改动涉及 macOS 的 CropGeometry、CropEditSession、CropCanvas、CropEditorSheet、PhotoMetadata、ExifEditorSheet、工作台与菜单入口，及 Rust 配方契约、图像编码、CLI/MCP/FFI 导出、AI 请求的 EXIF 排除与回归用例。/ Changes cover the Mac views and editor model, versioned EXIF operation, export encoders, CLI/MCP/FFI paths and model request privacy. [中文操作与点位示例](../guides/crop-and-photo-info.zh-CN.md) · [English guide](../guides/crop-and-photo-info.md)
 
-## v0.2.0 · 本机发行包 / Local release build
+## v0.2.1 · 本机发行包 / Local release build
 
 2026-12-08 · macOS 26.6.2 arm64 · Cargo 1.100.1 · Swift 6.4.2
+
+在 v0.2.0 的 GitHub 构建中，Swift 将三分线坐标的整数除法推断为 Int。v0.2.1 显式使用 CGFloat，回归用例检查三分之一与三分之二的交点。/ The v0.2.0 hosted build failed to compile the crop guide. The patch uses CGFloat division and tests the location of a thirds intersection.
 
 | 检查 / Check | 结果 / Result |
 | --- | --- |
 | Rust 与 Swift / Regression | `cargo test --locked --workspace` 通过 87 项。macOS Swift 测试在 Debug 和 Release 各通过 9 项，覆盖裁剪、EXIF 导出、流式回调及钥匙串。/ All 87 Rust tests and all 9 Mac tests in each configuration passed. |
-| 安装 / Installation | 运行 `./scripts/build_macos_app.sh`，正常退出旧版后完整替换应用包。`codesign --verify --deep --strict /Applications/LumaSway.app` 成功，`open /Applications/LumaSway.app` 后进程存活。App 和内置 CLI 均报告 0.2.0。/ The installed bundle passed strict signature verification and launched. Both the app and CLI reported 0.2.0. |
+| 安装 / Installation | 运行 `./scripts/build_macos_app.sh`，正常退出旧版后完整替换应用包。`codesign --verify --deep --strict /Applications/LumaSway.app` 成功，`open /Applications/LumaSway.app` 后进程存活。App 和内置 CLI 均报告 0.2.1。/ The installed bundle passed strict signature verification and launched. Both the app and CLI reported 0.2.1. |
 | 打包 / Distribution | `scripts/package_macos_release.sh` 生成 DMG、App ZIP、独立 CLI 压缩包和 SHA-256 清单。三个本地包的校验和均匹配，DMG 和 ZIP 完整性检查通过。/ All three local archives matched the checksum file. DMG and ZIP integrity checks passed. |
 
 版本号由 Rust 工作区、构建与打包脚本核对。GitHub 工作流从对应版本的更新记录生成发行说明。/ The build and packaging scripts check the version. The release workflow reads its bilingual notes from the matching changelog entry. [更新记录 / Changelog](../../CHANGELOG.md)

@@ -1322,7 +1322,7 @@ iPhone SE 第三代模拟器运行 iOS 18.5，在最大辅助功能字号下手�
 
 设备回读、构建哈希、XCTest 结果和性能日志位于 `target/ios-verification/preview-latency/hardware/`。 / Device information, build digests, XCTest results, and performance logs are in the directory above. [性能用例 / Performance tests](../../Apps/iOS/Tests/EditorPerformanceTests.swift)
 
-## 2026-12-08 · GitHub v0.2.0 服务商回归 / Provider regression
+## 2026-12-08 · GitHub v0.2.1 服务商回归 / Provider regression
 
 Xcode 27.2，iOS 26.5 arm64 模拟器。针对 iOS 钥匙串查询与共享服务商目录运行三个 `EditorTests`，全部通过。用临时端点和合成 Key 检查保存、读取、删除及端点隔离，核对 Coding Plan 与开放平台的选择和 OpenRouter 授权端点限制。/ Three targeted simulator tests passed using a synthetic key. Coverage included Keychain operations, isolation by endpoint, Coding Plan selection and OpenRouter authorization URL handling.
 

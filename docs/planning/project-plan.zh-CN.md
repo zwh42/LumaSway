@@ -248,7 +248,7 @@ iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C
 
 **回环凭据用例复测（2026-12-07，macOS arm64）。** CLI 测试明确设置接入连接的阻塞读取模式，并保留请求头超时。Rust 工作区顺序运行 71 项全部通过，包含授权头隔离。 [回环验证](ios-verification.md#loopback-credential-fixture)
 
-**v0.2.0 发布验收（2026-12-08）。** macOS 26.6.2 arm64 上，Rust 工作区 87 项测试通过，Clippy 全目标零警告。macOS Swift 测试在 Debug 和 Release 各通过 9 项。iOS 26.5 模拟器通过 3 项服务商端点、浏览器授权配置及钥匙串隔离回归。服务商目录校验覆盖 29 个配置与 3 项政策提示，仓库来源与文档检查通过。协议测试使用本机替身和合成凭据。[Mac 安装与导出验收](macos-ui-verification.md) · [iOS 验收](ios-verification.md) · [双语发布说明](../../CHANGELOG.md)
+**v0.2.1 发布验收（2026-12-08）。** macOS 26.6.2 arm64 上，Rust 工作区 87 项测试通过，Clippy 全目标零警告。macOS Swift 测试在 Debug 和 Release 各通过 9 项。iOS 26.5 模拟器通过 3 项服务商端点、浏览器授权配置及钥匙串隔离回归。服务商目录校验覆盖 29 个配置与 3 项政策提示，仓库来源与文档检查通过。协议测试使用本机替身和合成凭据。[Mac 安装与导出验收](macos-ui-verification.md) · [iOS 验收](ios-verification.md) · [双语发布说明](../../CHANGELOG.md)
 
 ## 资料索引
 

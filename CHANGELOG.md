@@ -1,6 +1,8 @@
 # Changelog · 更新记录
 
-## v0.2.0
+## v0.2.1
+
+This release includes the changes since v0.1.1 and fixes compilation of the rule-of-thirds crop guide on the macOS 15 build runner. / 本版包含 v0.1.1 以来的功能更新，并修复了三分法裁剪辅助线在 macOS 15 构建环境中的编译问题。
 
 ### English
 
@@ -17,6 +19,10 @@
 - Agent Studio 在输入框下方实时显示服务商输出。服务商连接支持代理，改进了本机 OAuth 浏览器回调、推理模型和 Coding Plan 端点兼容性。
 - 用 `lumasway analyze` 查看影调、颜色和示波器，用 `lumasway compare` 对照参考图并比较对应样区。双语调色指南新增 16 个场景示例和四个可复现的色卡练习。
 - 源码包含原生 iPhone 编辑器，支持从照片、文件和局域网 FTP 导入，保存编辑历史并导出。可下载安装的 App 和独立 CLI 适用于 macOS 15 及以上的 Apple Silicon Mac。
+
+## v0.2.0
+
+Source tag for the features listed in v0.2.1. The hosted macOS build stopped at the crop guide compilation step. / 此源码标签包含 v0.2.1 所列功能。macOS 托管构建在裁剪辅助线编译阶段停止。
 
 ## v0.1.1
 

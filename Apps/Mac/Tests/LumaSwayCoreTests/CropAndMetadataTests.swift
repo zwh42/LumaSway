@@ -25,7 +25,9 @@ import Testing
     let pinched = r.magnified(by: 2, around: CGPoint(x: 0.5, y: 0.3), in: CGSize(width: 1000, height: 1000))
     #expect(pinched.width == 0.3 && abs(pinched.x - 0.35) < 1e-9)
     #expect(CompositionGuide.automatic.geometry(for: 1).points == [CGPoint(x: 0.5, y: 0.5)])
-    #expect(CompositionGuide.automatic.geometry(for: 1.5).points.count == 4)
+    let thirds = CompositionGuide.automatic.geometry(for: 1.5).points
+    #expect(thirds.count == 4)
+    #expect(thirds.contains(CGPoint(x: 1.0 / 3.0, y: 2.0 / 3.0)))
     let golden = CompositionGuide.golden.geometry(for: 9.0 / 16)
     #expect(abs(golden.points[0].x - 0.381966) < 0.000001)
     for aspect in [0.5625, 1.0, 1.77778] {

@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "lumasway-ai"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "getrandom 0.3.4",
@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "lumasway-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "lumasway-ai",
@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "lumasway-color"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "proptest",
  "serde",
@@ -919,7 +919,7 @@ dependencies = [
 
 [[package]]
 name = "lumasway-contract"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hex",
  "serde",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "lumasway-ffi"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "lumasway-ai",
  "lumasway-color",
@@ -944,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "lumasway-imaging"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "image",
  "lumasway-color",
@@ -959,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "lumasway-store"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hex",
  "lumasway-color",

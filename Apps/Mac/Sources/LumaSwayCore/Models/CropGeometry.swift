@@ -128,7 +128,7 @@ enum CompositionGuide: CaseIterable {
         let stops: [CGFloat]
         switch resolved(for: aspect) {
         case .center: stops = [0.5]
-        case .thirds: stops = [1 / 3, 2 / 3]
+        case .thirds: stops = [CGFloat(1) / 3, CGFloat(2) / 3]
         case .golden:
             let upper = (sqrt(CGFloat(5)) - 1) / 2
             stops = [1 - upper, upper]
