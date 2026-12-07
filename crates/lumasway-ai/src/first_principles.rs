@@ -53,10 +53,12 @@ pub struct SubjectiveIntent {
     pub chroma: Option<ChromaIntent>,
     pub protect_portrait: bool,
     pub protect_sky: bool,
+    pub protect_shadow_detail: bool,
     pub preserve_silhouette: bool,
     pub preserve_haze: bool,
     pub no_brighten: bool,
     pub explicit_brighten: bool,
+    pub gentle_brighten: bool,
     pub explicit_darken: bool,
     pub explicit_soften_contrast: bool,
     pub explicit_reduce_saturation: bool,
@@ -110,10 +112,16 @@ impl SubjectiveIntent {
             }
         } else {
             match (self.tonal_key, self.contrast) {
-                (Some(TonalKey::High), Some(ContrastFeel::Soft)) => parts.push("high-key soft tone"),
-                (Some(TonalKey::High), Some(ContrastFeel::Hard)) => parts.push("high-key crisp tone"),
+                (Some(TonalKey::High), Some(ContrastFeel::Soft)) => {
+                    parts.push("high-key soft tone")
+                }
+                (Some(TonalKey::High), Some(ContrastFeel::Hard)) => {
+                    parts.push("high-key crisp tone")
+                }
                 (Some(TonalKey::High), None) => parts.push("high-key tonal base"),
-                (Some(TonalKey::Low), Some(ContrastFeel::Hard)) => parts.push("low-key dramatic contrast"),
+                (Some(TonalKey::Low), Some(ContrastFeel::Hard)) => {
+                    parts.push("low-key dramatic contrast")
+                }
                 (Some(TonalKey::Low), Some(ContrastFeel::Soft)) => parts.push("low-key matte tone"),
                 (Some(TonalKey::Low), None) => parts.push("low-key moody base"),
                 (None, Some(ContrastFeel::Soft)) => parts.push("soft gentle contrast"),
@@ -128,8 +136,12 @@ impl SubjectiveIntent {
             match self.color_temp {
                 Some(ColorTempIntent::Warm) => parts.push("warm dominant palette"),
                 Some(ColorTempIntent::Cool) => parts.push("cool dominant palette"),
-                Some(ColorTempIntent::WarmCoolSplit) => parts.push("complementary warm/cool separation"),
-                Some(ColorTempIntent::Monochrome) => parts.push("pure monochrome luminance geometry"),
+                Some(ColorTempIntent::WarmCoolSplit) => {
+                    parts.push("complementary warm/cool separation")
+                }
+                Some(ColorTempIntent::Monochrome) => {
+                    parts.push("pure monochrome luminance geometry")
+                }
                 None => {}
             }
             match self.chroma {
@@ -147,7 +159,9 @@ impl SubjectiveIntent {
 }
 
 pub fn parse_subjective_intent(prompt: &str) -> SubjectiveIntent {
-    let is_zh = prompt.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
+    let is_zh = prompt
+        .chars()
+        .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
     let p = prompt.to_lowercase();
     let has = |terms: &[&str]| terms.iter().any(|t| p.contains(t));
 
@@ -182,6 +196,42 @@ pub fn parse_subjective_intent(prompt: &str) -> SubjectiveIntent {
             "整体亮一点",
             "亮一点",
         ]);
+    let has_exposure_amount = ["ev", "stop", "档", "级"].iter().any(|unit| {
+        p.match_indices(unit).any(|(offset, _)| {
+            p[..offset]
+                .trim_end()
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_digit())
+        })
+    });
+    let gentle_brighten = explicit_brighten
+        && !has_exposure_amount
+        && has(&["gently", "slightly", "a little", "轻轻", "稍微", "一点"]);
+    let protect_shadow_detail = has(&[
+        "reveal shadow detail",
+        "preserve shadow detail",
+        "preserve detail in the shadows",
+        "bring out shadow detail",
+        "保留暗部细节",
+        "保留阴影细节",
+        "保护暗部细节",
+        "提亮暗部细节",
+    ]) && !has(&[
+        "don't reveal shadow detail",
+        "do not reveal shadow detail",
+        "don't preserve shadow detail",
+        "do not preserve shadow detail",
+        "without revealing shadow detail",
+        "without lifting shadows",
+        "crush the shadows",
+        "不要保留暗部细节",
+        "无需保留暗部细节",
+        "不必保留暗部细节",
+        "不提亮阴影",
+        "压低阴影",
+        "压低暗部",
+    ]);
     let explicit_soften_contrast = has(&[
         "soften the contrast",
         "soften contrast",
@@ -205,16 +255,7 @@ pub fn parse_subjective_intent(prompt: &str) -> SubjectiveIntent {
 
     let tonal_key = if explicit_darken
         || has(&[
-            "low-key",
-            "low key",
-            "moody",
-            "noir",
-            "暗调",
-            "低调",
-            "黑金",
-            "深邃",
-            "阴郁",
-            "暗黑",
+            "low-key", "low key", "moody", "noir", "暗调", "低调", "黑金", "深邃", "阴郁", "暗黑",
             "夜景",
         ]) {
         Some(TonalKey::Low)
@@ -414,21 +455,31 @@ pub fn parse_subjective_intent(prompt: &str) -> SubjectiveIntent {
         color_temp,
         chroma,
         protect_portrait: has(&[
-            "portrait",
-            "skin",
-            "face",
-            "person",
-            "人像",
-            "人物",
-            "肤色",
-            "皮肤",
-            "脸",
+            "portrait", "skin", "face", "person", "人像", "人物", "肤色", "皮肤", "脸",
         ]),
-        protect_sky: has(&["sky", "cloud", "highlight", "snow", "天空", "云", "高光", "雪"]),
+        protect_sky: has(&[
+            "sky",
+            "cloud",
+            "highlight",
+            "snow",
+            "天空",
+            "云",
+            "高光",
+            "雪",
+        ]),
+        protect_shadow_detail,
         preserve_silhouette: has(&["silhouette", "剪影"]),
-        preserve_haze: has(&["keep haze", "keep mist", "keep fog", "保留雾", "薄雾", "保留薄雾"]),
+        preserve_haze: has(&[
+            "keep haze",
+            "keep mist",
+            "keep fog",
+            "保留雾",
+            "薄雾",
+            "保留薄雾",
+        ]),
         no_brighten,
         explicit_brighten,
+        gentle_brighten,
         explicit_darken,
         explicit_soften_contrast,
         explicit_reduce_saturation,
@@ -518,7 +569,11 @@ pub fn retrieve_matching_styles_first_principles(
         .collect();
 
     scored.sort_by_key(|a| std::cmp::Reverse(a.0));
-    scored.into_iter().take(max_results).map(|(_, s)| s).collect()
+    scored
+        .into_iter()
+        .take(max_results)
+        .map(|(_, s)| s)
+        .collect()
 }
 
 fn upsert_op(ops: &mut Vec<EditOperation>, id: &str, value: serde_json::Value, reason: String) {
@@ -540,6 +595,14 @@ fn upsert_op(ops: &mut Vec<EditOperation>, id: &str, value: serde_json::Value, r
 fn find_scalar(ops: &[EditOperation], id: &str) -> Option<f64> {
     ops.iter().find_map(|o| match o {
         EditOperation::Set { id: oid, value, .. } if oid == id => value.as_f64(),
+        _ => None,
+    })
+}
+
+fn find_scalar_or_reset(ops: &[EditOperation], id: &str, default: f64) -> Option<f64> {
+    ops.iter().find_map(|op| match op {
+        EditOperation::Set { id: key, value, .. } if key == id => value.as_f64(),
+        EditOperation::Reset { id: key, .. } if key == id => Some(default),
         _ => None,
     })
 }
@@ -640,9 +703,14 @@ pub fn synthesize_first_principles_plan(
     let is_global_temperature_adjustment = matches!(
         intent.color_temp,
         Some(ColorTempIntent::Cool | ColorTempIntent::Warm)
-    ) && ["overall color balance", "overall white balance", "整体色温", "整体白平衡"]
-        .iter()
-        .any(|term| prompt.contains(term));
+    ) && [
+        "overall color balance",
+        "overall white balance",
+        "整体色温",
+        "整体白平衡",
+    ]
+    .iter()
+    .any(|term| prompt.contains(term));
 
     let active_style = if is_pure_corrective_clarity || is_global_temperature_adjustment {
         None
@@ -701,20 +769,21 @@ pub fn synthesize_first_principles_plan(
             .into(),
         );
     } else if intent.explicit_brighten {
-        let delta = if req.stats.highlight_clip_ratio > 0.04 {
-            0.25
-        } else {
-            0.40
-        };
-        let target = (req.current_recipe.light_exposure + delta).clamp(-5.0, 5.0);
+        let target = modest_exposure_target(req);
         upsert_op(
             &mut ops,
             "light.exposure",
             json!(target),
             if is_zh {
-                format!("适度提高曝光至 {:+.2} EV，改善偏暗观感并留意亮部余量", target)
+                format!(
+                    "适度提高曝光至 {:+.2} EV，改善偏暗观感并留意亮部余量",
+                    target
+                )
             } else {
-                format!("Lift exposure to {:+.2} EV while checking highlight headroom", target)
+                format!(
+                    "Lift exposure to {:+.2} EV while checking highlight headroom",
+                    target
+                )
             },
         );
         upsert_op(
@@ -893,7 +962,9 @@ pub fn synthesize_first_principles_plan(
             }
             .into(),
         );
-    } else if intent.contrast == Some(ContrastFeel::Hard) && find_scalar(&ops, "light.contrast").is_none() {
+    } else if intent.contrast == Some(ContrastFeel::Hard)
+        && find_scalar(&ops, "light.contrast").is_none()
+    {
         upsert_op(
             &mut ops,
             "light.contrast",
@@ -907,7 +978,9 @@ pub fn synthesize_first_principles_plan(
         );
     }
 
-    if intent.explicit_reduce_saturation || (intent.chroma == Some(ChromaIntent::Muted) && active_style.is_none()) {
+    if intent.explicit_reduce_saturation
+        || (intent.chroma == Some(ChromaIntent::Muted) && active_style.is_none())
+    {
         let target = (req.current_recipe.color_saturation - 20.0).clamp(-100.0, 100.0);
         upsert_op(
             &mut ops,
@@ -1136,7 +1209,10 @@ pub fn synthesize_first_principles_plan(
             )
         }
     } else if is_zh {
-        format!("按第一性原理与直方图诊断生成 {} 项精简调色动作", plan.operations.len())
+        format!(
+            "按第一性原理与直方图诊断生成 {} 项精简调色动作",
+            plan.operations.len()
+        )
     } else {
         format!(
             "Proposed {} reviewable first-principles adjustments",
@@ -1152,10 +1228,11 @@ pub fn synthesize_first_principles_plan(
 /// Sanitize and enforce first-principles guardrails on ANY candidate plan (online BYOK or offline).
 ///
 /// - Normalizes known LLM control-ID aliases (`color.temperature` -> `color.warmth`/`wb.kelvin`,
-///   `light.clarity` -> `detail.clarity`, `light.texture` -> `detail.texture`, RAW/raster WB swap).
+///   `colorSaturation` -> `color.saturation`, `light.clarity` -> `detail.clarity`,
+///   `light.texture` -> `detail.texture`, RAW/raster WB swap).
 /// - Clamps out-of-range scalar values cleanly to catalog bounds.
 /// - Enforces documented mutual-exclusion guardrails (B&W resetting downstream colorizers,
-///   `blacks` vs `fade` cancellation check, portrait/soft clarity cap, highlight-clip exposure cap).
+///   `blacks` vs `fade` cancellation check, portrait/soft clarity cap, and exposure protection).
 pub fn sanitize_and_enforce_guardrails(
     plan: &mut EditPlan,
     req: &AiPlanRequest,
@@ -1310,8 +1387,36 @@ pub fn sanitize_and_enforce_guardrails(
         });
     }
 
-    // 5. Highlight clipping exposure guard
-    if req.stats.highlight_clip_ratio > 0.04
+    // 5. Apply the requested exposure limits before the generic highlight guard.
+    if intent.no_brighten {
+        let count = plan.operations.len();
+        plan.operations
+            .retain(|op| op.control_id() != "light.exposure");
+        if plan.operations.len() < count {
+            notes.push(if is_zh {
+                "按要求保留当前整体曝光".into()
+            } else {
+                "Kept the current global exposure as requested".into()
+            });
+        }
+    } else if intent.gentle_brighten {
+        let target = modest_exposure_target(req);
+        let exposure = find_scalar_or_reset(&plan.operations, "light.exposure", 0.0);
+        if exposure.is_some_and(|value| value > target) {
+            let reason = if is_zh {
+                format!("按轻微提亮的要求，将整体曝光限制在 {target:+.2} EV")
+            } else {
+                format!("Limited global exposure to {target:+.2} EV for the requested gentle lift")
+            };
+            upsert_op(
+                &mut plan.operations,
+                "light.exposure",
+                json!(target),
+                reason.clone(),
+            );
+            notes.push(reason);
+        }
+    } else if req.stats.highlight_clip_ratio > 0.04
         && !intent.explicit_brighten
         && let Some(exp) = find_scalar(&plan.operations, "light.exposure")
         && exp > 0.35
@@ -1334,11 +1439,43 @@ pub fn sanitize_and_enforce_guardrails(
         });
     }
 
+    let current_shadows = req.current_recipe.light_shadows;
+    if intent.explicit_brighten
+        && intent.protect_shadow_detail
+        && !intent.preserve_silhouette
+        && find_scalar_or_reset(&plan.operations, "light.shadows", 0.0)
+            .is_some_and(|value| value < current_shadows)
+    {
+        let target = (current_shadows + 12.0).min(100.0);
+        let reason = if is_zh {
+            "修正阴影方向，保留暗部纹理".to_owned()
+        } else {
+            "Corrected the shadow adjustment to preserve dark detail".to_owned()
+        };
+        upsert_op(
+            &mut plan.operations,
+            "light.shadows",
+            json!(target),
+            reason.clone(),
+        );
+        notes.push(reason);
+    }
+
     notes
+}
+
+fn modest_exposure_target(req: &AiPlanRequest) -> f64 {
+    let delta = if req.stats.highlight_clip_ratio > 0.04 {
+        0.25
+    } else {
+        0.40
+    };
+    (req.current_recipe.light_exposure + delta).clamp(-5.0, 5.0)
 }
 
 fn normalize_control_alias(id: &str, is_raw: bool, value: &mut serde_json::Value) -> String {
     match id {
+        "colorSaturation" => "color.saturation".into(),
         "light.clarity" => "detail.clarity".into(),
         "light.texture" => "detail.texture".into(),
         "color.temperature" | "wb.temperature" => {

@@ -7,6 +7,47 @@
     <key>LumaSwaySupportURL</key>
     <string>$(LUMASWAY_SUPPORT_URL)</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Receive original photos from your camera on the same Wi-Fi network.</string>
+    <string>Receive original photos from your camera and connect to AI services you configure on the local network.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Read the RAW original for the photo you select in RAW original from Photos.</string>
+    <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+    <true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>LumaSway Photo Project</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.lumasway.photoproj</string>
+            </array>
+        </dict>
+    </array>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <true/>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.lumasway.photoproj</string>
+            <key>UTTypeDescription</key>
+            <string>LumaSway Photo Project</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>com.apple.package</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>photoproj</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>

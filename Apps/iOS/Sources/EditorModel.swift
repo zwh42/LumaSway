@@ -1,6 +1,8 @@
 import CoreGraphics
+import CoreTransferable
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 
 struct EditorFrame: Sendable {
     let image: CGImage
@@ -20,9 +22,45 @@ struct PreviewRequest: Equatable, Sendable {
 }
 
 actor EditorRenderer {
-    let session: RustSession
+    private struct PreviewIdentity: Equatable {
+        let recipe: EditRecipe
+        let lutVersion: ProjectFileVersion?
+    }
 
-    init(session: RustSession) { self.session = session }
+    private struct CachedPreview {
+        let identity: PreviewIdentity
+        let image: CGImage
+        let stats: ImageStats?
+    }
+
+    let session: RustSession
+    private let lutDirectory: URL
+    private var originalPreview: CachedPreview?
+    private var recentPreviews: [CachedPreview] = []
+    private var curveDistributions: [(identity: PreviewIdentity, stats: ImageStats)] = []
+
+    init(project: OpenProject) {
+        session = project.session
+        lutDirectory = project.project.directory.appending(path: "assets/luts", directoryHint: .isDirectory)
+        let recipe = project.inspection.project.recipe
+        if recipe.lookLut == nil {
+            let identity = PreviewIdentity(recipe: recipe, lutVersion: nil)
+            let entry = CachedPreview(identity: identity, image: project.frame, stats: nil)
+            if recipe == .neutral {
+                originalPreview = entry
+            } else {
+                recentPreviews = [entry]
+            }
+        }
+    }
+
+    private func previewIdentity(for recipe: EditRecipe) -> PreviewIdentity? {
+        guard let reference = recipe.lookLut else { return PreviewIdentity(recipe: recipe, lutVersion: nil) }
+        let digest = reference.sha256.lowercased()
+        guard digest.utf8.count == 64, digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let version = ProjectFileVersion(lutDirectory.appending(path: digest + ".cube")) else { return nil }
+        return PreviewIdentity(recipe: recipe, lutVersion: version)
+    }
 
     func render(_ request: PreviewRequest) throws -> EditorFrame {
         try Task.checkCancellation()
@@ -37,10 +75,69 @@ actor EditorRenderer {
             recipe = preview.recipe
             changes = preview.changes
         }
+        let identity = request.interactive ? nil : previewIdentity(for: recipe)
+        if let identity {
+            let entry: CachedPreview?
+            if recipe == .neutral {
+                entry = originalPreview
+            } else if let index = recentPreviews.firstIndex(where: { $0.identity == identity }) {
+                let recent = recentPreviews.remove(at: index)
+                recentPreviews.append(recent)
+                entry = recent
+            } else {
+                entry = nil
+            }
+            if let entry, !request.includeStats || entry.stats != nil {
+                return EditorFrame(image: entry.image, stats: request.includeStats ? entry.stats : nil, changes: changes)
+            }
+        }
+
         let rendered = try session.renderFrame(
-            recipe: recipe, maxEdge: request.interactive ? 768 : 1400, includeStats: request.includeStats
+            recipe: recipe, maxEdge: request.interactive ? 768 : OpenProject.previewMaxEdge, includeStats: request.includeStats
         )
+        if let identity, !Task.isCancelled, identity == previewIdentity(for: recipe) {
+            let entry = CachedPreview(identity: identity, image: rendered.image, stats: rendered.stats)
+            // A brief look at the original must keep both edited comparisons available.
+            if recipe == .neutral {
+                originalPreview = entry
+            } else {
+                recentPreviews.removeAll { $0.identity.recipe == recipe }
+                if recentPreviews.count == 2 { recentPreviews.removeFirst() }
+                recentPreviews.append(entry)
+            }
+        }
         return EditorFrame(image: rendered.image, stats: rendered.stats, changes: changes)
+    }
+
+    func curveInputStats(_ recipe: EditRecipe) throws -> ImageStats? {
+        try Task.checkCancellation()
+        let identity = previewIdentity(for: recipe)
+        if let identity, let index = curveDistributions.firstIndex(where: { $0.identity == identity }) {
+            let entry = curveDistributions.remove(at: index)
+            curveDistributions.append(entry)
+            return entry.stats
+        }
+        let request = PreviewRequest(source: .recipe(recipe), includeStats: true, interactive: true)
+        let stats = try render(request).stats
+        try Task.checkCancellation()
+        if let stats, let identity, identity == previewIdentity(for: recipe) {
+            // Keep the master input and the shared RGB input without retaining their rendered images.
+            curveDistributions.removeAll { $0.identity.recipe == recipe }
+            if curveDistributions.count == 2 { curveDistributions.removeFirst() }
+            curveDistributions.append((identity, stats))
+        }
+        return stats
+    }
+
+    func discardCachedPreviews() {
+        originalPreview = nil
+        recentPreviews.removeAll()
+        curveDistributions.removeAll()
+    }
+
+    func proposalChanges(_ plan: EditPlanPayload, strength: Double) throws -> [RecipeChangePayload] {
+        try Task.checkCancellation()
+        return try session.previewPlan(plan, strength: strength).changes
     }
 }
 
@@ -71,7 +168,7 @@ enum Comparison: String, CaseIterable, Identifiable {
 }
 
 struct AgentCandidate: Identifiable, Sendable {
-    enum State: Equatable, Sendable { case staged, applied(UInt64), discarded, stale, undone }
+    enum State: Equatable, Sendable { case staged, applied, discarded, stale, undone }
     var id: String { plan.requestId }
     let prompt: String
     let explanation: String
@@ -104,7 +201,50 @@ struct ExportOptions: Equatable, Sendable {
     var longestEdge: UInt32 = 0
 }
 
+final class StagedPhotoExport: Transferable, Sendable {
+    static let directory: URL = {
+        let directory = URL.temporaryDirectory.appending(path: "LumaSway Exports", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: directory)
+        return directory
+    }()
+
+    let file: URL
+
+    init(file: URL) {
+        self.file = file
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .jpeg) { SentTransferredFile($0.file) }
+            .exportingCondition { $0.file.pathExtension == "jpg" }
+        FileRepresentation(exportedContentType: .png) { SentTransferredFile($0.file) }
+            .exportingCondition { $0.file.pathExtension == "png" }
+        FileRepresentation(exportedContentType: .webP) { SentTransferredFile($0.file) }
+            .exportingCondition { $0.file.pathExtension == "webp" }
+        FileRepresentation(exportedContentType: .tiff) { SentTransferredFile($0.file) }
+            .exportingCondition { $0.file.pathExtension == "tiff" }
+    }
+}
+
 struct AgentRequest: Equatable, Sendable {
+    struct Proposal: Equatable, Sendable {
+        let id: String
+        let summary: String?
+        let strength: Double
+        let operations: [EditOperationPayload]
+
+        init(_ candidate: AgentCandidate) {
+            id = candidate.id
+            summary = candidate.plan.summary
+            strength = candidate.strength
+            operations = candidate.filteredPlan.operations
+        }
+    }
+
     let id: UUID
     let configuration: ProviderConfiguration
     let assetID: String
@@ -112,6 +252,48 @@ struct AgentRequest: Equatable, Sendable {
     let input: String
     let content: String
     let attachPreview: Bool
+    let proposal: Proposal?
+}
+
+private struct ProposalHistory {
+    var revision: UInt64
+    private var applied: [String] = []
+    private var undone: [String?] = []
+
+    mutating func advance(to revision: UInt64, through entries: [RevisionRecord]) -> Set<String> {
+        for entry in entries {
+            switch entry.kind {
+            case "apply":
+                applied.append(entry.requestId)
+                undone.removeAll(keepingCapacity: true)
+            case "undo":
+                // Older edits still occupy their place in the redo stack after we cross the tracking start.
+                undone.append(applied.popLast())
+            case "redo":
+                if let restored = undone.popLast(), let restored { applied.append(restored) }
+            default:
+                break
+            }
+        }
+        self.revision = revision
+        return Set(applied)
+    }
+
+    static func revisions(after previous: UInt64, in state: SessionInspectEnvelope,
+                          from session: RustSession) throws -> [RevisionRecord] {
+        let recent = state.history.filter { $0.revision > previous }
+        guard let first = recent.first else { return [] }
+        var pages = [recent]
+        var newest = first.revision - 1
+        while newest > previous {
+            let limit = UInt32(min(newest - previous, 128))
+            let page = try session.historyPage(through: newest, limit: limit).filter { $0.revision > previous }
+            guard let oldest = page.first else { break }
+            pages.append(page)
+            newest = oldest.revision - 1
+        }
+        return pages.reversed().flatMap { $0 }
+    }
 }
 
 @MainActor @Observable final class EditorModel {
@@ -120,10 +302,18 @@ struct AgentRequest: Equatable, Sendable {
     private let library: ProjectLibrary
     private let session: RustSession
     private let renderer: EditorRenderer
+    private let originalVersion: ProjectFileVersion?
+    private let verifiedOriginalDigest: String?
 
     var inspection: SessionInspectEnvelope
     var mode = EditorMode.adjust {
-        didSet { if mode != oldValue { comparison = .result; interactive = false } }
+        didSet {
+            if mode != oldValue {
+                pendingManualHandoff = nil
+                comparison = .result
+                interactive = false
+            }
+        }
     }
     var comparison = Comparison.result {
         didSet { if comparison != oldValue { stopInteractivePreview() } }
@@ -144,28 +334,49 @@ struct AgentRequest: Equatable, Sendable {
     var turns: [AgentCandidate] = []
     var followUp = false
     var sendPhoto = false
-    var pendingPrompt: String?
+    var pendingPrompt: String? { pendingRequest?.input }
     var providerIssue: ProviderIssue?
     var errorMessage: String?
     var busy = false
     var displayFrame: EditorFrame
     var lastRenderedRequest: PreviewRequest?
     private var committedImage: CGImage
-    private var generation: UUID?
+    private var committedImageRevision: UInt64
+    private var pendingRequest: AgentRequest?
     @ObservationIgnored private var pendingApproval: UUID?
+    @ObservationIgnored private var pendingManualHandoff: UUID?
+    private var proposalDetails: (source: PreviewRequest.Source, changes: [RecipeChangePayload])?
+    @ObservationIgnored private var proposalHistory: ProposalHistory?
     private(set) var connectingTasks = 0
     @ObservationIgnored private var pendingInteractivePreview: PreviewRequest?
     @ObservationIgnored private var interactiveWorker: Task<Void, Never>?
+    @ObservationIgnored private var pendingThumbnail: (frame: CGImage, revision: UInt64)?
+    @ObservationIgnored private var thumbnailUpdate: Task<Void, Never>?
 
     init(_ project: OpenProject, schema: SchemaDocument, library: ProjectLibrary) {
         self.project = project.project
         self.session = project.session
-        self.renderer = EditorRenderer(session: project.session)
+        self.renderer = EditorRenderer(project: project)
+        self.originalVersion = project.originalVersion
+        self.verifiedOriginalDigest = project.verifiedOriginalDigest
         self.inspection = project.inspection
         self.schema = schema
         self.library = library
         self.committedImage = project.frame
+        self.committedImageRevision = project.inspection.project.currentRevision
         self.displayFrame = EditorFrame(image: project.frame, stats: nil, changes: [])
+    }
+
+    func resumeSnapshot() -> OpenProject? {
+        guard !busy, committedImageRevision == info.currentRevision else { return nil }
+        return OpenProject(project: project, session: session, inspection: inspection, frame: committedImage,
+                           originalVersion: originalVersion, verifiedOriginalDigest: verifiedOriginalDigest)
+    }
+
+    func prepareEditHistory() async {
+        guard !info.readOnly, info.currentRevision >= 512, !Task.isCancelled else { return }
+        let session = self.session
+        await Task.detached(priority: .utility) { session.prepareEditHistory() }.value
     }
 
     var attachmentImage: CGImage { committedImage }
@@ -174,6 +385,23 @@ struct AgentRequest: Equatable, Sendable {
     var embeddedPreview: Bool { info.classification == "embeddedPreview" }
     var currentCandidate: AgentCandidate? { turns.last }
     var candidateIsStaged: Bool { currentCandidate?.state == .staged }
+    private var currentProposalSource: PreviewRequest.Source? {
+        guard let candidate = currentCandidate, candidate.state == .staged,
+              candidate.plan.baseRevision == info.currentRevision else { return nil }
+        return .plan(candidate.filteredPlan, candidate.strength)
+    }
+
+    var proposalChanges: [RecipeChangePayload] {
+        guard let source = currentProposalSource, let details = proposalDetails,
+              details.source == source else { return [] }
+        return details.changes
+    }
+
+    var proposalDetailsRequest: PreviewRequest.Source? {
+        guard mode == .chat, displayedComparison != .result else { return nil }
+        return currentProposalSource
+    }
+
     var hasUnappliedEdits: Bool { candidateIsStaged || manualDraft != nil || presetDraft != nil }
     var activeControl: ControlSpec? { controls.first { $0.id == selectedControl } }
     var controls: [ControlSpec] {
@@ -199,8 +427,8 @@ struct AgentRequest: Equatable, Sendable {
                 source = .recipe(inspection.history.dropLast().last?.recipe ?? info.recipe)
             }
         case .result:
-            if mode == .chat, let candidate = currentCandidate, candidate.state == .staged {
-                source = .plan(candidate.filteredPlan, candidate.strength)
+            if mode == .chat, let proposal = currentProposalSource {
+                source = proposal
             } else if mode == .adjust, let manualDraft {
                 source = .plan(manualDraft, 1)
             } else if mode == .looks, let presetDraft {
@@ -225,8 +453,7 @@ struct AgentRequest: Equatable, Sendable {
         do {
             let frame = try await renderer.render(request)
             guard !Task.isCancelled, request == previewRequest else { return }
-            displayFrame = frame
-            lastRenderedRequest = request
+            present(frame, for: request)
         } catch is CancellationError {
         } catch {
             reportRenderError(error, for: request)
@@ -245,8 +472,7 @@ struct AgentRequest: Equatable, Sendable {
                 guard !Task.isCancelled, interactive, revision == info.currentRevision,
                       request.includeStats == showsHistogram,
                       proposal == (mode == .chat ? currentCandidate?.id : nil) else { continue }
-                displayFrame = frame
-                lastRenderedRequest = request
+                present(frame, for: request)
             } catch is CancellationError {
                 return
             } catch {
@@ -255,10 +481,22 @@ struct AgentRequest: Equatable, Sendable {
         }
     }
 
+    private func present(_ frame: EditorFrame, for request: PreviewRequest) {
+        displayFrame = frame
+        lastRenderedRequest = request
+        if mode == .chat, case .plan = request.source {
+            proposalDetails = (request.source, frame.changes)
+        }
+    }
+
     func stopInteractivePreview() {
         interactiveWorker?.cancel()
         interactiveWorker = nil
         pendingInteractivePreview = nil
+    }
+
+    func discardCachedPreviews() async {
+        await renderer.discardCachedPreviews()
     }
 
     private func reportRenderError(_ error: Error, for request: PreviewRequest) {
@@ -325,7 +563,7 @@ struct AgentRequest: Equatable, Sendable {
     }
 
     func curveInputStats(_ recipe: EditRecipe) async -> ImageStats? {
-        try? await renderer.render(PreviewRequest(source: .recipe(recipe), includeStats: true, interactive: true)).stats
+        try? await renderer.curveInputStats(recipe)
     }
 
     func selectControl(_ id: String) {
@@ -337,15 +575,47 @@ struct AgentRequest: Equatable, Sendable {
 
     func stage(_ operation: EditOperationPayload, label: String) {
         guard !info.readOnly, !busy else { return }
-        let otherCurves = isCurve(operation.controlId)
-            ? manualDraft?.operations.filter { $0.controlId != operation.controlId && isCurve($0.controlId) } ?? []
-            : []
-        manualDraft = makePlan(otherCurves + [operation], label: label)
+        let control = operation.controlId
+        let related: [EditOperationPayload]
+        if isCurve(control) {
+            related = manualDraft?.operations.filter { $0.controlId != control && isCurve($0.controlId) } ?? []
+        } else if control.hasPrefix("geometry.") {
+            related = manualDraft?.operations.filter { $0.controlId != control && $0.controlId.hasPrefix("geometry.") } ?? []
+        } else {
+            related = []
+        }
+        manualDraft = makePlan(related + [operation], label: label)
         comparison = .result
     }
 
     private func isCurve(_ id: String) -> Bool {
         CurveChannel.allCases.contains { $0.controlId == id }
+    }
+
+    private var previewedRotation: Double {
+        let rotation = manualDraft?.operations.first { $0.controlId == "geometry.rotate90" }
+        if rotation?.op == "reset" { return 0 }
+        if case .number(let angle)? = rotation?.value { return angle }
+        return Double(info.recipe.geometryRotate90)
+    }
+
+    func rotateClockwise(label: String) {
+        let angle = (previewedRotation + 90).truncatingRemainder(dividingBy: 360)
+        stage(EditOperationPayload(op: "set", id: "geometry.rotate90", value: .number(angle)), label: label)
+    }
+
+    func cropToAspectRatio(_ ratio: Double, label: String) {
+        let quarterTurn = previewedRotation.truncatingRemainder(dividingBy: 180) == 90
+        let orientedWidth = Double(quarterTurn ? info.height : info.width)
+        let orientedHeight = Double(quarterTurn ? info.width : info.height)
+        let sourceRatio = orientedWidth / orientedHeight
+        let width = min(1, ratio / sourceRatio)
+        let height = min(1, sourceRatio / ratio)
+        let value: JSONValue = .object([
+            "x": .number((1 - width) / 2), "y": .number((1 - height) / 2),
+            "width": .number(width), "height": .number(height)
+        ])
+        stage(EditOperationPayload(op: "set", id: "geometry.crop", value: value), label: label)
     }
 
     func selectPreset(_ preset: SmartPreset, name: String) {
@@ -383,14 +653,42 @@ struct AgentRequest: Equatable, Sendable {
         comparison = .result
     }
 
-    func openManual(_ controlID: String, label: String) {
-        guard let control = schema.controls.first(where: { $0.id == controlID }),
+    func prepareProposalDetails() async {
+        guard let source = proposalDetailsRequest else { return }
+        _ = try? await resolvedProposalChanges(for: source)
+    }
+
+    private func resolvedProposalChanges(for source: PreviewRequest.Source) async throws -> [RecipeChangePayload] {
+        if let details = proposalDetails, details.source == source { return details.changes }
+        guard case let .plan(plan, strength) = source, strength > 0, !plan.operations.isEmpty else { return [] }
+        let changes = try await renderer.proposalChanges(plan, strength: strength)
+        try Task.checkCancellation()
+        if currentProposalSource == source { proposalDetails = (source, changes) }
+        return changes
+    }
+
+    func openManual(_ controlID: String, from proposalID: String, label: String) async {
+        guard mode == .chat, !busy, !info.readOnly,
+              currentCandidate?.id == proposalID, let source = currentProposalSource,
+              let control = schema.controls.first(where: { $0.id == controlID }),
               isApplicable(control), ["number", "curvePoints"].contains(control.kind) else { return }
-        showAdvanced = control.level == "pro" || showAdvanced
-        mode = .adjust
-        selectControl(controlID)
-        if let value = displayFrame.changes.first(where: { $0.id == controlID })?.after {
-            stage(EditOperationPayload(op: "set", id: controlID, value: value), label: label)
+        let handoff = UUID()
+        pendingManualHandoff = handoff
+        defer { if pendingManualHandoff == handoff { pendingManualHandoff = nil } }
+        do {
+            let changes = try await resolvedProposalChanges(for: source)
+            guard !Task.isCancelled, pendingManualHandoff == handoff, !busy,
+                  mode == .chat, currentProposalSource == source else { return }
+            showAdvanced = control.level == "pro" || showAdvanced
+            mode = .adjust
+            selectControl(controlID)
+            if let value = changes.first(where: { $0.id == controlID })?.after {
+                stage(EditOperationPayload(op: "set", id: controlID, value: value), label: label)
+            }
+        } catch {
+            if !Task.isCancelled, pendingManualHandoff == handoff, currentProposalSource == source {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -408,26 +706,37 @@ struct AgentRequest: Equatable, Sendable {
         let id = plan.requestId
         await mutate({ session in
             _ = try session.applyPlan(plan, strength: strength)
-        }) { revision in
+        }, trackingFrom: currentMode == .chat ? plan.baseRevision : nil) {
             if currentMode == .chat, let index = turns.firstIndex(where: { $0.id == id }) {
-                turns[index].state = .applied(revision)
+                turns[index].state = .applied
             }
         }
     }
 
     func undo() async {
         guard info.canUndo else { return }
-        let prior = info.currentRevision
-        await mutate({ session in _ = try session.undo() }) { _ in
-            if let index = turns.firstIndex(where: { $0.state == .applied(prior) }) {
-                turns[index].state = .undone
-            }
-        }
+        await mutate({ session in _ = try session.undo() })
     }
 
     func redo() async {
         guard info.canRedo else { return }
-        await mutate({ session in _ = try session.redo() }) { _ in }
+        await mutate({ session in _ = try session.redo() })
+    }
+
+    func readHistoryPage(through revision: UInt64, limit: UInt32) async throws -> [RevisionRecord] {
+        let session = self.session
+        return try await Task.detached(priority: .userInitiated) {
+            try session.historyPage(through: revision, limit: limit)
+        }.value
+    }
+
+    private func updateProposalHistory(from previous: UInt64, to revision: UInt64, entries: [RevisionRecord]) {
+        if proposalHistory == nil { proposalHistory = ProposalHistory(revision: previous) }
+        guard let active = proposalHistory?.advance(to: revision, through: entries) else { return }
+        for index in turns.indices where turns[index].state == .applied || turns[index].state == .undone {
+            let state: AgentCandidate.State = active.contains(turns[index].id) ? .applied : .undone
+            if turns[index].state != state { turns[index].state = state }
+        }
     }
 
     func importLUT(_ url: URL) async {
@@ -435,24 +744,31 @@ struct AgentRequest: Equatable, Sendable {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             _ = try session.importLut(cubeURL: url)
-        }) { _ in }
+        })
     }
 
     private func mutate(
         _ change: @escaping @Sendable (RustSession) throws -> Void,
-        onCommitted: (UInt64) -> Void
+        trackingFrom firstProposalBase: UInt64? = nil,
+        onCommitted: () -> Void = {}
     ) async {
         guard !busy, !info.readOnly else { return }
         busy = true
         defer { busy = false }
         do {
             let session = self.session
-            let state = try await Task.detached(priority: .userInitiated) {
+            let trackingRevision = proposalHistory?.revision ?? firstProposalBase
+            let (state, entries) = try await Task.detached(priority: .userInitiated) {
                 try change(session)
-                return try session.inspect(includeStats: false)
+                let state = try session.inspectRecent(includeStats: false)
+                let entries = try trackingRevision.map { try ProposalHistory.revisions(after: $0, in: state, from: session) }
+                return (state, entries)
             }.value
-            onCommitted(state.project.currentRevision)
+            onCommitted()
             if state.project.currentRevision != info.currentRevision { sendPhoto = false }
+            if let trackingRevision, let entries, !entries.isEmpty {
+                updateProposalHistory(from: trackingRevision, to: state.project.currentRevision, entries: entries)
+            }
             inspection = state
             manualDraft = nil
             presetDraft = nil
@@ -470,15 +786,36 @@ struct AgentRequest: Equatable, Sendable {
     }
 
     private func cacheCommittedImage(_ recipe: EditRecipe) async {
-        let renderer = self.renderer
-        let library = self.library
-        let project = self.project
         do {
             let frame = try await renderer.render(PreviewRequest(source: .recipe(recipe), includeStats: false, interactive: false))
             committedImage = frame.image
-            let image = frame.image
-            await Task.detached(priority: .utility) { try? library.updateThumbnail(for: project, with: image) }.value
+            committedImageRevision = info.currentRevision
+            scheduleThumbnail(frame.image)
         } catch { /* The committed recipe remains available even if a thumbnail cannot be cached. */ }
+    }
+
+    private func scheduleThumbnail(_ frame: CGImage) {
+        pendingThumbnail = (frame, committedImageRevision)
+        guard thumbnailUpdate == nil else { return }
+        thumbnailUpdate = Task(priority: .utility) { [weak self] in
+            await self?.writePendingThumbnails()
+        }
+    }
+
+    private func writePendingThumbnails() async {
+        let library = self.library
+        let project = self.project
+        while let thumbnail = pendingThumbnail {
+            pendingThumbnail = nil
+            await Task.detached(priority: .utility) {
+                try? library.updateThumbnail(for: project, with: thumbnail.frame, revision: thumbnail.revision)
+            }.value
+        }
+        thumbnailUpdate = nil
+    }
+
+    func finishThumbnailUpdate() async {
+        await thumbnailUpdate?.value
     }
 
     func chooseLUT(_ lut: LutRecord?, language: AppLanguage) {
@@ -501,21 +838,26 @@ struct AgentRequest: Equatable, Sendable {
 
     private func agentRequest(configuration: ProviderConfiguration, language: AppLanguage, id: UUID) throws -> AgentRequest? {
         let input = String(prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
-        guard !input.isEmpty, generation == nil, !info.readOnly else { return nil }
+        guard !input.isEmpty, pendingRequest == nil, !info.readOnly else { return nil }
         try configuration.validate()
         var content = input
-        if followUp, let candidate = currentCandidate, candidate.state == .staged {
+        var proposal: AgentRequest.Proposal?
+        if followUp, let candidate = currentCandidate, candidate.state == .staged,
+           candidate.plan.assetId == info.assetId, candidate.plan.baseRevision == info.currentRevision {
+            let attachment = AgentRequest.Proposal(candidate)
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
-            let operations = try encoder.encode(candidate.filteredPlan.operations)
-            content += "\n\(language.text("Proposal context", "所附方案")): \(candidate.plan.summary ?? "")\n"
-            content += "\(language.text("Strength", "强度")): \(candidate.strength)\n" + String(decoding: operations, as: UTF8.self)
+            let operations = try encoder.encode(attachment.operations)
+            content += "\n\(language.text("Proposal context", "所附方案")): \(attachment.summary ?? "")\n"
+            content += "\(language.text("Strength", "强度")): \(attachment.strength)\n" + String(decoding: operations, as: UTF8.self)
+            proposal = attachment
         }
         if !configuration.isLocalAdvisor {
             content += language.text("\nRespond in English.", "\n请使用简体中文回复。")
         }
         return AgentRequest(id: id, configuration: configuration, assetID: info.assetId, revision: info.currentRevision,
-                            input: input, content: content, attachPreview: sendPhoto && !configuration.isLocalAdvisor)
+                            input: input, content: content, attachPreview: sendPhoto && configuration.canAttachPhoto,
+                            proposal: proposal)
     }
 
     func send(configuration: ProviderConfiguration, language: AppLanguage, approved: AgentRequest? = nil) {
@@ -536,8 +878,8 @@ struct AgentRequest: Equatable, Sendable {
                     return
                 }
             }
-            let key = configuration.isLocalAdvisor ? nil : try ProviderKeyStore().load(for: configuration)
-            if !configuration.isLocalAdvisor, configuration.profile != "ollama", key?.isEmpty != false {
+            let key = configuration.requiresKey ? try ProviderKeyStore().load(for: configuration) : nil
+            if configuration.requiresKey, key?.isEmpty != false {
                 providerIssue = ProviderIssue.from(ProviderConfigurationError.missingKey, language: language)
                 return
             }
@@ -548,12 +890,10 @@ struct AgentRequest: Equatable, Sendable {
     }
 
     private func beginRequest(_ approved: AgentRequest, key: String?, language: AppLanguage) {
-        let request = UUID()
         let session = self.session
         let configuration = approved.configuration
-        generation = request
+        pendingRequest = approved
         connectingTasks += 1
-        pendingPrompt = approved.input
         prompt = ""
         providerIssue = nil
         sendPhoto = false
@@ -563,14 +903,14 @@ struct AgentRequest: Equatable, Sendable {
             do {
                 let response = try await Task.detached(priority: .userInitiated) {
                     try session.proposeAiPlan(
-                        profile: configuration.profile, model: configuration.model, baseUrl: configuration.endpoint,
-                        apiKey: key, sendPreview: approved.attachPreview, prompt: approved.content, requestId: request.uuidString,
+                        profile: configuration.profile, model: configuration.model, baseUrl: configuration.requestEndpoint,
+                        apiKey: key, sendPreview: approved.attachPreview, prompt: approved.content, requestId: approved.id.uuidString,
                         expectedAssetId: approved.assetID, expectedRevision: approved.revision, classifyFailures: true
                     )
                 }.value
-                guard generation == request else { return }
-                generation = nil
-                pendingPrompt = nil
+                guard pendingRequest?.id == approved.id else { return }
+                pendingRequest = nil
+                followUp = false
                 let plan = response.plan
                 if let index = turns.indices.last, turns[index].state == .staged { turns[index].state = .discarded }
                 turns.append(AgentCandidate(
@@ -581,7 +921,7 @@ struct AgentRequest: Equatable, Sendable {
                 ))
                 comparison = .result
             } catch {
-                guard generation == request else { return }
+                guard pendingRequest?.id == approved.id else { return }
                 cancelRequest()
                 providerIssue = ProviderIssue.from(error, language: language, retryPrompt: approved.input)
             }
@@ -589,31 +929,42 @@ struct AgentRequest: Equatable, Sendable {
     }
 
     func cancelRequest() {
-        generation = nil
+        let cancelled = pendingRequest
+        pendingRequest = nil
         pendingApproval = nil
-        if prompt.isEmpty, let pendingPrompt { prompt = pendingPrompt }
-        pendingPrompt = nil
+        guard prompt.isEmpty, let cancelled else { return }
+        prompt = cancelled.input
+        followUp = false
+        if let proposal = cancelled.proposal, let candidate = currentCandidate, candidate.state == .staged,
+           candidate.id == proposal.id, cancelled.assetID == info.assetId, cancelled.revision == info.currentRevision {
+            followUp = true
+        }
     }
 
-    func export(_ options: ExportOptions) async throws -> URL {
+    func export(_ options: ExportOptions) async throws -> StagedPhotoExport {
+        try Task.checkCancellation()
         let session = self.session
         let embedded = embeddedPreview
-        return try await Task.detached(priority: .userInitiated) {
-            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let render = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let directory = StagedPhotoExport.directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             let format = embedded ? ExportOptions.Format.jpeg : options.format
-            let url = directory.appending(path: "LumaSway.\(format.suffix)")
-            do {
-                _ = try session.export(
-                    to: url, format: format.rawValue, colorSpace: options.wideGamut && !embedded ? "display-p3" : "srgb",
-                    quality: UInt8(options.quality.clamped(to: 1...100)), maxEdge: embedded ? 1600 : options.longestEdge
-                )
-                return url
-            } catch {
-                try? FileManager.default.removeItem(at: directory)
-                throw error
-            }
-        }.value
+            let output = StagedPhotoExport(file: directory.appending(path: "LumaSway.\(format.suffix)"))
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            _ = try session.export(
+                to: output.file, format: format.rawValue, colorSpace: options.wideGamut && !embedded ? "display-p3" : "srgb",
+                quality: UInt8(options.quality.clamped(to: 1...100)), maxEdge: embedded ? 1600 : options.longestEdge,
+                checkingCancellation: true
+            )
+            return output
+        }
+        return try await withTaskCancellationHandler {
+            let output = try await render.value
+            try Task.checkCancellation()
+            return output
+        } onCancel: {
+            render.cancel()
+        }
     }
 }
 

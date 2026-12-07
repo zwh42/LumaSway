@@ -15,9 +15,12 @@ use lumasway_contract::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
@@ -157,6 +160,68 @@ pub struct ApplyResult {
 #[derive(Clone, Debug)]
 pub struct ProjectStore {
     root: PathBuf,
+    request_history: Arc<Mutex<RequestHistory>>,
+    #[cfg(unix)]
+    recent_inspection: Arc<Mutex<Option<CachedInspection>>>,
+    #[cfg(unix)]
+    recent_lut: Arc<Mutex<Option<CachedLut>>>,
+}
+
+#[cfg(unix)]
+#[derive(Debug)]
+struct CachedInspection {
+    version: FileVersion,
+    info: ProjectInspect,
+}
+
+#[cfg(unix)]
+#[derive(Debug)]
+struct CachedLut {
+    path: PathBuf,
+    version: FileVersion,
+    lut: Arc<Lut3d>,
+}
+
+#[cfg(unix)]
+#[derive(Debug, PartialEq, Eq)]
+struct FileVersion {
+    device: u64,
+    inode: u64,
+    len: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+#[cfg(unix)]
+impl FileVersion {
+    fn read(file: &File) -> std::io::Result<Self> {
+        Ok(Self::from_metadata(&file.metadata()?))
+    }
+
+    fn from_metadata(metadata: &fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            len: metadata.len(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct RequestHistory {
+    through: u64,
+    directory_modified: Option<SystemTime>,
+    files_by_request: HashMap<String, OsString>,
+}
+
+impl RequestHistory {
+    fn is_current(&self, revision: u64, modified: Option<SystemTime>) -> bool {
+        modified.is_some() && self.directory_modified == modified && self.through == revision
+    }
 }
 
 pub fn sha256_file(path: &Path) -> Result<String, std::io::Error> {
@@ -260,6 +325,11 @@ impl ProjectStore {
 
         Ok(Self {
             root: project_dir.to_path_buf(),
+            request_history: Default::default(),
+            #[cfg(unix)]
+            recent_inspection: Default::default(),
+            #[cfg(unix)]
+            recent_lut: Default::default(),
         })
     }
 
@@ -270,11 +340,30 @@ impl ProjectStore {
         }
         Ok(Self {
             root: project_dir.to_path_buf(),
+            request_history: Default::default(),
+            #[cfg(unix)]
+            recent_inspection: Default::default(),
+            #[cfg(unix)]
+            recent_lut: Default::default(),
         })
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Publishes a validated staging directory without invalidating its open store.
+    /// The caller owns the staging store exclusively and supplies a unique library destination.
+    pub fn publish_staged_project(&mut self, destination: &Path) -> Result<(), StoreError> {
+        match fs::symlink_metadata(destination) {
+            Ok(_) => return Err(StoreError::AlreadyExists(destination.display().to_string())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
+        }
+        let destination = destination.to_path_buf();
+        fs::rename(&self.root, &destination)?;
+        self.root = destination;
+        Ok(())
     }
 
     fn lock_exclusive(&self) -> Result<File, StoreError> {
@@ -291,7 +380,17 @@ impl ProjectStore {
 
     fn read_manifest_raw(&self) -> Result<(ProjectManifest, bool), StoreError> {
         let raw = fs::read_to_string(self.root.join("manifest.json"))?;
-        let val: serde_json::Value = serde_json::from_str(&raw)?;
+        Self::parse_manifest(&raw)
+    }
+
+    fn parse_manifest(raw: &str) -> Result<(ProjectManifest, bool), StoreError> {
+        // The normal path can deserialize directly, including a compatible subset of a newer format.
+        if let Ok(manifest) = serde_json::from_str::<ProjectManifest>(raw) {
+            let read_only = manifest.format_version > SUPPORTED_FORMAT_VERSION;
+            return Ok((manifest, read_only));
+        }
+        // Keep the version-specific error and legacy parsing for incompatible manifests.
+        let val: serde_json::Value = serde_json::from_str(raw)?;
         let ver = val
             .get("formatVersion")
             .and_then(|v| v.as_u64())
@@ -330,20 +429,66 @@ impl ProjectStore {
     }
 
     pub fn inspect(&self) -> Result<ProjectInspect, StoreError> {
-        let (manifest, read_only) = self.read_manifest_raw()?;
-        let orig = if manifest.portable {
-            self.root.join(&manifest.original_path)
+        let mut info = self.inspect_manifest()?;
+        let orig = if info.portable {
+            self.root.join(&info.original_path)
         } else {
-            PathBuf::from(&manifest.original_path)
+            PathBuf::from(&info.original_path)
         };
-        Ok(ProjectInspect {
-            project_path: self.root.display().to_string(),
+        info.project_path = self.root.display().to_string();
+        info.original_available = orig.exists();
+        Ok(info)
+    }
+
+    #[cfg(unix)]
+    fn inspect_manifest(&self) -> Result<ProjectInspect, StoreError> {
+        let path = self.root.join("manifest.json");
+        let mut cached = self.recent_inspection.lock().unwrap_or_else(|poisoned| {
+            let mut cache = poisoned.into_inner();
+            *cache = None;
+            self.recent_inspection.clear_poison();
+            cache
+        });
+        let metadata = fs::metadata(&path)?;
+        if !metadata.is_file() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "manifest must be a file").into());
+        }
+        let version = FileVersion::from_metadata(&metadata);
+        if let Some(entry) = cached.as_ref().filter(|entry| entry.version == version) {
+            return Ok(entry.info.clone());
+        }
+
+        // Read and check the same file descriptor. A concurrent atomic replacement leaves
+        // it readable, and the replacement's identity invalidates this entry on the next call.
+        let mut file = File::open(path)?;
+        let version = FileVersion::read(&file)?;
+        let mut raw = String::new();
+        file.read_to_string(&mut raw)?;
+        let (manifest, read_only) = Self::parse_manifest(&raw)?;
+        let info = Self::summarize_manifest(manifest, read_only);
+        *cached = if FileVersion::read(&file)? == version {
+            Some(CachedInspection { version, info: info.clone() })
+        } else {
+            None
+        };
+        Ok(info)
+    }
+
+    #[cfg(not(unix))]
+    fn inspect_manifest(&self) -> Result<ProjectInspect, StoreError> {
+        let (manifest, read_only) = self.read_manifest_raw()?;
+        Ok(Self::summarize_manifest(manifest, read_only))
+    }
+
+    fn summarize_manifest(manifest: ProjectManifest, read_only: bool) -> ProjectInspect {
+        ProjectInspect {
+            project_path: String::new(),
             format_version: manifest.format_version,
             read_only,
             asset_id: manifest.asset_id,
             original_path: manifest.original_path,
             original_sha256: manifest.original_sha256,
-            original_available: orig.exists(),
+            original_available: false,
             portable: manifest.portable,
             classification: manifest.classification,
             decoder: manifest.decoder,
@@ -354,17 +499,60 @@ impl ProjectStore {
             can_redo: !manifest.redo_stack.is_empty(),
             recipe: manifest.recipe,
             luts: manifest.luts,
-        })
+        }
+    }
+
+    fn lut_path(&self, sha256: &str) -> PathBuf {
+        self.root
+            .join("assets")
+            .join("luts")
+            .join(format!("{}.cube", sha256.to_ascii_lowercase()))
     }
 
     pub fn load_lut(&self, sha256: &str) -> Result<Lut3d, StoreError> {
-        let path = self
-            .root
-            .join("assets")
-            .join("luts")
-            .join(format!("{}.cube", sha256.to_ascii_lowercase()));
-        let text = fs::read_to_string(path)?;
+        let text = fs::read_to_string(self.lut_path(sha256))?;
         Lut3d::parse_cube_checked(&text).map_err(StoreError::InvalidLut)
+    }
+
+    /// Reuses the last parsed LUT for interactive renders while its file version matches.
+    #[cfg(unix)]
+    pub fn load_shared_lut(&self, sha256: &str) -> Result<Arc<Lut3d>, StoreError> {
+        let path = self.lut_path(sha256);
+        let mut file = File::open(&path)?;
+        let version = FileVersion::read(&file)?;
+        {
+            let cached = self
+                .recent_lut
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if let Some(entry) = cached
+                .as_ref()
+                .filter(|entry| entry.path == path && entry.version == version)
+            {
+                return Ok(Arc::clone(&entry.lut));
+            }
+        }
+
+        let mut text = String::new();
+        file.read_to_string(&mut text)?;
+        let lut = Arc::new(Lut3d::parse_cube_checked(&text).map_err(StoreError::InvalidLut)?);
+        if FileVersion::read(&file)? == version {
+            let mut cached = self
+                .recent_lut
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            *cached = Some(CachedLut {
+                path,
+                version,
+                lut: Arc::clone(&lut),
+            });
+        }
+        Ok(lut)
+    }
+
+    #[cfg(not(unix))]
+    pub fn load_shared_lut(&self, sha256: &str) -> Result<Arc<Lut3d>, StoreError> {
+        self.load_lut(sha256).map(Arc::new)
     }
 
     pub fn import_lut(
@@ -420,29 +608,141 @@ impl ProjectStore {
     }
 
     pub fn list_history(&self) -> Result<Vec<RevisionRecord>, StoreError> {
-        let (manifest, _) = self.read_manifest_raw()?;
-        self.history_through(manifest.current_revision)
+        self.history_through(self.inspect_manifest()?.current_revision)
+    }
+
+    /// Reads up to `limit` committed revisions in ascending order, ending at `newest`.
+    pub fn history_page(&self, newest: u64, limit: u32) -> Result<Vec<RevisionRecord>, StoreError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let newest = newest.min(self.inspect_manifest()?.current_revision);
+        let oldest = newest.saturating_sub(u64::from(limit - 1));
+        let directory = self.root.join("history");
+        let page = (oldest..=newest)
+            .map(|number| {
+                let bytes = fs::read(directory.join(format!("rev-{number:06}.json")))?;
+                let record: RevisionRecord = serde_json::from_slice(&bytes)?;
+                if record.revision != number {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("history record does not match revision {number}"),
+                    )
+                    .into());
+                }
+                Ok(record)
+            })
+            .collect::<Result<Vec<_>, StoreError>>();
+        match page {
+            // Earlier or read-only projects can contain revision names without canonical padding.
+            Err(StoreError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                let mut existing = self.history_through(newest)?;
+                existing.retain(|entry| entry.revision <= newest);
+                existing.dedup_by_key(|entry| entry.revision);
+                let start = existing.len().saturating_sub(limit as usize);
+                Ok(existing.split_off(start))
+            }
+            result => result,
+        }
     }
 
     fn history_through(&self, current_revision: u64) -> Result<Vec<RevisionRecord>, StoreError> {
+        Ok(self
+            .history_files_through(current_revision)?
+            .into_iter()
+            .map(|(_, record)| record)
+            .collect())
+    }
+
+    fn history_files_through(
+        &self,
+        current_revision: u64,
+    ) -> Result<Vec<(OsString, RevisionRecord)>, StoreError> {
         let mut entries = Vec::new();
         for item in fs::read_dir(self.root.join("history"))? {
-            let path = item?.path();
-            let revision = path
-                .file_name()
-                .and_then(|name| name.to_str())
+            let item = item?;
+            let name = item.file_name();
+            let revision = name
+                .to_str()
                 .and_then(|name| name.strip_prefix("rev-"))
                 .and_then(|name| name.strip_suffix(".json"))
                 .and_then(|revision| revision.parse::<u64>().ok());
 
             // A failed manifest write can leave a newer history file on disk.
             if revision.is_some_and(|revision| revision <= current_revision) {
-                let text = fs::read_to_string(path)?;
-                entries.push(serde_json::from_str::<RevisionRecord>(&text)?);
+                let bytes = fs::read(item.path())?;
+                entries.push((name, serde_json::from_slice::<RevisionRecord>(&bytes)?));
             }
         }
-        entries.sort_by_key(|r| r.revision);
+        entries.sort_by_key(|(_, record)| record.revision);
         Ok(entries)
+    }
+
+    /// Prepares replay lookups for an editor that already has a writable project open.
+    pub fn prepare_edit_history(&self) -> Result<(), StoreError> {
+        let _lock = self.lock_exclusive()?;
+        let manifest = self.read_manifest_for_write()?;
+        drop(self.request_history_at(&self.root.join("history"), manifest.current_revision)?);
+        Ok(())
+    }
+
+    fn request_history_at(
+        &self,
+        directory: &Path,
+        revision: u64,
+    ) -> Result<MutexGuard<'_, RequestHistory>, StoreError> {
+        // History files are immutable after commit. The project lock serializes writes
+        // across handles and processes. A changed head or directory invalidates this index.
+        let modified = fs::metadata(directory)?.modified().ok();
+        let mut history = self.lock_request_history();
+        if !history.is_current(revision, modified) {
+            let mut index = HashMap::new();
+            for (name, record) in self.history_files_through(revision)? {
+                index.entry(record.request_id).or_insert(name);
+            }
+            *history = RequestHistory {
+                through: revision,
+                directory_modified: modified,
+                files_by_request: index,
+            };
+        }
+        Ok(history)
+    }
+
+    fn lock_request_history(&self) -> MutexGuard<'_, RequestHistory> {
+        self.request_history.lock().unwrap_or_else(|poisoned| {
+            let mut history = poisoned.into_inner();
+            *history = RequestHistory::default();
+            self.request_history.clear_poison();
+            history
+        })
+    }
+
+    // The caller holds the project lock. Keep a warm index across any committed revision;
+    // leave a cold or externally invalidated index for the next request lookup to rebuild.
+    fn commit_revision(
+        &self,
+        directory: &Path,
+        manifest: &ProjectManifest,
+        record: RevisionRecord,
+        history: &mut RequestHistory,
+    ) -> Result<(), StoreError> {
+        let directory_modified = || fs::metadata(directory).and_then(|entry| entry.modified()).ok();
+        let advance_index = record
+            .parent_revision
+            .is_some_and(|parent| history.is_current(parent, directory_modified()));
+        let file = OsString::from(format!("rev-{:06}.json", record.revision));
+        write_atomic_json(&directory.join(&file), &record)?;
+        write_atomic_json(&self.root.join("manifest.json"), manifest)?;
+        if advance_index {
+            history
+                .files_by_request
+                .entry(record.request_id)
+                .or_insert(file);
+            history.through = record.revision;
+            history.directory_modified = directory_modified();
+        }
+        Ok(())
     }
 
     pub fn apply_plan(
@@ -466,10 +766,11 @@ impl ProjectStore {
         }
 
         let payload_hash = canonical_plan_hash(plan, strength);
-
-        // Check committed request IDs before comparing baseRevision.
-        let history = self.history_through(manifest.current_revision)?;
-        if let Some(prior) = history.iter().find(|r| r.request_id == plan.request_id) {
+        let directory = self.root.join("history");
+        let mut history = self.request_history_at(&directory, manifest.current_revision)?;
+        // Check committed request IDs before comparing baseRevision, even on a dry run.
+        if let Some(file) = history.files_by_request.get(&plan.request_id) {
+            let prior: RevisionRecord = serde_json::from_slice(&fs::read(directory.join(file))?)?;
             if prior.payload_hash == payload_hash {
                 return Ok(ApplyResult {
                     applied: false,
@@ -478,7 +779,7 @@ impl ProjectStore {
                     committed_revision: prior.revision,
                     current_revision: manifest.current_revision,
                     changes: Vec::new(),
-                    recipe: prior.recipe.clone(),
+                    recipe: prior.recipe,
                 });
             }
             return Err(StoreError::IdempotencyConflict(plan.request_id.clone()));
@@ -524,17 +825,11 @@ impl ProjectStore {
             recipe: next_recipe.clone(),
         };
 
-        let rev_path = self
-            .root
-            .join("history")
-            .join(format!("rev-{next_rev:06}.json"));
-        write_atomic_json(&rev_path, &record)?;
-
         manifest.undo_stack.push(manifest.current_revision);
         manifest.redo_stack.clear();
         manifest.current_revision = next_rev;
         manifest.recipe = next_recipe.clone();
-        write_atomic_json(&self.root.join("manifest.json"), &manifest)?;
+        self.commit_revision(&directory, &manifest, record, &mut history)?;
 
         Ok(ApplyResult {
             applied: true,
@@ -551,10 +846,8 @@ impl ProjectStore {
         let _lock = self.lock_exclusive()?;
         let mut manifest = self.read_manifest_for_write()?;
         let target_rev = manifest.undo_stack.pop().ok_or(StoreError::NothingToUndo)?;
-        let prev_path = self
-            .root
-            .join("history")
-            .join(format!("rev-{target_rev:06}.json"));
+        let directory = self.root.join("history");
+        let prev_path = directory.join(format!("rev-{target_rev:06}.json"));
         let prev_rec: RevisionRecord = serde_json::from_str(&fs::read_to_string(prev_path)?)?;
 
         let next_rev = manifest.current_revision + 1;
@@ -568,18 +861,15 @@ impl ProjectStore {
             summary: Some(format!("Undo to revision {target_rev}")),
             recipe: prev_rec.recipe.clone(),
         };
-        write_atomic_json(
-            &self
-                .root
-                .join("history")
-                .join(format!("rev-{next_rev:06}.json")),
-            &undo_rec,
-        )?;
-
         manifest.redo_stack.push(manifest.recipe.clone());
         manifest.current_revision = next_rev;
         manifest.recipe = prev_rec.recipe;
-        write_atomic_json(&self.root.join("manifest.json"), &manifest)?;
+        self.commit_revision(
+            &directory,
+            &manifest,
+            undo_rec,
+            &mut self.lock_request_history(),
+        )?;
         drop(_lock);
         self.inspect()
     }
@@ -600,18 +890,15 @@ impl ProjectStore {
             summary: Some("Redo".into()),
             recipe: restored.clone(),
         };
-        write_atomic_json(
-            &self
-                .root
-                .join("history")
-                .join(format!("rev-{next_rev:06}.json")),
-            &redo_rec,
-        )?;
-
         manifest.undo_stack.push(manifest.current_revision);
         manifest.current_revision = next_rev;
         manifest.recipe = restored;
-        write_atomic_json(&self.root.join("manifest.json"), &manifest)?;
+        self.commit_revision(
+            &self.root.join("history"),
+            &manifest,
+            redo_rec,
+            &mut self.lock_request_history(),
+        )?;
         drop(_lock);
         self.inspect()
     }
@@ -640,6 +927,125 @@ mod tests {
     use super::*;
     use lumasway_contract::{EditOperation, SCHEMA_VERSION};
     use tempfile::tempdir;
+
+    #[cfg(unix)]
+    #[test]
+    fn inspection_refreshes_after_other_handles_write_or_original_disappears() {
+        let dir = tempdir().unwrap();
+        let original = dir.path().join("original.jpg");
+        fs::write(&original, b"test photo").unwrap();
+        let store = ProjectStore::create(
+            &dir.path().join("cache.photoproj"), &original, true,
+            InputClassification::Raster, "test", 64, 64,
+        ).unwrap();
+        let initial = store.inspect().unwrap();
+        let writer = ProjectStore::open(store.root()).unwrap();
+        let plan = EditPlan {
+            schema_version: SCHEMA_VERSION,
+            asset_id: initial.asset_id,
+            base_revision: initial.current_revision,
+            request_id: "external-edit".into(),
+            summary: None,
+            intent_understanding: None,
+            operations: vec![EditOperation::Set {
+                id: "light.exposure".into(),
+                value: serde_json::json!(0.5),
+                reason: None,
+            }],
+        };
+        writer.apply_plan(&plan, 1.0, false).unwrap();
+        let updated = store.inspect().unwrap();
+        assert_eq!(updated.current_revision, 1);
+        assert_eq!(updated.recipe.light_exposure, 0.5);
+        assert_eq!(store.history_page(u64::MAX, 1).unwrap()[0].revision, 1);
+
+        let manifest = store.root().join("manifest.json");
+        let previous = fs::read_to_string(&manifest).unwrap();
+        let replacement = previous.replace("\"lightExposure\": 0.5", "\"lightExposure\": 0.7");
+        assert_ne!(previous, replacement);
+        let modified = fs::metadata(&manifest).unwrap().modified().unwrap();
+        let mut file = OpenOptions::new().write(true).open(&manifest).unwrap();
+        file.write_all(replacement.as_bytes()).unwrap();
+        file.set_modified(modified).unwrap();
+        assert_eq!(store.inspect().unwrap().recipe.light_exposure, 0.7);
+
+        let saved_original = store.resolve_original_path().unwrap();
+        fs::remove_file(&saved_original).unwrap();
+        assert!(!store.inspect().unwrap().original_available);
+        fs::copy(&original, saved_original).unwrap();
+        assert!(store.inspect().unwrap().original_available);
+
+        // Damage must be surfaced even when a previous file was successfully cached.
+        fs::write(&manifest, b"{").unwrap();
+        assert!(store.inspect().is_err());
+        fs::write(&manifest, previous).unwrap();
+        assert_eq!(store.inspect().unwrap().recipe.light_exposure, 0.5);
+        writer.undo().unwrap();
+        let after_undo = store.inspect().unwrap();
+        assert!(after_undo.can_redo);
+        assert_eq!(after_undo.recipe.light_exposure, 0.0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shared_lut_reuses_the_parsed_table_and_detects_in_place_edits() {
+        let dir = tempdir().unwrap();
+        let original = dir.path().join("original.jpg");
+        fs::write(&original, b"test photo").unwrap();
+        let store = ProjectStore::create(
+            &dir.path().join("lut.photoproj"),
+            &original,
+            true,
+            InputClassification::Raster,
+            "test",
+            64,
+            64,
+        )
+        .unwrap();
+        let source = dir.path().join("identity.cube");
+        let contents = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+        fs::write(&source, contents).unwrap();
+        let record = store.import_lut(&source, None).unwrap();
+        let first = store.load_shared_lut(&record.sha256).unwrap();
+        assert!(Arc::ptr_eq(&first, &store.load_shared_lut(&record.sha256).unwrap()));
+
+        let asset = store.lut_path(&record.sha256);
+        let previous_mtime = fs::metadata(&asset).unwrap().modified().unwrap();
+        let mut file = OpenOptions::new().write(true).open(&asset).unwrap();
+        file.write_all(contents.replace('1', "0").as_bytes()).unwrap();
+        file.set_modified(previous_mtime).unwrap();
+        assert_eq!(fs::metadata(&asset).unwrap().modified().unwrap(), previous_mtime);
+        let updated = store.load_shared_lut(&record.sha256).unwrap();
+        assert_ne!(first.data, updated.data);
+        assert_eq!(*updated, store.load_lut(&record.sha256).unwrap());
+    }
+
+    #[test]
+    fn publishing_keeps_the_validated_store_open_at_its_new_path() {
+        let dir = tempdir().unwrap();
+        let original = dir.path().join("original.jpg");
+        fs::write(&original, b"test photo").unwrap();
+        let staging = dir.path().join("staging");
+        let mut store = ProjectStore::create(
+            &staging, &original, true, InputClassification::Raster, "test", 64, 64,
+        ).unwrap();
+        let occupied = dir.path().join("occupied.photoproj");
+        fs::create_dir(&occupied).unwrap();
+        assert!(matches!(store.publish_staged_project(&occupied), Err(StoreError::AlreadyExists(_))));
+        assert_eq!(store.root(), staging);
+        assert!(occupied.is_dir());
+
+        let missing_parent = dir.path().join("missing").join("project.photoproj");
+        assert!(matches!(store.publish_staged_project(&missing_parent), Err(StoreError::Io(_))));
+        assert_eq!(store.root(), staging);
+        let ready = dir.path().join("ready.photoproj");
+        store.publish_staged_project(&ready).unwrap();
+        assert!(!staging.exists());
+        assert_eq!(store.root(), ready);
+        let copied_original = store.resolve_original_path().unwrap();
+        assert!(copied_original.starts_with(&ready));
+        assert_eq!(sha256_file(&copied_original).unwrap(), store.inspect().unwrap().original_sha256);
+    }
 
     #[test]
     fn retries_uncommitted_history_after_manifest_write_failure() {
@@ -681,9 +1087,12 @@ mod tests {
         assert_eq!(failed.current_revision, 0);
         assert_eq!(failed.recipe.light_exposure, 0.0);
         let history_after_failure = store.list_history().unwrap();
+        let page_after_failure = store.history_page(1, 64).unwrap();
+        assert_eq!(page_after_failure.len(), 1);
+        assert_eq!(page_after_failure[0].revision, 0);
 
         fs::remove_dir(&manifest_tmp).unwrap();
-        let store = ProjectStore::open(&proj).unwrap();
+        // Retry on the same handle so the failed write cannot populate its request index.
         let retry = store.apply_plan(&plan, 1.0, false).unwrap();
         assert!(retry.applied);
         assert!(!retry.idempotent_replay);
@@ -695,6 +1104,10 @@ mod tests {
         let persisted = store.inspect().unwrap();
         assert_eq!(persisted.current_revision, 1);
         assert_eq!(persisted.recipe.light_exposure, 0.4);
+        assert_eq!(store.history_page(1, 1).unwrap()[0].revision, 1);
+        fs::rename(proj.join("history/rev-000001.json"), proj.join("history/rev-1.json")).unwrap();
+        let older_names = store.history_page(1, 64).unwrap();
+        assert_eq!(older_names.iter().map(|entry| entry.revision).collect::<Vec<_>>(), vec![0, 1]);
 
         let replay = store.apply_plan(&plan, 1.0, false).unwrap();
         assert!(!replay.applied);
@@ -704,6 +1117,9 @@ mod tests {
         let history = store.list_history().unwrap();
         assert_eq!(history.len(), 2);
         assert_eq!(history[1].request_id, plan.request_id);
+
+        let reopened = ProjectStore::open(&proj).unwrap();
+        assert!(reopened.apply_plan(&plan, 1.0, true).unwrap().idempotent_replay);
     }
 
     #[test]
@@ -755,8 +1171,16 @@ mod tests {
                 reason: None,
             }],
         };
-        let r2 = store.apply_plan(&plan2, 1.0, false).unwrap();
+        let other_writer = ProjectStore::open(&proj_dir).unwrap();
+        let r2 = other_writer.apply_plan(&plan2, 1.0, false).unwrap();
         assert_eq!(r2.committed_revision, 2);
+
+        // The first handle still has revision 1 cached. The other handle's commit
+        // must be found before checking the now-stale baseRevision.
+        let foreign = store.apply_plan(&plan2, 1.0, true).unwrap();
+        assert!(foreign.idempotent_replay && foreign.dry_run);
+        assert_eq!(foreign.committed_revision, 2);
+        assert_eq!(foreign.current_revision, 2);
 
         // Replay req-1 (baseRevision 0) even though head is now 2 -> must replay cleanly!
         let replay = store.apply_plan(&plan1, 1.0, false).unwrap();
@@ -773,6 +1197,63 @@ mod tests {
         };
         let err = store.apply_plan(&mutated, 1.0, false).unwrap_err();
         assert_eq!(err.error_code(), ErrorCode::ErrIdempotencyConflict);
+    }
+
+    #[test]
+    fn undo_redo_advance_only_a_current_request_index_after_commit() {
+        let dir = tempdir().unwrap();
+        let original = dir.path().join("original.jpg");
+        fs::write(&original, b"test-original").unwrap();
+        let project = dir.path().join("history.photoproj");
+        let store = ProjectStore::create(&project, &original, true, InputClassification::Raster, "test", 64, 64).unwrap();
+        let first = EditPlan {
+            schema_version: SCHEMA_VERSION,
+            asset_id: store.inspect().unwrap().asset_id,
+            base_revision: 0,
+            request_id: "undo-2".into(),
+            summary: None,
+            intent_understanding: None,
+            operations: vec![EditOperation::Set {
+                id: "light.exposure".into(),
+                value: serde_json::json!(0.5),
+                reason: None,
+            }],
+        };
+        assert_eq!(store.apply_plan(&first, 1.0, false).unwrap().committed_revision, 1);
+        assert_eq!(store.undo().unwrap().current_revision, 2);
+        assert_eq!(store.redo().unwrap().current_revision, 3);
+        {
+            let history = store.lock_request_history();
+            assert_eq!(history.through, 3);
+            assert_eq!(history.files_by_request["undo-2"], "rev-000001.json");
+            assert_eq!(history.files_by_request["redo-3"], "rev-000003.json");
+        }
+        let replay = store.apply_plan(&first, 1.0, false).unwrap();
+        assert!(replay.idempotent_replay);
+        assert_eq!(replay.committed_revision, 1);
+
+        let manifest_tmp = project.join("manifest.json.tmp");
+        fs::create_dir(&manifest_tmp).unwrap();
+        assert!(matches!(store.undo(), Err(StoreError::Io(_))));
+        assert_eq!(store.inspect().unwrap().current_revision, 3);
+        assert!(!store.lock_request_history().files_by_request.contains_key("undo-4"));
+        fs::remove_dir(&manifest_tmp).unwrap();
+
+        let other = ProjectStore::open(&project).unwrap();
+        assert_eq!(other.undo().unwrap().current_revision, 4);
+        assert_eq!(other.redo().unwrap().current_revision, 5);
+        assert!(other.lock_request_history().files_by_request.is_empty());
+        let mut foreign = first;
+        foreign.base_revision = 5;
+        foreign.request_id = "other-handle".into();
+        assert_eq!(other.apply_plan(&foreign, 0.5, false).unwrap().committed_revision, 6);
+
+        assert_eq!(store.undo().unwrap().current_revision, 7);
+        assert_eq!(store.lock_request_history().through, 3);
+        let recovered = store.apply_plan(&foreign, 0.5, false).unwrap();
+        assert!(recovered.idempotent_replay);
+        assert_eq!(recovered.committed_revision, 6);
+        assert_eq!(recovered.current_revision, 7);
     }
 
     #[test]

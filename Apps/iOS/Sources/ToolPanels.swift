@@ -78,6 +78,7 @@ struct AdjustPanel: View {
     let maximumHeight: CGFloat
     let importLUT: () -> Void
     @Binding var specialty: Specialty?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     enum Specialty { case geometry, lut }
 
@@ -95,12 +96,14 @@ struct AdjustPanel: View {
                 } label: {
                     Label(model.showAdvanced ? language.text("Basic", "基础") : language.text("Pro", "专业"),
                           systemImage: model.showAdvanced ? "chevron.up" : "chevron.down")
-                        .font(.footnote.weight(.semibold)).frame(minHeight: 40)
+                        .font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.filmAccent)
                 .accessibilityIdentifier("adjust.pro")
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             controlChooser
             ScrollView {
                 switch specialty {
@@ -137,6 +140,7 @@ struct AdjustPanel: View {
                     .accessibilityIdentifier("adjust.apply")
             }
             .font(.footnote.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .padding(.horizontal, 13).padding(.bottom, 10)
         .background(Color.filmPanel)
@@ -165,6 +169,7 @@ struct AdjustPanel: View {
             }
         }
         .scrollIndicators(.hidden)
+        .accessibilityIdentifier("adjust.controls")
     }
 
     private func controlButton(_ id: String, title: String, selected: Bool) -> some View {
@@ -182,20 +187,25 @@ struct AdjustPanel: View {
 
     private func chip(_ title: String, selected: Bool) -> some View {
         Text(title).font(.footnote.weight(selected ? .semibold : .regular)).fixedSize()
-            .padding(.horizontal, 10).frame(minHeight: 44)
+            .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 44)
             .foregroundStyle(selected ? Color.filmAccent : Color.primary)
             .background(selected ? Color.filmAccent.opacity(0.12) : Color.filmCanvas, in: .rect(cornerRadius: 8))
     }
 
     @ViewBuilder private func scalarTool(_ control: ControlSpec) -> some View {
         if let lower = control.min, let upper = control.max, lower < upper {
+            let label = Text(control.label.text(for: language)).font(.footnote.weight(.semibold))
+            let value = Text(format(model.number(control), unit: control.unit))
+                .font(.footnote.monospacedDigit()).foregroundStyle(Color.filmAccent)
+                .accessibilityIdentifier("adjust.value")
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(control.label.text(for: language)).font(.footnote.weight(.semibold))
-                    Spacer()
-                    Text(format(model.number(control), unit: control.unit))
-                        .font(.footnote.monospacedDigit()).foregroundStyle(Color.filmAccent)
-                        .accessibilityIdentifier("adjust.value")
+                if textSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { label.fixedSize(); Spacer(); value.fixedSize() }
+                        VStack(alignment: .leading, spacing: 4) { label; value }
+                    }
+                } else {
+                    HStack { label; Spacer(); value }
                 }
                 Slider(value: Binding(get: { model.number(control) }, set: {
                     model.setNumber($0, for: control, language: language)
@@ -208,6 +218,7 @@ struct AdjustPanel: View {
                     Text(control.highLabel?.text(for: language) ?? "")
                 }
                 .font(.caption).foregroundStyle(.secondary)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
     }
@@ -242,11 +253,9 @@ private struct GeometryControls: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button(language.text("Rotate 90°", "旋转 90°")) {
-                    let prior = model.manualDraft?.operations.first(where: { $0.controlId == "geometry.rotate90" })?.value
-                    let angle = prior?.numberValue ?? Double(model.info.recipe.geometryRotate90)
-                    model.stage(EditOperationPayload(op: "set", id: "geometry.rotate90", value: .number((angle + 90).truncatingRemainder(dividingBy: 360))),
-                                label: language.text("Rotate", "旋转"))
+                    model.rotateClockwise(label: language.text("Rotate", "旋转"))
                 }
+                .accessibilityIdentifier("geometry.rotate")
                 Button(language.text("Reset crop", "重置裁切")) {
                     model.stage(EditOperationPayload(op: "reset", id: "geometry.crop"), label: language.text("Reset crop", "重置裁切"))
                 }
@@ -277,16 +286,7 @@ private struct GeometryControls: View {
     }
 
     private func crop(aspect: Double, name: String) {
-        let rotated = model.info.recipe.geometryRotate90 % 180 == 90
-        let original = Double(model.info.width) / Double(model.info.height)
-        let source = rotated ? 1 / original : original
-        let width = min(1, aspect / source)
-        let height = min(1, source / aspect)
-        let value: JSONValue = .object([
-            "x": .number((1 - width) / 2), "y": .number((1 - height) / 2),
-            "width": .number(width), "height": .number(height)
-        ])
-        model.stage(EditOperationPayload(op: "set", id: "geometry.crop", value: value), label: language.text("Crop \(name)", "裁切 \(name)"))
+        model.cropToAspectRatio(aspect, label: language.text("Crop \(name)", "裁切 \(name)"))
     }
 }
 

@@ -116,7 +116,15 @@ fn tiff16_export_writes_exact_samples_and_the_destination_profile() {
     let dir = tempdir().unwrap();
     let input = dir.path().join("input.tif");
     write_rgb16_tiff(&input, None);
-    let source = decode_file(&input, None).unwrap();
+    let mut source = decode_file(&input, None).unwrap();
+    source.width = 257;
+    source.height = 667;
+    source.pixels = source
+        .pixels
+        .into_iter()
+        .cycle()
+        .take((source.width * source.height) as usize)
+        .collect();
 
     for (space, name, red_x) in [
         (TargetColorSpace::Srgb, "srgb.tif", 0.4361),
@@ -146,6 +154,9 @@ fn tiff16_export_writes_exact_samples_and_the_destination_profile() {
         let mut tiff = Decoder::new(BufReader::new(File::open(&output).unwrap())).unwrap();
         assert_eq!(tiff.colortype().unwrap(), tiff::ColorType::RGB(16));
         assert_eq!(tiff.get_tag_u16_vec(Tag::BitsPerSample).unwrap(), [16; 3]);
+        let strip_sizes = tiff.get_tag_u32_vec(Tag::StripByteCounts).unwrap();
+        assert_eq!(strip_sizes.len(), 2);
+        assert!(strip_sizes[1] < strip_sizes[0]);
         let icc_entry = tiff.image_ifd().find_entry(Tag::IccProfile).unwrap();
         assert_eq!(icc_entry.field_type(), Type::UNDEFINED);
         let icc_bytes = tiff.get_tag_u8_vec(Tag::IccProfile).unwrap();

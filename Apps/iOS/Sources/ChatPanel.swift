@@ -4,9 +4,10 @@ struct ChatPanel: View {
     @Bindable var model: EditorModel
     let language: AppLanguage
     let configuration: ProviderConfiguration
-    let maximumHeight: CGFloat
+    let maximumHeight: CGFloat?
     let typing: FocusState<Bool>.Binding
     let onSettings: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var expanded = false
     @State private var confirmAttachment = false
     @State private var awaitingConsent: AgentRequest?
@@ -17,6 +18,7 @@ struct ChatPanel: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 9) {
+                        if textSize.isAccessibilitySize { providerLabel }
                         if model.turns.isEmpty && model.pendingPrompt == nil { starter }
                         ForEach(model.turns) { turn in
                             chatMessage(turn.prompt)
@@ -46,9 +48,10 @@ struct ChatPanel: View {
                     }
                     .padding(.top, 9).padding(.bottom, 2)
                 }
-                .scrollIndicators(.hidden)
+                .scrollIndicators(textSize.isAccessibilitySize ? .visible : .hidden)
                 .scrollDismissesKeyboard(.interactively)
                 .frame(maxHeight: maximumHeight)
+                .accessibilityIdentifier("chat.timeline")
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .onChange(of: model.currentCandidate?.id) { _, _ in
                     expanded = false
@@ -58,11 +61,12 @@ struct ChatPanel: View {
                 .onChange(of: model.providerIssue) { _, _ in proxy.scrollTo("latest", anchor: .bottom) }
             }
             composer
-            context
+                .layoutPriority(1)
+            if !textSize.isAccessibilitySize { context }
         }
         .padding(.horizontal, 13)
         .padding(.bottom, 5)
-        .frame(maxHeight: maximumHeight + 110)
+        .frame(maxHeight: maximumHeight.map { $0 + 110 })
         .background(Color.filmPanel)
         .sheet(isPresented: $showSendConsent, onDismiss: {
             if let request = awaitingConsent { model.discardApproval(request.id) }
@@ -136,18 +140,28 @@ struct ChatPanel: View {
                 .accessibilityIdentifier("chat.proposal")
             if candidate.generatedByAI { generatedLabel }
             Text(cardSummary(candidate)).font(.footnote).foregroundStyle(.secondary)
-                .lineLimit(2)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
             switch candidate.state {
             case .staged:
                 strength(candidate)
-                ViewThatFits(in: .horizontal) {
-                    HStack { detailsToggle(candidate); discardButton; Spacer(minLength: 5); applyButton }
-                    VStack(alignment: .leading, spacing: 5) { detailsToggle(candidate); HStack { discardButton; applyButton } }
+                if textSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 5) {
+                        detailsToggle(candidate)
+                        followButton
+                        discardButton
+                        applyButton
+                    }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { detailsToggle(candidate); discardButton; Spacer(minLength: 5); applyButton }
+                        VStack(alignment: .leading, spacing: 5) { detailsToggle(candidate); HStack { discardButton; applyButton } }
+                    }
                 }
                 if expanded {
                     Text(candidate.explanation).font(.footnote).foregroundStyle(.secondary)
                     operationList(candidate)
+                        .task(id: model.proposalDetailsRequest) { await model.prepareProposalDetails() }
                 }
             case .stale:
                 Button(language.text("Regenerate", "重新生成")) { model.prompt = candidate.prompt; send() }
@@ -185,14 +199,24 @@ struct ChatPanel: View {
     }
 
     private func strength(_ candidate: AgentCandidate) -> some View {
-        HStack {
-            Text(language.text("Strength", "强度")).font(.footnote)
-            Slider(value: Binding(get: { candidate.strength }, set: model.updateStrength), in: 0...1,
+        let label = Text(language.text("Strength", "强度")).font(.footnote)
+            .accessibilityHidden(true)
+        let slider = Slider(value: Binding(get: { candidate.strength }, set: model.updateStrength), in: 0...1,
                    onEditingChanged: { model.interactive = $0 })
-                .accessibilityLabel(language.text("Proposal strength", "方案强度"))
-                .accessibilityIdentifier("chat.strength")
-            Text(candidate.strength.formatted(.percent.precision(.fractionLength(0))))
-                .font(.footnote.monospacedDigit()).frame(minWidth: 38, alignment: .trailing)
+            .accessibilityLabel(language.text("Proposal strength", "方案强度"))
+            .accessibilityIdentifier("chat.strength")
+        let value = Text(candidate.strength.formatted(.percent.precision(.fractionLength(0))))
+            .font(.footnote.monospacedDigit()).frame(minWidth: 38, alignment: .trailing)
+            .accessibilityHidden(true)
+        return Group {
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack { label; Spacer(); value }
+                    slider
+                }
+            } else {
+                HStack { label; slider; value }
+            }
         }
     }
 
@@ -202,30 +226,48 @@ struct ChatPanel: View {
         } label: {
             Label(language.text("\(candidate.enabled.count) edits", "\(candidate.enabled.count) 项调整"),
                   systemImage: expanded ? "chevron.up" : "chevron.down")
-                .fixedSize(horizontal: true, vertical: false).padding(.vertical, 8)
+                .fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: false)
+                .padding(.vertical, 8).frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .font(.footnote).buttonStyle(.plain).accessibilityIdentifier("chat.details")
     }
 
     private var discardButton: some View {
-        Button(language.text("Discard", "放弃"), action: model.discardCandidate)
-            .font(.footnote).buttonStyle(.plain).padding(.vertical, 8)
-            .accessibilityIdentifier("chat.discard")
+        Button(action: model.discardCandidate) {
+            Text(language.text("Discard", "放弃")).font(.footnote)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("chat.discard")
     }
 
     private var applyButton: some View {
-        Button(language.text("Apply proposal", "应用方案")) { Task { await model.commitPreview() } }
-            .font(.footnote.weight(.semibold)).buttonStyle(.borderedProminent).foregroundStyle(Color.filmCanvas)
-            .disabled(!model.canApplyPreview)
-            .accessibilityIdentifier("chat.apply")
+        Button {
+            Task { await model.commitPreview() }
+        } label: {
+            Text(language.text("Apply proposal", "应用方案"))
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .frame(maxWidth: textSize.isAccessibilitySize ? .infinity : nil)
+                .foregroundStyle(model.canApplyPreview ? Color.filmCanvas : Color.secondary)
+                .background(model.canApplyPreview ? Color.filmAccent : Color.white.opacity(0.10), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.canApplyPreview)
+        .accessibilityIdentifier("chat.apply")
     }
 
     private func operationList(_ candidate: AgentCandidate) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let changes = model.proposalChanges
+        return VStack(alignment: .leading, spacing: 6) {
             ForEach(candidate.plan.operations) { operation in
                 let control = model.schema.controls.first { $0.id == operation.controlId }
                 let label = control?.label.text(for: language) ?? operation.controlId
-                let change = model.displayFrame.changes.first { $0.id == operation.controlId }
+                let change = changes.first { $0.id == operation.controlId }
                 Divider()
                 HStack(spacing: 8) {
                     Toggle(isOn: Binding(get: { candidate.enabled.contains(operation.controlId) },
@@ -240,11 +282,12 @@ struct ChatPanel: View {
                     }
                     .toggleStyle(.switch).controlSize(.mini)
                     if let control, ["number", "curvePoints"].contains(control.kind) {
-                        Button { model.openManual(control.id, label: label) } label: {
+                        Button { Task { await model.openManual(control.id, from: candidate.id, label: label) } } label: {
                             Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(language.text("Adjust \(label)", "手调\(label)"))
+                        .accessibilityIdentifier("chat.manual.\(control.id)")
                     }
                 }
             }
@@ -253,26 +296,31 @@ struct ChatPanel: View {
 
     private var composer: some View {
         HStack(spacing: 5) {
-            if !configuration.isLocalAdvisor {
+            if configuration.canAttachPhoto {
                 Button {
                     if model.sendPhoto { model.sendPhoto = false }
                     else { typing.wrappedValue = false; confirmAttachment = true }
                 } label: {
                     Image(systemName: model.sendPhoto ? "photo.fill" : "photo")
-                        .frame(width: 42, height: 44)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(Color.filmAccent)
                 .accessibilityLabel(language.text("Attach preview", "附加预览"))
                 .accessibilityAddTraits(model.sendPhoto ? .isSelected : [])
                 .accessibilityIdentifier("chat.attach")
             }
-            TextField(language.text("Describe your edit…", "说说你想怎么修…"), text: $model.prompt, axis: .vertical)
+            TextField(textSize.isAccessibilitySize ? language.text("Your edit", "编辑要求") :
+                        language.text("Describe your edit…", "说说你想怎么修…"),
+                      text: $model.prompt, axis: .vertical)
                 .font(.body).lineLimit(1...3).focused(typing)
-                .padding(.leading, configuration.isLocalAdvisor ? 11 : 0)
+                .padding(.leading, configuration.canAttachPhoto ? 0 : 11)
+                .accessibilityLabel(language.text("Describe your edit", "说说你想怎么修"))
                 .accessibilityIdentifier("chat.prompt")
             Button(action: send) {
                 Image(systemName: "arrow.up").font(.system(size: 18, weight: .semibold))
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(Color.filmAccent)
             .accessibilityLabel(language.text("Send", "发送"))
@@ -313,8 +361,9 @@ struct ChatPanel: View {
         Button(action: onSettings) {
             Text(configuration.isLocalAdvisor ? language.text("Local advisor · No data sent", "本地画面顾问 · 无外发") :
                     configuration.host + (model.sendPhoto ? language.text(" · Preview attached", " · 已附预览") : language.text(" · Summary", " · 项目摘要")))
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                .frame(minHeight: 40, alignment: .leading)
+                .font(.caption).foregroundStyle(.secondary)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityIdentifier("chat.provider")
     }
@@ -326,7 +375,9 @@ struct ChatPanel: View {
                 typing.wrappedValue = model.followUp
             } label: {
                 Text(model.followUp ? language.text("Proposal attached", "已附上当前方案") : language.text("Continue from proposal", "基于此方案继续"))
-                    .font(.caption.weight(.medium)).fixedSize(horizontal: true, vertical: false).frame(minHeight: 40)
+                    .font(.caption.weight(.medium))
+                    .fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: false)
+                    .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(model.followUp ? Color.filmAccent : Color.primary)
             .accessibilityAddTraits(model.followUp ? .isSelected : [])
@@ -353,26 +404,56 @@ struct ChatPanel: View {
         NavigationStack {
             Form {
                 Section(language.text("Recipient", "接收方")) {
-                    Text(request.configuration.endpoint).textSelection(.enabled)
+                    Text(request.configuration.requestEndpoint).textSelection(.enabled)
                 }
                 Section(language.text("Data sent with this request", "本次发送的数据")) {
                     Text(language.text(
-                        "Your message, edit recipe, photo statistics and diagnoses, available editing controls and LUT metadata, and any selected proposal context. Your saved key authenticates with the provider.",
-                        "你的消息、调色配方、画面统计与诊断、可用控制项和 LUT 信息，以及选中的方案上下文。已保存的密钥用于向服务商验证身份。"
+                        "Your message, edit recipe, photo statistics and diagnoses, available editing controls and LUT metadata. Your saved key authenticates with the provider.",
+                        "你的消息、调色配方、画面统计与诊断、可用控制项和 LUT 信息。已保存的密钥用于向服务商验证身份。"
                     ))
                     Text(request.attachPreview
                          ? language.text("Includes the selected JPEG preview up to 1024 px, with location and camera metadata removed.", "包含选中的 JPEG 预览，最长边 1024 px，已移除位置和相机元数据。")
                          : language.text("Photo preview is off for this request.", "本次未附加照片预览。"))
                 }
+                if let proposal = request.proposal {
+                    Section(language.text("Attached proposal", "所附方案")) {
+                        if let summary = proposal.summary, !summary.isEmpty {
+                            Text(summary).accessibilityIdentifier("chat.consent.proposal")
+                        }
+                        LabeledContent(language.text("Strength", "强度"),
+                                       value: proposal.strength.formatted(.percent.precision(.fractionLength(0))))
+                        if proposal.operations.isEmpty {
+                            Text(language.text("No operations enabled", "未启用任何操作"))
+                        }
+                        ForEach(Array(proposal.operations.enumerated()), id: \.offset) { _, operation in
+                            let control = model.schema.controls.first { $0.id == operation.controlId }
+                            let label = control?.label.text(for: language) ?? operation.controlId
+                            Text(label)
+                        }
+                    }
+                }
                 Section {
                     Text(language.text("The provider processes these data under its own privacy terms.", "服务商按自己的隐私条款处理这些数据。"))
                         .foregroundStyle(.secondary)
-                    Button(language.text("Agree and send once", "同意并仅发送本次")) {
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    Divider()
+                    Button {
                         model.send(configuration: configuration, language: language, approved: request)
                         showSendConsent = false
+                    } label: {
+                        Text(language.text("Agree and send once", "同意并仅发送本次"))
+                            .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                     .accessibilityIdentifier("chat.consent.send")
                 }
+                .background(.bar)
             }
             .navigationTitle(language.text("Send to an AI provider", "发送至 AI 服务商"))
             .navigationBarTitleDisplayMode(.inline)

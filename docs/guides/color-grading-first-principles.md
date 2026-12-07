@@ -98,6 +98,8 @@ Synthesizing graphic design color hierarchy and Thomas Chu's (Thomas看看世界
 
 - **Skin colors.** Red, orange and adjacent bands can be starting points under natural light. White balance, mixed lighting and earlier edits shift the samples. Inspect the person and other objects sharing that hue after every HSL adjustment.
 - **Deep sky rule:** To deepen a washed-out sky, **lower `hsl.blue.lum` (`-15..-35`) and `hsl.aqua.lum`** rather than cranking `hsl.blue.sat` (which produces artificial neon banding).
+- **Requested exposure limits.** A request to hold back highlights without brightening the whole photo preserves the current global exposure. A request for a gentle lift without a specific amount adds at most 0.40 EV to the current recipe, or 0.25 EV when the highlight clipping ratio exceeds 4%. Agent proposals explain any exposure correction before the user applies them.
+- **Requested shadow detail.** When the user asks to brighten the image and preserve shadow detail, a proposed reduction in Shadows is corrected to an increase of up to 12 points from the current setting. Requests to preserve a silhouette or keep shadows dark take precedence. The proposal explains the correction.
 
 ### 3.4 Exact LumaSway HSL Hue Sign Directions (Engine Reference)
 
@@ -199,7 +201,7 @@ Every AI Agent driving LumaSway (in-app BYOK Agent Studio, `lumasway CLI`, or `l
 4. **Enforce guardrails:**
    - Restrained single-pass bounds unless explicitly stylized: `exposure ∈ [-0.8, +0.8]`, `saturation ∈ [-35, +25]` (except B&W `-100`), `grading.*.sat ∈ [0, 35]`.
    - Avoid self-canceling conflicts: do not combine `light.blacks < -25` with `effects.fade > 15`; avoid `detail.clarity > +10` on portraits/airy looks; do not max both `detail.denoise` and `detail.sharpness`.
-5. **Validate, sanitize & preview non-destructively:** `lumasway-ai` applies deterministic post-generation normalization and guardrails to both online BYOK and offline plans (mapping aliases such as `color.temperature` to `color.warmth`/`wb.kelvin`, clamping catalog bounds, resetting downstream colorizers and stripping dead HSL under pure monochrome, easing `blacks`-vs-`fade` conflicts, and capping portrait/soft `detail.clarity`) before `validate_plan`. When `GradingScope` (3-band tonal shares and 12-bin hue distributions) is supplied, use it to ground color-role decisions in observed band hues.
+5. **Validate, sanitize & preview non-destructively:** `lumasway-ai` applies deterministic post-generation normalization and guardrails to both online BYOK and offline plans before `validate_plan`. It maps `color.temperature` to `color.warmth` or `wb.kelvin` and `colorSaturation` to `color.saturation`. A normalized saturation value of `-100` still triggers the pure monochrome rules, which reset downstream colorizers and remove HSL adjustments. The guardrails also clamp catalog bounds, ease `blacks`-vs-`fade` conflicts, and cap `detail.clarity` for portrait and soft looks. When `GradingScope` (3-band tonal shares and 12-bin hue distributions) is supplied, use it to ground color-role decisions in observed band hues.
 
 ---
 

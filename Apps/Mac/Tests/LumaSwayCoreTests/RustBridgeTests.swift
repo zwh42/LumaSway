@@ -88,4 +88,34 @@ import Testing
     let outTiff = tmp.appendingPathComponent("out.tif")
     let report = try session.export(to: outTiff, format: "tiff16", colorSpace: "srgb", quality: 92, maxEdge: 0)
     #expect(report.bytesWritten > 0)
+
+    // Verify provider catalog, OAuth/Coding Plan metadata, auth statuses, and offline probe over FFI.
+    let catalog = try RustSession.loadProviderCatalog()
+    #expect(catalog.providers.contains { $0.id == "chatgpt-codex" && $0.supportsBrowserOAuth })
+    #expect(catalog.providers.contains { $0.id == "github-copilot" && $0.supportsDeviceOAuth })
+    #expect(catalog.providers.contains { $0.id == "glm-coding" && $0.category == "codingPlan" })
+    #expect((catalog.advisories ?? []).contains { $0.id == "anthropic-claude-subscription" })
+
+    let authEnv = try RustSession.loadAuthStatuses()
+    #expect(authEnv.statuses.contains { $0.provider == "mock" && $0.authenticated })
+
+    let probe = try RustSession.testProviderConnection(profile: "mock")
+    #expect(probe.ok)
+    #expect(probe.provider == "mock")
+
+    // Verify BYOK request-path preview, '#' verbatim mode, API key mismatch hint, and local discovery.
+    let preview = try RustSession.previewProviderConfig(
+        profile: "custom",
+        baseUrl: "https://proxy.example.com/custom#",
+        apiKeyDraft: "sk-ant-api03-wrong"
+    )
+    #expect(preview.resolvedEndpoint == "https://proxy.example.com/custom")
+    #expect(preview.keyHint != nil)
+
+    let mockModels = try RustSession.discoverProviderModels(profile: "mock")
+    #expect(mockModels.count == 1)
+
+    let localRuntimes = try RustSession.discoverLocalRuntimes()
+    #expect(localRuntimes.contains { $0.provider == "ollama" })
+    #expect(localRuntimes.contains { $0.provider == "lmstudio" })
 }

@@ -1,0 +1,873 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "2026.12.07",
+  "lastReviewed": "2026-12-06",
+  "maintenancePolicy": {
+    "reviewCadenceDays": 30,
+    "singleSourceOfTruth": "knowledge/provider-catalog.json",
+    "verificationScript": "scripts/verify_provider_catalog.py",
+    "guideEn": "docs/guides/ai-providers-and-subscriptions.md",
+    "guideZhCn": "docs/guides/ai-providers-and-subscriptions.zh-CN.md"
+  },
+  "providers": [
+    {
+      "id": "mock",
+      "vendor": "lumasway",
+      "displayName": {
+        "en": "Offline Style Advisor",
+        "zhCn": "离线风格与诊断顾问"
+      },
+      "category": "offline",
+      "region": "local",
+      "protocol": "offlineMock",
+      "authMethod": "none",
+      "baseUrl": "offline://mock",
+      "defaultModel": "lumasway-kb-advisor-v2",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": true,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "100% local deterministic advisor grounded in LumaSway's first-principles knowledge base. Zero network requests.",
+        "zhCn": "100% 本地确定性顾问，基于弄影调色第一性原理知识库生成方案，零网络请求。"
+      },
+      "docsUrl": "docs/guides/ai-providers-and-subscriptions.md",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "chatgpt-codex",
+      "vendor": "openai",
+      "displayName": {
+        "en": "ChatGPT Plus/Pro (Codex Web Login)",
+        "zhCn": "ChatGPT Plus/Pro（Codex 网页登录）"
+      },
+      "category": "webSubscriptionOAuth",
+      "region": "global",
+      "protocol": "openAiCodexResponses",
+      "authMethod": "oauthPkceBrowser",
+      "baseUrl": "https://chatgpt.com/backend-api/codex",
+      "defaultModel": "gpt-5.1-codex",
+      "envVar": "OPENAI_CODEX_ACCESS_TOKEN",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "oauth": {
+        "clientId": "app_EMoamEEZ73f0CkXaXp7hrann",
+        "authorizeUrl": "https://auth.openai.com/oauth/authorize",
+        "tokenUrl": "https://auth.openai.com/oauth/token",
+        "redirectUri": "http://localhost:1455/auth/callback",
+        "loopbackPort": 1455,
+        "scopes": ["openid", "profile", "email", "offline_access"],
+        "extraAuthorizeParams": {
+          "id_token_add_organizations": "true",
+          "codex_cli_simplified_flow": "true",
+          "originator": "codex_cli_rs"
+        },
+        "tokenExchangeKind": "standardOAuth",
+        "jwtAccountClaimNamespace": "https://api.openai.com/auth",
+        "jwtAccountClaimKey": "chatgpt_account_id"
+      },
+      "extraHeaders": {
+        "originator": "codex_cli_rs",
+        "OpenAI-Beta": "responses=experimental"
+      },
+      "policyStatus": "communityOAuth",
+      "policyNote": {
+        "en": "Uses OAuth 2.0 PKCE web login matching OpenCode, pi-mono, oh-my-pi, and oh-my-opencode against ChatGPT Codex backend. Maintained continuously; endpoints or client parameters may evolve with OpenAI releases.",
+        "zhCn": "复用与 OpenCode、pi-mono、oh-my-pi、oh-my-opencode 一致的 OAuth 2.0 PKCE 网页登录流程对接 ChatGPT Codex 后端。项目持续跟进维护，端点与客户端参数可能随 OpenAI 更新而调整。"
+      },
+      "docsUrl": "https://platform.openai.com/docs/codex",
+      "referenceImplementations": ["opencode", "pi-mono", "oh-my-pi", "oh-my-opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "github-copilot",
+      "vendor": "github",
+      "displayName": {
+        "en": "GitHub Copilot Subscription (Web Login)",
+        "zhCn": "GitHub Copilot 订阅（网页设备登录）"
+      },
+      "category": "webSubscriptionOAuth",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "oauthDeviceCode",
+      "baseUrl": "https://api.githubcopilot.com",
+      "defaultModel": "gpt-4.1",
+      "envVar": "COPILOT_GITHUB_TOKEN",
+      "altEnvVars": ["GITHUB_COPILOT_TOKEN"],
+      "supportsVision": true,
+      "offline": false,
+      "oauth": {
+        "clientId": "Iv1.b507a08c87ecfe98",
+        "deviceCodeUrl": "https://github.com/login/device/code",
+        "tokenUrl": "https://github.com/login/oauth/access_token",
+        "sessionExchangeUrl": "https://api.github.com/copilot_internal/v2/token",
+        "scopes": ["read:user"],
+        "tokenExchangeKind": "githubCopilotSession"
+      },
+      "extraHeaders": {
+        "Editor-Version": "vscode/1.99.0",
+        "Editor-Plugin-Version": "copilot-chat/0.26.7",
+        "Copilot-Integration-Id": "vscode-chat",
+        "Openai-Intent": "conversation-edits",
+        "User-Agent": "GitHubCopilotChat/0.26.7"
+      },
+      "visionHeaders": {
+        "Copilot-Vision-Request": "true"
+      },
+      "policyStatus": "communityOAuth",
+      "policyNote": {
+        "en": "Uses RFC 8628 GitHub Device Flow and exchanges for short-lived Copilot session tokens, matching OpenCode, pi-mono, oh-my-pi, and oh-my-opencode. Requires an active Copilot Pro, Business, or Enterprise subscription.",
+        "zhCn": "通过 RFC 8628 GitHub 设备码登录并自动换取短期 Copilot 会话令牌，与 OpenCode、pi-mono、oh-my-pi、oh-my-opencode 做法一致。需要有效的 Copilot Pro、Business 或 Enterprise 订阅。"
+      },
+      "docsUrl": "https://docs.github.com/en/copilot",
+      "referenceImplementations": ["opencode", "pi-mono", "oh-my-pi", "oh-my-opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "kimi-code",
+      "vendor": "moonshot",
+      "displayName": {
+        "en": "Kimi Code Subscription (China)",
+        "zhCn": "Kimi Code 订阅（中国区）"
+      },
+      "category": "webSubscriptionOAuth",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKeyOrDeviceCode",
+      "baseUrl": "https://api.kimi.com/coding/v1",
+      "defaultModel": "kimi-for-coding",
+      "envVar": "KIMI_CODE_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "oauth": {
+        "clientId": "17e5f671-d194-4dfb-9706-5516cb48c098",
+        "deviceCodeUrl": "https://auth.kimi.com/api/oauth/device_authorization",
+        "tokenUrl": "https://auth.kimi.com/api/oauth/token",
+        "scopes": [],
+        "tokenExchangeKind": "standardOAuth",
+        "sendDeviceTelemetryHeaders": true
+      },
+      "extraHeaders": {
+        "User-Agent": "KimiCLI/1.0.0",
+        "X-Msh-Platform": "lumasway_cli"
+      },
+      "policyStatus": "communityOAuth",
+      "policyNote": {
+        "en": "Supports Kimi Code OAuth Device Login (matching Kimi Code CLI and oh-my-pi) or a Kimi Code API key. Moonshot enforces coding-agent header/User-Agent policy on api.kimi.com/coding/v1; use the `kimi` profile for unrestricted general API keys.",
+        "zhCn": "支持 Kimi Code 设备码网页登录（对齐 Kimi Code CLI 与 oh-my-pi）或直接使用 Kimi Code Key。月之暗面对 api.kimi.com/coding/v1 实施编码代理请求头校验；如需无客户端限制的通用按量调用，请使用 `kimi` 开放平台配置。"
+      },
+      "docsUrl": "https://www.kimi.com/code",
+      "referenceImplementations": ["kimi-code", "oh-my-pi", "opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "kimi-code-global",
+      "vendor": "moonshot",
+      "displayName": {
+        "en": "Kimi Code Subscription (Global)",
+        "zhCn": "Kimi Code 订阅（国际区）"
+      },
+      "category": "webSubscriptionOAuth",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKeyOrDeviceCode",
+      "baseUrl": "https://api.kimi.ai/coding/v1",
+      "defaultModel": "kimi-for-coding",
+      "envVar": "KIMI_CODE_GLOBAL_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "oauth": {
+        "clientId": "17e5f671-d194-4dfb-9706-5516cb48c098",
+        "deviceCodeUrl": "https://auth.kimi.com/api/oauth/device_authorization",
+        "tokenUrl": "https://auth.kimi.com/api/oauth/token",
+        "scopes": [],
+        "tokenExchangeKind": "standardOAuth",
+        "sendDeviceTelemetryHeaders": true
+      },
+      "extraHeaders": {
+        "User-Agent": "KimiCLI/1.0.0",
+        "X-Msh-Platform": "lumasway_cli"
+      },
+      "policyStatus": "communityOAuth",
+      "policyNote": {
+        "en": "Overseas Kimi Code endpoint (`api.kimi.ai/coding/v1`) with Device OAuth or Kimi Code key. Subject to Moonshot coding-agent header checks.",
+        "zhCn": "Kimi Code 国际区端点（`api.kimi.ai/coding/v1`），支持设备码登录或 Kimi Code Key，受月之暗面编码代理请求头策略约束。"
+      },
+      "docsUrl": "https://www.kimi.ai/code",
+      "referenceImplementations": ["kimi-code", "oh-my-pi"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "qwen-oauth",
+      "vendor": "alibaba",
+      "displayName": {
+        "en": "Qwen Portal / Qwen Code (Web Login)",
+        "zhCn": "通义千问 Qwen Code（网页设备登录）"
+      },
+      "category": "webSubscriptionOAuth",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "oauthDeviceCode",
+      "baseUrl": "https://portal.qwen.ai/v1",
+      "defaultModel": "qwen3-coder-plus",
+      "envVar": "QWEN_OAUTH_TOKEN",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "oauth": {
+        "clientId": "f0304373b74a44d2b584a3fb70ca9e56",
+        "deviceCodeUrl": "https://chat.qwen.ai/api/v1/oauth2/device/code",
+        "tokenUrl": "https://chat.qwen.ai/api/v1/oauth2/token",
+        "scopes": ["openid", "profile", "email", "model.completion"],
+        "usePkceInDeviceFlow": true,
+        "tokenExchangeKind": "standardOAuth"
+      },
+      "policyStatus": "communityOAuth",
+      "policyNote": {
+        "en": "Uses Qwen Code Device Flow + PKCE (`chat.qwen.ai`) and dynamically routes to the token's `resource_url`. For stable paid quotas, prefer `bailian-coding` or `bailian-coding-global`.",
+        "zhCn": "采用 Qwen Code 设备码 + PKCE 流程（`chat.qwen.ai`）并自动切换至令牌返回的 `resource_url`。如需稳定付费额度，建议使用 `bailian-coding` 或 `bailian-coding-global`。"
+      },
+      "docsUrl": "https://github.com/QwenLM/qwen-code",
+      "referenceImplementations": ["oh-my-pi", "opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "glm-coding",
+      "vendor": "zhipu",
+      "displayName": {
+        "en": "Zhipu GLM Coding Plan (China · ZCode)",
+        "zhCn": "智谱 GLM Coding Plan（中国区 · ZCode）"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "defaultModel": "glm-4.7",
+      "envVar": "GLM_CODING_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official BigModel China Coding Plan endpoint (`/api/coding/paas/v4`). Coding Plan keys are isolated from pay-as-you-go balance keys; generate them in the Coding Plan Dashboard.",
+        "zhCn": "智谱中国区官方 Coding Plan 专用端点（`/api/coding/paas/v4`）。Coding Plan 密钥与普通按量计费密钥隔离，请在 Coding Plan 控制台生成。"
+      },
+      "docsUrl": "https://docs.bigmodel.cn/cn/coding-plan/overview",
+      "referenceImplementations": ["zcode", "opencode", "oh-my-opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "zai-coding",
+      "vendor": "zhipu",
+      "displayName": {
+        "en": "Z.AI GLM Coding Plan (Global · ZCode)",
+        "zhCn": "Z.AI GLM Coding Plan（国际区 · ZCode）"
+      },
+      "category": "codingPlan",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.z.ai/api/coding/paas/v4",
+      "defaultModel": "glm-4.7",
+      "envVar": "ZAI_CODING_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official Z.AI international Coding Plan endpoint (`/api/coding/paas/v4`), also used by ZCode, OpenCode, and oh-my-opencode.",
+        "zhCn": "Z.AI 国际区官方 Coding Plan 专用端点（`/api/coding/paas/v4`），与 ZCode、OpenCode、oh-my-opencode 配置一致。"
+      },
+      "docsUrl": "https://docs.z.ai/devpack/overview",
+      "referenceImplementations": ["zcode", "opencode", "oh-my-opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "minimax-coding",
+      "vendor": "minimax",
+      "displayName": {
+        "en": "MiniMax Coding Plan (China)",
+        "zhCn": "MiniMax Coding Plan（中国区）"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "anthropicMessages",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.minimaxi.com/anthropic",
+      "defaultModel": "MiniMax-M4",
+      "envVar": "MINIMAX_CODING_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official MiniMax China Coding Plan Anthropic-compatible endpoint (`api.minimaxi.com/anthropic`). Use your Coding Plan / M Plan subscription key.",
+        "zhCn": "MiniMax 中国区官方 Coding Plan 的 Anthropic 兼容端点（`api.minimaxi.com/anthropic`），使用 Coding Plan / M Plan 订阅密钥。"
+      },
+      "docsUrl": "https://platform.minimaxi.com/docs/guides/text-ai-coding-tools",
+      "referenceImplementations": ["opencode", "oh-my-pi"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "minimax-coding-global",
+      "vendor": "minimax",
+      "displayName": {
+        "en": "MiniMax Coding Plan (Global)",
+        "zhCn": "MiniMax Coding Plan（国际区）"
+      },
+      "category": "codingPlan",
+      "region": "global",
+      "protocol": "anthropicMessages",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.minimax.io/anthropic",
+      "defaultModel": "MiniMax-M4",
+      "envVar": "MINIMAX_CODING_GLOBAL_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official MiniMax global Coding Plan Anthropic-compatible endpoint (`api.minimax.io/anthropic`).",
+        "zhCn": "MiniMax 国际区官方 Coding Plan 的 Anthropic 兼容端点（`api.minimax.io/anthropic`）。"
+      },
+      "docsUrl": "https://platform.minimax.io/docs/guides/text-ai-coding-tools",
+      "referenceImplementations": ["opencode", "oh-my-pi"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "bailian-coding",
+      "vendor": "alibaba",
+      "displayName": {
+        "en": "Alibaba Bailian Coding Plan (China)",
+        "zhCn": "阿里云百炼 Coding Plan（中国区）"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://coding.dashscope.aliyuncs.com/v1",
+      "defaultModel": "qwen3-coder-plus",
+      "envVar": "BAILIAN_CODING_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official Alibaba Cloud Bailian Coding Plan endpoint (`coding.dashscope.aliyuncs.com/v1`). Uses `sk-sp-...` Coding Plan API keys.",
+        "zhCn": "阿里云百炼官方 Coding Plan 专用端点（`coding.dashscope.aliyuncs.com/v1`），使用 `sk-sp-...` 套餐密钥。"
+      },
+      "docsUrl": "https://help.aliyun.com/zh/model-studio/coding-plan",
+      "referenceImplementations": ["opencode", "oh-my-pi"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "bailian-coding-global",
+      "vendor": "alibaba",
+      "displayName": {
+        "en": "Alibaba Model Studio Coding Plan (Global)",
+        "zhCn": "阿里云百炼国际版 Coding Plan（新加坡）"
+      },
+      "category": "codingPlan",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://coding-intl.dashscope.aliyuncs.com/v1",
+      "defaultModel": "qwen3-coder-plus",
+      "envVar": "BAILIAN_CODING_GLOBAL_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official Alibaba Cloud Model Studio international Coding Plan endpoint (`coding-intl.dashscope.aliyuncs.com/v1`).",
+        "zhCn": "阿里云 Model Studio 国际版 Coding Plan 专用端点（`coding-intl.dashscope.aliyuncs.com/v1`）。"
+      },
+      "docsUrl": "https://www.alibabacloud.com/help/en/model-studio/coding-plan",
+      "referenceImplementations": ["opencode", "oh-my-pi"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "volcengine-coding",
+      "vendor": "bytedance",
+      "displayName": {
+        "en": "Volcengine Ark Coding Plan (China)",
+        "zhCn": "火山引擎方舟 Coding Plan（中国区）"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://ark.cn-beijing.volces.com/api/coding/v3",
+      "defaultModel": "doubao-seed-code-preview-latest",
+      "envVar": "ARK_CODING_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official Volcengine Ark Coding Plan endpoint (`ark.cn-beijing.volces.com/api/coding/v3`), separated from standard `/api/v3` pay-as-you-go billing.",
+        "zhCn": "火山引擎方舟官方 Coding Plan 专用端点（`ark.cn-beijing.volces.com/api/coding/v3`），与按量计费 `/api/v3` 端点隔离。"
+      },
+      "docsUrl": "https://www.volcengine.com/docs/82379",
+      "referenceImplementations": ["opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "openrouter",
+      "vendor": "openrouter",
+      "displayName": {
+        "en": "OpenRouter",
+        "zhCn": "OpenRouter"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKeyOrPkceBrowser",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "defaultModel": "openai/gpt-4.1-mini",
+      "envVar": "OPENROUTER_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "oauth": {
+        "clientId": "lumasway-pkce",
+        "authorizeUrl": "https://openrouter.ai/auth",
+        "tokenUrl": "https://openrouter.ai/api/v1/auth/keys",
+        "scopes": [],
+        "tokenExchangeKind": "openRouterPkceKey"
+      },
+      "extraHeaders": {
+        "HTTP-Referer": "https://github.com/zwh42/LumaSway",
+        "X-Title": "LumaSway"
+      },
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official OpenRouter OAuth PKCE web sign-in generates a user-scoped API key with zero client secret, or accepts a pasted API key.",
+        "zhCn": "官方 OpenRouter OAuth PKCE 网页登录无需客户端密钥即可签发用户专属 API Key，同时也支持手动填写 API Key。"
+      },
+      "docsUrl": "https://openrouter.ai/docs/use-cases/oauth-pkce",
+      "referenceImplementations": ["opencode", "pi-mono"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "glm",
+      "vendor": "zhipu",
+      "displayName": {
+        "en": "Zhipu GLM (Open Platform)",
+        "zhCn": "智谱 GLM（开放平台）"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
+      "defaultModel": "glm-4.5v",
+      "envVar": "GLM_API_KEY",
+      "altEnvVars": ["ZHIPU_API_KEY"],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official BigModel pay-as-you-go Open Platform API.",
+        "zhCn": "智谱 BigModel 官方开放平台按量计费 API。"
+      },
+      "docsUrl": "https://docs.bigmodel.cn/cn/guide/start/quick-start",
+      "referenceImplementations": ["lumasway", "opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "deepseek",
+      "vendor": "deepseek",
+      "displayName": {
+        "en": "DeepSeek (Open Platform)",
+        "zhCn": "DeepSeek（开放平台）"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.deepseek.com",
+      "defaultModel": "deepseek-chat",
+      "envVar": "DEEPSEEK_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official DeepSeek Open Platform API (summary telemetry mode recommended because text models do not accept vision payloads).",
+        "zhCn": "DeepSeek 官方开放平台 API（文本模型不接收图像，建议使用直方图与色彩分析摘要模式）。"
+      },
+      "docsUrl": "https://api-docs.deepseek.com/",
+      "referenceImplementations": ["lumasway", "opencode", "pi-mono"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "minimax",
+      "vendor": "minimax",
+      "displayName": {
+        "en": "MiniMax (Open Platform)",
+        "zhCn": "MiniMax（开放平台）"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.minimax.cn/v1",
+      "defaultModel": "MiniMax-M4",
+      "envVar": "MINIMAX_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official MiniMax Open Platform OpenAI-compatible API.",
+        "zhCn": "MiniMax 官方开放平台 OpenAI 兼容 API。"
+      },
+      "docsUrl": "https://platform.minimaxi.com/docs/api-reference/text-openai-api",
+      "referenceImplementations": ["lumasway", "opencode"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "kimi",
+      "vendor": "moonshot",
+      "displayName": {
+        "en": "Kimi / Moonshot (Open Platform)",
+        "zhCn": "Kimi / 月之暗面（开放平台）"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.moonshot.cn/v1",
+      "defaultModel": "kimi-k3.1-pro",
+      "envVar": "KIMI_API_KEY",
+      "altEnvVars": ["MOONSHOT_API_KEY"],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official Moonshot AI Open Platform API without coding-agent client restrictions.",
+        "zhCn": "月之暗面官方开放平台 API，无编码代理客户端限制。"
+      },
+      "docsUrl": "https://platform.moonshot.cn/docs",
+      "referenceImplementations": ["lumasway", "opencode", "pi-mono"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "openai",
+      "vendor": "openai",
+      "displayName": {
+        "en": "OpenAI (Platform API)",
+        "zhCn": "OpenAI（开放平台 API）"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.openai.com/v1",
+      "defaultModel": "gpt-4.1-mini",
+      "envVar": "OPENAI_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official OpenAI Platform pay-as-you-go API.",
+        "zhCn": "OpenAI 官方开放平台按量计费 API。"
+      },
+      "docsUrl": "https://platform.openai.com/docs",
+      "referenceImplementations": ["lumasway", "opencode", "pi-mono"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "anthropic",
+      "vendor": "anthropic",
+      "displayName": {
+        "en": "Anthropic Claude (Console API)",
+        "zhCn": "Anthropic Claude（控制台 API）"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "anthropicMessages",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.anthropic.com",
+      "defaultModel": "claude-sonnet-4-5",
+      "envVar": "ANTHROPIC_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official Anthropic Console Messages API (`x-api-key`). For Claude Pro/Max consumer subscriptions, use official Claude Code CLI via `lumasway mcp` because Anthropic prohibits third-party consumer OAuth reuse.",
+        "zhCn": "Anthropic 官方控制台 Messages API（`x-api-key`）。Claude Pro/Max 个人网页订阅禁止第三方复用 OAuth，请改用官方 Claude Code CLI 搭配 `lumasway mcp`。"
+      },
+      "docsUrl": "https://docs.anthropic.com/en/api/messages",
+      "referenceImplementations": ["opencode", "pi-mono"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "gemini",
+      "vendor": "google",
+      "displayName": {
+        "en": "Google Gemini (AI Studio API)",
+        "zhCn": "Google Gemini（AI Studio API）"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "defaultModel": "gemini-2.5-flash",
+      "envVar": "GEMINI_API_KEY",
+      "altEnvVars": ["GOOGLE_API_KEY"],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official Gemini OpenAI-compatible API endpoint. For Google Gemini CLI / Antigravity subscriptions, connect via `lumasway mcp`.",
+        "zhCn": "Google Gemini 官方 OpenAI 兼容端点。如需使用 Gemini CLI / Antigravity 订阅，请通过 `lumasway mcp` 外部 Agent 模式接入。"
+      },
+      "docsUrl": "https://ai.google.dev/gemini-api/docs/openai",
+      "referenceImplementations": ["opencode", "pi-mono"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "siliconflow",
+      "vendor": "siliconflow",
+      "displayName": {
+        "en": "SiliconFlow (China Aggregator)",
+        "zhCn": "硅基流动 SiliconFlow（多模型聚合）"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.siliconflow.cn/v1",
+      "defaultModel": "Qwen/Qwen2.5-VL-72B-Instruct",
+      "envVar": "SILICONFLOW_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official SiliconFlow OpenAI-compatible aggregator API supporting Qwen-VL, DeepSeek, GLM, and Kimi models with a single BYOK key.",
+        "zhCn": "硅基流动官方 OpenAI 兼容聚合 API，单把 BYOK 密钥即可调用 Qwen-VL、DeepSeek、GLM、Kimi 等模型。"
+      },
+      "docsUrl": "https://docs.siliconflow.cn/",
+      "referenceImplementations": ["cherry-studio", "chatbox"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "groq",
+      "vendor": "groq",
+      "displayName": {
+        "en": "Groq (Fast Inference API)",
+        "zhCn": "Groq（高速推理 API）"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.groq.com/openai/v1",
+      "defaultModel": "meta-llama/llama-4-scout-17b-16e-instruct",
+      "envVar": "GROQ_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official Groq OpenAI-compatible API for low-latency BYOK inference.",
+        "zhCn": "Groq 官方 OpenAI 兼容高速推理 API。"
+      },
+      "docsUrl": "https://console.groq.com/docs/openai",
+      "referenceImplementations": ["cherry-studio", "chatbox", "typingmind"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "xai",
+      "vendor": "xai",
+      "displayName": {
+        "en": "xAI Grok (Platform API)",
+        "zhCn": "xAI Grok（开放平台 API）"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.x.ai/v1",
+      "defaultModel": "grok-2-vision-latest",
+      "envVar": "XAI_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Official xAI OpenAI-compatible API with vision support.",
+        "zhCn": "xAI 官方 OpenAI 兼容 API，支持视觉输入。"
+      },
+      "docsUrl": "https://docs.x.ai/docs/overview",
+      "referenceImplementations": ["cherry-studio", "boltai", "typingmind"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "ollama",
+      "vendor": "ollama",
+      "displayName": {
+        "en": "Ollama (Local)",
+        "zhCn": "Ollama（本机离线）"
+      },
+      "category": "local",
+      "region": "local",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "none",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "defaultModel": "qwen2.5vl",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": true,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Local Ollama OpenAI-compatible runtime on loopback. Zero cloud data leaves the machine.",
+        "zhCn": "本机回环 Ollama OpenAI 兼容运行时，数据不离开本机。"
+      },
+      "docsUrl": "https://ollama.com/blog/openai-compatibility",
+      "referenceImplementations": ["lumasway", "opencode", "pi-mono", "oh-my-pi", "cherry-studio", "boltai"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "lmstudio",
+      "vendor": "lmstudio",
+      "displayName": {
+        "en": "LM Studio (Local Server)",
+        "zhCn": "LM Studio（本机离线服务）"
+      },
+      "category": "local",
+      "region": "local",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "none",
+      "baseUrl": "http://127.0.0.1:1234/v1",
+      "defaultModel": "qwen2.5-vl-7b-instruct",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": true,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Local LM Studio OpenAI-compatible server on loopback (`127.0.0.1:1234/v1`). Ideal for Apple Silicon MLX vision models with zero cloud traffic.",
+        "zhCn": "本机 LM Studio OpenAI 兼容服务（`127.0.0.1:1234/v1`），适合在 Apple Silicon 上离线运行 MLX 视觉模型，零云端外发。"
+      },
+      "docsUrl": "https://lmstudio.ai/docs/api/openai-api",
+      "referenceImplementations": ["cherry-studio", "chatbox", "boltai", "oh-my-pi"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "custom",
+      "vendor": "custom",
+      "displayName": {
+        "en": "Custom OpenAI-Compatible",
+        "zhCn": "自定义 OpenAI 兼容端点"
+      },
+      "category": "openPlatformApi",
+      "region": "custom",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "",
+      "defaultModel": "",
+      "envVar": "LUMASWAY_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Any HTTPS (or localhost HTTP) OpenAI Chat Completions compatible gateway, aggregator, or coding plan.",
+        "zhCn": "任意 HTTPS（或本机 HTTP）OpenAI Chat Completions 兼容网关、聚合平台或 Coding Plan。"
+      },
+      "docsUrl": "docs/guides/ai-providers-and-subscriptions.md",
+      "referenceImplementations": ["lumasway", "opencode", "pi-mono"],
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "custom-anthropic",
+      "vendor": "custom",
+      "displayName": {
+        "en": "Custom Anthropic-Compatible",
+        "zhCn": "自定义 Anthropic 兼容端点"
+      },
+      "category": "openPlatformApi",
+      "region": "custom",
+      "protocol": "anthropicMessages",
+      "authMethod": "apiKey",
+      "baseUrl": "",
+      "defaultModel": "",
+      "envVar": "LUMASWAY_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Any HTTPS (or localhost HTTP) Anthropic Messages (`/v1/messages`) compatible endpoint or coding plan proxy.",
+        "zhCn": "任意 HTTPS（或本机 HTTP）Anthropic Messages（`/v1/messages`）兼容端点或 Coding Plan 代理。"
+      },
+      "docsUrl": "docs/guides/ai-providers-and-subscriptions.md",
+      "referenceImplementations": ["opencode", "pi-mono", "oh-my-pi"],
+      "lastVerified": "2026-12-06"
+    }
+  ],
+  "advisories": [
+    {
+      "id": "anthropic-claude-subscription",
+      "vendor": "anthropic",
+      "title": {
+        "en": "Anthropic Claude Pro/Max consumer OAuth",
+        "zhCn": "Anthropic Claude Pro/Max 个人订阅 OAuth"
+      },
+      "policyStatus": "externalAgentOnly",
+      "reason": {
+        "en": "Anthropic prohibits third-party clients from reusing Claude Pro/Max consumer OAuth tokens (OpenCode removed native Claude OAuth under enforcement). Use official Claude Code CLI with `lumasway mcp` and `skills/lumasway/SKILL.md`, or use the `anthropic` profile with a Console API key.",
+        "zhCn": "Anthropic 明确禁止第三方客户端复用 Claude Pro/Max 个人订阅 OAuth 令牌（OpenCode 已依规移除）。请使用官方 Claude Code CLI 搭配 `lumasway mcp` 与 `skills/lumasway/SKILL.md`，或在 `anthropic` 配置中使用控制台 API Key。"
+      },
+      "recommendedProfile": "anthropic",
+      "recommendedMode": "mcp",
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "google-gemini-cli-subscription",
+      "vendor": "google",
+      "title": {
+        "en": "Google Gemini CLI / Antigravity OAuth",
+        "zhCn": "Google Gemini CLI / Antigravity 订阅 OAuth"
+      },
+      "policyStatus": "externalAgentOnly",
+      "reason": {
+        "en": "Google Cloud Code Assist and Antigravity OAuth flows are tied to official Google clients and internal Cloud Code quotas. Drive LumaSway from Gemini CLI or Antigravity via `lumasway mcp`, or use the `gemini` profile with a Google AI Studio API key.",
+        "zhCn": "Google Cloud Code Assist 与 Antigravity 的 OAuth 流程绑定官方客户端及内部配额。推荐直接在 Gemini CLI 或 Antigravity 中通过 `lumasway mcp` 驱动弄影，或在 `gemini` 配置中使用 AI Studio API Key。"
+      },
+      "recommendedProfile": "gemini",
+      "recommendedMode": "mcp",
+      "lastVerified": "2026-12-06"
+    },
+    {
+      "id": "zcode-browser-login",
+      "vendor": "zhipu",
+      "title": {
+        "en": "ZCode browser sign-in vs. GLM / Z.AI Coding Plan API keys",
+        "zhCn": "ZCode 网页登录与 GLM / Z.AI Coding Plan 密钥分工"
+      },
+      "policyStatus": "official",
+      "reason": {
+        "en": "ZCode's native app uses first-party browser sign-in, while third-party tools officially connect through dedicated Coding Plan keys on `glm-coding` (`open.bigmodel.cn/api/coding/paas/v4`) or `zai-coding` (`api.z.ai/api/coding/paas/v4`).",
+        "zhCn": "ZCode 官方客户端使用第一方浏览器登录；第三方应用官方支持通过 Coding Plan 专用密钥接入 `glm-coding`（中国区）或 `zai-coding`（国际区）。"
+      },
+      "recommendedProfile": "glm-coding",
+      "recommendedMode": "apiKey",
+      "lastVerified": "2026-12-06"
+    }
+  ]
+}

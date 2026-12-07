@@ -5,6 +5,24 @@ import ImageIO
 import XCTest
 @testable import LumaSway
 
+private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @unchecked Sendable {
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+    let release = DispatchSemaphore(value: 0)
+    private let waiting: XCTestExpectation
+
+    init(url: URL, waiting: XCTestExpectation) {
+        presentedItemURL = url
+        self.waiting = waiting
+    }
+
+    func relinquishPresentedItem(toReader reader: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
+        waiting.fulfill()
+        _ = release.wait(timeout: .now() + 12)
+        reader(nil)
+    }
+}
+
 @MainActor final class EditorTests: XCTestCase {
     private func temporaryLibrary() -> (URL, ProjectLibrary) {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -30,6 +48,281 @@ import XCTest
         XCTAssertTrue(try library.list().isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: project.project.thumbnail.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: photo.path))
+    }
+
+    func testLocalBatchRetainsEarlyAndLateSuccessAndRetriesOnlyFailedFiles() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let jpeg = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let heic = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "orientation", withExtension: "heic"))
+        let damaged = root.appending(path: "retry.jpg")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("unreadable photo".utf8).write(to: damaged)
+        let sources: [LocalPhotoSource] = [.file(jpeg, scoped: false), .file(damaged, scoped: false), .file(heic, scoped: false)]
+        var imported: [MobileProject] = []
+        var steps: [Int] = []
+        let failed = await LocalPhotoBatch.run(sources, opener: opener, isCurrent: { true }) { step, project in
+            steps.append(step)
+            if let project { imported.append(project) }
+        }
+        XCTAssertEqual(steps, [1, 2, 3])
+        XCTAssertEqual(failed.count, 1)
+        XCTAssertEqual(imported.count, 2)
+        let retry = try XCTUnwrap(failed.first)
+        guard case .file(let retryURL, _) = retry.source else { return XCTFail("Expected the failed file.") }
+        XCTAssertEqual(retryURL, damaged)
+        XCTAssertEqual(retry.filename, "retry.jpg")
+        XCTAssertEqual(retry.index, 1)
+        for (project, source) in zip(imported, [jpeg, heic]) {
+            let thumbnail = try XCTUnwrap(CGImageSourceCreateWithURL(project.thumbnail as CFURL, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(thumbnail, 0, nil))
+            XCTAssertLessThanOrEqual(max(image.width, image.height), 360)
+            XCTAssertEqual(library.thumbnailRevision(for: project), 0)
+            let opened = try library.open(project: project)
+            if source == jpeg {
+                XCTAssertEqual(max(opened.frame.width, opened.frame.height), Int(OpenProject.previewMaxEdge))
+            }
+            let original = project.directory.appending(path: opened.inspection.project.originalPath)
+            XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: source))
+        }
+
+        try Data(contentsOf: jpeg).write(to: damaged, options: .atomic)
+        let remaining = await LocalPhotoBatch.run(failed.map(\.source), opener: opener, isCurrent: { true }) { _, _ in }
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertEqual(try library.list().count, 3)
+        XCTAssertTrue(Set(imported.map(\.id)).isSubset(of: Set(try library.list().map(\.id))))
+    }
+
+    func testStoppingLocalBatchDiscardsUnclaimedProjectAndKeepsCompletedPhoto() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let source = LocalPhotoSource.file(photo, scoped: false)
+        var completed: [MobileProject] = []
+        // Stop after the second import has written a project, before the library claims it.
+        let failed = await LocalPhotoBatch.run([source, source, source], opener: opener, isCurrent: {
+            completed.isEmpty || (try? library.list().count) == 1
+        }) { _, project in
+            if let project { completed.append(project) }
+        }
+        XCTAssertEqual(completed.count, 1)
+        XCTAssertTrue(failed.isEmpty)
+        XCTAssertEqual(try library.list().map(\.id), completed.map(\.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: photo.path))
+    }
+
+    func testDeletingProjectKeepsTheSourceAndOtherProject() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = root.appending(path: "source.jpg")
+        try FileManager.default.copyItem(at: sample, to: source)
+        let sourceHash = SHA256.hash(data: try Data(contentsOf: source))
+
+        let kept = try await opener.importIntoLibrary(source, scoped: false)
+        let opened = try await opener.importFile(source, scoped: false)
+        let editor = EditorModel(opened, schema: try RustSession.loadSchema(), library: library)
+        editor.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.5)), label: "Exposure")
+        await editor.render(editor.previewRequest)
+        await editor.commitPreview()
+        await editor.finishThumbnailUpdate()
+        XCTAssertEqual(editor.info.currentRevision, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: opened.project.thumbnail.path))
+
+        try await opener.remove(opened.project)
+
+        XCTAssertEqual(try library.list().map(\.id), [kept.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: opened.project.directory.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: opened.project.thumbnail.path))
+        XCTAssertEqual(SHA256.hash(data: try Data(contentsOf: source)), sourceHash)
+        let reopened = try library.open(project: kept)
+        let retainedCopy = kept.directory.appending(path: reopened.inspection.project.originalPath)
+        XCTAssertEqual(SHA256.hash(data: try Data(contentsOf: retainedCopy)), sourceHash)
+        XCTAssertEqual(reopened.inspection.project.currentRevision, 0)
+    }
+
+    func testInterruptedProjectRemovalIsFinishedWhenListingProjects() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.createLibraryItem(from: photo).project
+        let kept = try library.createLibraryItem(from: photo).project
+        let pending = root.appending(path: "PendingDeletion", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        let moved = pending.appending(path: project.directory.lastPathComponent, directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: project.directory, to: moved)
+
+        XCTAssertEqual(try library.list().map(\.id), [kept.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: moved.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: project.thumbnail.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.thumbnail.path))
+    }
+
+    func testPortableProjectCopyRestoresOriginalHistoryAndLUT() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try await opener.importFile(source, scoped: false)
+        let schema = try RustSession.loadSchema()
+        let editor = EditorModel(project, schema: schema, library: library)
+        let lutURL = root.appending(path: "identity.cube")
+        try """
+            LUT_3D_SIZE 2
+            0 0 0
+            1 0 0
+            0 1 0
+            1 1 0
+            0 0 1
+            1 0 1
+            0 1 1
+            1 1 1
+            """.write(to: lutURL, atomically: true, encoding: .utf8)
+        await editor.importLUT(lutURL)
+        let lut = try XCTUnwrap(editor.info.luts.first)
+        editor.chooseLUT(lut, language: .en)
+        await editor.render(editor.previewRequest)
+        await editor.commitPreview()
+        XCTAssertEqual(editor.info.recipe.lookLut?.sha256, lut.sha256)
+        await editor.undo()
+        await editor.finishThumbnailUpdate()
+        XCTAssertEqual(editor.info.currentRevision, 2)
+        XCTAssertTrue(editor.info.canRedo)
+
+        let backup = try await opener.prepareProjectCopy(project.project)
+        defer { try? FileManager.default.removeItem(at: backup.deletingLastPathComponent()) }
+        XCTAssertEqual(backup.pathExtension, "photoproj")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backup.appending(path: ".lock").path))
+        let (restored, _) = try await opener.restoreProject(backup)
+        XCTAssertNotEqual(restored.id, project.project.id)
+        let restoredProject = try await opener.resume(restored)
+        XCTAssertEqual(try restoredProject.session.inspect(includeStats: false).history,
+                       try project.session.inspect(includeStats: false).history)
+        XCTAssertEqual(restoredProject.inspection.project.originalSha256, editor.info.originalSha256)
+        XCTAssertEqual(restoredProject.inspection.project.luts, [lut])
+        let original = restored.directory.appending(path: editor.info.originalPath)
+        XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: source))
+
+        let reopened = EditorModel(restoredProject, schema: schema, library: library)
+        await reopened.redo()
+        await reopened.finishThumbnailUpdate()
+        XCTAssertEqual(reopened.info.recipe.lookLut?.sha256, lut.sha256)
+        XCTAssertEqual(try project.session.inspect().project.currentRevision, 2)
+        XCTAssertEqual(try library.list().count, 2)
+    }
+
+    func testCancellingAProjectRestoreWhileTheFileProviderWaits() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let original = try await opener.importFile(source, scoped: false)
+        let backup = try await opener.prepareProjectCopy(original.project)
+        defer { try? FileManager.default.removeItem(at: backup.deletingLastPathComponent()) }
+        let manifestURL = backup.appending(path: "manifest.json")
+        let manifest = try Data(contentsOf: manifestURL)
+        let staging = PortableProject.stagingRoot
+        let stagedBefore = Set(try FileManager.default.contentsOfDirectory(atPath: staging.path))
+
+        let waiting = expectation(description: "File provider received a coordination request")
+        let stopped = expectation(description: "Cancelled restore returned")
+        let presenter = WaitingProjectPresenter(url: backup, waiting: waiting)
+        NSFileCoordinator.addFilePresenter(presenter)
+        let request = Task {
+            defer { stopped.fulfill() }
+            return try await opener.restoreProject(backup)
+        }
+        await fulfillment(of: [waiting], timeout: 5)
+        request.cancel()
+        await fulfillment(of: [stopped], timeout: 5)
+        presenter.release.signal()
+        NSFileCoordinator.removeFilePresenter(presenter)
+
+        do {
+            _ = try await request.value
+            XCTFail("A cancelled restore should not return a library project.")
+        } catch is CancellationError {
+            XCTAssertEqual(try library.list().map(\.id), [original.project.id])
+            XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: staging.path)), stagedBefore)
+            XCTAssertEqual(try Data(contentsOf: manifestURL), manifest)
+        }
+        let (retry, _) = try await opener.restoreProject(backup)
+        XCTAssertEqual(Set(try library.list().map(\.id)), [original.project.id, retry.id])
+        let restored = try await opener.resume(retry)
+        XCTAssertEqual(restored.inspection.project.originalSha256, original.inspection.project.originalSha256)
+    }
+
+    func testCancelledProjectCopyPreparationLeavesTheProjectAvailable() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let original = try await opener.importFile(source, scoped: false)
+        let staging = PortableProject.stagingRoot
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let stagedBefore = Set(try FileManager.default.contentsOfDirectory(atPath: staging.path))
+
+        let request = Task { try await opener.prepareProjectCopy(original.project) }
+        request.cancel()
+        do {
+            _ = try await request.value
+            XCTFail("A cancelled preparation should not leave a copy.")
+        } catch is CancellationError {
+            XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: staging.path)), stagedBefore)
+            XCTAssertEqual(try library.list().map(\.id), [original.project.id])
+        }
+        let retry = try await opener.prepareProjectCopy(original.project)
+        defer { try? FileManager.default.removeItem(at: retry.deletingLastPathComponent()) }
+        let copy = retry.appending(path: original.inspection.project.originalPath)
+        XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: source))
+    }
+
+    func testInvalidPortableProjectDoesNotCreateALibraryEntry() throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: source)
+        let backup = try library.prepareProjectCopy(project.project)
+        defer { try? FileManager.default.removeItem(at: backup.deletingLastPathComponent()) }
+        let manifestFile = backup.appending(path: "manifest.json")
+        let original = backup.appending(path: project.inspection.project.originalPath)
+        let manifestData = try Data(contentsOf: manifestFile)
+        var manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+        manifest["originalPath"] = "assets/original/.."
+        try JSONSerialization.data(withJSONObject: manifest).write(to: manifestFile)
+        XCTAssertThrowsError(try library.restoreProject(from: backup))
+
+        try manifestData.write(to: manifestFile)
+        try Data("changed".utf8).write(to: original)
+        XCTAssertThrowsError(try library.restoreProject(from: backup)) { error in
+            guard case ProjectTransferError.checksumMismatch = error else { return XCTFail("Expected checksum mismatch.") }
+        }
+        try FileManager.default.removeItem(at: original)
+        try FileManager.default.copyItem(at: source, to: original)
+        let history = backup.appending(path: "history")
+        let initialRevision = history.appending(path: "rev-000000.json")
+        let renamedRevision = history.appending(path: "rev-0.json")
+        try FileManager.default.moveItem(at: initialRevision, to: renamedRevision)
+        XCTAssertThrowsError(try library.restoreProject(from: backup))
+        try FileManager.default.moveItem(at: renamedRevision, to: initialRevision)
+
+        try FileManager.default.removeItem(at: original)
+        try FileManager.default.createSymbolicLink(at: original, withDestinationURL: source)
+        XCTAssertThrowsError(try library.restoreProject(from: backup))
+        XCTAssertEqual(try library.list().map(\.id), [project.project.id])
+        let folders = try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Projects").path)
+        XCTAssertEqual(folders, [project.project.directory.lastPathComponent])
+    }
+
+    func testIncomingProjectURLRequiresLocalProjectPackage() throws {
+        XCTAssertTrue(PortableProject.isProjectURL(URL(filePath: "/tmp/Photo.photoproj", directoryHint: .isDirectory)))
+        XCTAssertTrue(PortableProject.isProjectURL(URL(filePath: "/tmp/Photo.PHOTOPROJ", directoryHint: .isDirectory)))
+        XCTAssertFalse(PortableProject.isProjectURL(URL(filePath: "/tmp/Photo.photoproj.zip")))
+        XCTAssertFalse(PortableProject.isProjectURL(try XCTUnwrap(URL(string: "https://example.invalid/Photo.photoproj"))))
     }
 
     func testMomentaryOriginalRestoresManualPreviewAndHistogram() async throws {
@@ -63,6 +356,90 @@ import XCTest
         XCTAssertEqual(editor.manualDraft, draft)
         XCTAssertTrue(editor.canApplyPreview)
         XCTAssertEqual(try project.session.inspect().project.currentRevision, 0)
+    }
+
+    func testComparisonAndCommitReuseMatchingFullPreview() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: source)
+        let editor = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        editor.showsHistogram = true
+        editor.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.5)), label: "Exposure")
+        await editor.render(editor.previewRequest)
+        let draft = editor.displayFrame
+        let draftStats = try XCTUnwrap(draft.stats)
+        XCTAssertTrue(editor.canApplyPreview)
+
+        editor.comparison = .before
+        await editor.render(editor.previewRequest)
+        let before = editor.displayFrame.image
+        XCTAssertFalse(before === draft.image)
+        XCTAssertTrue(editor.displayFrame.changes.isEmpty)
+        editor.comparison = .result
+        await editor.render(editor.previewRequest)
+        XCTAssertTrue(editor.displayFrame.image === draft.image)
+        XCTAssertEqual(editor.displayFrame.stats?.histogramLuma32, draftStats.histogramLuma32)
+        XCTAssertTrue(editor.canApplyPreview)
+
+        editor.comparison = .before
+        await editor.render(editor.previewRequest)
+        XCTAssertTrue(editor.displayFrame.image === before)
+        editor.comparison = .result
+        editor.showsHistogram = false
+        await editor.render(editor.previewRequest)
+        XCTAssertTrue(editor.displayFrame.image === draft.image)
+        XCTAssertNil(editor.displayFrame.stats)
+        await editor.commitPreview()
+        XCTAssertEqual(editor.info.currentRevision, 1)
+        XCTAssertTrue(editor.attachmentImage === draft.image)
+        XCTAssertEqual(editor.info.originalSha256, project.inspection.project.originalSha256)
+
+        editor.showsHistogram = true
+        await editor.render(editor.previewRequest)
+        XCTAssertTrue(editor.displayFrame.image === draft.image)
+        XCTAssertTrue(editor.displayFrame.changes.isEmpty)
+        XCTAssertFalse(editor.canApplyPreview)
+        await editor.discardCachedPreviews()
+        await editor.render(editor.previewRequest)
+        XCTAssertFalse(editor.displayFrame.image === draft.image)
+        XCTAssertEqual(editor.displayFrame.stats?.histogramLuma32, draftStats.histogramLuma32)
+    }
+
+    func testLibraryThumbnailFollowsUndoAndRepairsAnInterruptedUpdate() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let opened = try library.create(from: photo)
+        let project = opened.project
+        let originalThumbnail = try Data(contentsOf: project.thumbnail)
+        let model = EditorModel(opened, schema: try RustSession.loadSchema(), library: library)
+
+        for value in [0.5, -0.5] {
+            model.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(value)), label: "Exposure")
+            await model.render(model.previewRequest)
+            await model.commitPreview()
+        }
+        await model.undo()
+        let revision = model.info.currentRevision
+        XCTAssertEqual(revision, 3)
+        XCTAssertEqual(model.info.recipe.lightExposure, 0.5)
+        await model.finishThumbnailUpdate()
+
+        let reference = MobileProject(directory: project.directory, name: project.name, modified: project.modified,
+                                      thumbnail: root.appending(path: "expected.jpg"), source: project.source,
+                                      canCreateFullRAWProject: project.canCreateFullRAWProject)
+        try library.updateThumbnail(for: reference, with: model.attachmentImage, revision: revision)
+        XCTAssertEqual(library.thumbnailRevision(for: project), revision)
+        XCTAssertEqual(try Data(contentsOf: project.thumbnail), try Data(contentsOf: reference.thumbnail))
+        XCTAssertNotEqual(try Data(contentsOf: project.thumbnail), originalThumbnail)
+
+        try originalThumbnail.write(to: project.thumbnail, options: .atomic)
+        let reopened = try library.open(project: project)
+        XCTAssertEqual(reopened.inspection.project.currentRevision, revision)
+        XCTAssertEqual(library.thumbnailRevision(for: project), revision)
+        try library.updateThumbnail(for: reference, with: reopened.frame, revision: revision)
+        XCTAssertEqual(try Data(contentsOf: project.thumbnail), try Data(contentsOf: reference.thumbnail))
     }
 
     func testCurvesUseUpstreamHistogramAndCommitOneRevision() async throws {
@@ -175,6 +552,120 @@ import XCTest
         XCTAssertEqual(try Data(contentsOf: portable), source)
     }
 
+    func testProposalHandoffUsesCurrentStrengthAndSelectionAcrossComparisons() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let opened = try await ProjectOpener(library: library).importFile(sample, scoped: false)
+        let model = EditorModel(opened, schema: try RustSession.loadSchema(), library: library)
+        let exposure = try XCTUnwrap(model.schema.controls.first { $0.id == "light.exposure" })
+        let operation = EditOperationPayload(op: "set", id: exposure.id, value: .number(0.6))
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: model.info.assetId, baseRevision: 0,
+                                   requestId: UUID().uuidString, summary: "Brighten",
+                                   intentUnderstanding: nil, operations: [operation])
+        model.turns = [AgentCandidate(prompt: "Brighten", explanation: "Lift the exposure",
+                                      provider: "QA", generatedByAI: false, plan: plan, enabled: [exposure.id])]
+
+        model.mode = .chat
+        model.updateStrength(0.5)
+        await model.render(model.previewRequest)
+        model.comparison = .before
+        await model.render(model.previewRequest)
+        if case .number(let value)? = model.proposalChanges.first?.after {
+            XCTAssertEqual(value, 0.3, accuracy: 1e-9)
+        } else {
+            XCTFail("The proposal should display its strength-adjusted exposure while comparing before.")
+        }
+        await model.openManual(exposure.id, from: UUID().uuidString, label: "Exposure")
+        XCTAssertEqual(model.mode, .chat)
+        XCTAssertNil(model.manualDraft)
+        await model.openManual(exposure.id, from: plan.requestId, label: "Exposure")
+        XCTAssertEqual(model.mode, .adjust)
+        XCTAssertEqual(model.number(exposure), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(model.info.currentRevision, 0)
+
+        model.mode = .chat
+        await model.render(model.previewRequest)
+        model.updateStrength(0.25)
+        XCTAssertTrue(model.proposalChanges.isEmpty)
+        await model.openManual(exposure.id, from: plan.requestId, label: "Exposure")
+        XCTAssertEqual(model.number(exposure), 0.15, accuracy: 1e-9)
+
+        model.mode = .chat
+        await model.render(model.previewRequest)
+        model.toggleOperation(operation)
+        XCTAssertTrue(model.proposalChanges.isEmpty)
+        await model.openManual(exposure.id, from: plan.requestId, label: "Exposure")
+        XCTAssertNil(model.manualDraft)
+        XCTAssertEqual(model.number(exposure), 0, accuracy: 1e-9)
+        XCTAssertEqual(model.info.currentRevision, 0)
+    }
+
+    func testAgentCardsFollowUndoRedoAndReopeningTheProject() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let opened = try library.create(from: photo)
+        let schema = try RustSession.loadSchema()
+        let model = EditorModel(opened, schema: schema, library: library)
+        let advisor = ProviderConfiguration(profile: "mock")
+
+        func applyProposal(_ prompt: String) async throws {
+            model.mode = .chat
+            model.prompt = prompt
+            model.send(configuration: advisor, language: .en)
+            let deadline = ContinuousClock.now + .seconds(8)
+            while model.connectingTasks > 0 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertEqual(model.currentCandidate?.state, .staged)
+            await model.render(model.previewRequest)
+            XCTAssertTrue(model.canApplyPreview)
+            await model.commitPreview()
+        }
+
+        try await applyProposal("Try black and white")
+        model.mode = .adjust
+        model.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.6)), label: "Exposure")
+        await model.render(model.previewRequest)
+        await model.commitPreview()
+        try await applyProposal("Lift the shadows")
+        let threeEdits = model.info.recipe
+        XCTAssertEqual(model.info.currentRevision, 3)
+
+        await model.undo()
+        XCTAssertEqual(model.turns.map(\.state), [.applied, .undone])
+        await model.undo()
+        XCTAssertEqual(model.turns.map(\.state), [.applied, .undone])
+        await model.undo()
+        XCTAssertEqual(model.turns.map(\.state), [.undone, .undone])
+        XCTAssertEqual(model.info.recipe, opened.inspection.project.recipe)
+
+        await model.redo()
+        XCTAssertEqual(model.turns.map(\.state), [.applied, .undone])
+        await model.redo()
+        await model.redo()
+        XCTAssertEqual(model.turns.map(\.state), [.applied, .applied])
+        XCTAssertEqual(model.info.recipe, threeEdits)
+
+        await model.undo()
+        model.mode = .adjust
+        model.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(-0.35)), label: "Exposure")
+        await model.render(model.previewRequest)
+        await model.commitPreview()
+        XCTAssertEqual(model.turns.map(\.state), [.applied, .undone])
+        XCTAssertFalse(model.info.canRedo)
+        await model.finishThumbnailUpdate()
+
+        let reopenedProject = try library.open(project: opened.project)
+        let reopened = EditorModel(reopenedProject, schema: schema, library: library)
+        XCTAssertTrue(reopened.turns.isEmpty)
+        XCTAssertEqual(reopened.info.recipe, model.info.recipe)
+        XCTAssertEqual(try reopenedProject.session.inspect(includeStats: false).history,
+                       try opened.session.inspect(includeStats: false).history)
+        XCTAssertEqual(reopened.info.originalSha256, opened.inspection.project.originalSha256)
+    }
+
     func testSystemHEICOrientationAndReopen() throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -222,6 +713,125 @@ import XCTest
         }
     }
 
+    func testRotationFlipAndCropPreviewCommitAndUndoTogether() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let opened = try await ProjectOpener(library: library).importFile(source, scoped: false)
+        let model = EditorModel(opened, schema: try RustSession.loadSchema(), library: library)
+        let original = model.info
+
+        model.rotateClockwise(label: "Rotate")
+        model.stage(EditOperationPayload(op: "set", id: "geometry.flipH", value: .number(1)), label: "Flip horizontal")
+        model.cropToAspectRatio(1, label: "Crop 1:1")
+        model.cropToAspectRatio(4 / 5, label: "Crop 4:5")
+
+        let draft = try XCTUnwrap(model.manualDraft)
+        XCTAssertEqual(draft.operations.map(\.controlId), ["geometry.rotate90", "geometry.flipH", "geometry.crop"])
+        await model.render(model.previewRequest)
+        let preview = model.displayFrame.image
+        XCTAssertEqual(Double(preview.width) / Double(preview.height), 0.8, accuracy: 0.002)
+        XCTAssertEqual(model.info.currentRevision, 0)
+
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 1)
+        XCTAssertEqual(model.info.recipe.geometryRotate90, 90)
+        XCTAssertTrue(model.info.recipe.geometryFlipH)
+        let committed = model.info.recipe
+
+        let output = try await model.export(ExportOptions())
+        let image = try XCTUnwrap(CGImageSourceCreateWithURL(output.file as CFURL, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 896)
+        XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 1120)
+
+        await model.undo()
+        XCTAssertEqual(model.info.recipe, original.recipe)
+        await model.redo()
+        XCTAssertEqual(model.info.recipe, committed)
+        let savedOriginal = opened.project.directory.appending(path: original.originalPath)
+        XCTAssertEqual(try Data(contentsOf: savedOriginal), try Data(contentsOf: source))
+    }
+
+    func testCancelledExportKeepsTheAppliedRevisionAndCanRetry() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: source)
+        let operation = EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.5))
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        model.stage(operation, label: "Exposure")
+        await model.render(model.previewRequest)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 1)
+        let committed = model.info.recipe
+        var settings = ExportOptions()
+        settings.format = .tiff16
+        settings.wideGamut = true
+        let options = settings
+
+        let cancelled = Task { try await model.export(options) }
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            XCTFail("Cancelling an export must prevent it from returning a file.")
+        } catch is CancellationError {
+            XCTAssertEqual(model.info.currentRevision, 1)
+        }
+
+        var retry: StagedPhotoExport? = try await model.export(options)
+        let retryFile = try XCTUnwrap(retry?.file)
+        let expected = root.appending(path: "reference.tiff")
+        _ = try project.session.export(to: expected, format: "tiff16", colorSpace: "display-p3", quality: 92, maxEdge: 0)
+        XCTAssertEqual(SHA256.hash(data: try Data(contentsOf: retryFile)), SHA256.hash(data: try Data(contentsOf: expected)))
+        retry = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: retryFile.deletingLastPathComponent().path))
+        let saved = try project.session.inspect().project
+        XCTAssertEqual(saved.currentRevision, 1)
+        XCTAssertEqual(saved.recipe, committed)
+        let original = project.project.directory.appending(path: saved.originalPath)
+        XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: source))
+    }
+
+    func testCancellingInFlightRAWExportRemovesItsTemporaryDirectory() async throws {
+        let input = URL.documentsDirectory.appending(path: "LumaSway QA/RAW Corpus/cr3-canon-r6m2-craw.cr3")
+        guard FileManager.default.fileExists(atPath: input.path) else {
+            throw XCTSkip("Stage the pinned Canon RAW sample in the RAW Corpus directory.")
+        }
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let project = try await opener.importFile(input, scoped: false)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let directory = StagedPhotoExport.directory
+        let files = FileManager.default
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        let before = Set(try files.contentsOfDirectory(atPath: directory.path))
+        var settings = ExportOptions()
+        settings.format = .webp
+        let options = settings
+        let render = Task { try await model.export(options) }
+        defer { render.cancel() }
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        var active: Set<String> = []
+        while active.isEmpty && ContinuousClock.now < deadline {
+            active = Set(try files.contentsOfDirectory(atPath: directory.path)).subtracting(before)
+            if active.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        XCTAssertEqual(active.count, 1)
+        render.cancel()
+        do {
+            _ = try await render.value
+            XCTFail("A stopped RAW export must not publish a file.")
+        } catch is CancellationError {
+            XCTAssertEqual(Set(try files.contentsOfDirectory(atPath: directory.path)), before)
+        }
+        let current = try project.session.inspect().project
+        XCTAssertEqual(current.currentRevision, project.inspection.project.currentRevision)
+        XCTAssertEqual(current.originalSha256, project.inspection.project.originalSha256)
+    }
+
     func testAppExportsMatchCLIReferenceBytes() async throws {
         struct Parity: Decodable {
             struct Case: Decodable { let format, colorSpace, sha256: String }
@@ -257,8 +867,7 @@ import XCTest
             options.quality = parity.quality
             options.longestEdge = parity.maxEdge
             let output = try await model.export(options)
-            defer { try? FileManager.default.removeItem(at: output.deletingLastPathComponent()) }
-            let digest = SHA256.hash(data: try Data(contentsOf: output)).map { String(format: "%02x", $0) }.joined()
+            let digest = SHA256.hash(data: try Data(contentsOf: output.file)).map { String(format: "%02x", $0) }.joined()
             XCTAssertEqual(digest, expected.sha256, "\(expected.format) \(expected.colorSpace)")
         }
     }
@@ -269,21 +878,104 @@ import XCTest
         XCTAssertThrowsError(try ProviderConfiguration(profile: "custom", endpoint: "http://localhost.example.invalid/v1").validate())
         XCTAssertThrowsError(try ProviderConfiguration(profile: "custom", endpoint: "https://person:password@example.invalid/v1").validate())
         XCTAssertNoThrow(try ProviderConfiguration(profile: "ollama", endpoint: "http://127.0.0.1:11434/v1").validate())
+        XCTAssertNoThrow(try ProviderConfiguration(profile: "ollama", endpoint: "http://[::1]:11434/v1").validate())
+        XCTAssertEqual(ProviderConfiguration.normalizedEndpoint(" HTTPS://example.invalid/v1/ "), "https://example.invalid/v1")
         let keys = ProviderKeyStore()
         defer { try? keys.delete(for: settings) }
         try keys.save("synthetic-test-key", for: settings)
+        XCTAssertTrue(keys.contains(for: settings))
         XCTAssertEqual(try keys.load(for: settings), "synthetic-test-key")
         var other = settings
         other.endpoint += "/other"
+        XCTAssertFalse(keys.contains(for: other))
         XCTAssertNil(try keys.load(for: other))
+        var sameTarget = settings
+        sameTarget.endpoint += "/"
+        XCTAssertEqual(try keys.load(for: sameTarget), "synthetic-test-key")
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(settings), as: UTF8.self).contains("synthetic-test-key"))
         try keys.delete(for: settings)
         XCTAssertNil(try keys.load(for: settings))
     }
 
+    func testProviderCatalogSeparatesCodingPlansAndUnsupportedLogins() throws {
+        let catalog = try ProviderConfiguration.catalog.get()
+        let coding = try XCTUnwrap(catalog.providers.first { $0.id == "glm-coding" })
+        let byUsage = try XCTUnwrap(catalog.providers.first { $0.id == "glm" })
+        XCTAssertEqual(coding.mobileGroup, .coding)
+        XCTAssertEqual(byUsage.mobileGroup, .openAPI)
+        let configuration = ProviderConfiguration(profile: coding.id, endpoint: coding.baseUrl, model: coding.defaultModel)
+        XCTAssertNoThrow(try configuration.validate())
+        XCTAssertTrue(configuration.requiresKey)
+        var wrongTarget = configuration
+        wrongTarget.endpoint = byUsage.baseUrl
+        XCTAssertThrowsError(try wrongTarget.validate())
+        XCTAssertNotEqual(configuration.keyAccount, wrongTarget.keyAccount)
+        XCTAssertThrowsError(try ProviderConfiguration(profile: "glm", endpoint: coding.baseUrl).validate())
+        XCTAssertThrowsError(try ProviderConfiguration(profile: "chatgpt-codex", endpoint: "https://chatgpt.com").validate())
+
+        let lmStudio = try XCTUnwrap(catalog.providers.first { $0.id == "lmstudio" })
+        XCTAssertEqual(lmStudio.mobileGroup, .local)
+        XCTAssertFalse(ProviderConfiguration(profile: lmStudio.id, endpoint: lmStudio.baseUrl).requiresKey)
+        XCTAssertFalse(ProviderConfiguration(profile: "deepseek").canAttachPhoto)
+        XCTAssertTrue(ProviderConfiguration(profile: "custom-anthropic").canAttachPhoto)
+    }
+
+    func testOpenRouterBrowserAuthorizationUsesOnlyTheCatalogEndpoint() throws {
+        let preset = try XCTUnwrap(ProviderConfiguration(profile: "openrouter").preset)
+        var configuration = ProviderConfiguration(profile: preset.id, endpoint: preset.baseUrl + "/")
+        XCTAssertTrue(configuration.canAuthorizeOpenRouter)
+        configuration.endpoint = "https://example.invalid/api/v1"
+        XCTAssertFalse(configuration.canAuthorizeOpenRouter)
+
+        let login = try OpenRouterCodeLogin.begin()
+        let url = try XCTUnwrap(URLComponents(url: login.authorizationURL, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(url.host, "openrouter.ai")
+        XCTAssertEqual(url.path, "/auth")
+        let items = url.queryItems ?? []
+        XCTAssertEqual(items.first { $0.name == "code_challenge_method" }?.value, "S256")
+        XCTAssertFalse(items.contains { $0.name == "code_verifier" || $0.name == "callback_url" })
+    }
+
+    func testAnthropicModelDiscoveryAndConsentWithLoopbackSubstitute() async throws {
+        let stub = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
+        guard let value = ProcessInfo.processInfo.environment["IOS_PROVIDER_CATALOG_STUB_URL"] ??
+                (try? String(contentsOf: stub, encoding: .utf8)) else {
+            throw XCTSkip("Start the local provider substitute and stage its URL.")
+        }
+        let base = try XCTUnwrap(URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines))).deletingLastPathComponent()
+        let target = base.appending(path: "qa-anthropic").appending(path: UUID().uuidString.lowercased())
+        let configuration = ProviderConfiguration(profile: "custom-anthropic", endpoint: target.absoluteString)
+        let models = try await ProviderModelDiscovery().list(configuration, key: "synthetic-ios-qa-key")
+        XCTAssertEqual(models, ["ios-qa-anthropic"])
+        let keys = ProviderKeyStore()
+        defer { try? keys.delete(for: configuration) }
+        try keys.save("synthetic-ios-qa-key", for: configuration)
+        var selected = configuration
+        selected.model = try XCTUnwrap(models.first)
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let editor = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        editor.prompt = "QA summary"
+        editor.send(configuration: selected, language: .en)
+        XCTAssertNil(editor.pendingPrompt)
+        let consent = try XCTUnwrap(editor.prepareAgentRequest(configuration: selected, language: .en))
+        editor.send(configuration: selected, language: .en, approved: consent)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while editor.pendingPrompt != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertNil(editor.providerIssue)
+        XCTAssertEqual(editor.currentCandidate?.plan.operations.first?.controlId, "light.exposure")
+        XCTAssertEqual(try project.session.inspect().project.currentRevision, 0)
+    }
+
     func testAppleRawWhenVerifiedCorpusIsStaged() throws {
-        let sample = URL.documentsDirectory.appending(path: "LumaSway QA/proraw.dng")
-        guard FileManager.default.fileExists(atPath: sample.path) else {
+        let qa = URL.documentsDirectory.appending(path: "LumaSway QA")
+        let corpus = qa.appending(path: "RAW Corpus")
+        let proRAW = [corpus.appending(path: "dng-apple-iphone12pro-proraw.dng"), qa.appending(path: "proraw.dng")]
+        guard let sample = proRAW.first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
             throw XCTSkip("Stage the pinned iPhone 12 Pro DNG in the test app’s Documents/LumaSway QA directory.")
         }
         let (root, library) = temporaryLibrary()
@@ -298,14 +990,159 @@ import XCTest
         XCTAssertEqual(reopened.inspection.project.width, info.width)
         XCTAssertEqual(reopened.inspection.project.originalSha256, info.originalSha256)
 
-        let olympus = URL.documentsDirectory.appending(path: "LumaSway QA/olympus.orf")
-        if FileManager.default.fileExists(atPath: olympus.path) {
+        let orf = [corpus.appending(path: "orf-olympus-em10iii.orf"), qa.appending(path: "olympus.orf")]
+        if let olympus = orf.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
             let decoded = try library.create(from: olympus)
             XCTAssertEqual(decoded.inspection.project.originalSha256, "11d90cbb564ad2c660c7a8d5d81d99c2c018aa27fdec45ed6c461fa5d24f942b")
             XCTAssertEqual(decoded.inspection.project.decoder, "apple-raw")
             XCTAssertGreaterThan(decoded.inspection.project.width * decoded.inspection.project.height, 10_000_000)
             print("RAW corpus: Olympus ORF decoded via \(decoded.inspection.project.decoder)")
         }
+    }
+
+    func testFullRAWProjectUsesVerifiedOriginalAndKeepsPreviewEdits() async throws {
+        let raw = URL.documentsDirectory.appending(path: "LumaSway QA/RAW Corpus/nef-nikon-zf-he.nef")
+        guard FileManager.default.fileExists(atPath: raw.path) else {
+            throw XCTSkip("Stage the pinned Nikon Z f High Efficiency NEF in the test app’s RAW Corpus.")
+        }
+        // On iOS 26 the explicit decoder recreates the project an older iOS version would save.
+        let decoder: String?
+        if #available(iOS 26.0, *) { decoder = "apple-embedded-preview" } else { decoder = nil }
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let preview = try library.create(from: raw, decoder: decoder)
+        XCTAssertEqual(preview.project.source, .embeddedPreview)
+        XCTAssertTrue(preview.project.canCreateFullRAWProject)
+        let info = preview.inspection.project
+        let digest = "98d6ca8e6c98048ca7ffed68ccaeda7b2b9f03807f0d320d97d5678db21748c2"
+        XCTAssertEqual(info.originalSha256, digest)
+        let exposure = EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.35))
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: info.assetId, baseRevision: info.currentRevision,
+                                   requestId: UUID().uuidString, summary: nil, intentUnderstanding: nil,
+                                   operations: [exposure])
+        XCTAssertEqual(try preview.session.applyPlan(plan).committedRevision, 1)
+        let edited = try library.open(project: preview.project)
+        XCTAssertEqual(edited.inspection.project.recipe.lightExposure, 0.35)
+        let beforeHistory = try edited.session.inspect(includeStats: false).history
+        let manifest = edited.project.directory.appending(path: "manifest.json")
+        let before = try Data(contentsOf: manifest)
+        let beforeThumbnail = try Data(contentsOf: edited.project.thumbnail)
+        let original = edited.project.directory.appending(path: info.originalPath)
+        let originalBytes = try Data(contentsOf: raw)
+        let opener = ProjectOpener(library: library)
+
+        if ProcessInfo.processInfo.environment["IOS_QA_STAGE_FULL_RAW_PROJECT"] == "1" {
+            let fixture = URL.documentsDirectory.appending(path: "LumaSway QA/FullRAWPreviewFixture.photoproj")
+            try? FileManager.default.removeItem(at: fixture)
+            try FileManager.default.copyItem(at: edited.project.directory, to: fixture)
+        }
+
+        let result: String
+        if #available(iOS 26.0, *) {
+            let full = try await opener.createFullRAWProject(from: edited.project)
+            XCTAssertNotEqual(full.project.id, edited.project.id)
+            XCTAssertEqual(full.project.source, .raw)
+            XCTAssertFalse(full.project.canCreateFullRAWProject)
+            XCTAssertEqual(full.inspection.project.decoder, "apple-raw")
+            XCTAssertEqual(full.inspection.project.classification, "linearRaw")
+            XCTAssertEqual(full.inspection.project.width, 6048)
+            XCTAssertEqual(full.inspection.project.height, 4032)
+            XCTAssertEqual(full.inspection.project.originalSha256, digest)
+            XCTAssertEqual(full.inspection.project.currentRevision, 0)
+            XCTAssertEqual(full.inspection.project.recipe, .neutral)
+            let copiedOriginal = full.project.directory.appending(path: full.inspection.project.originalPath)
+            XCTAssertEqual(try Data(contentsOf: copiedOriginal), originalBytes)
+            XCTAssertEqual(library.thumbnailRevision(for: full.project), 0)
+            XCTAssertEqual(Set(try library.list().map(\.id)), Set([full.project.id, edited.project.id]))
+            result = "linearRaw 6048×4032, revision 0"
+        } else {
+            do {
+                _ = try await opener.createFullRAWProject(from: edited.project)
+                XCTFail("The pinned High Efficiency NEF requires a newer system RAW decoder.")
+            } catch ProjectTransferError.rawDecoderUnavailable {}
+            XCTAssertEqual(try library.list().map(\.id), [edited.project.id])
+            result = "RAW decoder unavailable, source still embeddedPreview"
+        }
+        XCTAssertEqual(try Data(contentsOf: manifest), before)
+        XCTAssertEqual(try Data(contentsOf: edited.project.thumbnail), beforeThumbnail)
+        XCTAssertEqual(try edited.session.inspect(includeStats: false).history, beforeHistory)
+        XCTAssertEqual(try Data(contentsOf: original), originalBytes)
+
+        let projectIDs = try library.list().map(\.id)
+        try Data([0x20]).write(to: original)
+        do {
+            _ = try await opener.createFullRAWProject(from: edited.project)
+            XCTFail("Expected the saved original’s checksum to be verified before decoding.")
+        } catch ProjectTransferError.checksumMismatch {}
+        XCTAssertEqual(try library.list().map(\.id), projectIDs)
+        XCTAssertEqual(try Data(contentsOf: manifest), before)
+        print("FULL RAW PROJECT \(result) sha256=\(digest) source revision 1")
+    }
+
+    func testRestoreKeepsFullRAWProjectWhenDecoderIsUnavailable() async throws {
+        let folder = URL.documentsDirectory.appending(path: "LumaSway QA")
+        let fixture = folder.appending(path: "NeweriOSRAWFixture.photoproj")
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let backup: URL
+        if #available(iOS 26.0, *) {
+            let raw = folder.appending(path: "RAW Corpus/nef-nikon-zf-he.nef")
+            try XCTSkipUnless(FileManager.default.fileExists(atPath: raw.path), "Stage the pinned Nikon Z f NEF.")
+            let generated = try library.create(from: raw, decoder: "apple-raw")
+            let info = generated.inspection.project
+            let exposure = EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.45))
+            let plan = EditPlanPayload(schemaVersion: 1, assetId: info.assetId, baseRevision: 0,
+                                       requestId: UUID().uuidString, summary: nil, intentUnderstanding: nil,
+                                       operations: [exposure])
+            XCTAssertEqual(try generated.session.applyPlan(plan).committedRevision, 1)
+            backup = try library.prepareProjectCopy(generated.project)
+            if ProcessInfo.processInfo.environment["IOS_QA_STAGE_NEWER_RAW"] == "1" {
+                try? FileManager.default.removeItem(at: fixture)
+                try FileManager.default.copyItem(at: backup, to: fixture)
+            }
+        } else {
+            try XCTSkipUnless(FileManager.default.fileExists(atPath: fixture.path), "Stage the iOS 26 Nikon project.")
+            backup = fixture
+        }
+        defer { if backup != fixture { try? FileManager.default.removeItem(at: backup.deletingLastPathComponent()) } }
+
+        let originalPath = "assets/original/nef-nikon-zf-he.nef"
+        let filesToCompare = ["manifest.json", "history/rev-000000.json", "history/rev-000001.json", originalPath]
+        let idsBefore = Set(try library.list().map(\.id))
+        let (restored, needsRAWDecoder) = try await opener.restoreProject(backup)
+        XCTAssertEqual(restored.source, .raw)
+        XCTAssertEqual(Set(try library.list().map(\.id)), idsBefore.union([restored.id]))
+        let savedAgain = try await opener.prepareProjectCopy(restored)
+        defer { try? FileManager.default.removeItem(at: savedAgain.deletingLastPathComponent()) }
+
+        if #available(iOS 26.0, *) {
+            XCTAssertFalse(needsRAWDecoder)
+            let opened = try await opener.resume(restored)
+            XCTAssertEqual(opened.inspection.project.width, 6048)
+            XCTAssertEqual(opened.inspection.project.recipe.lightExposure, 0.45)
+            XCTAssertEqual(opened.inspection.project.currentRevision, 1)
+        } else {
+            XCTAssertTrue(needsRAWDecoder)
+            do {
+                _ = try await opener.resume(restored)
+                XCTFail("The restored RAW project requires the newer decoder.")
+            } catch ProjectTransferError.rawDecoderUnavailable {}
+            let preview = try await opener.createEmbeddedPreviewProject(from: restored)
+            XCTAssertNotEqual(preview.project.id, restored.id)
+            XCTAssertEqual(preview.project.source, .embeddedPreview)
+            XCTAssertEqual(preview.inspection.project.originalSha256,
+                           "98d6ca8e6c98048ca7ffed68ccaeda7b2b9f03807f0d320d97d5678db21748c2")
+            XCTAssertEqual(preview.inspection.project.currentRevision, 0)
+            XCTAssertEqual(preview.inspection.project.recipe, .neutral)
+            XCTAssertEqual(preview.inspection.project.width, 1600)
+        }
+        for relativePath in filesToCompare {
+            let source = try Data(contentsOf: backup.appending(path: relativePath))
+            XCTAssertEqual(try Data(contentsOf: restored.directory.appending(path: relativePath)), source)
+            XCTAssertEqual(try Data(contentsOf: savedAgain.appending(path: relativePath)), source)
+        }
+        print("CROSS-IOS RAW RESTORE decoderUnavailable=\(needsRAWDecoder) original and both revisions verified")
     }
 
     func testStagedRawCorpusDecoderAndOriginalRoundTrip() throws {
@@ -544,5 +1381,109 @@ import XCTest
             XCTAssertEqual(model.currentCandidate?.state, .staged, status)
             XCTAssertEqual(try project.session.inspect().project.currentRevision, 0)
         }
+    }
+
+    func testFollowUpRecoveryKeepsOnlyTheCurrentProposalAndRequiresFreshConsent() async throws {
+        let stubURL = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
+        guard let contents = try? String(contentsOf: stubURL, encoding: .utf8) else {
+            throw XCTSkip("Start the local provider substitute and stage its URL.")
+        }
+        let endpoint = contents.trimmingCharacters(in: .whitespacesAndNewlines)
+        let config = ProviderConfiguration(profile: "ollama", endpoint: endpoint, model: "ios-qa")
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+
+        func waitForRequest() async throws {
+            let deadline = ContinuousClock.now + .seconds(8)
+            while model.connectingTasks > 0 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(model.connectingTasks, 0)
+        }
+
+        model.prompt = "Try black and white"
+        model.mode = .chat
+        model.send(configuration: ProviderConfiguration(profile: "mock"), language: .en)
+        try await waitForRequest()
+        let candidate = try XCTUnwrap(model.currentCandidate)
+        XCTAssertEqual(candidate.state, .staged)
+        model.updateStrength(0.35)
+        let omitted = try XCTUnwrap(candidate.plan.operations.last)
+        XCTAssertGreaterThan(candidate.plan.operations.count, 1)
+        model.toggleOperation(omitted)
+        model.followUp = true
+        let input = "QA recovery 429 \(UUID().uuidString.lowercased())"
+        model.prompt = input
+        let first = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
+        XCTAssertTrue(first.content.contains("Proposal context"))
+        XCTAssertTrue(first.content.contains("Strength: 0.35"))
+        XCTAssertFalse(first.content.contains(omitted.controlId))
+        model.send(configuration: config, language: .en, approved: first)
+        try await waitForRequest()
+        XCTAssertEqual(model.providerIssue?.recovery, .retry(input))
+        XCTAssertEqual(model.prompt, input)
+        XCTAssertTrue(model.followUp)
+
+        let retry = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
+        XCTAssertNotEqual(retry.id, first.id)
+        XCTAssertEqual(retry.content, first.content)
+        XCTAssertFalse(retry.attachPreview)
+        model.send(configuration: config, language: .en, approved: first)
+        XCTAssertNil(model.pendingPrompt)
+        XCTAssertEqual(model.connectingTasks, 0)
+
+        let beforeStrengthChange = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
+        model.updateStrength(0.6)
+        model.send(configuration: config, language: .en, approved: beforeStrengthChange)
+        XCTAssertNil(model.pendingPrompt)
+        XCTAssertEqual(model.connectingTasks, 0)
+
+        let stopConsent = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
+        XCTAssertTrue(stopConsent.content.contains("Strength: 0.6"))
+        model.send(configuration: config, language: .en, approved: stopConsent)
+        model.cancelRequest()
+        XCTAssertEqual(model.prompt, input)
+        XCTAssertTrue(model.followUp)
+        try await waitForRequest()
+        XCTAssertEqual(model.currentCandidate?.id, candidate.id)
+
+        struct GateState: Decodable { let received: Bool }
+        let endpointURL = try XCTUnwrap(URL(string: endpoint))
+        let ticket = UUID().uuidString.lowercased()
+        let gate = endpointURL.deletingLastPathComponent().appending(path: "qa").appending(path: ticket)
+        let heldInput = "QA hold \(ticket)"
+        model.prompt = heldInput
+        let staleConsent = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
+        model.send(configuration: config, language: .en, approved: staleConsent)
+        var received = false
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !received && ContinuousClock.now < deadline {
+            let (data, _) = try await URLSession.shared.data(from: gate)
+            received = try JSONDecoder().decode(GateState.self, from: data).received
+            if !received { try await Task.sleep(for: .milliseconds(50)) }
+        }
+        XCTAssertTrue(received)
+        model.mode = .adjust
+        model.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.5)), label: "Manual")
+        await model.render(model.previewRequest)
+        await model.commitPreview()
+        model.cancelRequest()
+        XCTAssertEqual(model.info.currentRevision, 1)
+        XCTAssertEqual(model.currentCandidate?.state, .stale)
+        XCTAssertEqual(model.prompt, heldInput)
+        XCTAssertFalse(model.followUp)
+        let current = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
+        XCTAssertEqual(current.revision, 1)
+        XCTAssertFalse(current.content.contains("Proposal context"))
+        XCTAssertFalse(current.attachPreview)
+        var release = URLRequest(url: gate.appending(path: "release"))
+        release.httpMethod = "POST"
+        let (_, response) = try await URLSession.shared.data(for: release)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        try await waitForRequest()
+        XCTAssertEqual(model.currentCandidate?.id, candidate.id)
     }
 }

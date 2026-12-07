@@ -13,10 +13,12 @@
 | App 证书信息 | 用最终选定的 Apple 发布证书提取公钥和十六进制 SHA-1。核对签名团队、发布构建签名来源和有效期。 |
 | 接入信息 | 确认独立域名或已备案域名下独立主机、DNS、接入主体、深圳 ECS 实例与备案资格。App 与网页从实际配置回填域名和用途。 |
 | 新增服务 | 核实已有备案主体下新增 App 路径；有独立中国大陆公开网站时确认网站备案、公安备案适用性及展示，与单独的 App 备案分别核对。 |
-| 政策与支持 | 中英文支持与隐私站、实际的支持邮箱和运营者名称。验证站点在中国大陆网络的可达性和有效 TLS。 |
+| 政策与支持 | 中英文支持与隐私站，以及运营者名称和对外支持邮箱、地址、电话。验证站点在中国大陆网络的可达性和有效 TLS。 [Apple 技术支持网址要求](https://developer.apple.com/cn/help/app-store-connect/reference/app-information/platform-version-information) |
 | 对外展示 | 获独立 App 备案号后，在 App 设置注入并链接工信部，Apple 的 Mainland China 填自己的号码，核对简体中文名称与备案匹配。 |
 
 [工信部 App 备案通知](https://www.miit.gov.cn/zwgk/zcwj/wjfb/tz/art/2023/art_920db564162e4312916a01bed6540ad8.html) · [阿里云 App 备案说明](https://help.aliyun.com/zh/icp-filing/basic-icp-service/support/basics-about-icp-filling-for-apps) · [阿里云接入字段](https://help.aliyun.com/zh/icp-filing/basic-icp-service/user-guide/fill-in-the-access-information-of-website-app) · [iOS 发布证书字段](https://help.aliyun.com/zh/icp-filing/basic-icp-service/user-guide/fill-in-app-feature-information) · [Apple App 信息](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/)
+
+用 [IPA 核验脚本](verify-ipa.py) 从拟提交的签名包生成 `china-app-features.json`。用其中的 Bundle ID 和证书 SHA‑1 字段填写特征信息，公钥和有效期见同目录的文件。脚本在提取前会确认签名证书确实在 App Store 描述文件的证书列表内。更换发布包后重新提取，提交前与 Apple 开发者后台的证书详情核对。 [阿里云 iOS 特征信息说明](https://help.aliyun.com/zh/icp-filing/basic-icp-service/user-guide/fill-in-app-feature-information)
 
 ## 外部 AI 与发布判断
 

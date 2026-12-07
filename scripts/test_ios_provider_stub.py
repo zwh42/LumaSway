@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local OpenAI-compatible substitute for the native iOS transport test."""
+"""Local OpenAI- and Anthropic-compatible substitute for native iOS transport tests."""
 
 import argparse
 import base64
@@ -39,6 +39,11 @@ def quality_proposal(case):
 
 
 class ProviderHandler(BaseHTTPRequestHandler):
+    def anthropic_headers_valid(self):
+        return (self.headers.get("x-api-key") == "synthetic-ios-qa-key"
+                and self.headers.get("anthropic-version") == "2023-06-01"
+                and self.headers.get("Authorization") is None)
+
     def respond(self, status, body):
         encoded = json.dumps(body).encode()
         self.send_response(status)
@@ -50,6 +55,12 @@ class ProviderHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/v1/models":
             self.respond(200, {"data": [{"id": "ios-qa"}]})
+        elif re.fullmatch(r"/qa-anthropic/[0-9a-f-]+/v1/models", self.path):
+            if not self.anthropic_headers_valid():
+                self.respond(401, {"error": "incorrect Anthropic headers"})
+                return
+            print("Anthropic model discovery: x-api-key and version verified", flush=True)
+            self.respond(200, {"data": [{"id": "ios-qa-anthropic"}]})
         elif match := re.fullmatch(r"/qa/([0-9a-f-]+)", self.path):
             with self.server.lock:
                 received = match[1] in self.server.gates
@@ -58,6 +69,22 @@ class ProviderHandler(BaseHTTPRequestHandler):
             self.respond(404, {"error": "unknown route"})
 
     def do_POST(self):
+        if re.fullmatch(r"/qa-anthropic/[0-9a-f-]+/v1/messages", self.path):
+            if not self.anthropic_headers_valid():
+                self.respond(401, {"error": "incorrect Anthropic headers"})
+                return
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            blocks = request["messages"][-1]["content"]
+            assert len(blocks) == 1 and blocks[0]["type"] == "text" and "QA summary" in blocks[0]["text"]
+            assert request["model"] == "ios-qa-anthropic" and "rainy-street.jpg" not in json.dumps(request)
+            proposal = {
+                "intentUnderstanding": "Lift midtones.",
+                "summary": "Lift exposure",
+                "operations": [{"op": "set", "id": "light.exposure", "value": 0.25, "reason": "Lift midtones"}],
+            }
+            print("Anthropic proposal: text only with synthetic key", flush=True)
+            self.respond(200, {"content": [{"type": "text", "text": json.dumps(proposal)}]})
+            return
         if match := re.fullmatch(r"/qa/([0-9a-f-]+)/release", self.path):
             with self.server.lock:
                 gate = self.server.gates.get(match[1])

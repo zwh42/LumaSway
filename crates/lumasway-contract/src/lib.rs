@@ -800,6 +800,10 @@ fn num_spec(
 
 /// Authoritative catalog of all 58 Basic + Pro controls.
 pub fn control_catalog() -> Vec<ControlSpec> {
+    control_specs().to_vec()
+}
+
+fn control_specs() -> &'static [ControlSpec] {
     static CATALOG: OnceLock<Vec<ControlSpec>> = OnceLock::new();
     CATALOG
         .get_or_init(|| {
@@ -1161,11 +1165,14 @@ pub fn control_catalog() -> Vec<ControlSpec> {
             });
             list
         })
-        .clone()
 }
 
 pub fn find_control(id: &str) -> Option<ControlSpec> {
-    control_catalog().into_iter().find(|c| c.id == id)
+    control_spec(id).cloned()
+}
+
+fn control_spec(id: &str) -> Option<&'static ControlSpec> {
+    control_specs().iter().find(|spec| spec.id == id)
 }
 
 pub fn validate_plan(
@@ -1179,16 +1186,10 @@ pub fn validate_plan(
     if plan.request_id.trim().is_empty() {
         return Err(ContractError::EmptyRequestId);
     }
-    let catalog: BTreeMap<String, ControlSpec> = control_catalog()
-        .into_iter()
-        .map(|s| (s.id.clone(), s))
-        .collect();
-
     for op in &plan.operations {
         match op {
             EditOperation::Reset { id, .. } => {
-                let spec = catalog
-                    .get(id)
+                let spec = control_spec(id)
                     .ok_or_else(|| ContractError::UnknownControl(id.clone()))?;
                 if !classification.allows(spec.applicability) {
                     return Err(ContractError::InputNotApplicable {
@@ -1198,8 +1199,7 @@ pub fn validate_plan(
                 }
             }
             EditOperation::Set { id, value, .. } => {
-                let spec = catalog
-                    .get(id)
+                let spec = control_spec(id)
                     .ok_or_else(|| ContractError::UnknownControl(id.clone()))?;
                 if !classification.allows(spec.applicability) {
                     return Err(ContractError::InputNotApplicable {
@@ -1372,11 +1372,6 @@ pub fn apply_plan_with_strength(
     }
     validate_plan(plan, classification, known_lut_hashes)?;
 
-    let catalog: BTreeMap<String, ControlSpec> = control_catalog()
-        .into_iter()
-        .map(|s| (s.id.clone(), s))
-        .collect();
-
     let mut reasons: BTreeMap<String, String> = BTreeMap::new();
     let mut full_target = base.clone();
     for op in &plan.operations {
@@ -1388,7 +1383,7 @@ pub fn apply_plan_with_strength(
                 apply_default(&mut full_target, id);
             }
             EditOperation::Set { id, value, .. } => {
-                let spec = &catalog[id];
+                let spec = control_spec(id).ok_or_else(|| ContractError::UnknownControl(id.clone()))?;
                 let parsed = parse_and_validate_value(spec, value, known_lut_hashes)?;
                 apply_value(&mut full_target, id, parsed);
             }
@@ -1658,14 +1653,14 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
 
 pub fn diff_recipes(before: &EditRecipe, after: &EditRecipe) -> Vec<RecipeChange> {
     let mut out = Vec::new();
-    for spec in control_catalog() {
+    for spec in control_specs() {
         let a = before.get(&spec.id);
         let b = after.get(&spec.id);
         if a != b
             && let (Some(av), Some(bv)) = (a, b)
         {
             out.push(RecipeChange {
-                id: spec.id,
+                id: spec.id.clone(),
                 before: av,
                 after: bv,
                 reason: None,

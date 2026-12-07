@@ -6,7 +6,8 @@
     "checks": [
       {
         "control": "light.exposure",
-        "direction": "increase"
+        "direction": "increase",
+        "maximumChange": 0.4
       },
       {
         "control": "light.shadows",
@@ -22,7 +23,8 @@
     "checks": [
       {
         "control": "light.exposure",
-        "direction": "increase"
+        "direction": "increase",
+        "maximumChange": 0.4
       },
       {
         "control": "light.shadows",

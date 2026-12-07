@@ -12,7 +12,7 @@ import tempfile
 from build import HOST
 
 FILES = ("index.html", "privacy-en.html", "privacy-zh-Hans.html", "support-en.html",
-         "support-zh-Hans.html", "health.json")
+         "support-zh-Hans.html", "health.json", "favicon.png")
 
 
 def stage(site, root, host, production):
@@ -62,6 +62,7 @@ def stage(site, root, host, production):
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
     location = /health.json {{ default_type application/json; }}
+    location = /favicon.png {{ default_type image/png; }}
     location / {{ try_files $uri $uri/ =404; }}
 """
     if production:

@@ -82,6 +82,8 @@ public final class EditorViewModel {
     public var controls: [ControlSpec] = []
     public var presets: [SmartPreset] = []
     public var providers: [ProviderPreset] = []
+    public var providerAdvisories: [ProviderAdvisory] = []
+    public var authStatuses: [String: ProviderAuthStatus] = [:]
     public var licenseNotices: String = ""
 
     // Active project state
@@ -107,7 +109,14 @@ public final class EditorViewModel {
     // Dedicated Agent Studio state
     public var agentTurns: [AgentTurn] = []
     public var activeTurnId: String?
-    public var selectedProviderId: String = "mock"
+    public var selectedProviderId: String = "mock" {
+        didSet {
+            guard oldValue != selectedProviderId else { return }
+            customModelId = ""
+            customBaseUrl = ""
+            aiSendPreview = false
+        }
+    }
     public var customModelId: String = ""
     public var customBaseUrl: String = ""
     public var aiSendPreview: Bool = false
@@ -150,10 +159,19 @@ public final class EditorViewModel {
             let schema = try RustSession.loadSchema()
             self.controls = schema.controls
             self.presets = schema.presets
-            self.providers = try RustSession.loadProviders()
+            let catalog = try RustSession.loadProviderCatalog()
+            self.providers = catalog.providers
+            self.providerAdvisories = catalog.advisories ?? []
             self.licenseNotices = try RustSession.loadLicenses().notices
+            refreshAuthStatuses()
         } catch {
             self.errorMessage = error.localizedDescription
+        }
+    }
+
+    public func refreshAuthStatuses() {
+        if let env = try? RustSession.loadAuthStatuses() {
+            self.authStatuses = Dictionary(uniqueKeysWithValues: env.statuses.map { ($0.provider, $0) })
         }
     }
 
@@ -626,10 +644,13 @@ public final class EditorViewModel {
         guard !prompt.isEmpty else { return }
 
         let providerId = forceOfflineMock ? "mock" : selectedProviderId
-        let apiKey = providerId == "mock" ? nil : KeychainVault.loadKey(forProvider: providerId)
+        let provider = providers.first { $0.id == providerId }
         let model = customModelId.isEmpty ? nil : customModelId
         let baseUrl = customBaseUrl.isEmpty ? nil : customBaseUrl
+        let credentialEndpoint = provider?.baseUrl.isEmpty == true ? customBaseUrl : provider?.baseUrl ?? ""
+        let acceptsApiKey = provider?.acceptsApiKey == true
         let sendPreview = providerId == "mock" ? false : aiSendPreview
+        aiSendPreview = false
         let reqId = nextRequestId(prefix: "ai")
 
         isGeneratingAI = true
@@ -638,7 +659,9 @@ public final class EditorViewModel {
         Task {
             do {
                 let response = try await Task.detached(priority: .userInitiated) {
-                    try session.proposeAiPlan(
+                    let apiKey = acceptsApiKey
+                        ? KeychainVault.loadKey(forProvider: providerId, endpoint: credentialEndpoint) : nil
+                    return try session.proposeAiPlan(
                         profile: providerId,
                         model: model,
                         baseUrl: baseUrl,
@@ -652,10 +675,11 @@ public final class EditorViewModel {
                 await MainActor.run {
                     self.isGeneratingAI = false
                     let providerName = self.providers.first(where: { $0.id == response.provider })?.displayName.text(for: self.language) ?? response.provider
+                    let usageSuffix = response.usage.map { " · \($0.totalTokens) tok" } ?? ""
                     let turn = AgentTurn(
                         id: reqId,
                         userPrompt: prompt,
-                        providerLabel: "\(providerName) · \(response.model)",
+                        providerLabel: "\(providerName) · \(response.model)\(usageSuffix)",
                         intentUnderstanding: response.intentUnderstanding,
                         summary: response.plan.summary ?? prompt,
                         citations: response.knowledgeReferences,

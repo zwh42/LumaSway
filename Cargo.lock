@@ -880,13 +880,18 @@ name = "lumasway-ai"
 version = "0.1.1"
 dependencies = [
  "base64",
+ "getrandom 0.3.4",
+ "hex",
  "lumasway-contract",
  "lumasway-imaging",
  "lumasway-store",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "thiserror",
  "ureq",
+ "url",
 ]
 
 [[package]]

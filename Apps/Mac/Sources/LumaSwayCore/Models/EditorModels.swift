@@ -241,17 +241,125 @@ public struct SchemaDocument: Codable, Sendable {
 
 public struct ProviderPreset: Codable, Identifiable, Equatable, Sendable {
     public let id: String
+    public let vendor: String?
     public let displayName: LocalizedText
+    public let category: String?
     public let region: String
+    public let `protocol`: String?
+    public let authMethod: String?
     public let baseUrl: String
     public let defaultModel: String
     public let envVar: String
     public let supportsVision: Bool
     public let offline: Bool
+    public let policyStatus: String?
+    public let policyNote: LocalizedText?
+    public let docsUrl: String?
+    public let lastVerified: String?
+
+    public var supportsBrowserOAuth: Bool {
+        authMethod == "oauthPkceBrowser" || authMethod == "apiKeyOrPkceBrowser"
+    }
+
+    public var supportsDeviceOAuth: Bool {
+        authMethod == "oauthDeviceCode" || authMethod == "apiKeyOrDeviceCode"
+    }
+
+    public var acceptsApiKey: Bool {
+        authMethod == nil || authMethod == "apiKey" || authMethod == "apiKeyOrDeviceCode" || authMethod == "apiKeyOrPkceBrowser"
+    }
+}
+
+public struct ProviderAdvisory: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let vendor: String
+    public let title: LocalizedText
+    public let policyStatus: String
+    public let reason: LocalizedText
+    public let recommendedProfile: String
+    public let recommendedMode: String
+    public let lastVerified: String
 }
 
 public struct ProvidersResponse: Codable, Sendable {
+    public let catalogVersion: String?
+    public let lastReviewed: String?
     public let providers: [ProviderPreset]
+    public let advisories: [ProviderAdvisory]?
+}
+
+public struct ProviderAuthStatus: Codable, Identifiable, Equatable, Sendable {
+    public var id: String { provider }
+    public let provider: String
+    public let authenticated: Bool
+    public let credentialSource: String?
+    public let authKind: String?
+    public let expiresAt: UInt64?
+    public let expired: Bool
+    public let refreshable: Bool
+    public let accountHint: String?
+}
+
+public struct AuthStatusEnvelope: Codable, Sendable {
+    public let authFile: String
+    public let statuses: [ProviderAuthStatus]
+}
+
+public struct DeviceLoginSession: Codable, Equatable, Sendable {
+    public let provider: String
+    public let deviceCode: String
+    public let userCode: String
+    public let verificationUri: String
+    public let verificationUriComplete: String?
+    public let expiresAt: UInt64
+    public let intervalSecs: UInt64
+    public let codeVerifier: String?
+}
+
+public struct DevicePollOutcome: Codable, Equatable, Sendable {
+    public let status: String
+    public let intervalSecs: UInt64?
+    public let auth: ProviderAuthStatus?
+    public let detail: String?
+}
+
+public struct TokenUsage: Codable, Equatable, Sendable {
+    public let inputTokens: UInt64
+    public let outputTokens: UInt64
+    public let totalTokens: UInt64
+}
+
+public struct DiscoveredModel: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let supportsVision: Bool
+}
+
+public struct LocalRuntimeDiscovery: Codable, Identifiable, Equatable, Sendable {
+    public var id: String { provider }
+    public let provider: String
+    public let baseUrl: String
+    public let running: Bool
+    public let models: [DiscoveredModel]
+}
+
+public struct ProviderConfigPreview: Codable, Equatable, Sendable {
+    public let resolvedEndpoint: String
+    public let keyHint: LocalizedText?
+}
+
+public struct ProviderTestResult: Codable, Equatable, Sendable {
+    public let provider: String
+    public let `protocol`: String
+    public let baseUrl: String
+    public let resolvedEndpoint: String?
+    public let model: String
+    public let authSource: String
+    public let ok: Bool
+    public let httpStatus: UInt16
+    public let latencyMs: UInt64
+    public let discoveredModels: [String]
+    public let discoveredModelsDetail: [DiscoveredModel]?
+    public let note: String
 }
 
 public struct LicensesResponse: Codable, Sendable {
@@ -566,6 +674,7 @@ public struct AiPlanResponse: Codable, Sendable {
     public let model: String
     public let inputMode: String
     public let sentImageBytes: Int
+    public let usage: TokenUsage?
     public let intentUnderstanding: String
     public let knowledgeReferences: [KnowledgeCitation]
     public let plan: EditPlanPayload

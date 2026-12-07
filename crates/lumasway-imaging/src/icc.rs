@@ -117,16 +117,28 @@ pub(super) fn write_tiff16(
     rendered: &RenderedImage,
     profile: &[u8],
 ) -> tiff::TiffResult<()> {
-    let samples: Vec<u16> = rendered
-        .pixels
-        .iter()
-        .flatten()
-        .map(|sample| (sample.clamp(0.0, 1.0) * 65535.0).round() as u16)
-        .collect();
     let mut encoder = TiffEncoder::new(writer)?;
     let mut image = encoder.new_image::<RGB16>(rendered.width, rendered.height)?;
     image
         .encoder()
         .write_tag(Tag::IccProfile, IccTag(profile))?;
-    image.write_data(&samples)
+
+    let mut pixels = rendered.pixels.iter();
+    let mut strip = Vec::new();
+    loop {
+        let sample_count = usize::try_from(image.next_strip_sample_count())?;
+        if sample_count == 0 {
+            return image.finish();
+        }
+
+        strip.clear();
+        strip.extend(
+            pixels
+                .by_ref()
+                .take(sample_count / 3)
+                .flatten()
+                .map(|sample| (sample.clamp(0.0, 1.0) * 65535.0).round() as u16),
+        );
+        image.write_strip(&strip)?;
+    }
 }

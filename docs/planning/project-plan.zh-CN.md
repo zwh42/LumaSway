@@ -24,7 +24,7 @@
 | :--- | :--- | :--- |
 | 摄影爱好者 | 导入 RAW/JPEG/PNG/WebP/TIFF，看懂白话画面诊断，选风格预设或直接用中文/英文告诉 AI 想要的感觉，拉整体强度滑块、对比前后、撤销并导出。 | 无需懂术语也能在 30 秒内完成修图。原片哈希不变，随时可展开查看精确参数或回退。 |
 | 专业摄影师 | 导入多厂商 RAW 与 `.cube` 3D LUT，离线调色、精调单调曲线与黑白场、查看直方图与输入路径、导出 sRGB/P3 JPEG、PNG、WebP 或带 ICC 的 16 位 TIFF。 | 明确区分 RAW 解码与内嵌预览，原片无损，导出含正确方向与 ICC。 |
-| BYOK 用户 | 在 App 内配置开放平台 API Key（内置 GLM、DeepSeek、MiniMax、Kimi、OpenAI、OpenRouter、Ollama/自定义端点预设），发文字或去元数据缩略图获取可审查配方。 | 每次请求前清楚展示发送对象、图片与否、参数差异和白话理由，应用或丢弃由用户决定。 |
+| 订阅 / Coding Plan 与 BYOK 用户 | 在 App 或 CLI 通过浏览器 PKCE 登录（ChatGPT Codex、OpenRouter）、设备码登录（GitHub Copilot、Kimi Code、Qwen OAuth）或官方 Coding Plan / 开放平台 API Key（智谱 GLM/Z.AI、MiniMax、阿里云百炼、火山方舟、Anthropic、Gemini、DeepSeek、Ollama）发起修图建议。 | 每次请求前清楚展示发送对象、图片与否、参数差异和白话理由，凭据存本机钥匙串或 `0600` `auth.json`，应用或丢弃由用户决定。 |
 | 外部 Agent | 无窗口通过 `lumasway` CLI、`lumasway mcp`（stdio JSON-RPC 2.0）和 `skills/lumasway/SKILL.md` 完成发现、分析、规划、预览、校验、应用、撤销与导出。 | 纯本地执行零外部 API 费用，与 GUI 共用同一 Rust 渲染与存储内核，同图同配方结果逐像素一致。 |
 
 **范围优先级。** v1 交付单图 `.photoproj` 项目、非破坏性调整（基础 + 专业双层参数）、3D `.cube` LUT、RAW 与主流光栅格式（JPEG/PNG/TIFF/WebP/BMP，含可选平台 HEIC/AVIF/JXL）、sRGB/Display P3 导出、App 内通用 OpenAI 兼容 BYOK 适配、完整跨平台 Rust CLI、stdio MCP Server、Agent Skill 和中英文双语界面/文档。后续按里程碑推进 `wgpu` GPU 并行渲染管线、macOS SwiftUI 完整界面、iOS/Windows/Android 原生壳、1D/Log LUT 与批量队列。生成式移除/扩图和云盘另行立项。
@@ -104,7 +104,7 @@ Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
 | `crates/lumasway-color` | L0 | `MonotoneCurve`、`Lut3d`、`ColorSpace`、`display_transform()`、`ciede2000()`、`psnr_ssim()` | 移植自 LightCraft 的单调样条与 craft-libs 的 `.cube` 解析采样、Linear Rec.2020 与 sRGB/P3 矩阵、Bradford 白平衡、Filmic 滚降、色差与画质指标 |
 | `crates/lumasway-imaging` | L1 | `decode()`、`analyze()`、`render()`、`export()` | 多格式光栅解码（JPEG/PNG/TIFF/WebP/BMP）与 RAW 缝隙、EXIF 方向、完整浮点管线、直方图/分位数/过曝诊断、多格式导出与 ICC 写入 |
 | `crates/lumasway-store` | L2 | `create()`、`open()`、`inspect()`、`import_lut()`、`apply_plan()`、`undo()`、`redo()`、`relink()` | `.photoproj` 目录包、内容寻址 LUT 与历史快照、跨进程排他锁、先查 `requestId` 幂等再做 `baseRevision` CAS、先写 blob 再原子替换 `manifest.json`、遇到未知高版本只读打开 |
-| `crates/lumasway-ai` | L2 | `provider_presets()`、`propose_plan()`、`test_connection()` | 统一 OpenAI Chat Completions 传输层、1024px 去 EXIF/GPS 缩略图脱敏、媒体授权检查、JSON 提取与单次有界修复、离线确定性演示/诊断顾问 |
+| `crates/lumasway-ai` | L2 | `provider_catalog()`、`propose_plan()`、`test_provider_connection()`、`AuthStore` 与 OAuth 登录流 | 单源 `knowledge/provider-catalog.json`、三协议传输（OpenAI Chat Completions / Codex Responses SSE / Anthropic Messages）、浏览器 PKCE 与 RFC 8628 设备码登录、Copilot 会话令牌换取与自动刷新、`0600` 原子 `auth.json`、1024px 去 EXIF/GPS 缩略图脱敏与离线诊断顾问 |
 | `crates/lumasway-cli` | L3 | `lumasway` 子命令与 `lumasway mcp` stdio 服务 | `clap` 命令行、统一 JSON 信封、稳定退出码 `0..8`、stdin `--plan -`、无外部运行时依赖的 JSON-RPC 2.0 MCP 服务器 |
 | `crates/lumasway-ffi`（后续 M2） | L3 | UniFFI 导出 `LumaSwaySession` | 自动生成 Swift（macOS/iOS）、Kotlin（Android）与 C#/C++（Windows）绑定，隔离 panic |
 | `skills/lumasway/SKILL.md` | Agent | 外部 Agent 技能说明 | 教导 Claude Code、Codex、Antigravity 等 Agent 零配置发现、诊断、预览、应用与恢复项目 |
@@ -118,17 +118,21 @@ Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
 
 <a id="providers"></a>
 
-## 05　BYOK 与外部 Agent 双模式（精简 v1 范围）
+## 05　多协议 AI 接入、网页订阅 / Coding Plan 与外部 Agent（重点持续维护）
 
-v1 收敛为两条清晰且 100% 可验收的 AI 路径：
-1. **App 内 / CLI BYOK 开放平台 API**：采用统一的 OpenAI Chat Completions 兼容协议，内置常用厂商预设并支持任意自定义端点（如 OpenRouter、硅基流动、本地 Ollama/vLLM）。
-   - 国产默认预设：**智谱 GLM**（`https://open.bigmodel.cn/api/paas/v4`）、**DeepSeek**（`https://api.deepseek.com`）、**MiniMax**（`https://api.minimax.cn/v1`）、**Kimi / Moonshot**（`https://api.moonshot.cn/v1`）。
-   - 国际与本地预设：**OpenAI**、**OpenRouter**、**Ollama（本地离线）**、**Custom OpenAI-Compatible**。
-   - **动态模型发现优先**：不把静态模型快照当作唯一硬限制；支持调用 `/models` 拉取并允许用户手填任意 `modelId` 与发起脱敏连接探测，应对国产与国际模型快速更迭。
-   - **从 v1 剔除个人 Coding Plan 订阅状态机**：前期核查表明四家厂商个人 Coding 订阅在第三方修图客户端中均未获确认（GLM/Kimi 明确受限、DeepSeek 无第一方计划、MiniMax 待厂商答复），v1 不编写未确认渠道的状态机，仅在双语 FAQ 中说明政策并在确认后按需迭代。
-2. **外部 Agent 直接驱动（MCP + CLI + Skill）**：用户无需在弄影里二次填 Key，直接让自己的 Coding/Multimodal Agent 通过 `lumasway` CLI、`lumasway mcp` 和 `skills/lumasway/SKILL.md` 调用本地引擎修图。
+在横向调研 OpenCode、Kimi Code、ZCode、pi（`pi-mono`）、oh-my-pi 与 oh-my-opencode（`omo`）之后，项目把大模型订阅、Coding Plan 与网页登录正式列为长期重点维护能力，所有配置统一收口于单一真相源 [knowledge/provider-catalog.json](../../knowledge/provider-catalog.json)，并配套双语文档 [AI 订阅与 Coding Plan 接入指南](../guides/ai-providers-and-subscriptions.zh-CN.md) / [English](../guides/ai-providers-and-subscriptions.md) 与自动校验脚本 [verify_provider_catalog.py](../../scripts/verify_provider_catalog.py)：
 
-**无状态单轮规划（v1 约定）。** AI 修图采用无状态单轮上下文：每次把“当前完整配方 + 图像直方图/分位数与画面诊断 + 带可读名称的本地 LUT 目录 + 可选的当前已渲染 1024px 去元数据预览图 + 用户自然语言意图”发给模型，模型输出结构化 `EditPlan` 和中英/对应语言的白话解释。不把多轮聊天历史塞进 `.photoproj`。
+1. **三线协议 + 正交鉴权引擎（`crates/lumasway-ai`）**：
+   - **网页版订阅登录（Browser PKCE 与 RFC 8628 设备码）**：支持 **ChatGPT Plus/Pro（Codex PKCE 网页登录）**、**GitHub Copilot 订阅（设备码 + `/copilot_internal/v2/token` 会话令牌自动换取与刷新）**、**Kimi Code 订阅（中国区/国际区设备码或专用 Key）**、**Qwen OAuth（设备码 + PKCE + 动态 `resource_url`）** 与 **OpenRouter 官方 PKCE 网页登录**。支持本地回环自动回调与 SSH/无头 `--manual` 粘贴回调双模式。
+   - **官方 Coding Plan 套餐专用端点**：内置 **智谱 GLM Coding Plan（中国区）/ Z.AI Coding Plan（国际区）**、**MiniMax Coding Plan（中国区/国际区 Anthropic 兼容）**、**阿里云百炼 Coding Plan（中国区/国际区）** 与 **火山引擎方舟 Coding Plan**，与按量开放平台端点严格区分，防止扣错余额。
+   - **开放平台 API 与本机离线**：保留并扩展 **GLM**、**DeepSeek**、**MiniMax**、**Kimi**、**OpenAI**、**Anthropic 控制台 API（Messages 协议）**、**Google Gemini**、**OpenRouter**、**Ollama（本地离线）**、**Custom OpenAI-Compatible** 与 **Custom Anthropic-Compatible**。
+   - **合规与条款红线**：对明确禁止第三方客户端复用消费级 OAuth 的服务（如 Anthropic Claude Pro/Max、Google Gemini CLI / Antigravity），绝不伪造消费级客户端，而是在目录 `advisories`、CLI 与界面中透明引导走官方 CLI + `lumasway mcp` 外部 Agent 模式或官方 API Key。
+2. **持续维护治理机制**：
+   - 凭据统一存储于系统 Keychain 或 `0600` 权限原子写入的 `~/.config/lumasway/auth.json`，永不进入日志、命令行参数或 `.photoproj`。
+   - 每 30 天或厂商更新端点/条款时执行 `python3 scripts/verify_provider_catalog.py`（静态与 30 天新鲜度门禁）与 `--check-live`（零凭据 TLS/HTTP 可达性探测），并将校验接入 `scripts/verify_repo.py`。
+3. **外部 Agent 直接驱动（MCP + CLI + Skill）**：用户无需在弄影里二次填 Key，直接让 Claude Code、Codex、Gemini CLI、OpenCode、pi 或 Antigravity 通过 `lumasway` CLI、`lumasway mcp` 和 `skills/lumasway/SKILL.md` 调用本地引擎修图。
+
+**无状态单轮规划。** AI 修图采用无状态单轮上下文：每次把“当前完整配方 + 图像直方图/分位数与画面诊断 + 带可读名称的本地 LUT 目录 + 可选的当前已渲染 1024px 去元数据预览图 + 用户自然语言意图”发给模型，模型输出结构化 `EditPlan` 和对应语言的白话解释。不把多轮聊天历史塞进 `.photoproj`。
 
 <a id="recipes"></a>
 
@@ -166,7 +170,7 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 
 ## 07　业界主流 CLI、MCP 与 Agent Skill 契约
 
-**打包与安装。** macOS 将签名后的 `lumasway` 二进制内置于 `LumaSway.app/Contents/Helpers/lumasway`，提供一键软链至 `/usr/local/bin/lumasway`（对齐 VS Code、Ghostty、Xcode 工具链做法），确保 GUI 与 CLI 共享同一签名包、公证票据、Keychain 访问组和契约版本；Windows 与 Linux 直接分发同源 Rust 原生可执行文件。
+**打包与安装。** macOS 将签名后的 `lumasway` 二进制内置于 `LumaSway.app/Contents/Helpers/lumasway`，提供一键软链至 `/usr/local/bin/lumasway`（对齐 VS Code、Ghostty、Xcode 工具链做法），确保 GUI 与 CLI 共享同一签名包、公证票据和契约版本；Windows 与 Linux 直接分发同源 Rust 原生可执行文件。
 
 | 子命令组 | 能力与接口承诺 |
 | :--- | :--- |
@@ -176,7 +180,7 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 | `lumasway lut import`、`lumasway lut list`、`lumasway preset list`、`lumasway preset apply` | 校验并内容寻址登记 `.cube` LUT（可加 `--name` 便于人与 AI 识别）；列出并应用带 `--strength` 的内置风格预设。 |
 | `lumasway recipe validate`、`lumasway recipe apply`、`lumasway history list|undo|redo` | 校验配方或计划；支持 `--dry-run`、`--strength`、`--plan -`（stdin）；幂等 CAS 提交；完整历史列出、撤销与重做。 |
 | `lumasway preview`、`lumasway export` | 渲染当前状态或未提交的 `--plan` 预览图；导出 JPEG/PNG/16 位 TIFF/WebP，支持 `--quality`、`--max-edge`、`--color-space srgb|display-p3`、`--overwrite`，永远禁止覆盖原片与项目目录。 |
-| `lumasway provider list`、`lumasway provider test`、`lumasway ai plan` | 列出预设服务商、脱敏连接测试、生成不直接提交的 `EditPlan`（支持 `--input-mode summary|preview`、`--allow-media-to <profile>`、`--reference <path>`，离线可用 `--profile mock` 演练）。 |
+| `lumasway provider list`、`lumasway provider test`、`lumasway auth login|status|logout`、`lumasway ai plan` | 列出开放平台/Coding Plan/网页 OAuth 服务商与合规提示、零发图连接探测、浏览器 PKCE / 设备码 / stdin 密钥登录与登出、生成不直接提交的 `EditPlan`（支持 `--input-mode summary|preview`、`--allow-media-to <profile>`、`--reference <path>`，离线可用 `--profile mock` 演练）。 |
 | `lumasway mcp` | 启动 stdio 换行分隔 JSON-RPC 2.0 MCP 服务器，向 Claude Code / Codex / Antigravity 暴露只读与写入工具，日志只写 stderr。 |
 
 **机器契约与稳定退出码。** `--json` 时 stdout 恰好输出一份 UTF-8 JSON 信封（`schemaVersion`、`ok`、`requestId`、`result` 或 `error{code,message,retryable}`）。退出码定义：`0` 成功、`1` 未预期内部错误、`2` 输入或 Schema 错误、`3` 格式/能力不足或高版本只读项目、`4` 凭据或权限失败、`5` 网络超时或限流、`6` 版本或幂等冲突、`7` 文件或渲染失败、`8` 隐私或媒体授权策略拒绝。
@@ -185,7 +189,7 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 
 ## 08　密钥、隐私、许可与发布
 
-- **密钥隔离**：macOS/iOS 走系统 Keychain（内置 CLI 共享 Access Group），无 Keychain 环境或跨平台脚本从显式环境变量（如 `LUMASWAY_API_KEY`）或 stdin 读取。密钥绝不落入命令行参数、日志、项目包或模型提示词。
+- **密钥隔离**：macOS/iOS 按服务商与端点在系统钥匙串保存 API Key。CLI 支持服务商专用环境变量、命名连接的 `--credential-env`、OAuth 或 stdin 本机存储。密钥绝不落入命令行参数、日志、项目包或模型提示词。
 - **隐私边界**：手动修图、本地 CLI 与本地 MCP 100% 离线零外发。AI 图片模式默认发送重编码的长边 1024px sRGB 缩略图，彻底剥离 EXIF、GPS、文件名和本地路径；CLI 发送图片必须显式传入 `--allow-media-to <profile>`。
 - **许可与商业分发**：项目自有代码采用 Apache-2.0（见根目录 [LICENSE](../../LICENSE)），随包附带 [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES) 及 `LICENSES/` 原文，App“关于”页与 `lumasway licenses` 离线可读同一份声明。
 
@@ -209,11 +213,12 @@ v1 收敛为两条清晰且 100% 可验收的 AI 路径：
 | T05 · AI 顾问、CLI、MCP 与 Skill | M1 · T04 | `lumasway-ai`、`lumasway-cli`（含 `lumasway mcp`）与 `skills/lumasway/SKILL.md` | 本轮实现并实跑全链路 |
 | T06 · RAW 引擎深化与 `wgpu` 加速 | M2 · T04 | 接入 `lightcraft-raw`（含 Apple `CIRAWFilter` 可选回退）与 `wgpu` GPU 管线，跑齐 10 厂商 CC0 矩阵 | CPU/GPU 显示域误差 ≤0.002 |
 | T07 · UniFFI 与 macOS 双语 App | M2 · T05、T06 | `lumasway-ffi` 与 `Apps/Mac/` 原生 SwiftUI 双层界面（中英双语、滑块 ≤33ms、内置 CLI） | 干净 Mac 离线/BYOK/VoiceOver 全通 |
-| T08 · 跨平台扩展与发布候选 | M3 · T07 | iOS/Windows/Android 探针、四家真 Key 20 条评测、双语手册、公证打包与回滚流程 | 通过第 10 节全部发布门槛 |
+| T08 · 跨平台扩展与发布候选 | M3 · T07 | iOS/Windows/Android 探针、多厂商真 Key 与订阅 20 条评测、双语手册、公证打包与回滚流程 | 通过第 10 节全部发布门槛 |
+| T09 · 订阅/Coding Plan/网页登录持续维护（重点） | 长期滚动 · T05 | 维护 `knowledge/provider-catalog.json`、三协议传输、PKCE/设备码登录、macOS/iOS 界面与 `verify_provider_catalog.py` 30 天例行复核 | 每次变更过 `cargo test`、`swift test` 与 `verify_repo.py`；受限消费级订阅均明确分流至 MCP |
 
 iOS 交互提案与原型见 [弄影 iOS 产品与交互设计](ios-app-design.zh-CN.md) / [English](ios-app-design.md)。原生首版见 [运行说明](../../Apps/iOS/README.zh-CN.md) 和 [iOS 验证记录](ios-verification.md)。
 
-iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C II，利用同一 Wi‑Fi 中的被动 FTP 发送原始 ARW 和 JPEG，接收后由用户确认创建项目。真机验收需覆盖同网连接、单张与批量原片、传输中断后重试，以及与存储卡原片逐字节一致。其他品牌按机型与固件逐一验证。 [相机设置与导入流程](../../Apps/iOS/README.zh-CN.md)
+iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C II，利用同一 Wi‑Fi 中的 FTP 发送原始 ARW 和 JPEG，优先用被动模式，也支持 IPv4 主动模式，接收后由用户确认创建项目。真机验收需覆盖同网连接、单张与批量原片、传输中断后重试，以及与存储卡原片逐字节一致。其他品牌按机型与固件逐一验证。 [相机设置与导入流程](../../Apps/iOS/README.zh-CN.md)
 
 <a id="acceptance"></a>
 
@@ -236,6 +241,12 @@ iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C
 **正课核验与成对取样验收（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1）。** 正课第 2–46 项通过官方字幕逐节定位要点，第 31、32 项另看实际画面。两块黑白合成像素验证线性平均后编码得到 sRGB `≈0.7354`，对应 `L*≈76.07`。用合成 PNG 验证不同位置的样区可以比较，越界矩形返回退出码 2，旧版候选仍返回退出码 6。CLI 和 stdio MCP 的采样报告一致。用两张合成 JPEG 跑通双语示例的当前图、参考图和 50% 强度候选取样，原片字节与项目版本保持一致。 [逐节核验表](../guides/thomas-color-course-audit.md) · [区域取样示例](../guides/color-grading-first-principles.zh-CN.md#paired-sampling) · [影像取样实现](../../crates/lumasway-imaging/src/grading_scope.rs) · [CLI/MCP 共用入口](../../crates/lumasway-cli/src/compare.rs) · [端到端测试](../../crates/lumasway-cli/tests/e2e_cli_and_mcp.rs)
 
 **仿色取样与 ICC 联合验收（2026-12-06）。** 对 RGB 编码值相同的未标记 PNG 和带 Display P3 ICC 的 PNG 进行成对取样，确认两者在 sRGB 成片上得到不同的 Lab D65 读数。原片哈希和项目版本保持一致。
+
+**多协议订阅、Coding Plan 与 BYOK 工程改造验收（2026-12-06，macOS arm64，本地回环替身服务 + Rust/Swift 实测）。** 新增单一真相源 `knowledge/provider-catalog.json`（28 个服务商含 ChatGPT Codex PKCE、GitHub Copilot 设备流、Kimi Code、Qwen OAuth、OpenRouter PKCE、GLM/Z.AI/MiniMax/百炼/火山方舟 Coding Plan、Anthropic 控制台、Gemini、硅基流动、Groq、xAI、Ollama 与 LM Studio，外加 3 条合规提示）。通过本地回环 HTTP 替身验证 OpenAI Codex Responses SSE + JWT `chatgpt-account-id` + Token 用量统计、Anthropic Messages `x-api-key` + Token 用量、OpenRouter PKCE 换 Key + `0600` 原子 `auth.json` 落盘与零明文泄露、GitHub Copilot 设备流 + `/copilot_internal/v2/token` 会话换取、Kimi Code `X-Msh-Device-Id` / `User-Agent` 探测，以及参考 Cherry Studio / Chatbox / BoltAI / TypingMind / Zed / Cline / Continue 落地的 `#` 原样 URL 路径预览、命名连接配置（`provider profile`）、`/models` 视觉能力推断、本机 Ollama/LM Studio 自动探测与密钥前缀误贴提示。验证 `lumasway auth`、`lumasway provider list|test|models|local|profile`、macOS SwiftUI FFI 桥接及 `verify_provider_catalog.py --check-live` / `verify_repo.py` 全通过。本次网络协议与 OAuth 握手使用本地回环替身服务，线上真实订阅账户仍需按厂商分别核验。 [单一目录](../../knowledge/provider-catalog.json) · [双语指南](../guides/ai-providers-and-subscriptions.zh-CN.md) / [English](../guides/ai-providers-and-subscriptions.md) · [校验脚本](../../scripts/verify_provider_catalog.py)
+
+**原生推理接入与凭据隔离验收（2026-12-07，macOS 26.6.2 arm64）。** Rust 服务商目录、鉴权和请求适配各自独立，App 与 CLI 通过同一内核直接调用服务商。CLI 使用临时凭据文件、合成 Key 和回环 HTTP 服务，验证命名连接只发送引用的凭据、地址改动不会沿用旧凭据、内置服务商拒绝改用其他端点。将凭据文件替换为无效内容后，本机模型查询仍完成且未附带鉴权头。Rust 工作区 68 项、macOS Swift 桥接 1 项及目录与仓库检查均通过。重新构建并替换 `/Applications/LumaSway.app` 后，严格签名校验通过，App 已启动，内置 CLI 返回 `2026.12.07` 目录的 28 个预设。真实账号验证仍按厂商单独记录。 [本地回环测试](../../crates/lumasway-cli/tests/e2e_cli_and_mcp.rs) · [iOS 验收](ios-verification.md)
+
+**回环凭据用例复测（2026-12-07，macOS arm64）。** CLI 测试明确设置接入连接的阻塞读取模式，并保留请求头超时。Rust 工作区顺序运行 71 项全部通过，包含授权头隔离。 [回环验证](ios-verification.md#loopback-credential-fixture)
 
 ## 资料索引
 

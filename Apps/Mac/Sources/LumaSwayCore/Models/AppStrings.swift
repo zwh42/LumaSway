@@ -121,14 +121,43 @@ public struct AppStrings: Sendable {
     }
 
     // Settings & Export
-    public var providerLabel: String { t("AI 服务商", "Provider") }
+    public var providerLabel: String { t("AI 服务商与订阅", "AI Provider / Subscription") }
     public var modelLabel: String { t("模型 ID", "Model ID") }
     public var baseUrlLabel: String { t("自定义端点（可选）", "Base URL Override (optional)") }
-    public var apiKeyLabel: String { t("API Key（存于系统钥匙串）", "API Key (macOS Keychain)") }
+    public var apiKeyLabel: String { t("API / Coding Plan 密钥（存于钥匙串）", "API / Coding Plan Key (Keychain)") }
+    public var signInWithBrowser: String { t("网页浏览器登录", "Sign in with Browser") }
+    public var signInWithDeviceCode: String { t("获取网页设备登录码", "Sign in with Device Code") }
+    public var signingInStatus: String { t("正在等待浏览器授权…", "Waiting for browser authorization…") }
+    public var signOutProvider: String { t("退出登录", "Sign Out") }
+    public var testConnection: String { t("测试连接", "Test Connection") }
+    public var syncModels: String { t("拉取模型列表", "Sync Models") }
+    public var detectLocalRuntimes: String { t("检测本机 Ollama / LM Studio", "Detect Local Runtimes") }
+    public var requestPathPreview: String { t("实际请求路径", "Request path") }
+    public var baseUrlHashTip: String { t("提示：末尾加 `#` 可禁用自动补全路径", "Tip: append `#` to use the URL verbatim") }
+    public var copyCode: String { t("复制授权码", "Copy Code") }
+    public var openVerificationPage: String { t("打开授权网页", "Open Verification Page") }
+    public var signedInBadge: String { t("已登录", "Signed In") }
+    public var notSignedInBadge: String { t("未登录", "Not Signed In") }
+    public var policyAdvisoriesTitle: String { t("厂商订阅政策与 MCP 建议", "Subscription Policies & MCP Advice") }
+    public func providerCategoryLabel(_ category: String?) -> String {
+        switch (category, lang) {
+        case ("webSubscriptionOAuth", .zhCN): "网页订阅登录"
+        case ("codingPlan", .zhCN): "Coding Plan 套餐"
+        case ("openPlatformApi", .zhCN): "开放平台 API"
+        case ("local", .zhCN): "本机离线"
+        case ("offline", .zhCN): "离线顾问"
+        case ("webSubscriptionOAuth", .en): "Web OAuth"
+        case ("codingPlan", .en): "Coding Plan"
+        case ("openPlatformApi", .en): "Open API"
+        case ("local", .en): "Local"
+        case ("offline", .en): "Offline"
+        default: category ?? ""
+        }
+    }
     public var privacyNotice: String {
         t(
-            "手动修图与离线风格顾问 100% 离线零外发。使用外部 AI 时默认仅发直方图摘要；开启发图后仅发送剥离 EXIF/GPS/路径的 1024px 缩略图。密钥仅存于系统钥匙串。",
-            "Manual grading and Offline Style Advisor make zero network requests. External AI sends histogram summaries by default; preview mode sends only an EXIF/GPS-stripped 1024px thumbnail."
+            "手动修图与离线风格顾问 100% 离线零外发。使用外部 AI 或网页订阅登录时默认仅发直方图摘要；开启发图后仅发送剥离 EXIF/GPS/路径的 1024px 缩略图。密钥与 OAuth 会话仅存于本机钥匙串与 0600 权限凭据文件。",
+            "Manual grading and Offline Style Advisor make zero network requests. External AI and subscription sign-ins send histogram summaries by default; preview mode sends only an EXIF/GPS-stripped 1024px thumbnail. Keys and OAuth sessions stay local."
         )
     }
     public var exportFormat: String { t("导出格式", "Format") }

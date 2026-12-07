@@ -93,8 +93,9 @@ Run `lumasway mcp` as a newline-delimited JSON-RPC 2.0 stdio server. Logs go to 
 
 Available MCP tools: `list_controls`, `list_presets`, `inspect_project`, `analyze_photo`, `compare_grading`, `validate_plan`, `apply_plan`, `apply_preset`, `undo_project`, `redo_project`, `export_image`.
 
-## Privacy rules for `lumasway ai plan`
+## Privacy and subscription auth rules for `lumasway ai plan`
 
 - Local editing, `inspect`, `analyze`, `compare`, `preset`, `preview`, `export`, and `lumasway mcp` make **zero network requests**.
 - `lumasway ai plan --profile mock` runs offline using local image diagnosis for deterministic testing.
+- Manage web OAuth subscriptions, Coding Plans, named BYOK profiles, and local runtimes safely via `lumasway provider list --json`, `lumasway provider models --profile <id> --json`, `lumasway provider local --json`, `lumasway provider profile list|save|delete --json`, `lumasway auth login --profile <id>` (browser PKCE, device code, or `--api-key-stdin`), `lumasway auth status --json`, `lumasway provider test --profile <id> --json`, and `lumasway auth logout --profile <id> --json`. See [AI Subscriptions & Coding Plans Guide](../../docs/guides/ai-providers-and-subscriptions.md).
 - Sending a scrubbed 1024px sRGB preview image to an external provider requires explicit opt-in: `--input-mode preview --allow-media-to <profile>`.

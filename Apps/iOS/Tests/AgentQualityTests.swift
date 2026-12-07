@@ -12,6 +12,7 @@ import XCTest
             enum Direction: String, Decodable { case increase, decrease, unchanged }
             let control: String
             let direction: Direction
+            let maximumChange: Double?
         }
         let id: String
         let locale: String
@@ -62,6 +63,30 @@ import XCTest
         }
     }
 
+    func testBilingualLocalVisionWithApprovedPreview() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["AGENT_QA_LOCAL_VISION"] == "1")
+        let configuration = try providerConfiguration(profile: "lmstudio", environment: environment)
+        XCTAssertTrue(configuration.canAttachPhoto)
+        let inputs = try loadInputs()
+        let cases = inputs.cases.filter { $0.monochrome == true }
+        XCTAssertEqual(Set(cases.map(\.locale)), ["en", "zh-CN"])
+        XCTAssertEqual(cases.count, 2)
+        let output = URL.documentsDirectory.appending(path: "LumaSway QA/Agent Reviews")
+            .appending(path: UUID().uuidString.lowercased(), directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        for test in cases {
+            do {
+                let issues = try await validate(test, inputs: inputs, configuration: configuration,
+                                                reviewDirectory: output.appending(path: test.id), attachApprovedPreview: true)
+                XCTAssertTrue(issues.isEmpty, "\(test.id): \(issues.joined(separator: ", "))")
+            } catch {
+                XCTFail("\(test.id): \(error)")
+            }
+        }
+        print("AGENT VISION REVIEW \(output.lastPathComponent) local-vision")
+    }
+
     func testProviderQualityReadiness() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["AGENT_QA_PREFLIGHT"] == "1")
         let presets = try RustSession.loadProviders()
@@ -99,7 +124,12 @@ import XCTest
             }
         }
 
-        let evidence = profile == "ollama" ? "loopback-substitute" : "live-provider"
+        let evidence = switch profile {
+        case "ollama": "loopback-substitute"
+        case "lmstudio" where environment["AGENT_QA_REPLAY"] == "1": "local-inference-replay"
+        case "lmstudio": "local-inference"
+        default: "live-provider"
+        }
         let report = Report(
             sourceSHA256: inputs.originalDigest.map { String(format: "%02x", $0) }.joined(),
             provider: profile, model: configuration.model, evidence: evidence,
@@ -120,6 +150,72 @@ import XCTest
         }
     }
 
+    func testLocalInferenceStopAndRetry() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["AGENT_QA_PROFILE"] == "lmstudio")
+        let configuration = try providerConfiguration(profile: "lmstudio", environment: environment)
+        let inputs = try loadInputs()
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = ProjectLibrary(root: root)
+        let project = try library.create(from: inputs.photo)
+        let model = EditorModel(project, schema: inputs.schema, library: library)
+        let prompt = try XCTUnwrap(inputs.cases.first { $0.id == "lift-en" }).prompt
+
+        model.mode = .chat
+        model.prompt = prompt
+        let firstApproval = try XCTUnwrap(model.prepareAgentRequest(configuration: configuration, language: .en))
+        model.send(configuration: configuration, language: .en, approved: firstApproval)
+        XCTAssertEqual(model.connectingTasks, 1)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.connectingTasks, 1, "Stop should run while the model request is in flight.")
+        model.cancelRequest()
+        XCTAssertEqual(model.prompt, prompt)
+        XCTAssertNil(model.currentCandidate)
+
+        model.mode = .adjust
+        model.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.15)), label: "Exposure")
+        await model.render(model.previewRequest)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 1)
+        await model.finishThumbnailUpdate()
+
+        model.mode = .chat
+        model.send(configuration: configuration, language: .en, approved: firstApproval)
+        XCTAssertEqual(model.prompt, prompt)
+        XCTAssertNotNil(model.providerIssue)
+
+        // Let the first request drain before retrying against a single-slot inference server.
+        try await waitForLocalInference(model)
+        XCTAssertTrue(model.turns.isEmpty, "A stopped response must not stage a proposal.")
+        XCTAssertNil(model.currentCandidate)
+        let freshApproval = try XCTUnwrap(model.prepareAgentRequest(configuration: configuration, language: .en))
+        XCTAssertNotEqual(freshApproval.id, firstApproval.id)
+        XCTAssertEqual(freshApproval.revision, 1)
+        model.send(configuration: configuration, language: .en, approved: freshApproval)
+
+        try await waitForLocalInference(model)
+        XCTAssertEqual(model.turns.count, 1)
+        let candidate = try XCTUnwrap(model.currentCandidate)
+        XCTAssertEqual(candidate.plan.baseRevision, 1)
+        XCTAssertEqual(candidate.state, .staged)
+        await model.render(model.previewRequest)
+        XCTAssertTrue(model.canApplyPreview)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 2)
+        await model.finishThumbnailUpdate()
+        let original = project.project.directory.appending(path: model.info.originalPath)
+        XCTAssertEqual(SHA256.hash(data: try Data(contentsOf: original)), inputs.originalDigest)
+    }
+
+    private func waitForLocalInference(_ model: EditorModel) async throws {
+        let deadline = ContinuousClock.now + .seconds(65)
+        while model.connectingTasks > 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(model.connectingTasks, 0)
+    }
+
     private func loadInputs() throws -> Inputs {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "agent-quality-cases", withExtension: "json"))
         let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: fixture))
@@ -133,9 +229,10 @@ import XCTest
     }
 
     private func providerConfiguration(profile: String, environment: [String: String]) throws -> ProviderConfiguration {
-        if profile == "ollama" {
-            let endpoint = try XCTUnwrap(environment["AGENT_QA_STUB_URL"])
-            let target = ProviderConfiguration(profile: profile, endpoint: endpoint, model: "ios-qa")
+        if profile == "ollama" || profile == "lmstudio" {
+            let endpoint = try XCTUnwrap(environment[profile == "ollama" ? "AGENT_QA_STUB_URL" : "AGENT_QA_LOCAL_URL"])
+            let model = profile == "ollama" ? "ios-qa" : try requiredModel(environment)
+            let target = ProviderConfiguration(profile: profile, endpoint: endpoint, model: model)
             try target.validate()
             guard ["127.0.0.1", "localhost"].contains(target.host.lowercased()) else {
                 throw CheckFailure.consent
@@ -145,8 +242,7 @@ import XCTest
 
         guard Self.domesticProfiles.contains(profile) else { throw CheckFailure.consent }
         let preset = try XCTUnwrap(RustSession.loadProviders().first { $0.id == profile })
-        let model = try XCTUnwrap(environment["AGENT_QA_MODEL"]?.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard !model.isEmpty else { throw CheckFailure.consent }
+        let model = try requiredModel(environment)
         let configuration = ProviderConfiguration(profile: profile, endpoint: preset.baseUrl, model: model)
         try configuration.validate()
         guard try ProviderKeyStore().load(for: configuration)?.isEmpty == false else {
@@ -155,8 +251,14 @@ import XCTest
         return configuration
     }
 
+    private func requiredModel(_ environment: [String: String]) throws -> String {
+        let model = try XCTUnwrap(environment["AGENT_QA_MODEL"]?.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !model.isEmpty else { throw CheckFailure.consent }
+        return model
+    }
+
     private func validate(_ test: Case, inputs: Inputs, configuration: ProviderConfiguration,
-                          reviewDirectory: URL? = nil) async throws -> [String] {
+                          reviewDirectory: URL? = nil, attachApprovedPreview: Bool = false) async throws -> [String] {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let library = ProjectLibrary(root: root)
@@ -177,11 +279,25 @@ import XCTest
         if configuration.isLocalAdvisor {
             approval = nil
         } else {
+            if attachApprovedPreview {
+                let summary = try XCTUnwrap(model.prepareAgentRequest(configuration: configuration, language: language))
+                XCTAssertFalse(summary.attachPreview)
+                model.discardApproval(summary.id)
+                model.sendPhoto = true
+                let cancelled = try XCTUnwrap(model.prepareAgentRequest(configuration: configuration, language: language))
+                XCTAssertTrue(cancelled.attachPreview)
+                model.discardApproval(cancelled.id)
+                model.send(configuration: configuration, language: language, approved: cancelled)
+                guard model.connectingTasks == 0, model.currentCandidate == nil, model.providerIssue != nil else {
+                    throw CheckFailure.consent
+                }
+            }
             guard let request = try model.prepareAgentRequest(configuration: configuration, language: language),
-                  !request.attachPreview else { throw CheckFailure.consent }
+                  request.attachPreview == attachApprovedPreview else { throw CheckFailure.consent }
             approval = request
         }
         model.send(configuration: configuration, language: language, approved: approval)
+        if attachApprovedPreview { XCTAssertFalse(model.sendPhoto) }
         let deadline = ContinuousClock.now + .seconds(configuration.isLocalAdvisor ? 8 : 65)
         while model.connectingTasks > 0 && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
@@ -232,6 +348,9 @@ import XCTest
             }
             guard let change, case .number(let before) = change.before, case .number(let after) = change.after else {
                 return "\(check.control) was not adjusted"
+            }
+            if let maximum = check.maximumChange, abs(after - before) > maximum + 1e-9 {
+                return "\(check.control) changed by more than \(maximum)"
             }
             let matched = check.direction == .increase ? after > before : after < before
             return matched ? nil : "\(check.control) moved in the opposite direction"

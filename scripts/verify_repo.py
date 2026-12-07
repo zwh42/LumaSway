@@ -76,13 +76,19 @@ def verify_markdown_links() -> list[str]:
     return errors
 
 
+from verify_provider_catalog import verify_catalog
+
+
 def main() -> int:
-    errors = verify_upstream_lock() + verify_markdown_links()
+    catalog_errors, catalog_warnings = verify_catalog(check_live=False)
+    for warning in catalog_warnings:
+        print(f"[WARN] {warning}", file=sys.stderr)
+    errors = verify_upstream_lock() + verify_markdown_links() + catalog_errors
     if errors:
         for err in errors:
             print(f"[FAIL] {err}", file=sys.stderr)
         return 1
-    print("[PASS] All repository provenance and documentation checks succeeded.")
+    print("[PASS] All repository provenance, provider catalog, and documentation checks succeeded.")
     return 0
 
 

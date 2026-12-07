@@ -33,18 +33,23 @@ struct AppleImageDecoder {
         }
         guard let (image, kind) = decoded else {
             if decoder == nil { return nil }
+            if decoder == "apple-raw" { throw ProjectTransferError.rawDecoderUnavailable }
+            if decoder == "apple-embedded-preview" { throw ProjectTransferError.embeddedPreviewUnavailable }
             throw BridgeError.rustError("The system decoder could not reopen this project’s original photo.")
         }
         recordTiming?("apple-image", filterStarted.duration(to: .now))
-        let pixelsStarted = ContinuousClock.now
-        return try withLinearFrame(image, kind: kind) { frame in
-            recordTiming?("apple-linear-pixels", pixelsStarted.duration(to: .now))
-            let sessionStarted = ContinuousClock.now
-            let session = try RustSession.openPlatformDecoded(projectDir: project,
-                                                               originalToImport: importing ? input : nil, frame: &frame)
-            recordTiming?("open-rust-session", sessionStarted.duration(to: .now))
-            return session
+        let job = try LinearRenderJob(image: image, recordTiming: recordTiming)
+        let session = try withExtendedLifetime(job) {
+            try RustSession.openPlatformRendered(
+                projectDir: project, originalToImport: importing ? input : nil,
+                width: UInt32(job.bounds.width), height: UInt32(job.bounds.height), sourceKind: kind,
+                context: Unmanaged.passUnretained(job).toOpaque(), render: LinearRenderJob.callback
+            )
         }
+        if let renderedAt = job.renderedAt {
+            recordTiming?("open-rust-session", renderedAt.duration(to: .now))
+        }
+        return session
     }
 
     private static func raster(_ url: URL) -> CIImage? {
@@ -73,28 +78,40 @@ struct AppleImageDecoder {
         return CIImage(cgImage: image)
     }
 
-    private static func withLinearFrame<T>(
-        _ image: CIImage, kind: UInt32, _ use: (inout LumaSwayLinearFrame) throws -> T
-    ) throws -> T {
-        let extent = image.extent.integral
-        guard !extent.isInfinite, extent.width > 0, extent.height > 0,
-              extent.width <= CGFloat(UInt32.max), extent.height <= CGFloat(UInt32.max),
-              let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020) else {
-            throw BridgeError.imageConversionFailed
+    private final class LinearRenderJob {
+        let bounds: CGRect
+        let image: CIImage
+        let colorSpace: CGColorSpace
+        let rowBytes: Int
+        let recordTiming: ImportTiming?
+        let started = ContinuousClock.now
+        var renderedAt: ContinuousClock.Instant?
+
+        init(image: CIImage, recordTiming: ImportTiming?) throws {
+            let extent = image.extent.integral
+            guard !extent.isInfinite, extent.width > 0, extent.height > 0,
+                  extent.width <= CGFloat(UInt32.max), extent.height <= CGFloat(UInt32.max),
+                  let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020) else {
+                throw BridgeError.imageConversionFailed
+            }
+            self.bounds = CGRect(origin: .zero, size: extent.size)
+            self.image = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+            self.colorSpace = colorSpace
+            self.rowBytes = Int(extent.width) * 4 * MemoryLayout<Float>.stride
+            self.recordTiming = recordTiming
         }
-        let width = Int(extent.width)
-        let height = Int(extent.height)
-        let (count, overflow) = width.multipliedReportingOverflow(by: height * 4)
-        guard !overflow, count < Int.max / MemoryLayout<Float>.stride else { throw BridgeError.imageConversionFailed }
-        let data = UnsafeMutablePointer<Float>.allocate(capacity: count)
-        defer { data.deallocate() }
-        let context = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: colorSpace])
-        let upright = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
-        context.render(upright, toBitmap: data, rowBytes: width * 4 * MemoryLayout<Float>.stride,
-                       bounds: CGRect(x: 0, y: 0, width: width, height: height), format: .RGBAf, colorSpace: colorSpace)
-        context.clearCaches()
-        var frame = LumaSwayLinearFrame(width: UInt32(width), height: UInt32(height), rgba: UnsafePointer(data),
-                                        len: count, source_kind: kind)
-        return try use(&frame)
+
+        static let callback: LumaSwayRenderLinearFrame = { context, pixels, _ in
+            guard let context, let pixels, !Task.isCancelled else { return false }
+            let job = Unmanaged<LinearRenderJob>.fromOpaque(context).takeUnretainedValue()
+            let renderer = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: job.colorSpace])
+            renderer.render(job.image, toBitmap: pixels, rowBytes: job.rowBytes,
+                            bounds: job.bounds, format: .RGBAf, colorSpace: job.colorSpace)
+            renderer.clearCaches()
+            let renderedAt = ContinuousClock.now
+            job.renderedAt = renderedAt
+            job.recordTiming?("apple-linear-pixels", job.started.duration(to: renderedAt))
+            return !Task.isCancelled
+        }
     }
 }

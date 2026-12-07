@@ -14,15 +14,26 @@ python3 Apps/iOS/Release/site/stage.py --site target/ios-release/site-draft \
 
 For ECS staging, copy the artifact and the scripts using authenticated Workbench or SSH. Generate the configuration on the server with `--root /var/www/lumasway`, verify that the preview listener is isolated, install the generated configuration as a separate Nginx fragment, and run the existing Nginx validation and reload procedure. Check from the server or through an SSH tunnel.
 
+The staged site includes the app favicon. Privacy pages switch to the same page in the other language. The draft includes a search-indexing exclusion that is removed by the production build. / 预部署站点包含 App 图标。隐私页切换语言后仍停留在隐私页。草稿包含搜索引擎不收录设置，正式构建会移除。
+
 ```sh
 python3 smoke.py http://127.0.0.1:8086 --draft
 ```
 
 ## Production · 生产
 
-1. Copy [contact.example.json](contact.example.json) into ignored local deployment storage. Enter the verified hostname, operator and mailbox, policy effective date, and any actual filing numbers. Set the supported domain’s DNS entry and use the existing TLS provisioning method for that hostname after checking the filing and DNS requirements. The current Nginx template expects a Let’s Encrypt certificate under `/etc/letsencrypt/live/<host>`.
+1. Copy the contact example into ignored local deployment storage. Enter the verified hostname, operator, public support address, telephone number and email, policy effective date, and any issued filing numbers. The Chinese and English support pages display the same public contact information. Set the supported domain’s DNS entry and use the existing TLS provisioning method for that hostname after checking the filing and DNS requirements. The current Nginx template expects a Let’s Encrypt certificate under `/etc/letsencrypt/live/<host>`. [Contact example](contact.example.json) · [Apple support URL requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
 2. Build production at the repository root with `python3 Apps/iOS/Release/site/build.py --config target/ios-release/contact.json --out target/ios-release/site`. Transfer the static artifact over the verified channel. On the server, `python3 stage.py --site ./site --production-host "$HOSTNAME_FOR_LUMASWAY"` stages the content and emits the LumaSway Nginx configuration. The stage command does not reload or edit Nginx.
 3. Confirm the host is unique in the active Nginx configuration. Keep the previous LumaSway fragment, install the new one, run `nginx -t`, and reload. For rollback, restore the previous fragment or remove the new one on a first deployment, check `nginx -t` and reload. Keep any previous immutable release directory for rollback.
 4. Verify the new origin with `python3 smoke.py "https://$HOSTNAME_FOR_LUMASWAY"` from a network that reflects the intended audience. Also recheck Pixort’s published endpoint. Attach the verified localized support/privacy URLs to the corresponding App Store Connect records and run a read-back there.
+
+Before submitting a signed production build, compare its embedded support URL, app filing number, and both bundled privacy policies with the generated production site. The command checks the local site files. The HTTPS smoke test above verifies the deployed origin, including the email, address, and telephone number on both support pages.
+
+在本机部署配置中填写已核实的域名、运营主体、公开支持邮箱、地址和电话、隐私政策生效日期及已签发的备案号。中英文支持页使用同一组公开联系方式。提交正式签名包前，将包内的支持网址、App 备案号和双语隐私政策与生成的正式站点核对。以下命令读取本地站点文件，上面的 HTTPS 检查负责验证实际发布的页面及双语联系方式。 [Apple 技术支持网址要求](https://developer.apple.com/cn/help/app-store-connect/reference/app-information/platform-version-information)
+
+```sh
+python3 Apps/iOS/Release/verify-ipa.py target/ios-release/app-store/LumaSway.ipa \
+  target/ios-release/signing-proof --production-site target/ios-release/site
+```
 
 [中文上架准备](../README.zh-CN.md) · [中国大陆备案核对](../china.zh-CN.md)

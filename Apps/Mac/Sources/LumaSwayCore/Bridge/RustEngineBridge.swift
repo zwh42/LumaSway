@@ -74,12 +74,169 @@ public final class RustSession: @unchecked Sendable {
         return try JSONDecoder().decode(SchemaDocument.self, from: data)
     }
 
-    public static func loadProviders() throws -> [ProviderPreset] {
+    public static func loadProviderCatalog() throws -> ProvidersResponse {
         guard let raw = takeString(lumasway_providers_json()),
               let data = raw.data(using: .utf8) else {
-            throw BridgeError.rustError("Failed to read provider presets")
+            throw BridgeError.rustError("Failed to read provider catalog")
         }
-        return try JSONDecoder().decode(ProvidersResponse.self, from: data).providers
+        return try JSONDecoder().decode(ProvidersResponse.self, from: data)
+    }
+
+    public static func loadProviders() throws -> [ProviderPreset] {
+        try loadProviderCatalog().providers
+    }
+
+    public static func loadAuthStatuses() throws -> AuthStatusEnvelope {
+        var errPtr: UnsafeMutablePointer<CChar>?
+        guard let raw = takeString(lumasway_auth_status_json(&errPtr)),
+              let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(AuthStatusEnvelope.self, from: data)
+    }
+
+    public static func logoutProvider(_ profile: String) throws {
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let ok = profile.withCString { cProfile in
+            lumasway_auth_logout(cProfile, &errPtr)
+        }
+        if !ok {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+    }
+
+    public static func loginProviderViaBrowser(_ profile: String, timeoutSecs: UInt64 = 180) throws -> ProviderAuthStatus {
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = profile.withCString { cProfile in
+            lumasway_auth_browser_login_json(cProfile, timeoutSecs, &errPtr)
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(ProviderAuthStatus.self, from: data)
+    }
+
+    public static func startDeviceLogin(_ profile: String) throws -> DeviceLoginSession {
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = profile.withCString { cProfile in
+            lumasway_auth_start_device_login_json(cProfile, &errPtr)
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(DeviceLoginSession.self, from: data)
+    }
+
+    public static func pollDeviceLogin(_ profile: String, session: DeviceLoginSession) throws -> DevicePollOutcome {
+        let encoded = try JSONEncoder().encode(session)
+        let jsonStr = String(decoding: encoded, as: UTF8.self)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = profile.withCString { cProfile in
+            jsonStr.withCString { cSession in
+                lumasway_auth_poll_device_login_json(cProfile, cSession, &errPtr)
+            }
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(DevicePollOutcome.self, from: data)
+    }
+
+    public static func testProviderConnection(
+        profile: String,
+        model: String? = nil,
+        baseUrl: String? = nil,
+        apiKey: String? = nil
+    ) throws -> ProviderTestResult {
+        struct Req: Encodable {
+            let profile: String
+            let model: String?
+            let baseUrl: String?
+            let apiKey: String?
+        }
+        let body = Req(
+            profile: profile,
+            model: model?.isEmpty == true ? nil : model,
+            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl,
+            apiKey: apiKey?.isEmpty == true ? nil : apiKey
+        )
+        let encoded = try JSONEncoder().encode(body)
+        let jsonStr = String(decoding: encoded, as: UTF8.self)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = jsonStr.withCString { cReq in
+            lumasway_provider_test_json(cReq, &errPtr)
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(ProviderTestResult.self, from: data)
+    }
+
+    public static func discoverProviderModels(
+        profile: String,
+        baseUrl: String? = nil,
+        apiKey: String? = nil
+    ) throws -> [DiscoveredModel] {
+        struct Req: Encodable {
+            let profile: String
+            let model: String?
+            let baseUrl: String?
+            let apiKey: String?
+        }
+        struct Env: Decodable { let models: [DiscoveredModel] }
+        let body = Req(
+            profile: profile,
+            model: nil,
+            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl,
+            apiKey: apiKey?.isEmpty == true ? nil : apiKey
+        )
+        let encoded = try JSONEncoder().encode(body)
+        let jsonStr = String(decoding: encoded, as: UTF8.self)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = jsonStr.withCString { cReq in
+            lumasway_provider_models_json(cReq, &errPtr)
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(Env.self, from: data).models
+    }
+
+    public static func discoverLocalRuntimes() throws -> [LocalRuntimeDiscovery] {
+        struct Env: Decodable { let runtimes: [LocalRuntimeDiscovery] }
+        var errPtr: UnsafeMutablePointer<CChar>?
+        guard let raw = takeString(lumasway_provider_local_json(&errPtr)),
+              let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(Env.self, from: data).runtimes
+    }
+
+    public static func previewProviderConfig(
+        profile: String,
+        baseUrl: String? = nil,
+        apiKeyDraft: String? = nil
+    ) throws -> ProviderConfigPreview {
+        struct Req: Encodable {
+            let profile: String
+            let baseUrl: String?
+            let apiKeyDraft: String?
+        }
+        let body = Req(
+            profile: profile,
+            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl,
+            apiKeyDraft: apiKeyDraft?.isEmpty == true ? nil : apiKeyDraft
+        )
+        let encoded = try JSONEncoder().encode(body)
+        let jsonStr = String(decoding: encoded, as: UTF8.self)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = jsonStr.withCString { cReq in
+            lumasway_provider_preview_config_json(cReq, &errPtr)
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(ProviderConfigPreview.self, from: data)
     }
 
     public static func loadLicenses() throws -> LicensesResponse {
@@ -128,6 +285,27 @@ public final class RustSession: @unchecked Sendable {
         return RustSession(handle: ptr)
     }
 
+    /// Shares decoded images with a private staging copy after both originals have been verified.
+    func openVerifiedCopy(at project: URL, originalSha256: String) throws -> RustSession? {
+        var error: UnsafeMutablePointer<CChar>?
+        let copy = project.path.withCString { path in
+            originalSha256.withCString { digest in
+                lumasway_session_open_verified_copy(handle, digest, path, &error)
+            }
+        }
+        if let error { throw BridgeError.rustError(Self.takeError(error)) }
+        return copy.map { RustSession(handle: $0) }
+    }
+
+    /// Moves a validated, exclusively owned staging session into the project library.
+    func publishStagedProject(to destination: URL) throws {
+        var error: UnsafeMutablePointer<CChar>?
+        let published = destination.path.withCString {
+            lumasway_session_publish_staged_project(handle, $0, &error)
+        }
+        guard published else { throw BridgeError.rustError(Self.takeError(error)) }
+    }
+
     public static func openPlatformDecoded(
         projectDir: URL,
         originalToImport: URL?,
@@ -146,14 +324,58 @@ public final class RustSession: @unchecked Sendable {
         return RustSession(handle: pointer)
     }
 
+    public static func openPlatformRendered(
+        projectDir: URL, originalToImport: URL?, width: UInt32, height: UInt32, sourceKind: UInt32,
+        context: UnsafeMutableRawPointer, render: LumaSwayRenderLinearFrame
+    ) throws -> RustSession {
+        var error: UnsafeMutablePointer<CChar>?
+        let pointer = projectDir.path.withCString { project in
+            if let originalToImport {
+                return originalToImport.path.withCString { source in
+                    lumasway_session_with_linear_renderer(project, source, width, height, sourceKind,
+                                                          context, render, &error)
+                }
+            }
+            return lumasway_session_with_linear_renderer(project, nil, width, height, sourceKind,
+                                                         context, render, &error)
+        }
+        if Task.isCancelled {
+            if let pointer { lumasway_session_free(pointer) }
+            _ = takeError(error)
+            throw CancellationError()
+        }
+        guard let pointer else { throw BridgeError.rustError(takeError(error)) }
+        return RustSession(handle: pointer)
+    }
+
     public func inspect(includeStats: Bool = true) throws -> SessionInspectEnvelope {
+        try inspect(includeStats: includeStats, recentOnly: false)
+    }
+
+    func inspectRecent(includeStats: Bool = true) throws -> SessionInspectEnvelope {
+        try inspect(includeStats: includeStats, recentOnly: true)
+    }
+
+    private func inspect(includeStats: Bool, recentOnly: Bool) throws -> SessionInspectEnvelope {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         var errPtr: UnsafeMutablePointer<CChar>?
-        guard let raw = Self.takeString(lumasway_session_inspect_json(handle, includeStats, &errPtr)),
+        let result = recentOnly
+            ? lumasway_session_inspect_recent_json(handle, includeStats, &errPtr)
+            : lumasway_session_inspect_json(handle, includeStats, &errPtr)
+        guard let raw = Self.takeString(result),
               let data = raw.data(using: .utf8) else {
             throw BridgeError.rustError(Self.takeError(errPtr))
         }
         return try JSONDecoder().decode(SessionInspectEnvelope.self, from: data)
+    }
+
+    func historyPage(through revision: UInt64, limit: UInt32) throws -> [RevisionRecord] {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        var error: UnsafeMutablePointer<CChar>?
+        guard let page = Self.takeString(lumasway_session_history_page_json(handle, revision, limit, &error)) else {
+            throw BridgeError.rustError(Self.takeError(error))
+        }
+        return try JSONDecoder().decode([RevisionRecord].self, from: Data(page.utf8))
     }
 
     /// Zero-copy render from Rust's cached pyramid (`<=768` uses fast scrub tier; `<=1600` uses work tier).
@@ -286,6 +508,10 @@ public final class RustSession: @unchecked Sendable {
         return try JSONDecoder().decode(PreviewPlanResult.self, from: data)
     }
 
+    func prepareEditHistory() {
+        _ = lumasway_session_prepare_edit_history(handle)
+    }
+
     public func applyPlan(_ plan: EditPlanPayload, strength: Double = 1.0, dryRun: Bool = false) throws -> ApplyPlanResult {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         let encoded = try JSONEncoder().encode(plan)
@@ -380,18 +606,29 @@ public final class RustSession: @unchecked Sendable {
         format: String,
         colorSpace: String,
         quality: UInt8,
-        maxEdge: UInt32
+        maxEdge: UInt32,
+        checkingCancellation: Bool = false
     ) throws -> ExportReport {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         var errPtr: UnsafeMutablePointer<CChar>?
         let rawPtr = outURL.path.withCString { cOut in
             format.withCString { cFmt in
                 colorSpace.withCString { cCs in
-                    lumasway_session_export_json(handle, cOut, cFmt, cCs, quality, maxEdge, &errPtr)
+                    if checkingCancellation {
+                        return lumasway_session_export_json_cancellable(
+                            handle, cOut, cFmt, cCs, quality, maxEdge, nil, { _ in Task.isCancelled }, &errPtr
+                        )
+                    }
+                    return lumasway_session_export_json(handle, cOut, cFmt, cCs, quality, maxEdge, &errPtr)
                 }
             }
         }
-        guard let raw = Self.takeString(rawPtr), let data = raw.data(using: .utf8) else {
+        let output = Self.takeString(rawPtr)
+        if checkingCancellation && Task.isCancelled {
+            if let errPtr { lumasway_string_free(errPtr) }
+            throw CancellationError()
+        }
+        guard let output, let data = output.data(using: .utf8) else {
             throw BridgeError.rustError(Self.takeError(errPtr))
         }
         return try JSONDecoder().decode(ExportReport.self, from: data)
@@ -439,38 +676,37 @@ public final class RustSession: @unchecked Sendable {
 public enum KeychainVault {
     private static let service = "com.lumasway.byok"
 
-    public static func saveKey(_ key: String, forProvider provider: String) {
-        let account = provider.lowercased()
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        SecItemDelete(query as CFDictionary)
-        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let data = key.data(using: .utf8) else {
-            return
-        }
-        var addQuery = query
-        addQuery[kSecValueData as String] = data
-        SecItemAdd(addQuery as CFDictionary, nil)
+    private static func query(provider: String, endpoint: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: "\(provider.lowercased())|\(endpoint.trimmingCharacters(in: .whitespacesAndNewlines))"]
     }
 
-    public static func loadKey(forProvider provider: String) -> String {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: provider.lowercased(),
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
+    public static func saveKey(_ key: String, forProvider provider: String, endpoint: String) -> Bool {
+        let query = query(provider: provider, endpoint: endpoint)
+        let values = [kSecValueData as String: Data(key.utf8)]
+        let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+        guard status == errSecItemNotFound else { return status == errSecSuccess }
+        let insert = query.merging(values) { _, value in value }
+        return SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
+    }
+
+    public static func hasKey(forProvider provider: String, endpoint: String) -> Bool {
+        SecItemCopyMatching(query(provider: provider, endpoint: endpoint) as CFDictionary, nil) == errSecSuccess
+    }
+
+    public static func removeKey(forProvider provider: String, endpoint: String) -> Bool {
+        let status = SecItemDelete(query(provider: provider, endpoint: endpoint) as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+
+    public static func loadKey(forProvider provider: String, endpoint: String) -> String? {
+        var query = query(provider: provider, endpoint: endpoint)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess,
-              let data = result as? Data,
-              let str = String(data: data, encoding: .utf8) else {
-            return ""
-        }
-        return str
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }

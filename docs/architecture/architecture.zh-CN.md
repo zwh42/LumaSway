@@ -1,6 +1,6 @@
 # 弄影（LumaSway）软件架构设计
 
-[English](architecture.md) · [返回中文主页](../../README.zh-CN.md) · [调色第一性原理指南](../../docs/guides/color-grading-first-principles.zh-CN.md)
+[English](architecture.md) · [返回中文主页](../../README.zh-CN.md) · [调色第一性原理指南](../guides/color-grading-first-principles.zh-CN.md) · [AI 订阅与 Coding Plan 接入指南](../guides/ai-providers-and-subscriptions.zh-CN.md)
 
 **版本** 2.1 · **日期** 2026-12-06 · **许可协议** Apache-2.0
 
@@ -13,9 +13,9 @@
 1. **跨平台单一内核**：首发支持 Apple Silicon macOS（macOS 15+）与原生 `lumasway` CLI/MCP，同时为 iOS 18+、Windows 11+ 与 Android 14+ 保持统一的 Rust 内核边界。色彩科学、配方契约、非破坏性工程存储、AI 编排与参数校验全部下沉到 `crates/`，各平台仅保留轻量原生 UI 壳。
 2. **深度模块优于浅包装**：每个 crate 暴露小而稳定的接口，隐藏底层复杂度。调用方（SwiftUI、CLI、MCP、未来 Kotlin/WinUI）绝不重复实现参数范围裁剪、曲线单调插值、文件锁、隐私脱敏或色彩空间矩阵。
 3. **双层受众统一契约**：摄影爱好者通过白话画面诊断、16 套带版权溯源的摄影风格预设、自然语言 Agent 工作室与整体强度滑块（`0–100%`）修图；专业玩家使用全部 58 项参数（含去雾、清晰度、纹理、8 色 HSL、三段色彩分级、4 通道色调曲线、3D `.cube` LUT、暗角/颗粒/褪色、16 位 TIFF 导出）。两者共享同一份版本化 `EditRecipe`。
-4. **双模式 AI 与 Agent 集成**：
-   - **应用内 BYOK 模式**：用户使用自己的 OpenAI 兼容 API Key（GLM、DeepSeek、MiniMax、Kimi、OpenAI、OpenRouter、Ollama/自定义），在独立 Agent Studio 中获得「意图理解 + 知识库来源引用 + 逐项操作理由 + 单项开关 + 全局强度预览」。
-   - **外部 Agent 无头驱动**：外部编程或多模态 Agent 通过 `lumasway --json` CLI、`lumasway mcp`（stdio JSON-RPC 2.0）及内置 [skills/lumasway/SKILL.md](../../skills/lumasway/SKILL.md) 直接操控本地引擎。
+4. **多协议 AI、订阅/Coding Plan 与外部 Agent 接入（长期重点维护）**：
+   - **应用内与 CLI 多协议接入**：由单一真相源 [knowledge/provider-catalog.json](../../knowledge/provider-catalog.json) 驱动，内置三种线协议（`OpenAiChatCompletions`、`OpenAiCodexResponses` SSE、`AnthropicMessages`）、浏览器 PKCE 网页登录（ChatGPT Plus/Pro Codex、OpenRouter）、RFC 8628 设备码登录（GitHub Copilot 会话换取、Kimi Code、Qwen OAuth）、官方 Coding Plan（智谱 GLM/Z.AI、MiniMax、阿里云百炼、火山引擎方舟）、开放平台 API（Anthropic 控制台、Gemini、OpenAI、GLM、DeepSeek、MiniMax、Kimi、OpenRouter）与本机 Ollama。详见 [AI 订阅与 Coding Plan 接入指南](../guides/ai-providers-and-subscriptions.zh-CN.md)。
+   - **外部 Agent 无头驱动**：针对厂商条款禁止第三方复用消费级 OAuth 的服务（如 Anthropic Claude Pro/Max、Google Gemini CLI / Antigravity），以及任意外部多模态 Agent，直接通过 `lumasway --json` CLI、`lumasway mcp`（stdio JSON-RPC 2.0）与 [skills/lumasway/SKILL.md](../../skills/lumasway/SKILL.md) 操控本地引擎。
 5. **清晰可分发的商业友好许可**：LumaSway 自有代码采用 **Apache-2.0**；上游纯 Rust 依赖均采用 Apache-2.0 兼容许可，不引入 GPL/LGPL 解码器（如 LibRaw 或 `rawler`）。
 
 ---
@@ -32,8 +32,8 @@
 | L3: lumasway-ffi (panic 安全 FFI + 三级金字塔) | lumasway-cli (clap + MCP) |
 +--------------------+---------------------------+------------+-------------+
 | L2: lumasway-store | L2: lumasway-ai                        |             |
-|  .photoproj 工程包  |  第一性原理系统提示词、知识库 RAG、       |             |
-|  CAS + requestId   |  OpenAI 兼容客户端、隐私脱敏、离线顾问    |             |
+|  .photoproj 工程包  |  单源目录 + 3 协议 + PKCE/设备码 OAuth  |             |
+|  CAS + requestId   |  0600 凭据存储、自动刷新、隐私脱敏、离线顾问 |             |
 +--------------------+----------------------------------------+             |
 | L1: lumasway-imaging                                                      |
 |  多格式解码（纯 Rust 栅格/RAW + 可选系统 RAW/HEIC 适配接口）                  |

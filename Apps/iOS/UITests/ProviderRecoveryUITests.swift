@@ -36,28 +36,50 @@ import XCTest
         let prompt = app.textViews["chat.prompt"].exists ? app.textViews["chat.prompt"] : app.textFields["chat.prompt"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         prompt.tap()
-        let input = "QA recovery 429 \(UUID().uuidString.lowercased())"
-        prompt.typeText(input)
+        prompt.typeText("QA summary")
         app.buttons["chat.send"].tap()
         let consent = app.buttons["chat.consent.send"]
         XCTAssertTrue(consent.waitForExistence(timeout: 8))
+        consent.tap()
+        XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 12))
+
+        let follow = app.buttons["chat.follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 8))
+        follow.tap()
+        let input = "QA recovery 429 \(UUID().uuidString.lowercased())"
+        prompt.typeText(input)
+        app.buttons["chat.send"].tap()
+        let attachment = app.staticTexts["chat.consent.proposal"]
+        XCTAssertTrue(attachment.waitForExistence(timeout: 8))
+        XCTAssertEqual(attachment.label, "Lift exposure gently")
+        XCTAssertTrue(consent.waitForExistence(timeout: 8))
+        XCTAssertTrue(consent.isHittable)
         consent.tap()
 
         let retry = app.buttons["chat.provider.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["chat.provider.issue"].label.contains("rate limiting"))
         XCTAssertEqual(prompt.value as? String, input)
+        XCTAssertEqual(follow.label, "Proposal attached")
         retry.tap()
-        XCTAssertTrue(consent.waitForExistence(timeout: 8))
+        XCTAssertTrue(attachment.waitForExistence(timeout: 8))
+        XCTAssertEqual(attachment.label, "Lift exposure gently")
         app.buttons["chat.consent.cancel"].tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.staticTexts["chat.proposal"].exists)
+        XCTAssertTrue(app.staticTexts["chat.proposal"].exists)
         XCTAssertEqual(prompt.value as? String, input)
 
         retry.tap()
-        XCTAssertTrue(consent.waitForExistence(timeout: 8))
+        XCTAssertTrue(attachment.waitForExistence(timeout: 8))
+        XCTAssertTrue(consent.isHittable)
         consent.tap()
-        XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 12))
-        XCTAssertFalse(app.staticTexts["chat.provider.issue"].exists)
+        let result = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                app.staticTexts["chat.proposal"].exists &&
+                !app.staticTexts["chat.provider.issue"].exists &&
+                !app.buttons["chat.stop"].exists
+            }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [result], timeout: 12), .completed)
     }
 }

@@ -7,6 +7,7 @@ struct EditorView: View {
     let configuration: ProviderConfiguration
     let onSettings: () -> Void
     let onClose: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var presentation: Presentation?
     @State private var showLutImporter = false
     @State private var adjustSpecialty: AdjustPanel.Specialty?
@@ -21,14 +22,16 @@ struct EditorView: View {
         GeometryReader { proxy in
             let request = model.previewRequest
             VStack(spacing: 0) {
-                toolbar
+                if !isAccessibleComposition { toolbar }
                 PhotoCanvas(image: model.displayFrame.image, label: frameLabel, language: language,
                             adjustment: canvasAdjustment, onOriginalChanged: { model.isHoldingOriginal = $0 },
                             onScrubbingChanged: { model.interactive = $0 })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .layoutPriority(0)
+                    .frame(height: accessibleCanvasHeight(in: proxy.size.height))
+                    .frame(maxWidth: .infinity, maxHeight: textSize.isAccessibilitySize ? nil : .infinity)
+                    .clipped()
+                    .accessibilityHidden(isAccessibleComposition)
                     .padding(.horizontal, 12)
-                comparisonBar
+                if !isAccessibleComposition { comparisonBar }
                 if model.showsHistogram, let stats = model.displayFrame.stats, !typing {
                     HistogramView(stats: stats, language: language).padding(.horizontal, 12).padding(.bottom, 8)
                 }
@@ -40,6 +43,7 @@ struct EditorView: View {
             .task(id: request) { await model.render(request) }
         }
         .background(Color.filmCanvas)
+        .task(priority: .utility) { await model.prepareEditHistory() }
         .onDisappear { model.stopInteractivePreview() }
         .onChange(of: model.mode) { _, _ in adjustSpecialty = nil }
         .sheet(item: $presentation) { sheet in
@@ -64,7 +68,17 @@ struct EditorView: View {
         Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
     }
 
+    private var isAccessibleComposition: Bool {
+        textSize.isAccessibilitySize && model.mode == .chat && typing
+    }
+
+    private func accessibleCanvasHeight(in height: CGFloat) -> CGFloat? {
+        guard textSize.isAccessibilitySize else { return nil }
+        return isAccessibleComposition ? 0 : min(132, height * 0.20)
+    }
+
     private func toolHeight(in height: CGFloat) -> CGFloat {
+        if textSize.isAccessibilitySize { return height }
         if model.mode == .adjust && model.activeControl?.kind == "curvePoints" {
             return max(194, min(340, height * 0.52))
         }
@@ -107,6 +121,7 @@ struct EditorView: View {
         }
         .padding(.horizontal, 7)
         .frame(minHeight: 54)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func iconButton(_ symbol: String, _ label: String, _ id: String, action: @escaping () -> Void) -> some View {
@@ -136,32 +151,62 @@ struct EditorView: View {
     }
 
     private var comparisonBar: some View {
-        HStack(spacing: 0) {
-            Text(frameLabel).font(.caption.weight(.medium))
-                .foregroundStyle(frameLabel == language.text("Applied", "已应用") ? Color.secondary : Color.filmAccent)
-                .accessibilityIdentifier("editor.frame-status")
-                .layoutPriority(1)
-            Spacer(minLength: 4)
-            ForEach(Comparison.allCases) { comparison in
-                Button { model.comparison = comparison } label: {
-                    Text(compareTitle(comparison)).font(.caption)
-                        .underline(model.displayedComparison == comparison)
-                        .foregroundStyle(model.displayedComparison == comparison ? Color.primary : Color.secondary)
-                        .padding(.horizontal, 5).frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+        Group {
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4) {
+                        frameStatus
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        histogramButton
+                    }
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 4) { comparisonButtons }
+                    }
+                    .accessibilityIdentifier("compare.choices")
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(model.displayedComparison == comparison ? .isSelected : [])
-                .accessibilityIdentifier("compare.\(comparison.rawValue)")
+            } else {
+                HStack(spacing: 0) {
+                    frameStatus.layoutPriority(1)
+                    Spacer(minLength: 4)
+                    comparisonButtons
+                    histogramButton
+                }
             }
-            iconButton("chart.bar.xaxis", language.text("RGB histogram", "RGB 直方图"), "editor.histogram") {
-                typing = false
-                model.showsHistogram.toggle()
-            }
-            .foregroundStyle(model.showsHistogram ? Color.filmAccent : Color.secondary)
-            .accessibilityAddTraits(model.showsHistogram ? .isSelected : [])
         }
         .padding(.leading, 14).padding(.trailing, 4)
+    }
+
+    private var frameStatus: some View {
+        Text(frameLabel).font(.caption.weight(.medium))
+            .foregroundStyle(frameLabel == language.text("Applied", "已应用") ? Color.secondary : Color.filmAccent)
+            .accessibilityIdentifier("editor.frame-status")
+    }
+
+    private var comparisonButtons: some View {
+        ForEach(Comparison.allCases) { comparison in
+            let selected = model.displayedComparison == comparison
+            Button { model.comparison = comparison } label: {
+                Text(compareTitle(comparison)).font(.caption)
+                    .fixedSize(horizontal: textSize.isAccessibilitySize, vertical: false)
+                    .underline(selected)
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .padding(.horizontal, 5).frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("compare.\(comparison.rawValue)")
+        }
+    }
+
+    private var histogramButton: some View {
+        iconButton("chart.bar.xaxis", language.text("RGB histogram", "RGB 直方图"), "editor.histogram") {
+            typing = false
+            model.showsHistogram.toggle()
+        }
+        .foregroundStyle(model.showsHistogram ? Color.filmAccent : Color.secondary)
+        .accessibilityAddTraits(model.showsHistogram ? .isSelected : [])
     }
 
     private var canvasAdjustment: PhotoCanvas.Adjustment? {
@@ -183,7 +228,8 @@ struct EditorView: View {
                         importLUT: { showLutImporter = true }, specialty: $adjustSpecialty)
         case .chat:
             ChatPanel(model: model, language: language, configuration: configuration,
-                      maximumHeight: typing ? max(70, maxHeight - 38) : maxHeight, typing: $typing,
+                      maximumHeight: textSize.isAccessibilitySize ? nil : (typing ? max(70, maxHeight - 38) : maxHeight),
+                      typing: $typing,
                       onSettings: { typing = false; onSettings() })
         }
     }
@@ -213,6 +259,7 @@ struct EditorView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
         .background(Color.filmPanel)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 

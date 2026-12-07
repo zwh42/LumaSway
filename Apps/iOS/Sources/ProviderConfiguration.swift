@@ -1,39 +1,117 @@
+import CLumaSway
 import Foundation
 import Security
 
 struct ProviderConfiguration: Codable, Equatable, Sendable {
+    static let catalog = Result { try RustSession.loadProviderCatalog() }
+
     var profile = "mock"
     var endpoint = ""
     var model = ""
 
+    var preset: ProviderPreset? { (try? Self.catalog.get())?.providers.first { $0.id == profile } }
     var isLocalAdvisor: Bool { profile == "mock" }
-    var host: String { URLComponents(string: endpoint)?.host ?? "" }
-    var keyAccount: String { "\(profile)|\(endpoint)" }
+    var requiresKey: Bool { !isLocalAdvisor && preset?.authMethod != "none" }
+    var hasFixedEndpoint: Bool {
+        guard let preset, let group = preset.mobileGroup else { return false }
+        return group != .local && !preset.baseUrl.isEmpty
+    }
+    var canAttachPhoto: Bool { !isLocalAdvisor && preset?.supportsVision == true && preset?.mobileGroup != nil }
+    var requestEndpoint: String { Self.normalizedEndpoint(endpoint) }
+    var host: String { URLComponents(string: requestEndpoint)?.host ?? "" }
+    var keyAccount: String { "\(profile)|\(requestEndpoint)" }
+    var canAuthorizeOpenRouter: Bool {
+        guard profile == "openrouter", let preset, preset.supportsBrowserOAuth else { return false }
+        return requestEndpoint == preset.baseUrl
+    }
+
+    static func normalizedEndpoint(_ endpoint: String) -> String {
+        var value = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        while value.hasSuffix("/") { value.removeLast() }
+        if var url = URLComponents(string: value), let scheme = url.scheme, scheme != scheme.lowercased() {
+            url.scheme = scheme.lowercased()
+            return url.string ?? value
+        }
+        return value
+    }
 
     func validate() throws {
         if isLocalAdvisor { return }
-        guard let url = URLComponents(string: endpoint),
+        guard let preset, preset.mobileGroup != nil else { throw ProviderConfigurationError.profile }
+        guard let url = URLComponents(string: requestEndpoint),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil,
-              url.scheme?.lowercased() == "https" ||
-                  (url.scheme?.lowercased() == "http" && ["localhost", "127.0.0.1", "::1"].contains(host.lowercased())) else {
+              url.scheme == "https" ||
+                  (url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host.lowercased())) else {
             throw ProviderConfigurationError.endpoint
+        }
+        if preset.mobileGroup == .local, !["localhost", "127.0.0.1", "[::1]"].contains(host.lowercased()) {
+            throw ProviderConfigurationError.localEndpoint
+        }
+        if hasFixedEndpoint, requestEndpoint != preset.baseUrl {
+            if preset.mobileGroup == .coding { throw ProviderConfigurationError.codingEndpoint }
+            throw ProviderConfigurationError.providerEndpoint
         }
     }
 }
 
-enum ProviderConfigurationError: LocalizedError {
-    case endpoint, missingKey, keychain(OSStatus)
-    case modelList(Int)
+struct OpenRouterCodeLogin: Decodable, Identifiable, Sendable {
+    let id = UUID()
+    let authorizationURL: URL
+    private let codeVerifier: String
 
-    var errorDescription: String? {
+    enum CodingKeys: String, CodingKey {
+        case authorizationURL = "authorizationUrl"
+        case codeVerifier
+    }
+
+    enum Failure: Error { case begin, redeem }
+
+    static func begin() throws -> Self {
+        guard let raw = lumasway_auth_openrouter_code_login_json() else { throw Failure.begin }
+        defer { lumasway_string_free(raw) }
+        return try JSONDecoder().decode(Self.self, from: Data(String(cString: raw).utf8))
+    }
+
+    func redeem(_ code: String) async throws -> String {
+        let apiKey = try await Task.detached(priority: .userInitiated) {
+            let result = code.withCString { codePointer in
+                codeVerifier.withCString { verifierPointer in
+                    lumasway_auth_redeem_openrouter_code(codePointer, verifierPointer)
+                }
+            }
+            guard let result else { throw Failure.redeem }
+            defer { lumasway_string_free(result) }
+            return String(cString: result)
+        }.value
+        try Task.checkCancellation()
+        return apiKey
+    }
+}
+
+enum MobileProviderGroup: CaseIterable, Hashable {
+    case local, openAPI, coding
+
+    func title(_ language: AppLanguage) -> String {
         switch self {
-        case .endpoint: String(localized: "Use an HTTPS endpoint, or HTTP on localhost.")
-        case .missingKey: String(localized: "Save an API key in Agent settings first.")
-        case .keychain(let status): SecCopyErrorMessageString(status, nil) as String? ?? "Keychain (\(status))"
-        case .modelList(let status): String(localized: "Couldn’t load the model list (HTTP \(status)). Enter a model ID instead.")
+        case .openAPI: language.text("API providers", "开放 API")
+        case .coding: language.text("Coding Plan", "Coding Plan")
+        case .local: language.text("Local services", "本机服务")
         }
     }
+}
+
+extension ProviderPreset {
+    var mobileGroup: MobileProviderGroup? {
+        guard policyStatus != "externalAgentOnly" else { return nil }
+        if category == "local", authMethod == "none" { return .local }
+        guard acceptsApiKey else { return nil }
+        return category == "codingPlan" || category == "webSubscriptionOAuth" ? .coding : .openAPI
+    }
+}
+
+enum ProviderConfigurationError: LocalizedError {
+    case endpoint, localEndpoint, codingEndpoint, providerEndpoint, profile, missingKey, keychain(OSStatus)
 }
 
 struct ProviderIssue: Equatable {
@@ -52,10 +130,22 @@ struct ProviderIssue: Equatable {
             case .endpoint:
                 return Self(message: language.text("Use an HTTPS endpoint or HTTP on localhost.",
                                                    "请使用 HTTPS 端点，或使用本机 HTTP 端点。"), recovery: .settings)
+            case .localEndpoint:
+                return Self(message: language.text("Use a loopback address for a model running on this device.",
+                                                   "本机模型请使用回环地址。"), recovery: .settings)
+            case .codingEndpoint:
+                return Self(message: language.text("Select the Coding Plan again to restore its API endpoint.",
+                                                   "请重新选择此 Coding Plan，以恢复套餐专用端点。"), recovery: .settings)
+            case .providerEndpoint:
+                return Self(message: language.text("Open Settings and save the provider’s catalog endpoint.",
+                                                   "请打开设置，保存目录中该服务商的端点。"), recovery: .settings)
+            case .profile:
+                return Self(message: language.text("Choose an API key provider or the local advisor in Settings.",
+                                                   "请在设置中选择支持 API 密钥的服务商或本地画面顾问。"), recovery: .settings)
             case .missingKey:
                 return Self(message: language.text("Save an API key in Agent settings first.",
                                                    "请先在 Agent 设置中保存 API 密钥。"), recovery: .settings)
-            case .keychain, .modelList:
+            case .keychain:
                 return Self(message: language.text("Check the provider settings and try again.",
                                                    "请检查服务商设置后重试。"), recovery: .settings)
             }
@@ -91,28 +181,16 @@ struct ProviderIssue: Equatable {
     }
 }
 
-final class ProviderModelDiscovery: NSObject, URLSessionTaskDelegate, Sendable {
+struct ProviderModelDiscovery: Sendable {
     func list(_ configuration: ProviderConfiguration, key: String?) async throws -> [String] {
         try configuration.validate()
-        guard !configuration.isLocalAdvisor, let base = URL(string: configuration.endpoint) else { return [] }
-        let transport = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
-        defer { transport.finishTasksAndInvalidate() }
-        var request = URLRequest(url: base.appending(path: "models"), timeoutInterval: 12)
-        if let key, !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        let (body, response) = try await transport.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else { throw ProviderConfigurationError.modelList(status) }
-        struct Listing: Decodable {
-            struct Model: Decodable { let id: String }
-            let data: [Model]
-        }
-        let listing = try JSONDecoder().decode(Listing.self, from: body)
-        return Set(listing.data.map(\.id).filter { !$0.isEmpty }).sorted()
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest) async -> URLRequest? {
-        nil
+        guard !configuration.isLocalAdvisor else { return [] }
+        if configuration.requiresKey, key?.isEmpty != false { throw ProviderConfigurationError.missingKey }
+        let models = try await Task.detached(priority: .userInitiated) {
+            try RustSession.discoverProviderModels(profile: configuration.profile, baseUrl: configuration.requestEndpoint, apiKey: key)
+        }.value
+        try Task.checkCancellation()
+        return Set(models.map(\.id).filter { !$0.isEmpty }).sorted()
     }
 }
 
@@ -123,6 +201,10 @@ struct ProviderKeyStore: Sendable {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: configuration.keyAccount]
+    }
+
+    func contains(for configuration: ProviderConfiguration) -> Bool {
+        SecItemCopyMatching(query(configuration) as CFDictionary, nil) == errSecSuccess
     }
 
     func load(for configuration: ProviderConfiguration) throws -> String? {

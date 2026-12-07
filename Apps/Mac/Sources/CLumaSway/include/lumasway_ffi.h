@@ -33,6 +33,41 @@ char *lumasway_schema_json(void);
 char *lumasway_providers_json(void);
 char *lumasway_licenses_json(void);
 
+/* Subscription / OAuth credential management and zero-photo provider connectivity test. */
+char *lumasway_auth_status_json(char **err_out);
+bool lumasway_auth_logout(const char *profile, char **err_out);
+/* OpenRouter paste-code PKCE. Returns NULL on failure. Caller frees non-NULL strings. */
+char *lumasway_auth_openrouter_code_login_json(void);
+/* Returns a private API key. Store in the OS credential store and never log it. */
+char *lumasway_auth_redeem_openrouter_code(const char *code, const char *verifier);
+char *lumasway_auth_browser_login_json(
+    const char *profile,
+    uint64_t timeout_secs,
+    char **err_out
+);
+char *lumasway_auth_start_device_login_json(
+    const char *profile,
+    char **err_out
+);
+char *lumasway_auth_poll_device_login_json(
+    const char *profile,
+    const char *session_json,
+    char **err_out
+);
+char *lumasway_provider_test_json(
+    const char *request_json,
+    char **err_out
+);
+char *lumasway_provider_models_json(
+    const char *request_json,
+    char **err_out
+);
+char *lumasway_provider_local_json(char **err_out);
+char *lumasway_provider_preview_config_json(
+    const char *request_json,
+    char **err_out
+);
+
 /* Generates a built-in synthetic demo photo PNG so first-time users can explore immediately. */
 bool lumasway_create_demo_photo(const char *out_path, char **err_out);
 
@@ -49,6 +84,20 @@ LumaSwaySession *lumasway_session_open(
     char **err_out
 );
 
+// Share immutable decoded images with an independently writable, verified staging copy.
+// The digest identifies the cached original. A cache miss returns NULL without an error.
+LumaSwaySession *lumasway_session_open_verified_copy(
+    const LumaSwaySession *cached, const char *original_sha256,
+    const char *project_dir, char **err_out
+);
+
+// Requires exclusive use of a validated staging session and an unused destination path.
+bool lumasway_session_publish_staged_project(
+    LumaSwaySession *session,
+    const char *destination,
+    char **err_out
+);
+
 LumaSwaySession *lumasway_session_create_with_linear_frame(
     const char *input_path, const char *project_dir, bool portable,
     const LumaSwayLinearFrame *frame, char **err_out
@@ -58,6 +107,14 @@ LumaSwaySession *lumasway_session_open_with_linear_frame(
     const char *project_dir, const LumaSwayLinearFrame *frame, char **err_out
 );
 
+/* Synchronously render into a Rust-owned top-down linear Rec.2020 RGBA32F buffer.
+ * Do not keep rgba after the callback returns. Pass NULL input_to_import to reopen. */
+typedef bool (*LumaSwayRenderLinearFrame)(void *context, float *rgba, size_t len);
+LumaSwaySession *lumasway_session_with_linear_renderer(
+    const char *project_dir, const char *input_to_import, uint32_t width, uint32_t height,
+    uint32_t source_kind, void *context, LumaSwayRenderLinearFrame render, char **err_out
+);
+
 void lumasway_session_free(LumaSwaySession *session);
 
 /* Project inspection (current recipe, LUTs, optional automated image stats & diagnoses). */
@@ -65,6 +122,16 @@ char *lumasway_session_inspect_json(
     const LumaSwaySession *session,
     bool include_stats,
     char **err_out
+);
+
+/* Same editor inspection, with at most the two most recent revisions. */
+char *lumasway_session_inspect_recent_json(
+    const LumaSwaySession *session, bool include_stats, char **err_out
+);
+
+/* Returns up to 128 committed revisions in ascending order, ending at newest. */
+char *lumasway_session_history_page_json(
+    const LumaSwaySession *session, uint64_t newest, uint32_t limit, char **err_out
 );
 
 /* Fast in-memory preview render into RGBA8 bytes (uses cached working-resolution buffer). */
@@ -116,6 +183,9 @@ char *lumasway_session_import_lut(
     char **err_out
 );
 
+/* Optional background preparation for long editable projects. */
+bool lumasway_session_prepare_edit_history(const LumaSwaySession *session);
+
 /* Validate and optionally apply an EditPlan JSON with 0..1 strength; returns ApplyResult JSON. */
 char *lumasway_session_apply_plan_json(
     LumaSwaySession *session,
@@ -165,6 +235,20 @@ char *lumasway_session_export_json(
     const char *color_space,
     uint8_t quality,
     uint32_t max_edge,
+    char **err_out
+);
+
+/* The callback runs on the calling thread. The caller owns and discards any partial file. */
+typedef bool (*LumaSwayExportCancelled)(void *context);
+char *lumasway_session_export_json_cancellable(
+    const LumaSwaySession *session,
+    const char *out_path,
+    const char *format,
+    const char *color_space,
+    uint8_t quality,
+    uint32_t max_edge,
+    void *context,
+    LumaSwayExportCancelled cancelled,
     char **err_out
 );
 

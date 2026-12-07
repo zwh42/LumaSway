@@ -1,6 +1,6 @@
 # LumaSway Software Architecture · 弄影软件架构设计
 
-[简体中文](architecture.zh-CN.md) · [Back to README](../../README.md) · [First-Principles Grading Guide](../guides/color-grading-first-principles.md)
+[简体中文](architecture.zh-CN.md) · [Back to README](../../README.md) · [First-Principles Grading Guide](../guides/color-grading-first-principles.md) · [AI Subscriptions & Coding Plans](../guides/ai-providers-and-subscriptions.md)
 
 **Version** 2.0 · **Date** 2026-12-06 · **License** Apache-2.0
 
@@ -13,9 +13,9 @@ This document defines the cross-platform software architecture of **LumaSway (�
 1. **Cross-platform from day one.** Primary target is Apple Silicon macOS (recent OS floor: macOS 15+ / 26) and iOS (iOS 18+ / 26), with first-class architectural readiness for **Windows 11+** and **Android 14+**. Every piece of business logic, color science, project persistence, AI orchestration, and validation lives in a single **Rust workspace**. Platform apps are thin native UI shells.
 2. **Deep modules over shallow wrappers.** Each crate exposes a small, stable interface backed by substantial implementation. Callers (SwiftUI, Kotlin/Compose, WinUI/Tauri, CLI, MCP) never reimplement parameter bounds, blending math, file locking, privacy scrubbing, or color-space conversions.
 3. **Dual-audience UX built into the contract.** Enthusiasts who do not know photographic jargon adjust photos through natural-language AI intent, plain-language scene presets, human-readable bilingual hints, and an overall strength dial (`0..100%`). Pro photographers use full parametric controls, tone curves, 3D LUTs, clipping diagnostics, and lossless 16-bit export. Both views mutate the exact same versioned `EditRecipe`.
-4. **Dual AI / Agent integration.**
-   - **In-app BYOK mode:** Users supply OpenAI-compatible API keys (GLM, DeepSeek, MiniMax, Kimi, OpenAI, OpenRouter, Ollama/custom) to propose inspectable, undoable `EditPlan` operations.
-   - **External Agent mode:** External coding or multimodal agents drive LumaSway headlessly via the `lumasway` CLI, the `lumasway mcp` stdio JSON-RPC 2.0 server, and the bundled `skills/lumasway/SKILL.md` agent skill, without requiring duplicate API keys inside LumaSway.
+4. **Multi-protocol AI, Subscriptions, Coding Plans, and External Agents (Continuously Maintained Pillar):**
+   - **In-app & CLI multi-protocol BYOK + Subscriptions:** Driven by a single declarative catalog ([knowledge/provider-catalog.json](../../knowledge/provider-catalog.json)) supporting three wire protocols (`OpenAiChatCompletions`, `OpenAiCodexResponses` SSE, `AnthropicMessages`), browser PKCE web sign-in (ChatGPT Plus/Pro Codex, OpenRouter), RFC 8628 Device Flow (GitHub Copilot with session-token exchange, Kimi Code, Qwen OAuth), official Coding Plans (GLM/Z.AI, MiniMax, Alibaba Bailian, Volcengine Ark), Open Platform APIs (OpenAI, Anthropic Console, Gemini, GLM, DeepSeek, MiniMax, Kimi, OpenRouter), and local Ollama. See [AI Subscriptions, Coding Plans, and Web Sign-In Guide](../guides/ai-providers-and-subscriptions.md).
+   - **External Agent mode:** External coding or multimodal agents (including policy-restricted consumer subscriptions such as Anthropic Claude Pro/Max or Google Gemini CLI / Antigravity) drive LumaSway headlessly via `lumasway`, `lumasway mcp`, and `skills/lumasway/SKILL.md`.
 5. **License cleanliness for commercial distribution.** Original LumaSway code uses **Apache-2.0**. Reused LightCraft / craft-libs modules are elected under **Apache-2.0** (never GPL/LGPL decoders such as LibRaw or `rawler`, never ArtCraft trademark assets, never non-OSI model weights).
 
 ---
@@ -57,7 +57,7 @@ This document defines the cross-platform software architecture of **LumaSway (�
 | `lumasway-color` | L0 | `MonotoneCurve`, `Lut3d`, `ColorSpace`, `BradfordWb`, `display_transform()`, `ciede2000()`, `psnr_ssim()` | Fritsch-Carlson monotonic spline (ported from LightCraft), `.cube` parser & trilinear reference sampler (ported from craft-libs), Linear Rec.2020 ↔ sRGB / Display P3 matrices, highlight roll-off, perceptual evaluation metrics |
 | `lumasway-imaging` | L1 | `decode()`, `analyze()`, `render()`, `export()` | Multi-format decoding (RAW + JPEG/PNG/TIFF/WebP/BMP + pluggable `PlatformDecoder` seam), EXIF orientation normalization, full Linear Rec.2020 develop pipeline, unsharp mask, crop/rotate, ICC tagging, CPU reference and future `wgpu` GPU twin parity |
 | `lumasway-store` | L2 | `create()`, `open()`, `inspect()`, `import_lut()`, `apply_plan()`, `undo()`, `redo()`, `relink()` | `.photoproj` directory bundle, content-addressed LUT & history blobs, `fsync` + atomic `manifest.json` rename, cross-process lock, `requestId` idempotent replay prior to `baseRevision` CAS, read-only guard for newer unknown format versions |
-| `lumasway-ai` | L2 | `propose_plan()`, `test_connection()`, `provider_presets()` | OpenAI Chat Completions transport, 1024px sRGB EXIF-stripped preview scrubbing, consent enforcement, structured JSON parsing with 1-shot bounded repair, offline deterministic mock/diagnostic advisor |
+| `lumasway-ai` | L2 | `provider_catalog()`, `propose_plan()`, `test_provider_connection()`, `AuthStore`, OAuth PKCE & Device Flow helpers | Single-source `provider-catalog.json`, 3 wire protocols (`OpenAiChatCompletions`, `OpenAiCodexResponses` SSE, `AnthropicMessages`), `0600` atomic `auth.json` store with automatic token refresh and Copilot session exchange, 1024px sRGB EXIF-stripped preview scrubbing, consent enforcement, structured JSON parsing with first-principles guardrails, offline diagnostic advisor |
 | `lumasway-ffi` | L3 | `LumaSwaySession` (UniFFI object) | Cross-language async/sync marshaling for Swift (macOS/iOS), Kotlin (Android), and C#/C++ (Windows), panic boundary isolation |
 | `lumasway-cli` | L3 | Subcommands + `--json` envelope + `lumasway mcp` stdio | `clap` CLI, stable exit codes `0..8` (`1` internal error), stdin `--plan -`, shell completions, MCP JSON-RPC 2.0 server |
 
@@ -167,7 +167,7 @@ scene.photoproj/
 
 ### Distribution and Keychain strategy
 
-- **macOS:** Bundle the compiled `lumasway` binary inside `LumaSway.app/Contents/Helpers/lumasway` and install a symlink to `/usr/local/bin/lumasway` (matching VS Code, Ghostty, and Xcode CLI conventions). This guarantees GUI and CLI share the exact same signed bundle, notarization ticket, Keychain Access Group, and `schemaVersion`. Standalone Homebrew / release tarball builds use process env vars (`LUMASWAY_API_KEY` or provider-specific vars) or stdin when Keychain is unavailable.
+- **macOS:** Bundle the compiled `lumasway` binary inside `LumaSway.app/Contents/Helpers/lumasway` and install a symlink to `/usr/local/bin/lumasway` (matching VS Code, Ghostty, and Xcode CLI conventions). The GUI and bundled CLI share the signed package and `schemaVersion`. The App stores keys in Keychain. CLI connections use a provider-specific environment variable, a named credential reference, or a credential saved through stdin or OAuth.
 - **Windows / Linux:** Single native `lumasway.exe` / `lumasway` binary linked against the exact same Rust crates.
 
 ### Machine contract

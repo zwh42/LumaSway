@@ -555,3 +555,241 @@ fn mcp_stdio_server_handles_initialize_list_and_tool_calls() {
     assert_eq!(proj_analyzed["result"]["baseRevision"], 1);
     assert!(proj_analyzed["result"]["scopes"].is_null());
 }
+
+#[test]
+fn provider_catalog_auth_lifecycle_and_zero_secret_leakage() {
+    let dir = tempdir().unwrap();
+    let auth_file = dir.path().join("auth.json");
+
+    let run_with_auth = |args: &[&str], stdin_data: Option<&str>| -> (i32, Value, String) {
+        let mut cmd = Command::new(lumasway_bin());
+        cmd.args(args)
+            .env("LUMASWAY_AUTH_FILE", &auth_file)
+            .env_remove("LUMASWAY_API_KEY")
+            .env_remove("GLM_CODING_API_KEY")
+            .env_remove("ZHIPU_API_KEY")
+            .env_remove("GLM_API_KEY")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if stdin_data.is_some() {
+            cmd.stdin(Stdio::piped());
+        }
+        let mut child = cmd.spawn().unwrap();
+        if let Some(data) = stdin_data {
+            child
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(data.as_bytes())
+                .unwrap();
+        }
+        let out = child.wait_with_output().unwrap();
+        let code = out.status.code().unwrap_or(-1);
+        let stdout_str = String::from_utf8_lossy(&out.stdout).to_string();
+        let val: Value = serde_json::from_str(&stdout_str).unwrap_or_else(|e| {
+            panic!("invalid JSON stdout: {e}\nstdout={stdout_str}\nstderr={}", String::from_utf8_lossy(&out.stderr))
+        });
+        (code, val, stdout_str)
+    };
+
+    // 1. Provider list exposes Coding Plans, OAuth subscriptions, and policy advisories.
+    let (code, listed, _) = run_with_auth(&["provider", "list", "--json"], None);
+    assert_eq!(code, 0);
+    assert_eq!(listed["ok"], true);
+    let providers = listed["result"]["providers"].as_array().unwrap();
+    assert!(providers.iter().any(|p| p["id"] == "chatgpt-codex" && p["authMethod"] == "oauthPkceBrowser"));
+    assert!(providers.iter().any(|p| p["id"] == "github-copilot" && p["authMethod"] == "oauthDeviceCode"));
+    assert!(providers.iter().any(|p| p["id"] == "kimi-code" && p["authMethod"] == "apiKeyOrDeviceCode"));
+    assert!(providers.iter().any(|p| p["id"] == "glm-coding" && p["category"] == "codingPlan"));
+    assert!(providers.iter().any(|p| p["id"] == "minimax-coding" && p["protocol"] == "anthropicMessages"));
+    assert!(providers.iter().any(|p| p["id"] == "bailian-coding" && p["category"] == "codingPlan"));
+    assert!(
+        listed["result"]["advisories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == "anthropic-claude-subscription")
+    );
+
+    // 2. Save a Coding Plan key safely via stdin and verify zero secret leakage across commands.
+    let secret = "sk-glm-coding-super-secret-token-999";
+    let (code, login_res, login_stdout) = run_with_auth(
+        &["auth", "login", "--profile", "glm-coding", "--api-key-stdin", "--json"],
+        Some(secret),
+    );
+    assert_eq!(code, 0);
+    assert_eq!(login_res["result"]["status"]["authenticated"], true);
+    assert_eq!(login_res["result"]["status"]["authKind"], "apiKey");
+    assert!(!login_stdout.contains(secret));
+
+    let (code, status_res, status_stdout) =
+        run_with_auth(&["auth", "status", "--profile", "glm-coding", "--json"], None);
+    assert_eq!(code, 0);
+    assert_eq!(status_res["result"]["status"]["authenticated"], true);
+    assert!(!status_stdout.contains(secret));
+
+    let (code, doctor_res, doctor_stdout) = run_with_auth(&["doctor", "--json"], None);
+    assert_eq!(code, 0);
+    assert!(
+        doctor_res["result"]["authenticatedProviders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "glm-coding")
+    );
+    assert!(!doctor_stdout.contains(secret));
+
+    // 3. Offline provider test succeeds with zero network requests.
+    let (code, test_res, _) =
+        run_with_auth(&["provider", "test", "--profile", "mock", "--json"], None);
+    assert_eq!(code, 0);
+    assert_eq!(test_res["result"]["ok"], true);
+    assert_eq!(test_res["result"]["provider"], "mock");
+
+    // 4. Logout cleanly clears the stored credential.
+    let (code, logout_res, _) =
+        run_with_auth(&["auth", "logout", "--profile", "glm-coding", "--json"], None);
+    assert_eq!(code, 0);
+    assert_eq!(logout_res["result"]["removed"], true);
+
+    let (code, after_logout, _) =
+        run_with_auth(&["auth", "status", "--profile", "glm-coding", "--json"], None);
+    assert_eq!(code, 0);
+    assert_eq!(after_logout["result"]["status"]["authenticated"], false);
+
+    // 5. Named BYOK connection profile lifecycle + local runtime discovery + mock models.
+    let (code, saved_prof, saved_stdout) = run_with_auth(
+        &[
+            "provider",
+            "profile",
+            "save",
+            "--name",
+            "my-siliconflow",
+            "--provider",
+            "siliconflow",
+            "--model",
+            "Qwen/Qwen2.5-VL-72B-Instruct",
+            "--api-key-stdin",
+            "--json",
+        ],
+        Some("sk-sf-secret-999"),
+    );
+    assert_eq!(code, 0);
+    assert_eq!(saved_prof["result"]["profile"]["name"], "my-siliconflow");
+    assert_eq!(saved_prof["result"]["savedApiKey"], true);
+    assert!(!saved_stdout.contains("sk-sf-secret-999"));
+
+    let (code, listed_profs, _) = run_with_auth(&["provider", "profile", "list", "--json"], None);
+    assert_eq!(code, 0);
+    assert!(
+        listed_profs["result"]["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["name"] == "my-siliconflow" && p["providerId"] == "siliconflow")
+    );
+
+    let (code, del_prof, _) = run_with_auth(
+        &["provider", "profile", "delete", "--name", "my-siliconflow", "--json"],
+        None,
+    );
+    assert_eq!(code, 0);
+    assert_eq!(del_prof["result"]["removed"], true);
+
+    let (code, models_res, _) =
+        run_with_auth(&["provider", "models", "--profile", "mock", "--json"], None);
+    assert_eq!(code, 0);
+    assert_eq!(models_res["result"]["models"][0]["id"], "lumasway-kb-advisor-v2");
+
+    let (code, local_res, _) = run_with_auth(&["provider", "local", "--json"], None);
+    assert_eq!(code, 0);
+    let runtimes = local_res["result"]["runtimes"].as_array().unwrap();
+    assert!(runtimes.iter().any(|r| r["provider"] == "ollama"));
+    assert!(runtimes.iter().any(|r| r["provider"] == "lmstudio"));
+}
+
+#[test]
+fn native_connections_use_only_their_assigned_credentials() {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let dir = tempdir().unwrap();
+    let auth_file = dir.path().join("auth.json");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut requests = Vec::new();
+        while requests.len() < 2 && std::time::Instant::now() < deadline {
+            let mut socket = match listener.accept() {
+                Ok((socket, _)) => socket,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Err(e) => panic!("{e}"),
+            };
+            // Darwin can inherit nonblocking mode from the listener.
+            socket.set_nonblocking(false).unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                request.push_str(&line);
+            }
+            requests.push(request.to_ascii_lowercase());
+            let body = r#"{"data":[{"id":"synthetic-model"}]}"#;
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+        requests
+    });
+
+    let run = |args: &[&str], reference_available: bool| {
+        let mut cmd = Command::new(lumasway_bin());
+        cmd.args(args)
+            .env("LUMASWAY_AUTH_FILE", &auth_file)
+            .env("LUMASWAY_API_KEY", "synthetic-unrelated-key")
+            .env("LUMASWAY_BASE_URL", &endpoint)
+            .env("OPENAI_API_KEY", "synthetic-provider-key")
+            .env_remove("LUMASWAY_TEST_SCOPED_INFERENCE_KEY");
+        if reference_available {
+            cmd.env("LUMASWAY_TEST_SCOPED_INFERENCE_KEY", "synthetic-profile-key");
+        }
+        cmd.output().unwrap()
+    };
+
+    let save = run(&[
+        "--json", "provider", "profile", "save", "--name", "studio", "--provider", "custom",
+        "--base-url", &endpoint, "--credential-env", "LUMASWAY_TEST_SCOPED_INFERENCE_KEY",
+    ], true);
+    assert!(save.status.success(), "{}", String::from_utf8_lossy(&save.stdout));
+    assert!(!fs::read_to_string(&auth_file).unwrap().contains("synthetic-profile-key"));
+
+    let missing = run(&["--json", "provider", "models", "--profile", "studio"], false);
+    assert_eq!(missing.status.code(), Some(4));
+    let pinned = run(&["--json", "provider", "models", "--profile", "openai", "--base-url", &endpoint], true);
+    assert_eq!(pinned.status.code(), Some(2));
+    let moved = run(&[
+        "--json", "provider", "profile", "save", "--name", "studio", "--provider", "custom",
+        "--base-url", &format!("{endpoint}/other"), "--credential-env", "LUMASWAY_TEST_SCOPED_INFERENCE_KEY",
+    ], true);
+    assert_eq!(moved.status.code(), Some(2));
+
+    let scoped = run(&["--json", "provider", "models", "--profile", "studio"], true);
+    assert!(scoped.status.success(), "{}", String::from_utf8_lossy(&scoped.stdout));
+    fs::write(&auth_file, "deliberately invalid credential store").unwrap();
+    let local = run(&["--json", "provider", "models", "--profile", "ollama", "--base-url", &endpoint], true);
+    assert!(local.status.success(), "{}", String::from_utf8_lossy(&local.stdout));
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].contains("authorization: bearer synthetic-profile-key"));
+    assert!(!requests[1].contains("authorization:"));
+    assert!(requests.iter().all(|req| !req.contains("synthetic-unrelated-key") && !req.contains("synthetic-provider-key")));
+}

@@ -2,18 +2,22 @@
 
 ## English
 
-No developer-operated account or credential is required. On a fresh installation, tap **Edit sample photo** on the opening screen. The bundled image works offline.
+No sign-in or developer credentials are required. On a fresh install, tap Edit sample photo to test offline.
 
-1. Open **Adjust**, make a small exposure adjustment, compare **Original** and **Result**, and tap **Apply**. Check the saved revision in **History**.
-2. Open **Chat** and tap **Try black and white**. The default local photo advisor stages a proposal. Compare **Before** and **Result**, adjust its strength and apply or discard it. Core editing and local Chat work with no network.
-3. Open **Export** and tap **Render file**. The system share sheet saves the rendered copy to your destination. The source remains intact.
-4. In **Settings → Privacy policy**, read the bundled policy. Configuring an optional external provider requires the user’s endpoint and, where required by that provider, their API key. For each remote photo-related request, the app displays the endpoint and payload categories and asks for explicit approval. The **Attach preview** control is separate and off by default. No provider credentials are needed to review the app’s built-in workflow.
-5. The library’s **More import options → From camera** opens the optional local Wi-Fi receiver. A passive FTP client on the same Wi-Fi can send a JPEG using the host, port, and temporary login displayed after tapping **Start Wi-Fi receiver**. Select the receipt and tap **Import selected** to add it to Recent projects.
-
-The app has no public posting, community, account, advertising SDK or purchases in this build. Attach the current provider and regional configuration notes if any distribution build changes this behavior.
+1. In Adjust, change exposure, compare Original and Current, then tap Done. Check History for the saved revision.
+2. In Chat, tap Try black and white. Compare Before and Proposal, change strength, then apply or discard. After applying, undo and redo in History and check the proposal status in Chat. To try manual handoff, tap Lift the shadows, expand the edits, switch to Before, and tap an adjustment’s edit button. Done saves the manual draft as one revision.
+3. In Export, tap Render export. Use Save to Files or Share. Stop export cancels an active render.
+4. In the library, open the ellipsis menu and choose From camera. Tap Start Wi-Fi receiver. The app is designed to receive JPEG and original ARW files from cameras such as the Sony α7C II (ILCE-7CM2) using FTP over a shared Wi-Fi network. Send both formats with passive FTP and the temporary login shown. Preview both entries, then Select all → Import selected. Interrupted transfers appear under Photos to resend. Stop import keeps finished projects and leaves unfinished photos for retry.
+5. Use the project-card menu to Save Project Copy. Open it in Files or choose Restore Project in the library. To read the RAW member of a Photos pair, choose RAW original from Photos and grant access. Manage Photos Access can resume an import blocked by limited access. The regular Photos button uses the system picker.
+6. Settings → Privacy policy opens the bundled policy. Optional AI providers use the selected endpoint and device Keychain. Model discovery sends no photos. Each photo-related request shows its destination and payload and requires approval. Attach preview is separate and off by default. OpenRouter's browser authorization exchanges a one-time code and saves the key only after Save.
 
 ## 简体中文
 
-首次打开点击 **编辑演示照片**，可用样片离线验证。进入 **调整** 修改曝光，对比原片与结果，应用后在历史中查看版本。进入 **对话**，点 **试试黑白**，内置顾问会生成候选方案，可查看前后效果、调整强度、应用或舍弃。通过 **导出** 验证文件渲染及系统分享。**设置 → 隐私政策** 提供内置说明。外部 AI 为可选配置，需用户提供端点和服务商所要求的密钥，每次发送前会展示接收方、数据范围并征得同意。审核主流程可使用本地顾问，无需账户或密钥。
+审核无需账户或密钥。首次打开后点「编辑演示照片」，可离线完成下列操作。
 
-项目库的 **更多导入方式 → 从相机导入** 提供可选的局域网接收。开启 Wi‑Fi 接收后，同一网络上的被动 FTP 客户端可按显示的地址、端口和临时凭据发送 JPEG。勾选收到的文件并点 **导入所选**，照片会出现在最近项目。
+1. 在「调整」修改曝光，对比原片与结果，点「完成」后到历史查看修订。
+2. 在「对话」点「试试黑白」，对比修改前与方案，调节强度后应用或舍弃。应用后在历史中撤销和重做，回到对话查看方案状态。点「提亮阴影」后展开调整项，切到「修改前」，点参数旁的手调按钮。点「完成」会保存一次手调修订。
+3. 在「导出」生成文件，再分享或存储到「文件」。渲染中可点「停止导出」。
+4. 在项目库点省略号，选择「从相机导入」并开启 Wi‑Fi 接收。App 可在同一 Wi‑Fi 网络中，通过 FTP 接收 Sony α7C II（ILCE-7CM2）等相机的 JPEG 和原始 ARW。用界面显示的临时凭据，通过被动 FTP 发送两种文件，预览后全选并导入。中断的文件可重发。停止导入会保留已入库的项目。
+5. 从项目卡片保存副本，可从「文件」打开或在项目库恢复。用「相册 RAW 原片」可读取相册配对中的 RAW，有限访问时可在「管理相册访问」继续。普通照片入口使用系统选片器。
+6. 在「设置 → 隐私政策」查看说明。可选外部 AI 按所选端点发送，密钥存本机钥匙串。发现模型不发送照片。每次照片请求均展示接收方和发送内容并征求同意，附加预览默认关闭。OpenRouter 浏览器授权在点「保存」后才保存密钥。

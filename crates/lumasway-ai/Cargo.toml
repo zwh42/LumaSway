@@ -5,17 +5,24 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-description = "LumaSway BYOK AI advisor: OpenAI-compatible provider presets, privacy-gated vision input, strict EditPlan validation, and offline diagnostic mock advisor (L2)."
+description = "LumaSway AI advisor: multi-protocol BYOK, Coding Plans, OAuth web/device login, privacy-gated vision input, strict EditPlan validation, and offline diagnostic mock advisor (L2)."
 
 [lints]
 workspace = true
 
 [dependencies]
 base64 = { workspace = true }
+getrandom = "0.3"
+hex = { workspace = true }
 lumasway-contract = { workspace = true }
 lumasway-imaging = { workspace = true }
 lumasway-store = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 ureq = { version = "2.12", features = ["json"] }
+url = "2.5"
+
+[dev-dependencies]
+tempfile = { workspace = true }

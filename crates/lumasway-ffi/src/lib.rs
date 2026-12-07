@@ -12,7 +12,14 @@
 
 #![allow(clippy::missing_safety_doc)]
 
-use lumasway_ai::{AiError, AiInputMode, AiPlanRequest, propose_plan, provider_presets};
+use lumasway_ai::{
+    AiError, AiInputMode, AiPlanRequest, AuthStore, DeviceLoginSession, discover_local_runtimes,
+    discover_provider_models, find_provider, inspect_api_key_mismatch_hint,
+    open_in_default_browser, poll_device_login_once, propose_plan, provider_advisories,
+    provider_catalog, provider_presets, resolve_request_url, run_loopback_browser_login,
+    start_device_login, test_provider_connection,
+};
+use lumasway_ai::oauth::{redeem_openrouter_code, start_openrouter_code_login};
 use lumasway_color::{TargetColorSpace, display_srgb_to_linear_rec2020};
 use lumasway_contract::{
     EditPlan, EditRecipe, InputClassification, apply_plan_with_strength, control_catalog,
@@ -21,17 +28,19 @@ use lumasway_contract::{
 use lumasway_imaging::{
     DecodedImage, ExportFormat, ExportOptions, ImageStats, RenderOptions, RenderedImage,
     analyze_image, analyze_preview_rgba8, analyze_srgb_render, decode_file, diff_photo_analyses,
-    encode_scrubbed_preview_jpeg, export_image, render_cpu, render_grading_scope,
+    encode_scrubbed_preview_jpeg, export_image, export_image_with_cancel, render_cpu,
+    render_cpu_with_cancel, render_grading_scope,
     render_photo_analysis,
 };
 use lumasway_store::{ProjectStore, StoreError};
 use serde::Deserialize;
 use serde_json::json;
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, c_void};
 use std::os::raw::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::ptr;
+use std::sync::Arc;
 
 const THIRD_PARTY_NOTICES_EMBEDDED: &str = include_str!("../../../THIRD_PARTY_NOTICES");
 const SCRUB_PREVIEW_MAX_EDGE: u32 = 768;
@@ -54,11 +63,18 @@ pub struct LumaSwayLinearFrame {
     pub source_kind: u32,
 }
 
+pub type LumaSwayRenderLinearFrame =
+    unsafe extern "C" fn(context: *mut c_void, rgba: *mut f32, len: usize) -> bool;
+
 /// Live in-memory editing session holding the open `.photoproj` store, full-res decoded buffer,
 /// a cached working-resolution Linear Rec.2020 buffer for fast interactive slider scrubbing,
 /// and cached image statistics.
 pub struct LumaSwaySession {
     store: ProjectStore,
+    images: Arc<SessionImages>,
+}
+
+struct SessionImages {
     full_decoded: DecodedImage,
     work_decoded: DecodedImage,
     scrub_decoded: DecodedImage,
@@ -80,10 +96,12 @@ impl LumaSwaySession {
         let cached_stats = analyze_image(&scrub_decoded);
         Self {
             store,
-            full_decoded,
-            work_decoded,
-            scrub_decoded,
-            cached_stats,
+            images: Arc::new(SessionImages {
+                full_decoded,
+                work_decoded,
+                scrub_decoded,
+                cached_stats,
+            }),
         }
     }
 }
@@ -96,26 +114,80 @@ unsafe fn read_platform_frame(frame: *const LumaSwayLinearFrame) -> Result<Decod
     if frame.rgba.is_null() || frame.len == 0 || expected != Some(frame.len) {
         return Err("invalid platform frame dimensions".into());
     }
-    let (classification, decoder, scene_referred) = match frame.source_kind {
-        0 => (InputClassification::Raster, "apple-imageio", false),
-        1 => (InputClassification::LinearRaw, "apple-raw", true),
-        2 => (InputClassification::EmbeddedPreview, "apple-embedded-preview", false),
-        _ => return Err("unknown platform frame source kind".into()),
-    };
+    let source = PlatformFrameSource::from_kind(frame.source_kind)?;
     // The platform owns this tightly packed frame for the duration of the call.
     let rgba = unsafe { std::slice::from_raw_parts(frame.rgba, frame.len) };
     let pixels = rgba.as_chunks::<4>().0.iter().map(|px| {
         [px[0], px[1], px[2]].map(|value| if value.is_finite() { value } else { 0.0 })
     }).collect();
-    Ok(DecodedImage {
-        width: frame.width,
-        height: frame.height,
-        pixels,
-        classification,
-        decoder: decoder.into(),
-        scene_referred,
-        source_icc_bytes: None,
-    })
+    Ok(source.into_image(frame.width, frame.height, pixels))
+}
+
+struct PlatformFrameSource(InputClassification, &'static str, bool);
+
+impl PlatformFrameSource {
+    fn from_kind(kind: u32) -> Result<Self, String> {
+        match kind {
+            0 => Ok(Self(InputClassification::Raster, "apple-imageio", false)),
+            1 => Ok(Self(InputClassification::LinearRaw, "apple-raw", true)),
+            2 => Ok(Self(InputClassification::EmbeddedPreview, "apple-embedded-preview", false)),
+            _ => Err("unknown platform frame source kind".into()),
+        }
+    }
+
+    fn into_image(self, width: u32, height: u32, pixels: Vec<[f32; 3]>) -> DecodedImage {
+        let Self(classification, decoder, scene_referred) = self;
+        DecodedImage {
+            width,
+            height,
+            pixels,
+            classification,
+            decoder: decoder.into(),
+            scene_referred,
+            source_icc_bytes: None,
+        }
+    }
+}
+
+fn render_platform_frame(
+    width: u32,
+    height: u32,
+    source_kind: u32,
+    context: *mut c_void,
+    render: LumaSwayRenderLinearFrame,
+) -> Result<DecodedImage, String> {
+    let source = PlatformFrameSource::from_kind(source_kind)?;
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .filter(|count| *count != 0)
+        .ok_or("invalid platform frame dimensions")?;
+    let rgba_len = pixel_count
+        .checked_mul(4)
+        .ok_or("invalid platform frame dimensions")?;
+    let storage_len = rgba_len.div_ceil(3);
+    let layout = std::alloc::Layout::array::<[f32; 3]>(storage_len)
+        .map_err(|_| "invalid platform frame dimensions")?;
+    // The allocator can supply zeroed pages without a Rust pass over the full bitmap.
+    let buffer = unsafe { std::alloc::alloc_zeroed(layout) }.cast::<[f32; 3]>();
+    if buffer.is_null() {
+        return Err("could not allocate platform frame".into());
+    }
+    // Zero is a valid f32 representation. The Vec owns the matching global allocation.
+    let mut pixels = unsafe { Vec::from_raw_parts(buffer, storage_len, storage_len) };
+    let storage = pixels.as_mut_ptr().cast::<f32>();
+    if !unsafe { render(context, storage, rgba_len) } {
+        return Err("platform frame rendering did not complete".into());
+    }
+    for index in 0..pixel_count {
+        // The RGBA and RGB layouts share this allocation and f32 alignment. Read each
+        // complete RGB value before writing it toward the front of the buffer.
+        let rgb = unsafe { storage.add(index * 4).cast::<[f32; 3]>().read() };
+        let rgb = rgb.map(|value| if value.is_finite() { value } else { 0.0 });
+        unsafe { storage.add(index * 3).cast::<[f32; 3]>().write(rgb) };
+    }
+    pixels.truncate(pixel_count);
+    pixels.shrink_to_fit();
+    Ok(source.into_image(width, height, pixels))
 }
 
 fn make_project(
@@ -261,9 +333,345 @@ pub extern "C" fn lumasway_schema_json() -> *mut c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn lumasway_providers_json() -> *mut c_char {
     catch_unwind(|| {
-        to_c_string(serde_json::to_string(&json!({"providers": provider_presets()})).unwrap_or_default())
+        let catalog = provider_catalog();
+        to_c_string(
+            serde_json::to_string(&json!({
+                "catalogVersion": catalog.catalog_version,
+                "lastReviewed": catalog.last_reviewed,
+                "providers": provider_presets(),
+                "advisories": provider_advisories()
+            }))
+            .unwrap_or_default(),
+        )
     })
     .unwrap_or(ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lumasway_auth_openrouter_code_login_json() -> *mut c_char {
+    catch_unwind(|| {
+        start_openrouter_code_login()
+            .ok()
+            .and_then(|challenge| serde_json::to_string(&challenge).ok())
+            .map_or(ptr::null_mut(), to_c_string)
+    })
+    .unwrap_or(ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_auth_redeem_openrouter_code(
+    code: *const c_char,
+    verifier: *const c_char,
+) -> *mut c_char {
+    catch_unwind(|| {
+        let Ok(code) = (unsafe { read_c_str(code, "code") }) else {
+            return ptr::null_mut();
+        };
+        let Ok(verifier) = (unsafe { read_c_str(verifier, "verifier") }) else {
+            return ptr::null_mut();
+        };
+        redeem_openrouter_code(&code, &verifier)
+            .map_or(ptr::null_mut(), to_c_string)
+    })
+    .unwrap_or(ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_auth_status_json(err_out: *mut *mut c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let store = AuthStore::load_default()?;
+        serde_json::to_string(&json!({
+            "authFile": store.path(),
+            "statuses": store.all_statuses()
+        }))
+        .map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_auth_status_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_auth_logout(
+    profile: *const c_char,
+    err_out: *mut *mut c_char,
+) -> bool {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<bool, String> {
+        let id = unsafe { read_c_str(profile, "profile")? };
+        if find_provider(&id).is_none() {
+            return Err(format!("unknown provider profile `{id}`"));
+        }
+        let mut store = AuthStore::load_default()?;
+        store.remove(&id)
+    }));
+    match res {
+        Ok(Ok(_)) => true,
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            false
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_auth_logout") };
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_auth_browser_login_json(
+    profile: *const c_char,
+    timeout_secs: u64,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let id = unsafe { read_c_str(profile, "profile")? };
+        let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
+        let mut store = AuthStore::load_default()?;
+        let status = run_loopback_browser_login(
+            &preset,
+            std::time::Duration::from_secs(timeout_secs.max(15)),
+            &mut store,
+            |challenge| {
+                let _ = open_in_default_browser(&challenge.authorize_url);
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        serde_json::to_string(&status).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_auth_browser_login_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_auth_start_device_login_json(
+    profile: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let id = unsafe { read_c_str(profile, "profile")? };
+        let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
+        let mut store = AuthStore::load_default()?;
+        let session = start_device_login(&preset, &mut store).map_err(|e| e.to_string())?;
+        serde_json::to_string(&session).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe {
+                set_err(
+                    err_out,
+                    "internal panic in lumasway_auth_start_device_login_json",
+                )
+            };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_auth_poll_device_login_json(
+    profile: *const c_char,
+    session_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let id = unsafe { read_c_str(profile, "profile")? };
+        let raw = unsafe { read_c_str(session_json, "session_json")? };
+        let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
+        let session: DeviceLoginSession =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid device session JSON: {e}"))?;
+        let mut store = AuthStore::load_default()?;
+        let outcome =
+            poll_device_login_once(&preset, &session, &mut store).map_err(|e| e.to_string())?;
+        serde_json::to_string(&outcome).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe {
+                set_err(
+                    err_out,
+                    "internal panic in lumasway_auth_poll_device_login_json",
+                )
+            };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FfiProviderTestRequest {
+    profile: String,
+    model: Option<String>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_provider_test_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let raw = unsafe { read_c_str(request_json, "request_json")? };
+        let req: FfiProviderTestRequest =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid provider test JSON: {e}"))?;
+        let result = test_provider_connection(
+            &req.profile,
+            req.model.as_deref(),
+            req.base_url.as_deref(),
+            req.api_key.as_deref(),
+        )
+        .map_err(|e| e.to_string())?;
+        serde_json::to_string(&result).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_provider_test_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_provider_models_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let raw = unsafe { read_c_str(request_json, "request_json")? };
+        let req: FfiProviderTestRequest =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid model discovery JSON: {e}"))?;
+        let models = discover_provider_models(
+            &req.profile,
+            req.base_url.as_deref(),
+            req.api_key.as_deref(),
+        )
+        .map_err(|e| e.to_string())?;
+        serde_json::to_string(&json!({ "models": models })).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_provider_models_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_provider_local_json(err_out: *mut *mut c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let runtimes = discover_local_runtimes();
+        serde_json::to_string(&json!({ "runtimes": runtimes })).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_provider_local_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FfiResolveUrlRequest {
+    profile: String,
+    base_url: Option<String>,
+    api_key_draft: Option<String>,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_provider_preview_config_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let raw = unsafe { read_c_str(request_json, "request_json")? };
+        let req: FfiResolveUrlRequest =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid preview config JSON: {e}"))?;
+        let preset = find_provider(&req.profile)
+            .ok_or_else(|| format!("unknown provider profile `{}`", req.profile))?;
+        let effective_base = req
+            .base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&preset.base_url);
+        let resolved = if effective_base.is_empty() {
+            String::new()
+        } else {
+            if !preset.offline || preset.category == lumasway_ai::ProviderCategory::Local {
+                lumasway_ai::validate_provider_endpoint(&preset, effective_base).map_err(|e| e.to_string())?;
+            }
+            resolve_request_url(effective_base, preset.protocol)
+        };
+        let key_hint = req
+            .api_key_draft
+            .as_deref()
+            .and_then(|k| inspect_api_key_mismatch_hint(&preset.id, k));
+        serde_json::to_string(&json!({
+            "resolvedEndpoint": resolved,
+            "keyHint": key_hint
+        }))
+        .map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe {
+                set_err(
+                    err_out,
+                    "internal panic in lumasway_provider_preview_config_json",
+                )
+            };
+            ptr::null_mut()
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -428,16 +836,49 @@ pub unsafe extern "C" fn lumasway_session_open_with_linear_frame(
     let res = catch_unwind(AssertUnwindSafe(|| {
         let project = unsafe { read_c_str(project_dir, "project_dir")? };
         let store = ProjectStore::open(Path::new(&project)).map_err(|e| e.to_string())?;
-        let info = store.inspect().map_err(|e| e.to_string())?;
         let decoded = unsafe { read_platform_frame(frame)? };
-        if (decoded.width, decoded.height, decoded.classification, &decoded.decoder)
-            != (info.width, info.height, info.classification, &info.decoder)
-        {
-            return Err("platform frame differs from the project's original decoder or dimensions".into());
-        }
-        Ok(LumaSwaySession::from_decoded(store, decoded))
+        reopen_platform_frame(store, decoded)
     }));
     session_result(res, err_out)
+}
+
+fn reopen_platform_frame(store: ProjectStore, decoded: DecodedImage) -> Result<LumaSwaySession, String> {
+    let info = store.inspect().map_err(|e| e.to_string())?;
+    if (decoded.width, decoded.height, decoded.classification, &decoded.decoder)
+        != (info.width, info.height, info.classification, &info.decoder)
+    {
+        return Err("platform frame differs from the project's original decoder or dimensions".into());
+    }
+    Ok(LumaSwaySession::from_decoded(store, decoded))
+}
+
+/// A synchronous platform renderer supplies linear Rec.2020 RGBA floats in Rust-owned storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_with_linear_renderer(
+    project_dir: *const c_char,
+    input_to_import: *const c_char,
+    width: u32,
+    height: u32,
+    source_kind: u32,
+    context: *mut c_void,
+    render: Option<LumaSwayRenderLinearFrame>,
+    err_out: *mut *mut c_char,
+) -> *mut LumaSwaySession {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let project = unsafe { read_c_str(project_dir, "project_dir")? };
+        let project = Path::new(&project);
+        let render = render.ok_or("missing platform frame renderer")?;
+        if input_to_import.is_null() {
+            let store = ProjectStore::open(project).map_err(|e| e.to_string())?;
+            let decoded = render_platform_frame(width, height, source_kind, context, render)?;
+            reopen_platform_frame(store, decoded)
+        } else {
+            let input = unsafe { read_c_str(input_to_import, "input_to_import")? };
+            let decoded = render_platform_frame(width, height, source_kind, context, render)?;
+            make_project(Path::new(&input), project, true, decoded)
+        }
+    }));
+    session_result(result, err_out)
 }
 
 #[unsafe(no_mangle)]
@@ -464,6 +905,79 @@ pub unsafe extern "C" fn lumasway_session_open(
     }
 }
 
+/// Opens a separately writable project with shared, immutable decoded images.
+///
+/// The caller must own the validated staging directory and supply the verified
+/// original digest for the cached images. A cache miss returns null without an error.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_open_verified_copy(
+    cached: *const LumaSwaySession,
+    original_sha256: *const c_char,
+    project_dir: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut LumaSwaySession {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<Option<LumaSwaySession>, String> {
+        let cached = unsafe { cached.as_ref().ok_or("null cached session")? };
+        let original_sha256 = unsafe { read_c_str(original_sha256, "original_sha256")? };
+        let project_dir = unsafe { read_c_str(project_dir, "project_dir")? };
+        let store = ProjectStore::open(Path::new(&project_dir)).map_err(|e| e.to_string())?;
+        let info = store.inspect().map_err(|e| e.to_string())?;
+        let image = &cached.images.full_decoded;
+        if !info.portable
+            || info.read_only
+            || !info.original_available
+            || info.original_sha256 != original_sha256
+            || (info.width, info.height, info.classification, &info.decoder)
+                != (image.width, image.height, image.classification, &image.decoder)
+        {
+            return Ok(None);
+        }
+        Ok(Some(LumaSwaySession {
+            store,
+            images: Arc::clone(&cached.images),
+        }))
+    }));
+    match result {
+        Ok(Ok(None)) => ptr::null_mut(),
+        Ok(Ok(Some(session))) => Box::into_raw(Box::new(session)),
+        Ok(Err(error)) => {
+            unsafe { set_err(err_out, error) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic while opening a verified project copy") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_publish_staged_project(
+    session: *mut LumaSwaySession,
+    destination: *const c_char,
+    err_out: *mut *mut c_char,
+) -> bool {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let session = unsafe { session.as_mut().ok_or("null session")? };
+        let destination = unsafe { read_c_str(destination, "destination")? };
+        session
+            .store
+            .publish_staged_project(Path::new(&destination))
+            .map_err(|error| error.to_string())
+    }));
+    match result {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            unsafe { set_err(err_out, error) };
+            false
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic while publishing staged project") };
+            false
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_session_free(session: *mut LumaSwaySession) {
     if !session.is_null() {
@@ -479,12 +993,36 @@ pub unsafe extern "C" fn lumasway_session_inspect_json(
     include_stats: bool,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
+    unsafe { inspect_session_json(session, include_stats, false, err_out) }
+}
+
+/// Inspects editor state and reads only the current and immediately preceding revisions.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_inspect_recent_json(
+    session: *const LumaSwaySession,
+    include_stats: bool,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe { inspect_session_json(session, include_stats, true, err_out) }
+}
+
+unsafe fn inspect_session_json(
+    session: *const LumaSwaySession,
+    include_stats: bool,
+    recent_only: bool,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         let s = unsafe { session.as_ref().ok_or("null session")? };
         let info = s.store.inspect().map_err(|e| e.to_string())?;
-        let history = s.store.list_history().map_err(|e| e.to_string())?;
+        let history = if recent_only {
+            s.store.history_page(info.current_revision, 2)
+        } else {
+            s.store.list_history()
+        }
+        .map_err(|e| e.to_string())?;
         let stats = if include_stats {
-            Some(&s.cached_stats)
+            Some(&s.images.cached_stats)
         } else {
             None
         };
@@ -514,6 +1052,35 @@ pub unsafe extern "C" fn lumasway_session_inspect_json(
     }
 }
 
+/// Returns an ascending page of committed history, up to 128 revisions.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_history_page_json(
+    session: *const LumaSwaySession,
+    newest: u64,
+    limit: u32,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let session = unsafe { session.as_ref().ok_or("null session")? };
+        let page = session
+            .store
+            .history_page(newest, limit.min(128))
+            .map_err(|error| error.to_string())?;
+        serde_json::to_string(&page).map_err(|error| error.to_string())
+    }));
+    match result {
+        Ok(Ok(page)) => to_c_string(page),
+        Ok(Err(error)) => {
+            unsafe { set_err(err_out, error) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic while reading edit history") };
+            ptr::null_mut()
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_session_render_rgba(
     session: *const LumaSwaySession,
@@ -534,15 +1101,15 @@ pub unsafe extern "C" fn lumasway_session_render_rgba(
             _ => s.store.inspect().map_err(|e| e.to_string())?.recipe,
         };
         let lut = match &recipe.look_lut {
-            Some(r) => Some(s.store.load_lut(&r.sha256).map_err(|e| e.to_string())?),
+            Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
             None => None,
         };
         let source = if max_edge > 0 && max_edge <= SCRUB_PREVIEW_MAX_EDGE {
-            &s.scrub_decoded
+            &s.images.scrub_decoded
         } else if max_edge > 0 && max_edge <= WORK_PREVIEW_MAX_EDGE {
-            &s.work_decoded
+            &s.images.work_decoded
         } else {
-            &s.full_decoded
+            &s.images.full_decoded
         };
         // Avoid redundant Lanczos resize when source already fits max_edge!
         let effective_max_edge = if max_edge > 0 && source.width.max(source.height) > max_edge {
@@ -553,7 +1120,7 @@ pub unsafe extern "C" fn lumasway_session_render_rgba(
         let rendered = render_cpu(
             source,
             &recipe,
-            lut.as_ref(),
+            lut.as_deref(),
             RenderOptions {
                 target_color_space: TargetColorSpace::Srgb,
                 max_edge: effective_max_edge,
@@ -592,11 +1159,11 @@ pub unsafe extern "C" fn lumasway_session_render_original_rgba(
             return Err("null out_buf".into());
         }
         let source = if max_edge > 0 && max_edge <= SCRUB_PREVIEW_MAX_EDGE {
-            &s.scrub_decoded
+            &s.images.scrub_decoded
         } else if max_edge > 0 && max_edge <= WORK_PREVIEW_MAX_EDGE {
-            &s.work_decoded
+            &s.images.work_decoded
         } else {
-            &s.full_decoded
+            &s.images.full_decoded
         };
         let effective_max_edge = if max_edge > 0 && source.width.max(source.height) > max_edge {
             Some(max_edge)
@@ -649,7 +1216,7 @@ pub unsafe extern "C" fn lumasway_session_preview_stats_json(
         }
         // The caller owns the live RGBA allocation returned by the renderer.
         let rgba = unsafe { std::slice::from_raw_parts(frame.data, frame.len) };
-        let stats = analyze_preview_rgba8(frame.width, frame.height, s.full_decoded.classification, rgba);
+        let stats = analyze_preview_rgba8(frame.width, frame.height, s.images.full_decoded.classification, rgba);
         serde_json::to_string(&stats).map_err(|e| e.to_string())
     }));
 
@@ -682,11 +1249,11 @@ pub unsafe extern "C" fn lumasway_session_analyze_json(
             _ => s.store.inspect().map_err(|e| e.to_string())?.recipe,
         };
         let lut = match &recipe.look_lut {
-            Some(r) => Some(s.store.load_lut(&r.sha256).map_err(|e| e.to_string())?),
+            Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
             None => None,
         };
         let (analysis, scopes) =
-            render_photo_analysis(&s.scrub_decoded, &recipe, lut.as_ref(), include_scopes)
+            render_photo_analysis(&s.images.scrub_decoded, &recipe, lut.as_deref(), include_scopes)
                 .map_err(|e| e.to_string())?;
         serde_json::to_string(&json!({
             "analysis": analysis,
@@ -726,11 +1293,11 @@ pub unsafe extern "C" fn lumasway_session_compare_reference_json(
             _ => s.store.inspect().map_err(|e| e.to_string())?.recipe,
         };
         let lut = match &recipe.look_lut {
-            Some(r) => Some(s.store.load_lut(&r.sha256).map_err(|e| e.to_string())?),
+            Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
             None => None,
         };
         let (current, current_scopes) =
-            render_photo_analysis(&s.scrub_decoded, &recipe, lut.as_ref(), include_scopes)
+            render_photo_analysis(&s.images.scrub_decoded, &recipe, lut.as_deref(), include_scopes)
                 .map_err(|e| e.to_string())?;
 
         let ref_decoded = decode_file(Path::new(&ref_path), None).map_err(|e| e.to_string())?;
@@ -800,6 +1367,16 @@ pub unsafe extern "C" fn lumasway_session_import_lut(
             ptr::null_mut()
         }
     }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_prepare_edit_history(
+    session: *const LumaSwaySession,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        unsafe { session.as_ref() }.is_some_and(|session| session.store.prepare_edit_history().is_ok())
+    }))
+    .unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
@@ -988,7 +1565,7 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_with_status_json(
 
         let lut = if req_in.send_preview || req_in.expected_revision.is_some() {
             match &info.recipe.look_lut {
-                Some(r) => Some(s.store.load_lut(&r.sha256).map_err(|e| e.to_string())?),
+                Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
                 None => None,
             }
         } else {
@@ -996,16 +1573,16 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_with_status_json(
         };
         let stats = if req_in.expected_revision.is_some() {
             let rendered = render_cpu(
-                &s.scrub_decoded, &info.recipe, lut.as_ref(),
+                &s.images.scrub_decoded, &info.recipe, lut.as_deref(),
                 RenderOptions { target_color_space: TargetColorSpace::Srgb, max_edge: None },
             ).map_err(|e| e.to_string())?;
             analyze_srgb_render(&rendered, info.classification)
         } else {
-            s.cached_stats.clone()
+            s.images.cached_stats.clone()
         };
         let (mode, allow_media_to, preview_jpeg) = if req_in.send_preview {
             let (bytes, _, _) =
-                encode_scrubbed_preview_jpeg(&s.work_decoded, &info.recipe, lut.as_ref(), 1024)
+                encode_scrubbed_preview_jpeg(&s.images.work_decoded, &info.recipe, lut.as_deref(), 1024)
                     .map_err(|e| e.to_string())?;
             (AiInputMode::Preview, Some(req_in.profile.clone()), Some(bytes))
         } else {
@@ -1013,9 +1590,9 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_with_status_json(
         };
 
         let grading_scope =
-            render_grading_scope(&s.work_decoded, &info.recipe, lut.as_ref()).ok();
+            render_grading_scope(&s.images.work_decoded, &info.recipe, lut.as_deref()).ok();
         let photo_analysis =
-            render_photo_analysis(&s.scrub_decoded, &info.recipe, lut.as_ref(), false)
+            render_photo_analysis(&s.images.scrub_decoded, &info.recipe, lut.as_deref(), false)
                 .ok()
                 .map(|(analysis, _)| analysis);
         let req = AiPlanRequest {
@@ -1082,6 +1659,26 @@ pub unsafe extern "C" fn lumasway_session_export_json(
     max_edge: u32,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
+    unsafe {
+        lumasway_session_export_json_cancellable(
+            session, out_path, format, color_space, quality, max_edge, ptr::null_mut(), None, err_out,
+        )
+    }
+}
+
+/// The callback runs synchronously on the calling thread, with the supplied context.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_export_json_cancellable(
+    session: *const LumaSwaySession,
+    out_path: *const c_char,
+    format: *const c_char,
+    color_space: *const c_char,
+    quality: u8,
+    max_edge: u32,
+    context: *mut c_void,
+    cancelled: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         let s = unsafe { session.as_ref().ok_or("null session")? };
         let out = unsafe { read_c_str(out_path, "out_path")? };
@@ -1111,26 +1708,29 @@ pub unsafe extern "C" fn lumasway_session_export_json(
 
         let info = s.store.inspect().map_err(|e| e.to_string())?;
         let lut = match &info.recipe.look_lut {
-            Some(r) => Some(s.store.load_lut(&r.sha256).map_err(|e| e.to_string())?),
+            Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
             None => None,
         };
-        let rendered = render_cpu(
-            &s.full_decoded,
+        let is_cancelled = || cancelled.is_some_and(|callback| unsafe { callback(context) });
+        let rendered = render_cpu_with_cancel(
+            &s.images.full_decoded,
             &info.recipe,
-            lut.as_ref(),
+            lut.as_deref(),
             RenderOptions {
                 target_color_space: cs,
                 max_edge: if max_edge > 0 { Some(max_edge) } else { None },
             },
+            &is_cancelled,
         )
         .map_err(|e| e.to_string())?;
-        let report = export_image(
+        let report = export_image_with_cancel(
             &rendered,
             out_p,
             ExportOptions {
                 format: fmt,
                 jpeg_quality: quality,
             },
+            &is_cancelled,
         )
         .map_err(|e| e.to_string())?;
         serde_json::to_string(&report).map_err(|e| e.to_string())
@@ -1171,7 +1771,113 @@ pub unsafe extern "C" fn lumasway_buffer_free(buf: LumaSwayRgbaBuffer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn platform_renderer_preserves_the_borrowed_frames_float_pixels() {
+        unsafe extern "C" fn render(context: *mut c_void, rgba: *mut f32, len: usize) -> bool {
+            // Test supplies an array with exactly the length requested by the renderer.
+            unsafe { ptr::copy_nonoverlapping(context.cast::<f32>(), rgba, len) };
+            true
+        }
+        let mut values = [
+            -0.5, 1.75, f32::NAN, 0.5,
+            0.0, f32::INFINITY, 0.125, 1.0,
+            2.5, -0.125, 0.625, 0.0,
+            f32::NEG_INFINITY, 0.375, -0.25, 1.0,
+            f32::from_bits(1), -0.0, f32::MAX, f32::NAN,
+            0.5, 0.125, -0.25, 1.0,
+            0.625, 0.75, -1.5, 0.0,
+            4.5, 0.0, f32::INFINITY, 1.0,
+            0.25, f32::NAN, -0.25, 1.0,
+            0.75, -0.125, f32::NEG_INFINITY, 1.0,
+            -0.0, f32::from_bits(2), f32::MIN, f32::INFINITY,
+        ];
+        let borrowed = LumaSwayLinearFrame {
+            width: 11,
+            height: 1,
+            rgba: values.as_ptr(),
+            len: values.len(),
+            source_kind: 1,
+        };
+        let old = unsafe { read_platform_frame(&borrowed).unwrap() };
+        let new = render_platform_frame(11, 1, 1, values.as_mut_ptr().cast(), render).unwrap();
+        assert_eq!(new.pixels.len(), old.pixels.len());
+        for (actual, expected) in new.pixels.into_iter().zip(old.pixels) {
+            assert_eq!(actual.map(f32::to_bits), expected.map(f32::to_bits));
+        }
+        assert_eq!(new.decoder, old.decoder);
+        assert_eq!(new.classification, old.classification);
+        assert_eq!(new.scene_referred, old.scene_referred);
+    }
+
+    #[test]
+    fn platform_renderer_propagates_cancellation() {
+        unsafe extern "C" fn cancel(_: *mut c_void, _: *mut f32, _: usize) -> bool {
+            false
+        }
+        let result = render_platform_frame(1, 1, 0, ptr::null_mut(), cancel);
+        assert!(matches!(result, Err(error) if error == "platform frame rendering did not complete"));
+    }
+
+    #[test]
+    fn platform_renderer_starts_with_zeroed_rgba_storage() {
+        unsafe extern "C" fn render(_: *mut c_void, rgba: *mut f32, len: usize) -> bool {
+            let rgba = unsafe { std::slice::from_raw_parts_mut(rgba, len) };
+            if !rgba.iter().all(|value| value.to_bits() == 0) {
+                return false;
+            }
+            rgba[..3].copy_from_slice(&[0.125, 0.25, 0.5]);
+            true
+        }
+        let decoded = render_platform_frame(3, 1, 1, ptr::null_mut(), render).unwrap();
+        assert_eq!(decoded.pixels, vec![[0.125, 0.25, 0.5], [0.0; 3], [0.0; 3]]);
+    }
     use tempfile::tempdir;
+
+    #[test]
+    fn opening_verified_copies_shares_images_only_for_the_same_original() {
+        let dir = tempdir().unwrap();
+        let original = dir.path().join("photo.raw");
+        std::fs::write(&original, b"fixture for a platform-decoded photo").unwrap();
+        let decoded = PlatformFrameSource::from_kind(1)
+            .unwrap()
+            .into_image(2, 2, vec![[0.125, 0.5, 1.25]; 4]);
+        let first = make_project(
+            &original,
+            &dir.path().join("first.photoproj"),
+            true,
+            decoded.clone(),
+        )
+        .unwrap();
+        let second_path = dir.path().join("second.photoproj");
+        drop(make_project(&original, &second_path, true, decoded).unwrap());
+        let second_arg = CString::new(second_path.to_str().unwrap()).unwrap();
+        let digest = CString::new(first.store.inspect().unwrap().original_sha256).unwrap();
+        let mismatched_digest = CString::new("0".repeat(64)).unwrap();
+        let mut error = ptr::null_mut();
+        unsafe {
+            let miss = lumasway_session_open_verified_copy(
+                &first,
+                mismatched_digest.as_ptr(),
+                second_arg.as_ptr(),
+                &mut error,
+            );
+            assert!(miss.is_null());
+            assert!(error.is_null());
+            let reopened = lumasway_session_open_verified_copy(
+                &first,
+                digest.as_ptr(),
+                second_arg.as_ptr(),
+                &mut error,
+            );
+            assert!(error.is_null());
+            assert!(!reopened.is_null());
+            let reopened = Box::from_raw(reopened);
+            assert!(Arc::ptr_eq(&first.images, &reopened.images));
+            assert_ne!(first.store.root(), reopened.store.root());
+            assert_eq!(reopened.store.root(), second_path);
+        }
+    }
 
     #[test]
     fn c_abi_demo_session_render_ai_and_export_roundtrip() {
@@ -1258,6 +1964,23 @@ mod tests {
             lumasway_string_free(exported);
 
             lumasway_session_free(sess);
+
+            // Verify new FFI auth status & offline provider test endpoints.
+            let auth_st = lumasway_auth_status_json(&mut err);
+            assert!(!auth_st.is_null());
+            let auth_val: serde_json::Value =
+                serde_json::from_str(CStr::from_ptr(auth_st).to_str().unwrap()).unwrap();
+            lumasway_string_free(auth_st);
+            assert!(auth_val["statuses"].is_array());
+
+            let probe_req = CString::new(r#"{"profile":"mock"}"#).unwrap();
+            let probe_res = lumasway_provider_test_json(probe_req.as_ptr(), &mut err);
+            assert!(!probe_res.is_null());
+            let probe_val: serde_json::Value =
+                serde_json::from_str(CStr::from_ptr(probe_res).to_str().unwrap()).unwrap();
+            lumasway_string_free(probe_res);
+            assert_eq!(probe_val["ok"], true);
+            assert_eq!(probe_val["provider"], "mock");
         }
     }
 }

@@ -9,6 +9,12 @@ import shutil
 from pathlib import Path
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/ios/agent-quality-cases.json"
+EVIDENCE_LABELS = {
+    "loopback-substitute": "本机替身 / Loopback substitute",
+    "local-inference": "本机模型推理 / Local inference",
+    "local-inference-replay": "本机模型回复重放 / Recorded local-model replies",
+    "live-provider": "真实服务商 / Live provider",
+}
 STYLE = """
 :root { color-scheme: light dark; font: 100%/1.55 system-ui, sans-serif; }
 body { margin: auto; padding: 2rem clamp(1rem, 4vw, 3rem); max-width: 72rem; }
@@ -36,7 +42,7 @@ def load_run(run):
         raise ValueError("Expected the 20 pinned bilingual cases.")
     if report["schemaVersion"] != 1 or report["inputMode"] != "summary":
         raise ValueError("Expected a version 1 summary-mode iOS QA report.")
-    if report["evidence"] not in {"loopback-substitute", "live-provider"}:
+    if report["evidence"] not in EVIDENCE_LABELS:
         raise ValueError("Unknown evidence type.")
     outcomes = report["outcomes"]
     if [outcome["id"] for outcome in outcomes] != case_ids:
@@ -70,13 +76,17 @@ def read_review(path, case_ids):
 def render_html(cases, report, reviews):
     esc = html.escape
     live = report["evidence"] == "live-provider"
-    label = "真实服务商 / Live provider" if live else "本机替身 / Loopback substitute"
+    label = EVIDENCE_LABELS[report["evidence"]]
     outcomes = report["outcomes"]
     legal = sum("mechanicalIssue" not in row for row in outcomes)
     checks = sum(row.get("directionIssues") == [] for row in outcomes)
     rated = sum(bool(decision) for decision, _ in reviews.values())
     confirmed = sum(decision == "pass" for decision, _ in reviews.values())
-    if not live:
+    if report["evidence"] == "local-inference":
+        gate = "本机模型基准 / Local model benchmark"
+    elif report["evidence"] == "local-inference-replay":
+        gate = "相同模型回复的引擎对照 / Engine comparison using the same model replies"
+    elif not live:
         gate = "仅用于流程验收 / Workflow evidence only"
     elif rated != 20:
         gate = "摄影复核尚未完成 / Photographic review pending"

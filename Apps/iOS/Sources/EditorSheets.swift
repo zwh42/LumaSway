@@ -12,8 +12,10 @@ struct AgentSettingsView: View {
     @State private var errorMessage: String?
     @State private var notices: String?
     @State private var availableModels: [String] = []
-    @State private var loadingModels = false
+    @State private var modelSearch: UUID?
     @State private var showPrivacy = false
+    @State private var openRouterLogin: OpenRouterCodeLogin?
+    @State private var authorizedKeyReady = false
     private let keys = ProviderKeyStore()
 
     init(language: AppLanguage, preferredLanguage: Binding<String>, configuration: ProviderConfiguration,
@@ -22,53 +24,33 @@ struct AgentSettingsView: View {
         self._preferredLanguage = preferredLanguage
         self.presets = presets
         self.onSave = onSave
-        self._draft = State(initialValue: configuration)
+        var initial = configuration
+        if initial.hasFixedEndpoint, let preset = initial.preset {
+            initial.endpoint = preset.baseUrl
+        }
+        self._draft = State(initialValue: initial)
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section(language.text("Agent provider", "Agent 服务")) {
-                    Picker(language.text("Provider", "服务商"), selection: $draft.profile) {
-                        Text(language.text("Local photo advisor", "本地画面顾问")).tag("mock")
-                        ForEach(presets.filter { $0.id != "mock" }) { preset in
-                            Text(preset.displayName.text(for: language)).tag(preset.id)
-                        }
+                    NavigationLink {
+                        ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile)
+                    } label: {
+                        LabeledContent(language.text("Provider", "服务商"), value: providerName)
                     }
                     .accessibilityIdentifier("provider.profile")
-                    .onChange(of: draft.profile) { _, profile in
-                        let preset = presets.first { $0.id == profile }
-                        draft.endpoint = preset?.baseUrl ?? ""
-                        draft.model = preset?.defaultModel ?? ""
-                        key = ""
+                    if draft.canAuthorizeOpenRouter {
+                        Button(language.text("Authorize with OpenRouter", "通过 OpenRouter 授权"), action: authorizeOpenRouter)
+                            .accessibilityIdentifier("provider.openrouter.authorize")
                     }
                     if !draft.isLocalAdvisor {
-                        TextField(language.text("API endpoint", "API 端点"), text: $draft.endpoint)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                            .accessibilityIdentifier("provider.endpoint")
-                        TextField(language.text("Model", "模型"), text: $draft.model)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .accessibilityIdentifier("provider.model")
-                        if loadingModels {
-                            ProgressView(language.text("Loading models…", "正在查找模型…"))
-                        } else if !availableModels.isEmpty {
-                            Menu(language.text("Choose a model", "选择模型")) {
-                                ForEach(availableModels, id: \.self) { model in Button(model) { draft.model = model } }
-                            }
+                        if let preset = draft.preset, let group = preset.mobileGroup {
+                            providerFields(group: group)
                         } else {
-                            Button(language.text("Find models", "查找模型")) { Task { await discoverModels() } }
-                                .accessibilityIdentifier("provider.find-models")
-                            Text(language.text("Contacts this endpoint and uses your key to authenticate.", "会请求此端点，并用你的密钥验证身份。"))
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        SecureField(hasKey ? language.text("Key saved in Keychain", "密钥已保存在钥匙串") : "API Key", text: $key)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .accessibilityIdentifier("provider.key")
-                        if hasKey {
-                            Button(language.text("Remove saved key", "删除已保存密钥"), role: .destructive) {
-                                do { try keys.delete(for: draft); hasKey = false }
-                                catch { errorMessage = error.localizedDescription }
-                            }
+                            Text(ProviderIssue.from(ProviderConfigurationError.profile, language: language).message)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -104,8 +86,10 @@ struct AgentSettingsView: View {
                 }
             }
             .task(id: draft.keyAccount) {
-                availableModels = []
-                hasKey = !draft.isLocalAdvisor && ((try? keys.load(for: draft)) != nil)
+                hasKey = draft.requiresKey && keys.contains(for: draft)
+            }
+            .task(id: modelSearch) {
+                if let modelSearch { await discoverModels(modelSearch) }
             }
             .task {
                 notices = await Task.detached { try? RustSession.loadLicenses().notices }.value
@@ -125,7 +109,114 @@ struct AgentSettingsView: View {
                     }
                 }
             }
+            .sheet(item: $openRouterLogin) { login in
+                OpenRouterAuthorizationView(language: language, login: login) { apiKey in
+                    guard draft.canAuthorizeOpenRouter else { return }
+                    key = apiKey
+                    authorizedKeyReady = true
+                }
+            }
         }
+    }
+
+    private var providerName: String {
+        if draft.isLocalAdvisor { return language.text("Local photo advisor", "本地画面顾问") }
+        return draft.preset?.displayName.text(for: language) ?? language.text("Previous provider", "原服务商")
+    }
+
+    @ViewBuilder private func providerFields(group: MobileProviderGroup) -> some View {
+        if group == .coding {
+            LabeledContent(language.text("Plan endpoint", "套餐端点"), value: draft.endpoint)
+                .accessibilityIdentifier("provider.plan-endpoint")
+        } else if draft.hasFixedEndpoint {
+            LabeledContent(language.text("API endpoint", "API 端点"), value: draft.endpoint)
+                .accessibilityIdentifier("provider.fixed-endpoint")
+        } else {
+            TextField(language.text("API endpoint", "API 端点"),
+                      text: Binding(get: { draft.endpoint }, set: updateEndpoint))
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                .accessibilityIdentifier("provider.endpoint")
+        }
+        TextField(language.text("Model", "模型"), text: $draft.model)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .accessibilityIdentifier("provider.model")
+        if modelSearch != nil {
+            ProgressView(language.text("Loading models…", "正在查找模型…"))
+        } else if !availableModels.isEmpty {
+            Menu(language.text("Choose a model", "选择模型")) {
+                ForEach(availableModels, id: \.self) { model in Button(model) { draft.model = model } }
+            }
+        } else {
+            Button(language.text("Find models", "查找模型")) { modelSearch = UUID() }
+                .accessibilityIdentifier("provider.find-models")
+            Text(draft.requiresKey
+                 ? language.text("Model lookup uses your key and sends no photo data.", "查找模型会使用你的密钥，不发送照片数据。")
+                 : language.text("Model lookup sends no photo data.", "查找模型不发送照片数据。"))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if draft.requiresKey {
+            credentialFields
+        }
+    }
+
+    private var credentialFields: some View {
+        Group {
+            SecureField(hasKey ? language.text("Key saved in Keychain", "密钥已保存在钥匙串") :
+                    language.text("API key", "API 密钥"), text: Binding(get: { key }, set: {
+                        key = $0
+                        authorizedKeyReady = false
+                    }))
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .accessibilityIdentifier("provider.key")
+            .onChange(of: key) { _, _ in clearModelSearch() }
+            if authorizedKeyReady {
+                Text(language.text("Tap Save to keep this authorized key.", "点按「保存」以保留已授权的密钥。"))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if hasKey {
+                Button(language.text("Remove saved key", "删除已保存密钥"), role: .destructive) {
+                    do {
+                        try keys.delete(for: draft)
+                        hasKey = false
+                        clearModelSearch()
+                    } catch { errorMessage = ProviderIssue.from(error, language: language).message }
+                }
+            }
+        }
+    }
+
+    private func authorizeOpenRouter() {
+        do { openRouterLogin = try OpenRouterCodeLogin.begin() }
+        catch {
+            errorMessage = language.text("Couldn’t start OpenRouter authorization.", "无法发起 OpenRouter 授权。")
+        }
+    }
+
+    private func selectProfile(_ id: String) {
+        guard draft.profile != id else { return }
+        let preset = presets.first { $0.id == id }
+        draft = ProviderConfiguration(profile: id, endpoint: id == "mock" ? "" : preset?.baseUrl ?? "",
+                                      model: id == "mock" ? "" : preset?.defaultModel ?? "")
+        resetCredentialDraft()
+    }
+
+    private func updateEndpoint(_ value: String) {
+        let previous = draft.keyAccount
+        draft.endpoint = value
+        if draft.keyAccount != previous { resetCredentialDraft() }
+    }
+
+    private func resetCredentialDraft() {
+        key = ""
+        hasKey = false
+        authorizedKeyReady = false
+        clearModelSearch()
+    }
+
+    private func clearModelSearch() {
+        availableModels = []
+        modelSearch = nil
+        errorMessage = nil
     }
 
     private var privacyPolicy: String {
@@ -137,44 +228,175 @@ struct AgentSettingsView: View {
         return value
     }
 
-    private func discoverModels() async {
-        guard !loadingModels else { return }
+    private func discoverModels(_ search: UUID) async {
         let selected = draft
         let input = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        loadingModels = true
         errorMessage = nil
-        defer { loadingModels = false }
+        defer { if modelSearch == search { modelSearch = nil } }
         do {
-            let token = input.isEmpty ? try keys.load(for: selected) : input
+            let token = selected.requiresKey ? (input.isEmpty ? try keys.load(for: selected) : input) : nil
             let models = try await ProviderModelDiscovery().list(selected, key: token)
-            if selected.keyAccount == draft.keyAccount { availableModels = models }
+            guard !Task.isCancelled, modelSearch == search else { return }
+            availableModels = models
+            if models.isEmpty {
+                errorMessage = language.text("Enter a model ID for this endpoint.", "请为此端点手动输入模型 ID。")
+            }
+        } catch let error as ProviderConfigurationError {
+            guard !Task.isCancelled, modelSearch == search else { return }
+            errorMessage = ProviderIssue.from(error, language: language).message
         } catch {
-            if selected.keyAccount == draft.keyAccount { errorMessage = error.localizedDescription }
+            guard !Task.isCancelled, modelSearch == search else { return }
+            errorMessage = language.text("Couldn’t list models. Check the endpoint and key, or enter a model ID.",
+                                         "无法获取模型列表。请检查端点和密钥，或手动输入模型 ID。")
         }
     }
 
     private func save() {
         do {
-            draft.endpoint = draft.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-            while draft.endpoint.hasSuffix("/") { draft.endpoint.removeLast() }
+            draft.endpoint = draft.requestEndpoint
             draft.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
             try draft.validate()
             let newKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !draft.isLocalAdvisor, !newKey.isEmpty { try keys.save(newKey, for: draft) }
+            if draft.requiresKey, !newKey.isEmpty { try keys.save(newKey, for: draft) }
             onSave(draft)
             dismiss()
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = ProviderIssue.from(error, language: language).message }
+    }
+}
+
+private struct OpenRouterAuthorizationView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var code = ""
+    @State private var request: UUID?
+    @State private var failed = false
+    let language: AppLanguage
+    let login: OpenRouterCodeLogin
+    let onAuthorized: (String) -> Void
+
+    private var enteredCode: String { code.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(language.text("Authorize LumaSway in your browser, then copy the one-time code back here.",
+                                       "在浏览器中授权弄影，再复制一次性授权码并粘贴到这里。"))
+                    Link(language.text("Open OpenRouter", "打开 OpenRouter"), destination: login.authorizationURL)
+                        .accessibilityIdentifier("provider.openrouter.browser")
+                }
+                Section {
+                    SecureField(language.text("Authorization code", "一次性授权码"), text: $code)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityIdentifier("provider.openrouter.code")
+                        .disabled(request != nil)
+                    if request != nil {
+                        ProgressView(language.text("Verifying code…", "正在验证授权码…"))
+                    } else {
+                        Button(language.text("Verify code", "验证授权码")) { request = UUID() }
+                            .disabled(enteredCode.isEmpty)
+                            .accessibilityIdentifier("provider.openrouter.verify")
+                    }
+                    if failed {
+                        Text(language.text("OpenRouter couldn’t verify this code. Copy the code again or restart authorization.",
+                                           "OpenRouter 无法验证此授权码。请重新复制授权码或重新发起授权。"))
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            .navigationTitle(language.text("OpenRouter authorization", "OpenRouter 授权"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(language.text("Cancel", "取消")) { dismiss() }
+                        .accessibilityIdentifier("provider.openrouter.cancel")
+                }
+            }
+            .task(id: request) {
+                if request != nil { await redeem() }
+            }
+        }
+    }
+
+    private func redeem() async {
+        failed = false
+        defer { request = nil }
+        do {
+            let key = try await login.redeem(enteredCode)
+            onAuthorized(key)
+            dismiss()
+        } catch is CancellationError {
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
+    }
+}
+
+private struct ProviderPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    let language: AppLanguage
+    let presets: [ProviderPreset]
+    let selected: String
+    let onSelect: (String) -> Void
+
+    private var localAdvisorName: String { language.text("Local photo advisor", "本地画面顾问") }
+    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        List {
+            ForEach(MobileProviderGroup.allCases, id: \.self) { group in
+                let matches = presets.filter { preset in
+                    preset.mobileGroup == group && matchesSearch(preset.displayName.text(for: language), id: preset.id)
+                }
+                let showAdvisor = group == .local && matchesSearch(localAdvisorName, id: "mock")
+                if !matches.isEmpty || showAdvisor {
+                    Section(group.title(language)) {
+                        if showAdvisor { row(localAdvisorName, id: "mock") }
+                        ForEach(matches) { preset in row(preset.displayName.text(for: language), id: preset.id) }
+                    }
+                }
+            }
+        }
+        .navigationTitle(language.text("Providers", "服务商"))
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: language.text("Search providers", "搜索服务商"))
+    }
+
+    private func matchesSearch(_ name: String, id: String) -> Bool {
+        query.isEmpty || name.localizedCaseInsensitiveContains(query) || id.localizedCaseInsensitiveContains(query)
+    }
+
+    private func row(_ title: String, id: String) -> some View {
+        Button {
+            onSelect(id)
+            dismiss()
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+                if id == selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(id == selected ? .isSelected : [])
+        .accessibilityIdentifier("provider.option.\(id)")
     }
 }
 
 struct ExportView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let model: EditorModel
     let language: AppLanguage
     @State private var options = ExportOptions()
-    @State private var exported: URL?
-    @State private var working = false
+    @State private var exported: StagedPhotoExport?
+    @State private var exportTask: Task<Void, Never>?
+    @State private var stopping = false
+    @State private var showingFiles = false
     @State private var errorMessage: String?
+
+    private var working: Bool { exportTask != nil }
 
     var body: some View {
         NavigationStack {
@@ -212,50 +434,126 @@ struct ExportView: View {
                     }
                     .disabled(working)
                 }
-                Section {
-                    if working { ProgressView(language.text("Rendering…", "正在渲染…")) }
-                    if let exported {
-                        ShareLink(item: exported) { Label(language.text("Share or save to Files", "分享或保存到文件"), systemImage: "square.and.arrow.up") }
-                            .accessibilityIdentifier("export.share")
-                    } else if !working {
-                        Button(language.text("Render export", "生成导出文件")) { Task { await export() } }
-                            .accessibilityIdentifier("export.render")
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Section { exportActions }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 8) {
+                        exportActions
                     }
-                    if let errorMessage { Text(errorMessage).foregroundStyle(.orange).font(.footnote) }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(.bar)
                 }
             }
             .navigationTitle(language.text("Export", "导出"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(language.text("Close", "关闭")) { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(language.text("Close", "关闭")) {
+                        exported = nil
+                        dismiss()
+                    }
+                    .disabled(working)
+                }
+            }
             .onChange(of: options) { _, _ in exported = nil }
+            .onDisappear { exportTask?.cancel() }
+        }
+        .interactiveDismissDisabled(working)
+        .sheet(isPresented: $showingFiles) {
+            if let exported {
+                FileCopyPicker(file: exported.file) { showingFiles = false }
+            }
         }
     }
 
-    private func export() async {
+    @ViewBuilder
+    private var exportActions: some View {
+        if working {
+            ProgressView(stopping ? language.text("Stopping export…", "正在停止导出…") :
+                             language.text("Rendering…", "正在渲染…"))
+            Button(language.text("Stop export", "停止导出"), action: stop)
+                .disabled(stopping)
+                .accessibilityIdentifier("export.stop")
+        } else if let exported {
+            Button {
+                showingFiles = true
+            } label: {
+                Label(language.text("Save to Files", "存储到文件"), systemImage: "folder")
+            }
+            .accessibilityIdentifier("export.save-files")
+            ShareLink(item: exported, preview: SharePreview(exported.file.lastPathComponent)) {
+                Label(language.text("Share", "分享"), systemImage: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("export.share")
+        } else {
+            Button(language.text("Render export", "生成导出文件"), action: export)
+                .accessibilityIdentifier("export.render")
+        }
+        if let errorMessage { Text(errorMessage).foregroundStyle(.orange).font(.footnote) }
+    }
+
+    private func export() {
         guard !working else { return }
-        working = true
+        let settings = options
         errorMessage = nil
-        defer { working = false }
-        do { exported = try await model.export(options) }
-        catch { errorMessage = error.localizedDescription }
+        exportTask = Task {
+            defer {
+                exportTask = nil
+                stopping = false
+            }
+            do {
+                let output = try await model.export(settings)
+                try Task.checkCancellation()
+                exported = output
+            } catch is CancellationError {
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func stop() {
+        stopping = true
+        exportTask?.cancel()
     }
 }
 
 struct HistoryView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var entries: [RevisionRecord] = []
+    @State private var pageRequest: UUID?
+    @State private var failedPage: UInt64?
     let model: EditorModel
     let language: AppLanguage
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(model.inspection.history.reversed()) { entry in
+                ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(summary(entry)).font(.body)
                         Text(language.text("Revision \(entry.revision)", "版本 \(entry.revision)"))
                             .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     .accessibilityIdentifier("history.revision.\(entry.revision)")
+                }
+                if pageRequest != nil {
+                    ProgressView(language.text("Loading history…", "正在加载历史…"))
+                } else if let failedPage {
+                    Text(language.text("Couldn’t load edit history.", "无法加载编辑历史。"))
+                        .foregroundStyle(.secondary)
+                    Button(language.text("Retry", "重试")) { Task { await loadPage(through: failedPage) } }
+                } else if let earliest = entries.last?.revision, earliest > 0 {
+                    Button(language.text("Load earlier edits", "加载更早的编辑")) {
+                        Task { await loadPage(through: earliest - 1) }
+                    }
+                    .accessibilityIdentifier("history.load-earlier")
                 }
             }
             .navigationTitle(language.text("Edit history", "编辑历史"))
@@ -271,6 +569,33 @@ struct HistoryView: View {
                         .accessibilityLabel(language.text("Redo", "重做")).accessibilityIdentifier("history.redo")
                 }
             }
+        }
+        .task(id: model.info.currentRevision) {
+            entries = Array(model.inspection.history.reversed())
+            failedPage = nil
+            if entries.last?.revision != 0 {
+                await loadPage(through: model.info.currentRevision)
+            }
+        }
+    }
+
+    private func loadPage(through newest: UInt64) async {
+        let current = model.info.currentRevision
+        let request = UUID()
+        pageRequest = request
+        defer { if pageRequest == request { pageRequest = nil } }
+        failedPage = nil
+        do {
+            let page = try await model.readHistoryPage(through: newest, limit: 24)
+            guard pageRequest == request, current == model.info.currentRevision, !Task.isCancelled else { return }
+            if newest == current {
+                entries = Array(page.reversed())
+            } else {
+                entries.append(contentsOf: page.reversed())
+            }
+        } catch {
+            guard pageRequest == request, current == model.info.currentRevision, !Task.isCancelled else { return }
+            failedPage = newest
         }
     }
 

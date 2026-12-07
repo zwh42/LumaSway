@@ -4,7 +4,13 @@ mod compare;
 mod mcp;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use lumasway_ai::{AiInputMode, AiPlanRequest, find_provider, propose_plan, provider_presets};
+use lumasway_ai::{
+    AiInputMode, AiPlanRequest, AuthStore, ConnectionProfile, DevicePollOutcome, StoredCredential,
+    build_browser_login_challenge, complete_browser_login_manual, discover_local_runtimes,
+    discover_provider_models, find_provider, open_in_default_browser, poll_device_login_once,
+    propose_plan, provider_advisories, provider_catalog, provider_presets,
+    run_loopback_browser_login, start_device_login, test_provider_connection,
+};
 use lumasway_color::TargetColorSpace;
 use lumasway_contract::{
     EditPlan, ErrorCode, SCHEMA_VERSION, apply_plan_with_strength, find_preset, schema_document,
@@ -141,12 +147,17 @@ enum Commands {
         #[arg(long)]
         overwrite: bool,
     },
-    /// List BYOK OpenAI-compatible provider presets.
+    /// List or test AI provider, Coding Plan, and subscription presets.
     Provider {
         #[command(subcommand)]
         action: ProviderCmd,
     },
-    /// Propose an inspectable, unapplied EditPlan via BYOK API or offline mock advisor.
+    /// Sign in to subscription/OAuth providers, save API keys via stdin, check status, or log out.
+    Auth {
+        #[command(subcommand)]
+        action: AuthCmd,
+    },
+    /// Propose an inspectable, unapplied EditPlan via BYOK API, Coding Plan, OAuth subscription, or offline mock advisor.
     Ai {
         #[command(subcommand)]
         action: AiCmd,
@@ -244,7 +255,91 @@ enum HistoryCmd {
 
 #[derive(Subcommand)]
 enum ProviderCmd {
+    /// List all Open Platform APIs, Coding Plans, OAuth subscription providers, and policy advisories.
     List,
+    /// Run a zero-photo connectivity and credential probe against a provider or saved connection profile.
+    Test {
+        #[arg(long)]
+        profile: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        base_url: Option<String>,
+    },
+    /// Discover available models and inferred vision capabilities from a provider's /models endpoint.
+    Models {
+        #[arg(long)]
+        profile: String,
+        #[arg(long)]
+        base_url: Option<String>,
+    },
+    /// Detect running local loopback runtimes (Ollama and LM Studio) and their installed models.
+    Local,
+    /// Manage saved named BYOK connection profiles (multiple custom gateways/accounts).
+    Profile {
+        #[command(subcommand)]
+        action: ProfileCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProfileCmd {
+    /// List saved named BYOK connection profiles.
+    List,
+    /// Save or update a named BYOK connection profile (optionally pipe its API key via --api-key-stdin).
+    Save {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        base_url: Option<String>,
+        #[arg(long)]
+        vision: Option<bool>,
+        #[arg(long, conflicts_with = "credential_env")]
+        api_key_stdin: bool,
+        /// Environment variable name for this connection. Its value is read at request time.
+        #[arg(long)]
+        credential_env: Option<String>,
+    },
+    /// Delete a saved named BYOK connection profile and any isolated key stored for it.
+    Delete {
+        #[arg(long)]
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum AuthCmd {
+    /// Authenticate a provider via browser OAuth PKCE, device code, or stdin API key.
+    Login {
+        #[arg(long)]
+        profile: String,
+        /// Read an API key or Coding Plan key from stdin (never pass secrets as CLI flags).
+        #[arg(long)]
+        api_key_stdin: bool,
+        /// Use manual callback-URL/code paste instead of a local loopback HTTP server.
+        #[arg(long)]
+        manual: bool,
+        /// Print the sign-in URL without launching the system browser.
+        #[arg(long)]
+        no_browser: bool,
+        /// Timeout in seconds for browser callback or device-code approval.
+        #[arg(long, default_value_t = 300)]
+        timeout_secs: u64,
+    },
+    /// Show redacted authentication status for one or all providers (never prints keys or tokens).
+    Status {
+        #[arg(long)]
+        profile: Option<String>,
+    },
+    /// Remove locally stored credentials for a provider profile.
+    Logout {
+        #[arg(long)]
+        profile: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -383,18 +478,200 @@ fn ensure_safe_output_path(
     Ok(())
 }
 
+fn run_auth_login(
+    profile: &str,
+    api_key_stdin: bool,
+    manual: bool,
+    no_browser: bool,
+    timeout_secs: u64,
+) -> Result<Value, CliErr> {
+    let preset = find_provider(profile).ok_or_else(|| {
+        CliErr::new(
+            ErrorCode::ErrInvalidInput,
+            format!("unknown provider profile `{profile}`"),
+        )
+    })?;
+    if preset.offline {
+        return Err(CliErr::new(
+            ErrorCode::ErrInvalidInput,
+            format!("provider `{}` runs locally and does not require login", preset.id),
+        ));
+    }
+
+    let mut store =
+        AuthStore::load_default().map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+
+    if api_key_stdin {
+        if preset.base_url.is_empty() {
+            return Err(CliErr::new(
+                ErrorCode::ErrInvalidInput,
+                "save a named custom connection with an endpoint before assigning it a credential",
+            ));
+        }
+        if !preset.accepts_api_key() {
+            return Err(CliErr::new(
+                ErrorCode::ErrInvalidInput,
+                format!(
+                    "provider `{}` uses OAuth login; omit `--api-key-stdin` to start web login",
+                    preset.id
+                ),
+            ));
+        }
+        let mut raw = String::new();
+        io::stdin()
+            .read_to_string(&mut raw)
+            .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(CliErr::new(
+                ErrorCode::ErrInvalidInput,
+                "stdin API key was empty",
+            ));
+        }
+        let now = lumasway_ai::auth_store::now_unix_secs();
+        store
+            .set(
+                &preset.id,
+                StoredCredential::ApiKey {
+                    key: trimmed.to_string(),
+                    updated_at: now,
+                },
+            )
+            .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+        let status = store.status_for(&preset);
+        return Ok(json!({
+            "authFile": store.path(),
+            "status": status
+        }));
+    }
+
+    if preset.supports_browser_oauth() {
+        let status = if manual {
+            let challenge = build_browser_login_challenge(&preset, None)
+                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+            eprintln!("Open this URL in your browser to sign in to `{}`:", preset.id);
+            eprintln!("  {}", challenge.authorize_url);
+            if !no_browser {
+                let _ = open_in_default_browser(&challenge.authorize_url);
+            }
+            eprintln!("Paste the final redirect URL (or authorization code) and press Enter:");
+            let mut line = String::new();
+            io::stdin()
+                .read_line(&mut line)
+                .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+            complete_browser_login_manual(&preset, &challenge, &line, &mut store)
+                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?
+        } else {
+            run_loopback_browser_login(
+                &preset,
+                std::time::Duration::from_secs(timeout_secs.max(10)),
+                &mut store,
+                |challenge| {
+                    eprintln!("Signing in to `{}` via browser:", preset.id);
+                    eprintln!("  {}", challenge.authorize_url);
+                    if !no_browser && !open_in_default_browser(&challenge.authorize_url) {
+                        eprintln!("Could not open browser automatically; open the URL above manually.");
+                    }
+                },
+            )
+            .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?
+        };
+        return Ok(json!({
+            "authFile": store.path(),
+            "status": status
+        }));
+    }
+
+    if preset.supports_device_oauth() {
+        let session = start_device_login(&preset, &mut store)
+            .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+        let open_url = session
+            .verification_uri_complete
+            .as_deref()
+            .unwrap_or(&session.verification_uri);
+        eprintln!("Open this URL to authorize `{}`:", preset.id);
+        eprintln!("  {}", open_url);
+        eprintln!("Verification code: {}", session.user_code);
+        if !no_browser {
+            let _ = open_in_default_browser(open_url);
+        }
+
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs.max(10));
+        let mut interval = session.interval_secs.max(1);
+        loop {
+            if std::time::Instant::now() >= deadline {
+                return Err(CliErr::new(
+                    ErrorCode::ErrAuthFailed,
+                    "timed out waiting for device authorization approval",
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_secs(interval));
+            match poll_device_login_once(&preset, &session, &mut store)
+                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?
+            {
+                DevicePollOutcome::Pending { interval_secs } => {
+                    interval = interval_secs.max(1);
+                }
+                DevicePollOutcome::Authorized { auth } => {
+                    return Ok(json!({
+                        "authFile": store.path(),
+                        "status": auth
+                    }));
+                }
+                DevicePollOutcome::Expired => {
+                    return Err(CliErr::new(
+                        ErrorCode::ErrAuthFailed,
+                        "device authorization code expired before approval",
+                    ));
+                }
+                DevicePollOutcome::Denied { detail } => {
+                    return Err(CliErr::new(
+                        ErrorCode::ErrAuthFailed,
+                        format!("authorization denied: {detail}"),
+                    ));
+                }
+            }
+        }
+    }
+
+    Err(CliErr::new(
+        ErrorCode::ErrInvalidInput,
+        format!(
+            "provider `{}` uses an API key (or Coding Plan key). Pipe it safely with `printf '%s' \"$KEY\" | lumasway auth login --profile {} --api-key-stdin` or set `{}`.",
+            preset.id, preset.id, preset.env_var
+        ),
+    ))
+}
+
 fn run_command(cmd: Commands) -> Result<Value, CliErr> {
     match cmd {
         Commands::Schema => Ok(schema_document()),
-        Commands::Doctor => Ok(json!({
-            "version": env!("CARGO_PKG_VERSION"),
-            "schemaVersion": SCHEMA_VERSION,
-            "os": std::env::consts::OS,
-            "arch": std::env::consts::ARCH,
-            "rasterFormats": ["jpeg", "png", "tiff", "webp", "bmp", "qoi"],
-            "offline": true,
-            "mcp": "stdio-jsonrpc-2.0"
-        })),
+        Commands::Doctor => {
+            let catalog = provider_catalog();
+            let auth_ready: Vec<String> = AuthStore::load_default()
+                .map(|store| {
+                    store
+                        .all_statuses()
+                        .into_iter()
+                        .filter(|s| s.authenticated)
+                        .map(|s| s.provider)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "schemaVersion": SCHEMA_VERSION,
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "rasterFormats": ["jpeg", "png", "tiff", "webp", "bmp", "qoi"],
+                "offline": true,
+                "mcp": "stdio-jsonrpc-2.0",
+                "providerCatalogVersion": catalog.catalog_version,
+                "providerCount": catalog.providers.len(),
+                "authenticatedProviders": auth_ready
+            }))
+        }
         Commands::Licenses => Ok(json!({
             "projectLicense": "Apache-2.0",
             "notices": THIRD_PARTY_NOTICES_EMBEDDED
@@ -717,7 +994,180 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             Ok(serde_json::to_value(report).unwrap_or(Value::Null))
         }
         Commands::Provider { action } => match action {
-            ProviderCmd::List => Ok(json!({"providers": provider_presets()})),
+            ProviderCmd::List => {
+                let catalog = provider_catalog();
+                let store = AuthStore::load_default().ok();
+                let providers: Vec<Value> = provider_presets()
+                    .into_iter()
+                    .map(|p| {
+                        let auth_status = store.as_ref().map(|s| s.status_for(&p));
+                        let mut val = serde_json::to_value(&p).unwrap_or(Value::Null);
+                        if let (Some(obj), Some(st)) = (val.as_object_mut(), auth_status) {
+                            obj.insert(
+                                "authStatus".into(),
+                                serde_json::to_value(st).unwrap_or(Value::Null),
+                            );
+                        }
+                        val
+                    })
+                    .collect();
+                let saved_profiles = store
+                    .as_ref()
+                    .map(|s| s.list_profiles())
+                    .unwrap_or_default();
+                Ok(json!({
+                    "catalogVersion": catalog.catalog_version,
+                    "lastReviewed": catalog.last_reviewed,
+                    "providers": providers,
+                    "savedProfiles": saved_profiles,
+                    "advisories": provider_advisories()
+                }))
+            }
+            ProviderCmd::Test {
+                profile,
+                model,
+                base_url,
+            } => {
+                let result = test_provider_connection(
+                    &profile,
+                    model.as_deref(),
+                    base_url.as_deref(),
+                    None,
+                )
+                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+                Ok(serde_json::to_value(result).unwrap_or(Value::Null))
+            }
+            ProviderCmd::Models { profile, base_url } => {
+                let models = discover_provider_models(&profile, base_url.as_deref(), None)
+                    .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+                Ok(json!({
+                    "profile": profile,
+                    "models": models
+                }))
+            }
+            ProviderCmd::Local => {
+                let runtimes = discover_local_runtimes();
+                Ok(json!({ "runtimes": runtimes }))
+            }
+            ProviderCmd::Profile { action } => match action {
+                ProfileCmd::List => {
+                    let store = AuthStore::load_default()
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                    Ok(json!({
+                        "authFile": store.path(),
+                        "profiles": store.list_profiles()
+                    }))
+                }
+                ProfileCmd::Save {
+                    name,
+                    provider,
+                    model,
+                    base_url,
+                    vision,
+                    api_key_stdin,
+                    credential_env,
+                } => {
+                    let preset = find_provider(&provider).ok_or_else(|| {
+                        CliErr::new(
+                            ErrorCode::ErrInvalidInput,
+                            format!("unknown provider profile `{provider}`"),
+                        )
+                    })?;
+                    let api_key = if api_key_stdin {
+                        let mut raw = String::new();
+                        io::stdin()
+                            .read_to_string(&mut raw)
+                            .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                        if raw.trim().is_empty() {
+                            return Err(CliErr::new(ErrorCode::ErrInvalidInput, "stdin API key was empty"));
+                        }
+                        Some(raw.trim().to_owned())
+                    } else {
+                        None
+                    };
+                    let mut store = AuthStore::load_default()
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                    let saved = store
+                        .save_profile(ConnectionProfile {
+                            name: name.clone(),
+                            provider_id: preset.id.clone(),
+                            model,
+                            base_url,
+                            supports_vision_override: vision,
+                            credential_env,
+                            updated_at: 0,
+                        }, api_key)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))?;
+                    Ok(json!({
+                        "profile": saved,
+                        "savedApiKey": api_key_stdin
+                    }))
+                }
+                ProfileCmd::Delete { name } => {
+                    let mut store = AuthStore::load_default()
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                    let removed = store
+                        .delete_profile(&name)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                    Ok(json!({
+                        "name": name,
+                        "removed": removed
+                    }))
+                }
+            },
+        },
+        Commands::Auth { action } => match action {
+            AuthCmd::Login {
+                profile,
+                api_key_stdin,
+                manual,
+                no_browser,
+                timeout_secs,
+            } => run_auth_login(&profile, api_key_stdin, manual, no_browser, timeout_secs),
+            AuthCmd::Status { profile } => {
+                let store = AuthStore::load_default()
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                if let Some(id) = profile {
+                    let preset = find_provider(&id).ok_or_else(|| {
+                        CliErr::new(
+                            ErrorCode::ErrInvalidInput,
+                            format!("unknown provider profile `{id}`"),
+                        )
+                    })?;
+                    let status = store.status_for(&preset);
+                    Ok(json!({
+                        "authFile": store.path(),
+                        "status": status
+                    }))
+                } else {
+                    Ok(json!({
+                        "authFile": store.path(),
+                        "statuses": store.all_statuses()
+                    }))
+                }
+            }
+            AuthCmd::Logout { profile } => {
+                let known_profile = find_provider(&profile).is_some()
+                    || AuthStore::load_default()
+                        .ok()
+                        .and_then(|s| s.get_profile(&profile).cloned())
+                        .is_some();
+                if !known_profile {
+                    return Err(CliErr::new(
+                        ErrorCode::ErrInvalidInput,
+                        format!("unknown provider profile `{profile}`"),
+                    ));
+                }
+                let mut store = AuthStore::load_default()
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                let removed = store
+                    .remove(&profile)
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                Ok(json!({
+                    "provider": profile,
+                    "removed": removed
+                }))
+            }
         },
         Commands::Ai { action } => match action {
             AiCmd::Plan {
@@ -732,7 +1182,12 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 out,
                 request_id,
             } => {
-                if find_provider(&profile).is_none() {
+                let known_profile = find_provider(&profile).is_some()
+                    || AuthStore::load_default()
+                        .ok()
+                        .and_then(|s| s.get_profile(&profile).cloned())
+                        .is_some();
+                if !known_profile {
                     return Err(CliErr::new(
                         ErrorCode::ErrInvalidInput,
                         format!("unknown provider profile `{profile}`"),

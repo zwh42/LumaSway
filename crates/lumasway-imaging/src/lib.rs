@@ -58,6 +58,12 @@ pub enum ImagingError {
     Encode(String),
     #[error("invalid crop or output dimensions")]
     InvalidDimensions,
+    #[error("image export cancelled")]
+    Cancelled,
+}
+
+fn check_cancelled(is_cancelled: &dyn Fn() -> bool) -> Result<(), ImagingError> {
+    if is_cancelled() { Err(ImagingError::Cancelled) } else { Ok(()) }
 }
 
 #[derive(Clone, Debug)]
@@ -291,14 +297,7 @@ fn analyze_srgb_samples(
         histogram_b_32[i] = hist_b32[i] as f32 / n;
     }
 
-    lumas.sort_by(|a, b| a.total_cmp(b));
-    let pct = |q| luma_percentile(&lumas, q);
-
-    let luma_p05 = pct(0.05);
-    let luma_p25 = pct(0.25);
-    let luma_p50 = pct(0.50);
-    let luma_p75 = pct(0.75);
-    let luma_p95 = pct(0.95);
+    let [luma_p05, luma_p25, luma_p50, luma_p75, luma_p95] = luma_percentiles(&mut lumas);
     let shadow_clip_ratio = shadow_clip as f32 / n;
     let highlight_clip_ratio = highlight_clip as f32 / n;
     let mean_srgb = [
@@ -415,8 +414,37 @@ fn display_luma([r, g, b]: [f32; 3]) -> f32 {
 }
 
 fn luma_percentile(sorted: &[f32], q: f32) -> f32 {
-    let index = (q * sorted.len().saturating_sub(1) as f32).round() as usize;
-    sorted.get(index).copied().unwrap_or_default()
+    sorted
+        .get(percentile_rank(sorted.len(), q))
+        .copied()
+        .unwrap_or_default()
+}
+
+fn percentile_rank(len: usize, q: f32) -> usize {
+    (q * len.saturating_sub(1) as f32).round() as usize
+}
+
+fn luma_percentiles(mut samples: &mut [f32]) -> [f32; 5] {
+    let mut result = [0.0; 5];
+    let count = samples.len();
+    if count == 0 {
+        return result;
+    }
+    let mut first_rank = 0;
+    let mut previous = 0.0;
+    for (slot, quantile) in result.iter_mut().zip([0.05, 0.25, 0.50, 0.75, 0.95]) {
+        let rank = percentile_rank(count, quantile);
+        if rank >= first_rank {
+            // Once a rank is selected, only the remaining suffix can contain higher ranks.
+            let (_, sample, suffix) =
+                samples.select_nth_unstable_by(rank - first_rank, f32::total_cmp);
+            previous = *sample;
+            samples = suffix;
+            first_rank = rank + 1;
+        }
+        *slot = previous;
+    }
+    result
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -467,6 +495,18 @@ pub fn render_cpu(
     lut: Option<&Lut3d>,
     options: RenderOptions,
 ) -> Result<RenderedImage, ImagingError> {
+    render_cpu_with_cancel(decoded, recipe, lut, options, &|| false)
+}
+
+/// Checks cancellation on the caller's thread between render stages.
+pub fn render_cpu_with_cancel(
+    decoded: &DecodedImage,
+    recipe: &EditRecipe,
+    lut: Option<&Lut3d>,
+    options: RenderOptions,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<RenderedImage, ImagingError> {
+    check_cancelled(is_cancelled)?;
     let wb_gains = if decoded.classification.is_raw() {
         match (recipe.wb_kelvin, recipe.wb_tint) {
             (None, None) => [1.0, 1.0, 1.0],
@@ -504,73 +544,69 @@ pub fn render_cpu(
         || (wb_gains[0] - 1.0).abs() > 1e-6
         || (wb_gains[1] - 1.0).abs() > 1e-6
         || (wb_gains[2] - 1.0).abs() > 1e-6;
+    let has_linear_adjustment = has_wb_or_exp || has_tone || has_chroma;
     let gamma = (1.0 + contrast * 0.65 + dehaze * 0.35).clamp(0.35, 2.2);
 
     // Stage A: Linear Rec.2020 tone + WB + exposure + dehaze + chroma.
-    let mut linear_buf: Vec<[f32; 3]> = if !has_wb_or_exp && !has_tone && !has_chroma {
-        decoded.pixels.clone()
-    } else {
-        decoded
-            .pixels
-            .par_iter()
-            .map(|&px| {
-                let mut rgb = [
-                    (px[0] * wb_gains[0] * exp_mult).max(0.0),
-                    (px[1] * wb_gains[1] * exp_mult).max(0.0),
-                    (px[2] * wb_gains[2] * exp_mult).max(0.0),
-                ];
+    let adjust_linear = |px: [f32; 3]| {
+        if !has_linear_adjustment {
+            return px;
+        }
+        let mut rgb = [
+            (px[0] * wb_gains[0] * exp_mult).max(0.0),
+            (px[1] * wb_gains[1] * exp_mult).max(0.0),
+            (px[2] * wb_gains[2] * exp_mult).max(0.0),
+        ];
 
-                if has_tone {
-                    let luma = rec2020_luma(rgb).max(1e-6);
-                    let mut adj = luma;
+        if has_tone {
+            let luma = rec2020_luma(rgb).max(1e-6);
+            let mut adj = luma;
 
-                    if highlights.abs() > 1e-5 || shadows.abs() > 1e-5 {
-                        let hi_mask = luma / (luma + 0.35);
-                        let hi_m2 = hi_mask * hi_mask;
-                        let sh_mask = 1.0 - luma / (luma + 0.18);
-                        let sh_m2 = sh_mask * sh_mask;
-                        let ev_shift = highlights * 1.1 * hi_m2 + shadows * 1.3 * sh_m2;
-                        adj *= 2.0_f32.powf(ev_shift);
-                    }
+            if highlights.abs() > 1e-5 || shadows.abs() > 1e-5 {
+                let hi_mask = luma / (luma + 0.35);
+                let hi_m2 = hi_mask * hi_mask;
+                let sh_mask = 1.0 - luma / (luma + 0.18);
+                let sh_m2 = sh_mask * sh_mask;
+                let ev_shift = highlights * 1.1 * hi_m2 + shadows * 1.3 * sh_m2;
+                adj *= 2.0_f32.powf(ev_shift);
+            }
 
-                    // Dehaze subtracts atmospheric veil and increases depth.
-                    let veil = -dehaze * 0.045;
-                    let white_scale = 1.0 + whites * 0.35 + dehaze * 0.12;
-                    let black_offset = blacks * 0.035 + veil;
-                    adj = (adj * white_scale + black_offset).max(0.0);
+            // Dehaze subtracts atmospheric veil and increases depth.
+            let veil = -dehaze * 0.045;
+            let white_scale = 1.0 + whites * 0.35 + dehaze * 0.12;
+            let black_offset = blacks * 0.035 + veil;
+            adj = (adj * white_scale + black_offset).max(0.0);
 
-                    if (gamma - 1.0).abs() > 1e-5 && adj > 1e-6 {
-                        let pivot = 0.18_f32;
-                        adj = pivot * (adj / pivot).powf(gamma);
-                    }
+            if (gamma - 1.0).abs() > 1e-5 && adj > 1e-6 {
+                let pivot = 0.18_f32;
+                adj = pivot * (adj / pivot).powf(gamma);
+            }
 
-                    let scale = (adj / luma).clamp(0.0, 16.0);
-                    rgb = [rgb[0] * scale, rgb[1] * scale, rgb[2] * scale];
-                }
+            let scale = (adj / luma).clamp(0.0, 16.0);
+            rgb = [rgb[0] * scale, rgb[1] * scale, rgb[2] * scale];
+        }
 
-                if has_chroma {
-                    let luma = rec2020_luma(rgb).max(0.0);
-                    let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
-                    let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
-                    let sat_est = if max_c > 1e-5 {
-                        ((max_c - min_c) / max_c).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    let vib_eff = vibrance + dehaze * 0.25;
-                    let vib_factor = 1.0 + vib_eff * 0.65 * (1.0 - sat_est);
-                    let sat_factor = (1.0 + saturation).max(0.0);
-                    let total = (vib_factor * sat_factor).max(0.0);
-                    rgb = [
-                        (luma + (rgb[0] - luma) * total).max(0.0),
-                        (luma + (rgb[1] - luma) * total).max(0.0),
-                        (luma + (rgb[2] - luma) * total).max(0.0),
-                    ];
-                }
+        if has_chroma {
+            let luma = rec2020_luma(rgb).max(0.0);
+            let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
+            let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
+            let sat_est = if max_c > 1e-5 {
+                ((max_c - min_c) / max_c).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let vib_eff = vibrance + dehaze * 0.25;
+            let vib_factor = 1.0 + vib_eff * 0.65 * (1.0 - sat_est);
+            let sat_factor = (1.0 + saturation).max(0.0);
+            let total = (vib_factor * sat_factor).max(0.0);
+            rgb = [
+                (luma + (rgb[0] - luma) * total).max(0.0),
+                (luma + (rgb[1] - luma) * total).max(0.0),
+                (luma + (rgb[2] - luma) * total).max(0.0),
+            ];
+        }
 
-                rgb
-            })
-            .collect()
+        rgb
     };
 
     // Stage B: Spatial luminance detail pass (Clarity / Texture / Sharpness / Denoise).
@@ -581,7 +617,21 @@ pub fn render_cpu(
         && decoded.width >= 3
         && decoded.height >= 3;
 
-    if has_spatial {
+    // Only neighborhood operations need a materialized linear frame.
+    let mut spatial_pixels = has_spatial.then(|| {
+        if has_linear_adjustment {
+            decoded
+                .pixels
+                .par_iter()
+                .copied()
+                .map(adjust_linear)
+                .collect()
+        } else {
+            decoded.pixels.clone()
+        }
+    });
+    check_cancelled(is_cancelled)?;
+    if let Some(linear_buf) = spatial_pixels.as_mut() {
         let w = decoded.width as usize;
         let h = decoded.height as usize;
         let lumas: Vec<f32> = linear_buf.par_iter().map(|&p| rec2020_luma(p)).collect();
@@ -699,81 +749,98 @@ pub fn render_cpu(
     let inv_w = 2.0 / decoded.width.max(1) as f32;
     let inv_h = 2.0 / decoded.height.max(1) as f32;
 
+    check_cancelled(is_cancelled)?;
     // Stage C: Display transform -> HSL -> 3-Way Grading -> 4-Channel Curves -> 3D LUT -> Effects.
-    let display_pixels: Vec<[f32; 3]> = linear_buf
-        .par_iter()
-        .enumerate()
-        .map(|(idx, &lin)| {
-            let mut c = linear_rec2020_to_display(
-                lin,
-                decoded.scene_referred,
-                options.target_color_space,
-            );
+    let to_display = |idx: usize, pixel: [f32; 3]| {
+        let mut c = linear_rec2020_to_display(
+            pixel,
+            decoded.scene_referred,
+            options.target_color_space,
+        );
 
-            if hsl_active {
-                c = apply_hsl_mixer(c, &hsl_bands);
+        if hsl_active {
+            c = apply_hsl_mixer(c, &hsl_bands);
+        }
+        if grading_active {
+            c = apply_color_grading(c, gr_sh, gr_mid, gr_hi, gr_bal);
+        }
+        if let Some(ref cm) = curve_master {
+            c = [cm.eval(c[0]), cm.eval(c[1]), cm.eval(c[2])];
+        }
+        if let Some(ref cr) = curve_r {
+            c[0] = cr.eval(c[0]);
+        }
+        if let Some(ref cg) = curve_g {
+            c[1] = cg.eval(c[1]);
+        }
+        if let Some(ref cb) = curve_b {
+            c[2] = cb.eval(c[2]);
+        }
+        if let Some((table, strength)) = lut_active {
+            c = table.apply_with_strength(c, strength);
+        }
+        if has_effects {
+            if fade > 1e-5 {
+                let lift = fade * 0.14;
+                let compress = 1.0 - lift;
+                c = [
+                    c[0] * compress + lift,
+                    c[1] * compress + lift,
+                    c[2] * compress + lift,
+                ];
             }
-            if grading_active {
-                c = apply_color_grading(c, gr_sh, gr_mid, gr_hi, gr_bal);
+            if vignette.abs() > 1e-5 {
+                let x = (idx % w_usize) as f32 * inv_w - 1.0;
+                let y = (idx / w_usize) as f32 * inv_h - 1.0;
+                let r2 = (x * x + y * y) * 0.5;
+                let mask = (r2 * r2).min(1.5);
+                let mult = (1.0 + vignette * 0.72 * mask).clamp(0.15, 1.85);
+                c = [c[0] * mult, c[1] * mult, c[2] * mult];
             }
-            if let Some(ref cm) = curve_master {
-                c = [cm.eval(c[0]), cm.eval(c[1]), cm.eval(c[2])];
+            if grain > 1e-5 {
+                let gx = (idx % w_usize) as u32;
+                let gy = (idx / w_usize) as u32;
+                let n = grain_hash(gx, gy) * grain * 0.085;
+                c = [c[0] + n, c[1] + n, c[2] + n];
             }
-            if let Some(ref cr) = curve_r {
-                c[0] = cr.eval(c[0]);
-            }
-            if let Some(ref cg) = curve_g {
-                c[1] = cg.eval(c[1]);
-            }
-            if let Some(ref cb) = curve_b {
-                c[2] = cb.eval(c[2]);
-            }
-            if let Some((table, strength)) = lut_active {
-                c = table.apply_with_strength(c, strength);
-            }
-            if has_effects {
-                if fade > 1e-5 {
-                    let lift = fade * 0.14;
-                    let compress = 1.0 - lift;
-                    c = [
-                        c[0] * compress + lift,
-                        c[1] * compress + lift,
-                        c[2] * compress + lift,
-                    ];
-                }
-                if vignette.abs() > 1e-5 {
-                    let x = (idx % w_usize) as f32 * inv_w - 1.0;
-                    let y = (idx / w_usize) as f32 * inv_h - 1.0;
-                    let r2 = (x * x + y * y) * 0.5;
-                    let mask = (r2 * r2).min(1.5);
-                    let mult = (1.0 + vignette * 0.72 * mask).clamp(0.15, 1.85);
-                    c = [c[0] * mult, c[1] * mult, c[2] * mult];
-                }
-                if grain > 1e-5 {
-                    let gx = (idx % w_usize) as u32;
-                    let gy = (idx / w_usize) as u32;
-                    let n = grain_hash(gx, gy) * grain * 0.085;
-                    c = [c[0] + n, c[1] + n, c[2] + n];
-                }
-            }
+        }
 
-            [
-                c[0].clamp(0.0, 1.0),
-                c[1].clamp(0.0, 1.0),
-                c[2].clamp(0.0, 1.0),
-            ]
-        })
-        .collect();
+        [
+            c[0].clamp(0.0, 1.0),
+            c[1].clamp(0.0, 1.0),
+            c[2].clamp(0.0, 1.0),
+        ]
+    };
+    let display_pixels = if let Some(mut pixels) = spatial_pixels {
+        pixels.par_iter_mut().enumerate().for_each(|(idx, pixel)| {
+            *pixel = to_display(idx, *pixel);
+        });
+        pixels
+    } else {
+        // A and C are point operations, so they can write the result in one pass.
+        decoded
+            .pixels
+            .par_iter()
+            .enumerate()
+            .map(|(idx, &pixel)| to_display(idx, adjust_linear(pixel)))
+            .collect()
+    };
 
+    check_cancelled(is_cancelled)?;
     // Stage D: Geometry — rotate90 -> flip -> straighten -> crop -> optional resize.
-    let (mut width, mut height, mut pixels) =
-        rotate_buffer(decoded.width, decoded.height, display_pixels, recipe.geometry_rotate90);
+    let (mut width, mut height, mut pixels) = rotate_buffer(
+        decoded.width,
+        decoded.height,
+        display_pixels,
+        recipe.geometry_rotate90,
+    );
 
     if recipe.geometry_flip_h || recipe.geometry_flip_v {
         flip_buffer(width, height, &mut pixels, recipe.geometry_flip_h, recipe.geometry_flip_v);
     }
 
     if recipe.geometry_straighten.abs() > 1e-3 {
+        check_cancelled(is_cancelled)?;
         pixels = straighten_buffer(width, height, &pixels, recipe.geometry_straighten as f32);
     }
 
@@ -787,6 +854,7 @@ pub fn render_cpu(
     if let Some(max_edge) = options.max_edge {
         let longest = width.max(height);
         if max_edge > 0 && longest > max_edge {
+            check_cancelled(is_cancelled)?;
             let scale = f64::from(max_edge) / f64::from(longest);
             let nw = ((f64::from(width) * scale).round() as u32).max(1);
             let nh = ((f64::from(height) * scale).round() as u32).max(1);
@@ -796,6 +864,7 @@ pub fn render_cpu(
         }
     }
 
+    check_cancelled(is_cancelled)?;
     Ok(RenderedImage {
         width,
         height,
@@ -1005,13 +1074,16 @@ fn write_profiled_rgb8(
     mut encoder: impl ImageEncoder,
     rendered: &RenderedImage,
     profile: Vec<u8>,
+    is_cancelled: &dyn Fn() -> bool,
 ) -> Result<(), ImagingError> {
     encoder
         .set_icc_profile(profile)
         .map_err(|e| ImagingError::Encode(e.to_string()))?;
+    let rgb8 = to_rgb8(rendered);
+    check_cancelled(is_cancelled)?;
     encoder
         .write_image(
-            to_rgb8(rendered).as_raw(),
+            rgb8.as_raw(),
             rendered.width,
             rendered.height,
             ExtendedColorType::Rgb8,
@@ -1019,11 +1091,46 @@ fn write_profiled_rgb8(
         .map_err(|e| ImagingError::Encode(e.to_string()))
 }
 
+struct ExportWriter<'a, T> {
+    inner: T,
+    is_cancelled: &'a dyn Fn() -> bool,
+}
+
+impl<T: Write> Write for ExportWriter<'_, T> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        check_cancelled(self.is_cancelled).map_err(std::io::Error::other)?;
+        self.inner.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        check_cancelled(self.is_cancelled).map_err(std::io::Error::other)?;
+        self.inner.flush()
+    }
+}
+
+impl<T: Seek> Seek for ExportWriter<'_, T> {
+    fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> {
+        check_cancelled(self.is_cancelled).map_err(std::io::Error::other)?;
+        self.inner.seek(position)
+    }
+}
+
 pub fn export_image(
     rendered: &RenderedImage,
     out_path: &Path,
     options: ExportOptions,
 ) -> Result<ExportReport, ImagingError> {
+    export_image_with_cancel(rendered, out_path, options, &|| false)
+}
+
+/// Encodes to a caller-owned destination. The caller cleans up partial output if cancelled.
+pub fn export_image_with_cancel(
+    rendered: &RenderedImage,
+    out_path: &Path,
+    options: ExportOptions,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<ExportReport, ImagingError> {
+    check_cancelled(is_cancelled)?;
     let profile = icc::output_profile(rendered.target_color_space)?;
     if let Some(parent) = out_path.parent()
         && !parent.as_os_str().is_empty()
@@ -1038,28 +1145,30 @@ pub fn export_image(
         path: out_path.display().to_string(),
         source: e,
     })?;
-    let mut writer = BufWriter::new(file);
+    let mut writer = BufWriter::new(ExportWriter { inner: file, is_cancelled });
 
-    match options.format {
+    let encoded = match options.format {
         ExportFormat::Jpeg => {
             let encoder = JpegEncoder::new_with_quality(&mut writer, options.jpeg_quality.clamp(1, 100));
-            write_profiled_rgb8(encoder, rendered, profile)?;
+            write_profiled_rgb8(encoder, rendered, profile, is_cancelled)
         }
         ExportFormat::Png => {
-            write_profiled_rgb8(PngEncoder::new(&mut writer), rendered, profile)?;
+            write_profiled_rgb8(PngEncoder::new(&mut writer), rendered, profile, is_cancelled)
         }
         ExportFormat::Tiff16 => {
             icc::write_tiff16(&mut writer, rendered, &profile)
-                .map_err(|e| ImagingError::Encode(e.to_string()))?;
+                .map_err(|e| ImagingError::Encode(e.to_string()))
         }
         ExportFormat::Webp => {
-            write_profiled_rgb8(WebPEncoder::new_lossless(&mut writer), rendered, profile)?;
+            write_profiled_rgb8(WebPEncoder::new_lossless(&mut writer), rendered, profile, is_cancelled)
         }
-    }
+    };
 
-    writer
-        .flush()
-        .map_err(|e| ImagingError::Encode(e.to_string()))?;
+    check_cancelled(is_cancelled)?;
+    encoded?;
+    let flushed = writer.flush();
+    check_cancelled(is_cancelled)?;
+    flushed.map_err(|e| ImagingError::Encode(e.to_string()))?;
     drop(writer);
     let bytes_written = std::fs::metadata(out_path)
         .map(|m| m.len())
@@ -1108,7 +1217,21 @@ pub fn encode_scrubbed_preview_jpeg(
 mod tests {
     use super::*;
     use lumasway_color::compare_srgb_buffers;
+    use std::cell::Cell;
     use tempfile::tempdir;
+
+    #[test]
+    fn selected_luma_percentiles_match_sorting() {
+        let values = [0.90, 0.23, 0.05, 0.72, 0.23, -0.0, 0.0, 0.42, 1.00];
+        let quantiles = [0.05, 0.25, 0.50, 0.75, 0.95];
+        for count in 0..=values.len() {
+            let mut selected = values[..count].to_vec();
+            let mut sorted = selected.clone();
+            sorted.sort_by(f32::total_cmp);
+            let expected = quantiles.map(|q| luma_percentile(&sorted, q).to_bits());
+            assert_eq!(luma_percentiles(&mut selected).map(f32::to_bits), expected);
+        }
+    }
 
     fn synthetic_gradient_image(w: u32, h: u32) -> DecodedImage {
         let mut pixels = Vec::with_capacity((w * h) as usize);
@@ -1131,6 +1254,28 @@ mod tests {
             scene_referred: false,
             source_icc_bytes: None,
         }
+    }
+
+    #[test]
+    fn cancellation_stops_between_render_stages_and_during_tiff_write() {
+        let image = synthetic_gradient_image(32, 24);
+        let recipe = EditRecipe::default();
+        let checks = Cell::new(0);
+        let stopped_render = render_cpu_with_cancel(&image, &recipe, None, RenderOptions::default(), &|| {
+            checks.set(checks.get() + 1);
+            checks.get() >= 2
+        });
+        assert!(matches!(stopped_render, Err(ImagingError::Cancelled)));
+        assert_eq!(checks.get(), 2);
+
+        let rendered = render_cpu(&image, &recipe, None, RenderOptions::default()).unwrap();
+        let directory = tempdir().unwrap();
+        let output = directory.path().join("export.tiff");
+        let options = ExportOptions { format: ExportFormat::Tiff16, ..Default::default() };
+        let stopped_export = export_image_with_cancel(&rendered, &output, options, &|| output.exists());
+        assert!(matches!(stopped_export, Err(ImagingError::Cancelled)));
+        assert_eq!(std::fs::metadata(&output).unwrap().len(), 0);
+        assert!(export_image(&rendered, &output, options).unwrap().bytes_written > 0);
     }
 
     #[test]

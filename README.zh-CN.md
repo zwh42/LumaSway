@@ -48,7 +48,7 @@
 - **Zen x Pixelmator Pro 风格 macOS 原生应用**：三栏暗房工作区，左侧独立 **Agent Studio**（`Cmd+L`），中央 `#111113` 悬浮 HUD 画布与左右分屏原图对比（`\`），右侧基础/专业/预设/分析栏（内置 11 分区影调识别、OKLab 主色卡与点睛色、36 格色环与配色和谐度、分区 Lab 色彩倾向、6D 色彩雷达、亮度波形/RGB 分量/矢量示波器、人像肤色校验、地平线倾角一键拉直与双图参考对比）。
 - **零卡顿实时渲染管线**：后台合并渲染队列（`CoalescingRenderWorker`）、画布状态隔离（`CanvasFrameStore`）、FFI 零拷贝 `CGDataProvider`、4096 项 sRGB LUT 与三级分辨率金字塔，在 Apple Silicon 上实测 **`768px` 拖动 p50 约 `4.8 ms`**、**`1200px` 精修 p50 约 `11.5 ms`**，主线程零阻塞。
 - **16 套带完整版权溯源的摄影风格知识库**：覆盖胶片、电影、日系、风光、黑白五大类，完整保留摄影师/教程/视频出处，统一驱动预设库与 AI RAG 推理（[knowledge/grading-styles.json](knowledge/grading-styles.json)）。
-- **隐私优先的 BYOK 与本地引擎**：本地修图、CLI 与 MCP 零网络请求；Agent Studio 支持 OpenAI 兼容接口（智谱 GLM、DeepSeek、MiniMax、Kimi、OpenAI、OpenRouter、Ollama/自定义）及离线顾问（`mock`），上传 1024px 脱敏预览需显式授权。
+- **多协议网页订阅、Coding Plan 与隐私优先 BYOK（长期重点维护）**：本地修图、CLI 与 MCP 零网络请求；Agent Studio 与 `lumasway` 支持网页浏览器 PKCE / 设备码订阅登录（ChatGPT Plus/Pro Codex、GitHub Copilot、Kimi Code、Qwen OAuth、OpenRouter）、官方 Coding Plan 专用端点（智谱 GLM/Z.AI、MiniMax、阿里云百炼、火山引擎方舟）、开放平台 API（Anthropic 控制台、Gemini、OpenAI、GLM、DeepSeek、MiniMax、Kimi、Ollama/自定义）及离线顾问（`mock`），统一由 [knowledge/provider-catalog.json](knowledge/provider-catalog.json) 驱动（[接入与维护指南](docs/guides/ai-providers-and-subscriptions.zh-CN.md)）。上传 1024px 脱敏预览需显式授权。
 
 ---
 
@@ -132,6 +132,7 @@ lumasway export --project scene.photoproj --out final.tif --format tiff16 --colo
 | 文档入口 | 面向受众与内容 |
 | :--- | :--- |
 | [调色第一性原理指南（中文）](docs/guides/color-grading-first-principles.zh-CN.md) / [English](docs/guides/color-grading-first-principles.md) | **人类学习与 AI Agent 决策核心教材**：光学与人眼感知、亚当斯分区、主/聚焦/辅助三色理论、主观风格到精确参数拆解与护栏。 |
+| [AI 订阅与 Coding Plan 接入指南（中文）](docs/guides/ai-providers-and-subscriptions.zh-CN.md) / [English](docs/guides/ai-providers-and-subscriptions.md) | **长期重点维护模块**：OpenCode / Kimi Code / ZCode / pi / oh-my-pi / omo 横向调研、浏览器 PKCE 与设备码网页登录、Coding Plan 专用端点、合规边界与 30 天例行维护手册（[服务商目录](knowledge/provider-catalog.json)）。 |
 | [调色案例练习](docs/guides/grading-examples.zh-CN.md) / [English](docs/guides/grading-examples.md) | 16 个拍摄场景和四个可跟做的色卡练习。 |
 | [调色知识库与预设来源](knowledge/grading-styles.json) | 16 套摄影风格预设与方法论参考文献，保留完整作者/出处版权链接，驱动预设库与 AI RAG。 |
 | [储卫民色彩课逐节核验](docs/guides/thomas-color-course-audit.md) | 45 节正课和先导片的原课定位及双语练习。 |
