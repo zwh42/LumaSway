@@ -5,7 +5,9 @@ import SwiftUI
 public struct AiSettingsSheet: View {
     @Bindable var vm: EditorViewModel
     @State private var apiKeyDraft: String = ""
+    @State private var revealApiKey: Bool = false
     @State private var hasSavedKey = false
+    @State private var isWritingKey = false
     @State private var isAuthenticating: Bool = false
     @State private var isTesting: Bool = false
     @State private var isSyncingModels: Bool = false
@@ -33,22 +35,26 @@ public struct AiSettingsSheet: View {
     }
 
     private var configPreview: ProviderConfigPreview? {
-        try? RustSession.previewProviderConfig(
+        let baseArg = activeProvider?.baseUrl.isEmpty == true ? vm.customBaseUrl : nil
+        return try? RustSession.previewProviderConfig(
             profile: vm.selectedProviderId,
-            baseUrl: vm.customBaseUrl,
+            baseUrl: baseArg,
             apiKeyDraft: apiKeyDraft
         )
+    }
+
+    private var hasDraftKey: Bool {
+        !KeychainVault.sanitizeKey(apiKeyDraft).isEmpty
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(vm.strings.aiSettings)
-                    .font(.title3.weight(.semibold))
+                Label(vm.strings.aiSettings, systemImage: StudioStyle.modelSymbol)
+                    .font(StudioStyle.heading)
                 Spacer()
                 if let active = activeProvider, !active.offline {
-                    let hasKeychain = !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    let signedIn = (activeStatus?.authenticated == true) || hasKeychain || hasSavedKey
+                    let signedIn = (activeStatus?.authenticated == true) || hasDraftKey || hasSavedKey
                     Text(signedIn ? vm.strings.signedInBadge : vm.strings.notSignedInBadge)
                         .font(.caption.weight(.medium))
                         .padding(.horizontal, 8)
@@ -81,49 +87,76 @@ public struct AiSettingsSheet: View {
 
                 if let active = activeProvider {
                     if !active.offline {
-                        HStack(spacing: 8) {
-                            TextField(
-                                vm.strings.modelLabel,
-                                text: $vm.customModelId,
-                                prompt: Text(active.defaultModel.isEmpty ? "gpt-4.1-mini" : active.defaultModel)
-                            )
-                            if !discoveredModels.isEmpty {
-                                Menu(vm.language == .zhCN ? "选择模型" : "Pick") {
-                                    ForEach(discoveredModels) { model in
-                                        Button(model.supportsVision ? "\(model.id) [Vision]" : "\(model.id) [Text]") {
-                                            vm.customModelId = model.id
+                        if active.acceptsApiKey {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 6) {
+                                    Text(vm.strings.apiKeyLabel)
+                                        .font(.subheadline.weight(.medium))
+                                    if hasSavedKey {
+                                        Label(vm.strings.keySavedBadge, systemImage: "lock.shield.fill")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(.green)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.green.opacity(0.14), in: Capsule())
+                                    }
+                                    Spacer()
+                                    if hasSavedKey {
+                                        Button(vm.strings.removeKeyButton, role: .destructive) {
+                                            Task { await removeSavedKey() }
                                         }
+                                        .controlSize(.small)
                                     }
                                 }
-                                .fixedSize()
-                            }
-                            Button(vm.strings.syncModels) {
-                                syncModels()
-                            }
-                            .disabled(isSyncingModels || isAuthenticating)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            if active.baseUrl.isEmpty {
-                                TextField(vm.strings.baseUrlLabel, text: $vm.customBaseUrl)
-                                    .onChange(of: vm.customBaseUrl) {
-                                        vm.aiSendPreview = false
-                                        discoveredModels = []
-                                        resetCredentialDraft()
+
+                                HStack(spacing: 6) {
+                                    Group {
+                                        if revealApiKey {
+                                            TextField(
+                                                "",
+                                                text: $apiKeyDraft,
+                                                prompt: Text(hasSavedKey ? vm.strings.apiKeySavedPlaceholder : vm.strings.apiKeyPlaceholder)
+                                            )
+                                        } else {
+                                            SecureField(
+                                                "",
+                                                text: $apiKeyDraft,
+                                                prompt: Text(hasSavedKey ? vm.strings.apiKeySavedPlaceholder : vm.strings.apiKeyPlaceholder)
+                                            )
+                                        }
                                     }
-                            } else {
-                                LabeledContent(vm.strings.baseUrlLabel, value: active.baseUrl)
-                            }
-                            if let resolved = configPreview?.resolvedEndpoint, !resolved.isEmpty {
-                                Text("\(vm.strings.requestPathPreview): \(resolved)")
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                            if active.baseUrl.isEmpty {
-                                Text(vm.strings.baseUrlHashTip)
+                                    .labelsHidden()
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(.body, design: .monospaced))
+                                    .onSubmit {
+                                        Task { await saveDraftKeyIfPresent(showSuccessFeedback: true) }
+                                    }
+
+                                    Button {
+                                        revealApiKey.toggle()
+                                    } label: {
+                                        Image(systemName: revealApiKey ? "eye.slash" : "eye")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help(vm.language == .zhCN ? "显示或隐藏输入内容" : "Show or hide key")
+
+                                    Button(vm.strings.saveKeyButton) {
+                                        Task { await saveDraftKeyIfPresent(showSuccessFeedback: true) }
+                                    }
+                                    .disabled(!hasDraftKey || isAuthenticating)
+                                }
+
+                                if let hint = configPreview?.keyHint {
+                                    Text(hint.text(for: vm.language))
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
+
+                                Label(vm.strings.apiKeyLocalOnlyNote, systemImage: "lock.fill")
                                     .font(.caption2)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.secondary)
                             }
+                            .padding(.vertical, 2)
                         }
 
                         if active.supportsBrowserOAuth || active.supportsDeviceOAuth {
@@ -184,7 +217,7 @@ public struct AiSettingsSheet: View {
                                         }
                                     }
                                     .padding(8)
-                                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                                 }
 
                                 if let status = activeStatus, status.authenticated {
@@ -198,23 +231,58 @@ public struct AiSettingsSheet: View {
                             }
                         }
 
-                        if active.acceptsApiKey {
-                            SecureField(hasSavedKey
-                                        ? (vm.language == .zhCN ? "密钥已存入钥匙串" : "Key saved in Keychain")
-                                        : vm.strings.apiKeyLabel, text: $apiKeyDraft)
-                            if hasSavedKey {
-                                Button(vm.language == .zhCN ? "删除已保存密钥" : "Remove saved key", role: .destructive) {
-                                    if KeychainVault.removeKey(forProvider: active.id, endpoint: credentialEndpoint) {
-                                        resetCredentialDraft()
-                                    } else {
-                                        showKeychainError()
+                        HStack(spacing: 8) {
+                            TextField(
+                                vm.strings.modelLabel,
+                                text: $vm.customModelId,
+                                prompt: Text(active.defaultModel.isEmpty ? "gpt-4.1-mini" : active.defaultModel)
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            if !discoveredModels.isEmpty {
+                                Menu(vm.language == .zhCN ? "选择模型" : "Pick") {
+                                    ForEach(discoveredModels) { model in
+                                        Button(model.supportsVision ? "\(model.id) [Vision]" : "\(model.id) [Text]") {
+                                            vm.customModelId = model.id
+                                        }
                                     }
                                 }
+                                .fixedSize()
                             }
-                            if let hint = configPreview?.keyHint {
-                                Text(hint.text(for: vm.language))
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+                            Button(vm.strings.syncModels) {
+                                syncModels()
+                            }
+                            .disabled(isSyncingModels || isAuthenticating)
+                        }
+
+                        if active.baseUrl.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                TextField(
+                                    vm.strings.baseUrlLabel,
+                                    text: $vm.customBaseUrl,
+                                    prompt: Text("https://api.example.com/v1")
+                                )
+                                .textFieldStyle(.roundedBorder)
+                                .onChange(of: vm.customBaseUrl) {
+                                    vm.aiSendPreview = false
+                                    discoveredModels = []
+                                    resetCredentialDraft()
+                                }
+                                if let resolved = configPreview?.resolvedEndpoint, !resolved.isEmpty {
+                                    Text("\(vm.strings.requestPathPreview): \(resolved)")
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                                Text(vm.strings.baseUrlHashTip)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        } else {
+                            LabeledContent(vm.strings.fixedEndpointLabel) {
+                                Text(active.baseUrl)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
                             }
                         }
                     } else if active.id == "ollama" || active.id == "lmstudio" {
@@ -224,6 +292,7 @@ public struct AiSettingsSheet: View {
                                 text: $vm.customModelId,
                                 prompt: Text(active.defaultModel)
                             )
+                            .textFieldStyle(.roundedBorder)
                             if !discoveredModels.isEmpty {
                                 Menu(vm.language == .zhCN ? "选择模型" : "Pick") {
                                     ForEach(discoveredModels) { model in
@@ -240,19 +309,32 @@ public struct AiSettingsSheet: View {
                             .disabled(isSyncingModels)
                         }
                     }
-
-                    if let note = active.policyNote {
-                        Text(note.text(for: vm.language))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
 
-                Toggle(vm.strings.aiSendPreviewToggle, isOn: $vm.aiSendPreview)
+                if let active = activeProvider {
+                    if !active.offline {
+                        Toggle(vm.strings.aiSendPreviewToggle, isOn: $vm.aiSendPreview)
+                            .disabled(!active.supportsVision)
+                        if !active.supportsVision {
+                            Text(vm.language == .zhCN
+                                 ? "当前服务商默认仅支持文本摘要模式（不发送预览图）。"
+                                 : "This provider uses histogram & color summary mode only (no preview image upload).")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Toggle(vm.strings.aiSendPreviewToggle, isOn: $vm.aiSendPreview)
+                }
 
-                if !vm.providerAdvisories.isEmpty {
+                if activeProvider?.policyNote != nil || !vm.providerAdvisories.isEmpty {
                     DisclosureGroup(vm.strings.policyAdvisoriesTitle) {
                         VStack(alignment: .leading, spacing: 8) {
+                            if let note = activeProvider?.policyNote {
+                                Text(note.text(for: vm.language))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             ForEach(vm.providerAdvisories) { adv in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(adv.title.text(for: vm.language))
@@ -268,6 +350,7 @@ public struct AiSettingsSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .disabled(isWritingKey || isTesting || isSyncingModels)
 
             if let feedbackMessage {
                 Text(feedbackMessage)
@@ -276,47 +359,79 @@ public struct AiSettingsSheet: View {
                     .padding(.horizontal, 4)
             }
 
-            Text(vm.strings.privacyNotice)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-
             HStack {
                 Button(vm.strings.testConnection, systemImage: "bolt.horizontal.circle") {
                     runConnectionTest()
                 }
-                .disabled(isTesting || isAuthenticating)
+                .disabled(isTesting || isSyncingModels || isWritingKey || isAuthenticating)
 
                 Spacer()
                 Button(vm.strings.done) {
                     cancelDevicePoll()
-                    let key = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if activeProvider?.acceptsApiKey == true, !key.isEmpty {
-                        guard let preview = configPreview, !preview.resolvedEndpoint.isEmpty else {
-                            feedbackIsError = true
-                            feedbackMessage = vm.language == .zhCN ? "请填写有效的服务端点。" : "Enter a valid service endpoint."
-                            return
-                        }
-                        guard KeychainVault.saveKey(key, forProvider: vm.selectedProviderId, endpoint: credentialEndpoint) else {
-                            showKeychainError()
-                            return
-                        }
+                    Task {
+                        guard await saveDraftKeyIfPresent(showSuccessFeedback: false) else { return }
+                        vm.refreshAuthStatuses()
+                        vm.showSettingsSheet = false
                     }
-                    vm.refreshAuthStatuses()
-                    vm.showSettingsSheet = false
                 }
+                .disabled(isWritingKey || isTesting || isSyncingModels)
                 .buttonStyle(.borderedProminent)
                 .tint(.orange)
             }
         }
         .padding(20)
-        .frame(width: 560)
+        .frame(width: 580)
         .onAppear {
             resetCredentialDraft()
             vm.refreshAuthStatuses()
         }
         .onDisappear {
             cancelDevicePoll()
+            apiKeyDraft = ""
+            revealApiKey = false
+        }
+    }
+
+    @discardableResult
+    private func saveDraftKeyIfPresent(showSuccessFeedback: Bool) async -> Bool {
+        guard !isWritingKey else { return false }
+        let key = KeychainVault.sanitizeKey(apiKeyDraft)
+        guard activeProvider?.acceptsApiKey == true, !key.isEmpty else {
+            return true
+        }
+        guard let preview = configPreview, !preview.resolvedEndpoint.isEmpty else {
+            feedbackIsError = true
+            feedbackMessage = vm.language == .zhCN ? "请先填写有效的服务端点。" : "Enter a valid service endpoint first."
+            return false
+        }
+        isWritingKey = true
+        defer { isWritingKey = false }
+        guard await vm.providerKeys.save(key, for: vm.selectedProviderId, endpoint: credentialEndpoint) else {
+            showKeychainError()
+            return false
+        }
+        apiKeyDraft = ""
+        revealApiKey = false
+        hasSavedKey = true
+        if showSuccessFeedback {
+            feedbackIsError = false
+            feedbackMessage = vm.language == .zhCN
+                ? "密钥已加密保存至本机钥匙串（仅本机可用，绝不上传）。"
+                : "API key saved securely to local macOS Keychain."
+        }
+        return true
+    }
+
+    private func removeSavedKey() async {
+        guard !isWritingKey else { return }
+        isWritingKey = true
+        defer { isWritingKey = false }
+        if await vm.providerKeys.remove(for: vm.selectedProviderId, endpoint: credentialEndpoint) {
+            resetCredentialDraft()
+            feedbackIsError = false
+            feedbackMessage = vm.language == .zhCN ? "已从本机钥匙串移除密钥。" : "Removed key from local Keychain."
+        } else {
+            showKeychainError()
         }
     }
 
@@ -342,7 +457,7 @@ public struct AiSettingsSheet: View {
                 await MainActor.run {
                     isAuthenticating = false
                     feedbackIsError = true
-                    feedbackMessage = error.localizedDescription
+                    feedbackMessage = vm.providerErrorMessage(error)
                 }
             }
         }
@@ -414,7 +529,7 @@ public struct AiSettingsSheet: View {
                     activeDeviceSession = nil
                     isAuthenticating = false
                     feedbackIsError = true
-                    feedbackMessage = error.localizedDescription
+                    feedbackMessage = vm.providerErrorMessage(error)
                 }
             }
         }
@@ -435,12 +550,13 @@ public struct AiSettingsSheet: View {
             feedbackMessage = vm.language == .zhCN ? "已清除本机登录凭据。" : "Signed out locally."
         } catch {
             feedbackIsError = true
-            feedbackMessage = error.localizedDescription
+            feedbackMessage = vm.providerErrorMessage(error)
         }
     }
 
     private func resetCredentialDraft() {
         apiKeyDraft = ""
+        revealApiKey = false
         hasSavedKey = activeProvider?.acceptsApiKey == true
             && KeychainVault.hasKey(forProvider: vm.selectedProviderId, endpoint: credentialEndpoint)
     }
@@ -453,8 +569,10 @@ public struct AiSettingsSheet: View {
     private func runConnectionTest() {
         let providerId = vm.selectedProviderId
         let model = vm.customModelId.isEmpty ? nil : vm.customModelId
-        let baseUrl = vm.customBaseUrl.isEmpty ? nil : vm.customBaseUrl
-        let trimmedKey = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseUrl = activeProvider?.baseUrl.isEmpty == true && !vm.customBaseUrl.isEmpty
+            ? vm.customBaseUrl
+            : nil
+        let trimmedKey = KeychainVault.sanitizeKey(apiKeyDraft)
         let endpoint = credentialEndpoint
         let acceptsKey = activeProvider?.acceptsApiKey == true
 
@@ -463,9 +581,9 @@ public struct AiSettingsSheet: View {
         feedbackIsError = false
         Task {
             do {
+                let key = acceptsKey ? (trimmedKey.isEmpty
+                    ? try await vm.providerKeys.key(for: providerId, endpoint: endpoint) : trimmedKey) : nil
                 let res = try await Task.detached(priority: .userInitiated) {
-                    let key = acceptsKey ? (trimmedKey.isEmpty
-                        ? KeychainVault.loadKey(forProvider: providerId, endpoint: endpoint) : trimmedKey) : nil
                     return try RustSession.testProviderConnection(
                         profile: providerId,
                         model: model,
@@ -473,21 +591,30 @@ public struct AiSettingsSheet: View {
                         apiKey: key
                     )
                 }.value
-                await MainActor.run {
-                    isTesting = false
-                    if let detail = res.discoveredModelsDetail, !detail.isEmpty {
-                        discoveredModels = detail
-                    }
-                    feedbackIsError = !res.ok
-                    feedbackMessage = vm.language == .zhCN
-                        ? "连接成功（HTTP \(res.httpStatus)，\(res.latencyMs) ms，鉴权来源：\(res.authSource)）"
-                        : "Connected (HTTP \(res.httpStatus), \(res.latencyMs) ms, auth: \(res.authSource))"
+                defer { isTesting = false }
+                if let detail = res.discoveredModelsDetail, !detail.isEmpty {
+                    discoveredModels = detail
                 }
+                var autoSavedNote = ""
+                if res.ok && acceptsKey && !trimmedKey.isEmpty {
+                    guard await vm.providerKeys.save(trimmedKey, for: providerId, endpoint: endpoint) else {
+                        showKeychainError()
+                        return
+                    }
+                    apiKeyDraft = ""
+                    revealApiKey = false
+                    hasSavedKey = true
+                    autoSavedNote = vm.language == .zhCN ? "，密钥已存入本机钥匙串" : ", key saved to local Keychain"
+                }
+                feedbackIsError = !res.ok
+                feedbackMessage = vm.language == .zhCN
+                    ? "连接成功（HTTP \(res.httpStatus)，\(res.latencyMs) ms\(autoSavedNote)）"
+                    : "Connected (HTTP \(res.httpStatus), \(res.latencyMs) ms\(autoSavedNote))"
             } catch {
                 await MainActor.run {
                     isTesting = false
                     feedbackIsError = true
-                    feedbackMessage = error.localizedDescription
+                    feedbackMessage = vm.providerErrorMessage(error)
                 }
             }
         }
@@ -495,8 +622,10 @@ public struct AiSettingsSheet: View {
 
     private func syncModels() {
         let providerId = vm.selectedProviderId
-        let baseUrl = vm.customBaseUrl.isEmpty ? nil : vm.customBaseUrl
-        let trimmedKey = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseUrl = activeProvider?.baseUrl.isEmpty == true && !vm.customBaseUrl.isEmpty
+            ? vm.customBaseUrl
+            : nil
+        let trimmedKey = KeychainVault.sanitizeKey(apiKeyDraft)
         let endpoint = credentialEndpoint
         let acceptsKey = activeProvider?.acceptsApiKey == true
 
@@ -505,9 +634,9 @@ public struct AiSettingsSheet: View {
         feedbackIsError = false
         Task {
             do {
+                let key = acceptsKey ? (trimmedKey.isEmpty
+                    ? try await vm.providerKeys.key(for: providerId, endpoint: endpoint) : trimmedKey) : nil
                 let models = try await Task.detached(priority: .userInitiated) {
-                    let key = acceptsKey ? (trimmedKey.isEmpty
-                        ? KeychainVault.loadKey(forProvider: providerId, endpoint: endpoint) : trimmedKey) : nil
                     return try RustSession.discoverProviderModels(profile: providerId, baseUrl: baseUrl, apiKey: key)
                 }.value
                 await MainActor.run {
@@ -522,7 +651,7 @@ public struct AiSettingsSheet: View {
                 await MainActor.run {
                     isSyncingModels = false
                     feedbackIsError = true
-                    feedbackMessage = error.localizedDescription
+                    feedbackMessage = vm.providerErrorMessage(error)
                 }
             }
         }
@@ -661,7 +790,7 @@ public struct LicensesSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(10)
-            .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
         }
         .padding(20)
         .frame(width: 560, height: 420)

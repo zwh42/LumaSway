@@ -3,7 +3,32 @@ import SwiftUI
 /// Color-neutral darkroom canvas observing ONLY `CanvasFrameStore` for zero sidebar re-renders.
 public struct CanvasView: View {
     @Bindable var vm: EditorViewModel
+    @Environment(\.colorScheme) private var colorScheme
     let canvas: CanvasFrameStore
+    @State private var comparison: (request: ComparisonRequest, image: CGImage)?
+
+    private struct ComparisonRequest: Equatable {
+        let project: String
+        let geometry: EditRecipe
+    }
+
+    private var comparisonRequest: ComparisonRequest? {
+        guard vm.showSplitCompare, let project = vm.inspect else { return nil }
+        var geometry = EditRecipe.neutral
+        let draft = vm.draftRecipe
+        geometry.geometryRotate90 = draft.geometryRotate90
+        geometry.geometryFlipH = draft.geometryFlipH
+        geometry.geometryFlipV = draft.geometryFlipV
+        geometry.geometryStraighten = draft.geometryStraighten
+        geometry.geometryCrop = draft.geometryCrop
+        guard geometry != .neutral else { return nil }
+        return ComparisonRequest(project: project.projectPath, geometry: geometry)
+    }
+
+    private var comparisonImage: CGImage? {
+        guard let request = comparisonRequest else { return canvas.originalImage }
+        return comparison?.request == request ? comparison?.image : nil
+    }
 
     public init(vm: EditorViewModel) {
         self.vm = vm
@@ -11,38 +36,73 @@ public struct CanvasView: View {
     }
 
     public var body: some View {
-        ZStack {
-            Color(red: 0.068, green: 0.068, blue: 0.075)
-                .ignoresSafeArea()
-
-            if let edited = canvas.renderedImage {
-                GeometryReader { geo in
-                    let canvasSize = geo.size
-                    ZStack {
-                        if vm.peekingOriginal, let orig = canvas.originalImage {
-                            imageView(orig, in: canvasSize)
-                        } else if vm.showSplitCompare, let orig = canvas.originalImage {
-                            splitCompareView(original: orig, edited: edited, in: canvasSize)
-                        } else {
-                            imageView(edited, in: canvasSize)
-                        }
-                    }
-                    .frame(width: canvasSize.width, height: canvasSize.height)
+        VStack(spacing: 0) {
+            if let project = vm.inspect {
+                let url = URL(fileURLWithPath: project.originalPath)
+                HStack(spacing: 8) {
+                    Image(systemName: "photo").foregroundStyle(.secondary)
+                    Text(verbatim: url.lastPathComponent).font(.headline)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(String(format: "Rev %llu · %.1f ms", project.currentRevision, canvas.lastRenderMs))
+                    Spacer(minLength: 4)
+                    Text(sourceLabel(project, url: url)).font(.caption.weight(.medium))
+                    Button(vm.strings.photoInfo, systemImage: "info.circle") { vm.showExifEditor = true }
+                        .labelStyle(.iconOnly).buttonStyle(.plain).help(vm.strings.photoInfo)
+                    let recipe = vm.peekingOriginal ? EditRecipe.neutral : vm.draftRecipe
+                    let frame = recipe.geometryCrop.frame(in: project.pixelSize(after: recipe.geometryRotate90))
+                    Text(verbatim: "\(max(1, Int(frame.width.rounded()))) × \(max(1, Int(frame.height.rounded())))")
+                        .font(.caption.monospacedDigit())
                 }
-                .padding(.horizontal, 26)
-                .padding(.top, 20)
-                .padding(.bottom, 64)
-
-                VStack {
-                    if vm.peekingOriginal {
-                        badgePill(vm.strings.holdOriginal)
-                            .padding(.top, 14)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .frame(height: 48)
+            }
+            GeometryReader { geometry in
+                let size = geometry.size
+                ZStack {
+                    if let edited = canvas.renderedImage {
+                        if vm.peekingOriginal, let original = canvas.originalImage {
+                            imageView(original, in: size)
+                        } else if vm.showSplitCompare, let original = comparisonImage {
+                            splitCompareView(original: original, edited: edited, in: size)
+                        } else {
+                            imageView(edited, in: size)
+                        }
+                    } else {
+                        ProgressView().controlSize(.small)
                     }
-                    Spacer()
-                    floatingHudPill
-                        .padding(.bottom, 16)
+                }
+                .frame(width: size.width, height: size.height)
+                .clipped()
+                .overlay(alignment: .topLeading) {
+                    if vm.peekingOriginal { badgePill(vm.strings.holdOriginal).padding(8) }
                 }
             }
+            .padding(.horizontal, 16)
+
+            ViewThatFits(in: .horizontal) {
+                floatingHudPill
+                floatingHudPill.labelStyle(.iconOnly)
+            }
+            .padding(.vertical, 14)
+            .disabled(canvas.renderedImage == nil)
+        }
+        .background(Color(white: colorScheme == .dark ? 0.09 : 0.89))
+        .task(id: comparisonRequest) {
+            comparison = nil
+            guard let request = comparisonRequest else { return }
+            if let image = await vm.comparisonPreview(geometry: request.geometry), !Task.isCancelled {
+                comparison = (request, image)
+            }
+        }
+    }
+
+    private func sourceLabel(_ project: ProjectInspect, url: URL) -> String {
+        switch project.classification {
+        case "mosaicRaw", "linearRaw": return "RAW"
+        case "embeddedPreview": return vm.language == .zhCN ? "内嵌预览" : "Embedded preview"
+        case "raster" where !url.pathExtension.isEmpty: return url.pathExtension.uppercased()
+        default: return project.classification.uppercased()
         }
     }
 
@@ -54,7 +114,7 @@ public struct CanvasView: View {
             .scaleEffect(vm.zoomScale)
             .frame(maxWidth: size.width, maxHeight: size.height)
             .clipShape(RoundedRectangle(cornerRadius: 4))
-            .shadow(color: .black.opacity(0.6), radius: 28, y: 12)
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.6 : 0.18), radius: 28, y: 12)
     }
 
     private func splitCompareView(original: CGImage, edited: CGImage, in size: CGSize) -> some View {
@@ -114,7 +174,7 @@ public struct CanvasView: View {
         }
         .scaleEffect(vm.zoomScale)
         .clipShape(RoundedRectangle(cornerRadius: 4))
-        .shadow(color: .black.opacity(0.6), radius: 28, y: 12)
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.6 : 0.18), radius: 28, y: 12)
     }
 
     private func fittedSize(container: CGSize, aspect: CGFloat) -> CGSize {
@@ -139,28 +199,11 @@ public struct CanvasView: View {
 
     private var floatingHudPill: some View {
         HStack(spacing: 12) {
-            if let proj = vm.inspect {
-                Text(proj.isRaw ? "RAW" : proj.classification.uppercased())
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(proj.isRaw ? Color(red: 0.96, green: 0.68, blue: 0.28) : .white.opacity(0.75))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.white.opacity(0.08), in: Capsule())
-
-                Text("\(proj.width) × \(proj.height)")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.68))
-
-                Text("Rev \(proj.currentRevision)")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.55))
-
-                Text(String(format: "%.1f ms", canvas.lastRenderMs))
-                    .font(.system(size: 10.5).monospacedDigit())
-                    .foregroundStyle(canvas.lastRenderMs < 16 ? .green.opacity(0.85) : .white.opacity(0.45))
-            }
-
-            Divider().frame(height: 12).overlay(Color.white.opacity(0.15))
+            Button(vm.strings.cropPhoto, systemImage: "crop") { vm.startCropping() }
+                .font(.system(size: 11.5, weight: .semibold))
+                .buttonStyle(.plain)
+                .help(vm.strings.cropPhoto)
+                .disabled(vm.inspect?.readOnly != false)
 
             Button {
                 vm.peekingOriginal.toggle()
@@ -172,7 +215,7 @@ public struct CanvasView: View {
                 .font(.system(size: 11.5, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(vm.peekingOriginal ? Color(red: 0.96, green: 0.68, blue: 0.28) : .white.opacity(0.82))
+            .foregroundStyle(vm.peekingOriginal ? StudioStyle.tint : Color.primary.opacity(0.82))
 
             Button {
                 vm.showSplitCompare.toggle()
@@ -181,42 +224,42 @@ public struct CanvasView: View {
                     .font(.system(size: 11.5, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(vm.showSplitCompare ? Color(red: 0.96, green: 0.68, blue: 0.28) : .white.opacity(0.82))
+            .foregroundStyle(vm.showSplitCompare ? StudioStyle.tint : Color.primary.opacity(0.82))
 
-            Divider().frame(height: 12).overlay(Color.white.opacity(0.15))
+            Divider().frame(height: 12)
 
             HStack(spacing: 7) {
-                Button("Zoom Out", systemImage: "minus") {
+                Button(vm.language == .zhCN ? "缩小" : "Zoom Out", systemImage: "minus") {
                     vm.zoomScale = max(0.5, vm.zoomScale - 0.25)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(.secondary)
 
                 Text("\(Int(vm.zoomScale * 100))%")
                     .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.primary)
                     .frame(width: 38)
 
-                Button("Zoom In", systemImage: "plus") {
+                Button(vm.language == .zhCN ? "放大" : "Zoom In", systemImage: "plus") {
                     vm.zoomScale = min(3.0, vm.zoomScale + 0.25)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(.secondary)
 
-                Button("Reset Zoom", systemImage: "arrow.up.left.and.arrow.down.right") {
+                Button(vm.language == .zhCN ? "重置缩放" : "Reset Zoom", systemImage: "arrow.up.left.and.arrow.down.right") {
                     vm.zoomScale = 1.0
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+        .overlay(Capsule().stroke(Color.primary.opacity(0.12), lineWidth: 0.75))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.12), radius: 14, y: 6)
     }
 }

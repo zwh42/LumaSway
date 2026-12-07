@@ -28,8 +28,8 @@ pub use oauth::{
 };
 pub use transport::{
     CompletionOutput, DiscoveredModel, LocalRuntimeDiscovery, PromptPayload, ProviderTestResult,
-    TokenUsage, discover_local_runtimes, infer_model_supports_vision, resolve_models_url,
-    resolve_request_url,
+    TokenUsage, discover_local_runtimes, infer_model_supports_vision,
+    model_disallows_custom_temperature, resolve_models_url, resolve_request_url,
 };
 
 use lumasway_contract::{
@@ -340,6 +340,13 @@ pub fn test_provider_connection(
 }
 
 pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
+    propose_plan_streaming(req, None)
+}
+
+pub fn propose_plan_streaming(
+    req: &AiPlanRequest,
+    mut on_token: Option<&mut dyn FnMut(&str)>,
+) -> Result<AiPlanResponse, AiError> {
     let mut store = AuthStore::for_request(&req.profile, req.api_key.as_deref()).map_err(AiError::OAuth)?;
     let (preset, slot, eff_model, eff_base) = resolve_profile_or_provider(
         &req.profile,
@@ -370,6 +377,13 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
             first_principles::synthesize_first_principles_plan(req, &matched_styles);
         let lut_hashes: Vec<String> = req.luts.iter().map(|l| l.sha256.clone()).collect();
         validate_plan(&plan, req.classification, &lut_hashes)?;
+        if let Some(cb) = on_token.as_deref_mut() {
+            cb(&intent);
+            if let Ok(plan_preview) = serde_json::to_string_pretty(&plan.operations) {
+                cb("\n");
+                cb(&plan_preview);
+            }
+        }
         return Ok(AiPlanResponse {
             provider: preset.id,
             model: preset.default_model,
@@ -408,7 +422,8 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
         },
     };
 
-    let output = transport::execute_completion(&preset, &auth, &model, &payload)?;
+    let output =
+        transport::execute_completion_streaming(&preset, &auth, &model, &payload, on_token)?;
 
     let mut plan = parse_model_plan_json(&output.text, req)?;
     plan.schema_version = SCHEMA_VERSION;
@@ -465,7 +480,7 @@ fn build_first_principles_prompts(
     let applicable_controls: Vec<String> = control_catalog()
         .into_iter()
         .filter(|c| req.classification.allows(c.applicability))
-        .map(|c| {
+        .filter_map(|c| {
             let value = match (c.kind, c.min, c.max) {
                 (ControlValueKind::Number, Some(min), Some(max)) => {
                     format!("{min} to {max} {}", c.unit)
@@ -477,9 +492,10 @@ fn build_first_principles_prompts(
                 (ControlValueKind::LutRef, _, _) => "{sha256,strength}, strength 0 to 1".into(),
                 (ControlValueKind::CropRect, _, _) => "{x,y,width,height} normalized to 0 to 1".into(),
                 (ControlValueKind::QuarterTurns, _, _) => "0, 90, 180 or 270 degrees".into(),
+                (ControlValueKind::Exif, _, _) => return None,
                 (ControlValueKind::Toggle, _, _) => "true or false".into(),
             };
-            format!("{}: {value}", c.id)
+            Some(format!("{}: {value}", c.id))
         })
         .collect();
 
@@ -551,11 +567,13 @@ fn build_first_principles_prompts(
         "meanSrgb": stats.mean_srgb,
         "diagnoses": stats.diagnoses,
     });
+    let mut grading_recipe = req.current_recipe.clone();
+    grading_recipe.metadata_exif = None;
     let user_text = format!(
         "User request: {}\nDecoded first-principles axes hint: {}\nCurrent recipe: {}\nPhoto statistics & diagnoses: {}\n3-band tonal/hue GradingScope: {}\nPhotographic PhotoAnalysis summary: {}",
         req.prompt,
         decoded_intent.describe_axes(),
-        serde_json::to_string(&req.current_recipe).unwrap_or_default(),
+        serde_json::to_string(&grading_recipe).unwrap_or_default(),
         photo_stats,
         scope_json,
         analysis_json,
@@ -590,6 +608,9 @@ pub fn parse_model_plan_json(raw: &str, req: &AiPlanRequest) -> Result<EditPlan,
     let parsed: RawModelReply = serde_json::from_str(json_slice)
         .map_err(|e| AiError::InvalidModelOutput(format!("JSON parse failed: {e}")))?;
 
+    if parsed.operations.iter().any(|op| op.control_id() == "metadata.exif") {
+        return Err(AiError::InvalidModelOutput("EXIF is edited locally".into()));
+    }
     Ok(EditPlan {
         schema_version: SCHEMA_VERSION,
         asset_id: req.asset_id.clone(),
@@ -671,6 +692,9 @@ mod tests {
             "Give it a Cinematic Teal & Orange look.",
             AiInputMode::Summary,
         );
+        req.current_recipe.metadata_exif = Some(lumasway_contract::ExifFields(
+            [("artist".into(), "Private author".into())].into(),
+        ));
         req.luts.push(LutRecord {
             sha256: "a".repeat(64),
             name: "Custom look".into(),
@@ -685,9 +709,11 @@ mod tests {
         for control in &controls {
             assert_eq!(
                 system.contains(&format!("\n{}: ", control.id)),
-                req.classification.allows(control.applicability)
+                req.classification.allows(control.applicability) && control.kind != ControlValueKind::Exif
             );
         }
+        assert!(!user.contains("Private author"));
+        assert!(!user.contains("metadataExif"));
         assert!(system.contains("geometry.flipH: true or false"));
         assert!(system.contains("Custom look"));
         assert!(system.contains(&req.luts[0].sha256));
@@ -831,6 +857,7 @@ mod tests {
             "bailian-coding",
             "bailian-coding-global",
             "volcengine-coding",
+            "kimi-global",
             "anthropic",
             "gemini",
             "siliconflow",
@@ -1361,13 +1388,755 @@ mod tests {
         assert!(
             raw_http
                 .to_ascii_lowercase()
-                .contains("x-msh-platform: lumasway_cli"),
+                .contains("x-msh-platform: kimi_cli"),
+            "{raw_http}"
+        );
+        assert!(
+            raw_http.to_ascii_lowercase().contains("x-msh-version: 1.0.0"),
             "{raw_http}"
         );
         assert!(
             raw_http.to_ascii_lowercase().contains("x-msh-device-id:"),
             "{raw_http}"
         );
+        assert!(
+            raw_http.to_ascii_lowercase().contains("x-msh-os-version:"),
+            "{raw_http}"
+        );
+    }
+
+    #[test]
+    fn minimax_anthropic_coding_uses_bearer_auth_and_omits_custom_temperature() {
+        let reply = serde_json::json!({
+            "id": "msg_mm_01",
+            "type": "message",
+            "role": "assistant",
+            "usage": {"input_tokens": 180, "output_tokens": 60},
+            "content": [
+                {"type": "thinking", "thinking": "Inspect exposure and highlights."},
+                {"type": "text", "text": "{\"intentUnderstanding\":\"Recover highlights.\",\"summary\":\"Recover sky\",\"operations\":[{\"op\":\"set\",\"id\":\"light.highlights\",\"value\":-18,\"reason\":\"Keep sky texture\"}]}"}
+            ]
+        })
+        .to_string();
+        let (base_url, captured) = spawn_one_shot_http_server("application/json", reply);
+
+        let mut preset = find_provider("minimax-coding").unwrap();
+        assert!(preset.anthropic_bearer_auth);
+        preset.base_url = base_url;
+        let dir = tempdir().unwrap();
+        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
+        let auth = resolve_runtime_auth(&preset, Some("mm-coding-secret"), None, &mut store).unwrap();
+        let payload = PromptPayload {
+            system_prompt: "Return JSON.",
+            user_text: "Recover highlights.",
+            preview_jpeg: None,
+            reference_jpeg: None,
+        };
+        let out = transport::execute_completion(&preset, &auth, &preset.default_model, &payload).unwrap();
+        assert!(out.text.contains("light.highlights"));
+        let raw_http = captured.lock().unwrap().clone();
+        let lower = raw_http.to_ascii_lowercase();
+        assert!(raw_http.contains("POST /v1/messages HTTP/1.1"), "{raw_http}");
+        assert!(lower.contains("authorization: bearer mm-coding-secret"), "{raw_http}");
+        assert!(!lower.contains("x-api-key:"), "{raw_http}");
+        assert!(lower.contains("anthropic-version: 2023-06-01"), "{raw_http}");
+        assert!(!raw_http.contains("\"temperature\""), "{raw_http}");
+    }
+
+    #[test]
+    fn openai_probe_falls_back_to_ping_when_models_endpoint_returns_404() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured_clone = Arc::clone(&captured);
+
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let req = read_http_request(&mut stream);
+                captured_clone.lock().unwrap().push(req.clone());
+                let (status, body) = if req.contains("GET /models HTTP/1.1") {
+                    ("404 Not Found", r#"{"error":"not found"}"#.to_string())
+                } else {
+                    (
+                        "200 OK",
+                        serde_json::json!({
+                            "choices": [{"message": {"content": "OK"}}]
+                        })
+                        .to_string(),
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let mut preset = find_provider("glm-coding").unwrap();
+        preset.base_url = base_url;
+        let dir = tempdir().unwrap();
+        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
+        let auth = resolve_runtime_auth(&preset, Some("glm-coding-test-key"), None, &mut store).unwrap();
+        let probe = transport::probe_provider_connection(&preset, &auth, "glm-5").unwrap();
+        assert!(probe.ok);
+        assert_eq!(probe.http_status, 200);
+        assert_eq!(probe.discovered_models, vec!["glm-5".to_string()]);
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 2);
+        assert!(reqs[0].contains("GET /models HTTP/1.1"));
+        assert!(reqs[1].contains("POST /chat/completions HTTP/1.1"));
+    }
+
+    #[test]
+    fn reasoning_models_omit_custom_temperature_and_vision_heuristics_cover_2026_models() {
+        assert!(model_disallows_custom_temperature("gpt-5.3-codex"));
+        assert!(model_disallows_custom_temperature("o4-mini"));
+        assert!(model_disallows_custom_temperature("openai/o3"));
+        assert!(model_disallows_custom_temperature("kimi-k3.1-pro"));
+        assert!(model_disallows_custom_temperature("MiniMax-M4"));
+        assert!(model_disallows_custom_temperature("claude-sonnet-5-5"));
+        assert!(model_disallows_custom_temperature("grok-4.7"));
+        assert!(!model_disallows_custom_temperature("gpt-4.1-mini"));
+        assert!(!model_disallows_custom_temperature("deepseek-chat"));
+        assert!(!model_disallows_custom_temperature("glm-4.6v"));
+
+        assert!(infer_model_supports_vision("qwen3.5-plus"));
+        assert!(infer_model_supports_vision("qwen/qwen3.8-27b"));
+        assert!(infer_model_supports_vision("grok-4.7"));
+        assert!(infer_model_supports_vision("claude-sonnet-5-5"));
+        assert!(infer_model_supports_vision("ark-code-latest"));
+        assert!(infer_model_supports_vision("glm-4.6v"));
+        assert!(infer_model_supports_vision("kimi-for-coding"));
+        assert!(!infer_model_supports_vision("qwen3-coder-plus"));
+    }
+
+    #[test]
+    fn every_vision_enabled_catalog_provider_has_vision_capable_default_model() {
+        let catalog = provider_catalog();
+        for p in &catalog.providers {
+            if p.supports_vision && !p.default_model.is_empty() {
+                assert!(
+                    infer_model_supports_vision(&p.default_model),
+                    "provider `{}` declares supportsVision=true but defaultModel `{}` is inferred text-only",
+                    p.id,
+                    p.default_model
+                );
+            }
+        }
+        assert!(find_provider("minimax-coding").unwrap().anthropic_bearer_auth);
+        assert!(find_provider("minimax-coding-global").unwrap().anthropic_bearer_auth);
+        assert!(!find_provider("anthropic").unwrap().anthropic_bearer_auth);
+        assert_eq!(find_provider("minimax").unwrap().base_url, "https://api.minimaxi.com/v1");
+        assert_eq!(find_provider("kimi-global").unwrap().base_url, "https://api.moonshot.ai/v1");
+    }
+
+    #[test]
+    fn proxy_resolution_bypasses_loopback_respects_no_proxy_and_parses_macos_scutil() {
+        let env_map = |pairs: &[(&str, &str)]| {
+            let map: std::collections::HashMap<String, String> = pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect();
+            move |key: &str| map.get(key).cloned()
+        };
+
+        // Loopback targets MUST never use a proxy even when HTTPS_PROXY/HTTP_PROXY are set.
+        let with_proxy = env_map(&[
+            ("HTTPS_PROXY", "http://127.0.0.1:7890"),
+            ("HTTP_PROXY", "http://127.0.0.1:7890"),
+        ]);
+        for loopback in [
+            "http://127.0.0.1:11434/v1/models",
+            "http://localhost:1234/v1/chat/completions",
+            "http://[::1]:8080/v1/models",
+        ] {
+            assert_eq!(
+                transport::resolve_proxy_url_with_lookup(loopback, &with_proxy, |_, _| {
+                    Some("http://127.0.0.1:9999".into())
+                }),
+                None,
+                "loopback URL `{loopback}` must bypass proxies"
+            );
+        }
+
+        // Remote HTTPS uses HTTPS_PROXY and respects NO_PROXY boundaries safely.
+        assert_eq!(
+            transport::resolve_proxy_url_with_lookup(
+                "https://api.openai.com/v1/chat/completions",
+                &with_proxy,
+                |_, _| None
+            )
+            .as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+
+        let with_no_proxy = env_map(&[
+            ("HTTPS_PROXY", "http://127.0.0.1:7890"),
+            ("NO_PROXY", ".bigmodel.cn, api.deepseek.com:443, *.minimaxi.com"),
+        ]);
+        assert_eq!(
+            transport::resolve_proxy_url_with_lookup(
+                "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
+                &with_no_proxy,
+                |_, _| None
+            ),
+            None
+        );
+        assert_eq!(
+            transport::resolve_proxy_url_with_lookup(
+                "https://api.deepseek.com/chat/completions",
+                &with_no_proxy,
+                |_, _| None
+            ),
+            None
+        );
+        assert_eq!(
+            transport::resolve_proxy_url_with_lookup(
+                "https://api.minimaxi.com/anthropic/v1/messages",
+                &with_no_proxy,
+                |_, _| None
+            ),
+            None
+        );
+        // Suffix must match on domain boundary only, never `evil-bigmodel.cn`.
+        assert_eq!(
+            transport::resolve_proxy_url_with_lookup(
+                "https://evil-bigmodel.cn/v1/chat/completions",
+                &with_no_proxy,
+                |_, _| None
+            )
+            .as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+
+        // macOS `scutil --proxy` parsing: HTTPS enabled, HTTP fallback, ExceptionsList, disabled.
+        let scutil_https = "\
+<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.local
+    1 : 169.254/16
+    2 : api.internal.example
+  }
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7891
+  HTTPSProxy : 127.0.0.1
+}";
+        assert_eq!(
+            transport::parse_macos_scutil_proxy(scutil_https, "https", "api.openai.com").as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+        assert_eq!(
+            transport::parse_macos_scutil_proxy(scutil_https, "http", "example.com").as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        assert_eq!(
+            transport::parse_macos_scutil_proxy(scutil_https, "https", "api.internal.example"),
+            None
+        );
+
+        let scutil_http_only = "\
+<dictionary> {
+  HTTPEnable : 1
+  HTTPPort : 8888
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 0
+}";
+        assert_eq!(
+            transport::parse_macos_scutil_proxy(scutil_http_only, "https", "api.openai.com")
+                .as_deref(),
+            Some("http://127.0.0.1:8888")
+        );
+
+        let scutil_disabled = "<dictionary> {\n  HTTPEnable : 0\n  HTTPSEnable : 0\n}";
+        assert_eq!(
+            transport::parse_macos_scutil_proxy(scutil_disabled, "https", "api.openai.com"),
+            None
+        );
+
+        // Dead loopback proxy port must be detected and skipped, while a live port is accepted.
+        let live_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let live_port = live_listener.local_addr().unwrap().port();
+        assert!(transport::is_proxy_reachable(&format!("http://127.0.0.1:{live_port}")));
+        drop(live_listener);
+        assert!(!transport::is_proxy_reachable(&format!("http://127.0.0.1:{live_port}")));
+    }
+
+    #[test]
+    fn openai_wire_payload_omits_temperature_for_reasoning_models_and_keeps_it_for_standard_models() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured_clone = Arc::clone(&captured);
+
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let req = read_http_request(&mut stream);
+                captured_clone.lock().unwrap().push(req);
+                let body = serde_json::json!({
+                    "choices": [{
+                        "message": {
+                            "content": "{\"intentUnderstanding\":\"OK\",\"summary\":\"OK\",\"operations\":[{\"op\":\"set\",\"id\":\"light.contrast\",\"value\":8}]}"
+                        }
+                    }]
+                })
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let mut preset = find_provider("openai").unwrap();
+        preset.base_url = base_url;
+        let dir = tempdir().unwrap();
+        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
+        let auth = resolve_runtime_auth(&preset, Some("sk-test-openai"), None, &mut store).unwrap();
+        let payload = PromptPayload {
+            system_prompt: "Return JSON.",
+            user_text: "Add subtle contrast.",
+            preview_jpeg: None,
+            reference_jpeg: None,
+        };
+
+        let _ = transport::execute_completion(&preset, &auth, "gpt-5-mini", &payload).unwrap();
+        let _ = transport::execute_completion(&preset, &auth, "gpt-4.1-mini", &payload).unwrap();
+
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 2);
+        assert!(!reqs[0].contains("\"temperature\""), "reasoning model must omit temperature: {}", reqs[0]);
+        assert!(reqs[1].contains("\"temperature\":0.1"), "standard model should include temperature: {}", reqs[1]);
+    }
+
+    #[test]
+    fn minimax_coding_discover_and_probe_fallback_use_bearer_auth_and_4096_max_tokens() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}/anthropic");
+        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured_clone = Arc::clone(&captured);
+
+        std::thread::spawn(move || {
+            for idx in 0..3 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let req = read_http_request(&mut stream);
+                captured_clone.lock().unwrap().push(req);
+                let (status, body) = match idx {
+                    // 1. discover_models GET /anthropic/v1/models -> 200
+                    0 => ("200 OK", r#"{"data":[{"id":"MiniMax-M4"}]}"#.to_string()),
+                    // 2. probe GET /anthropic/v1/models -> 404 (triggers ping fallback)
+                    1 => ("404 Not Found", r#"{"error":"models endpoint disabled"}"#.to_string()),
+                    // 3. probe fallback POST /anthropic/v1/messages -> 200
+                    _ => (
+                        "200 OK",
+                        r#"{"content":[{"type":"text","text":"OK"}],"usage":{"input_tokens":5,"output_tokens":2}}"#
+                            .to_string(),
+                    ),
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let mut preset = find_provider("minimax-coding").unwrap();
+        preset.base_url = base_url;
+        let dir = tempdir().unwrap();
+        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
+        let auth = resolve_runtime_auth(&preset, Some("mm-plan-token"), None, &mut store).unwrap();
+
+        let models = transport::discover_models(&preset, &auth).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "MiniMax-M4");
+        assert!(models[0].supports_vision);
+
+        let probe = transport::probe_provider_connection(&preset, &auth, "MiniMax-M4").unwrap();
+        assert!(probe.ok);
+        assert_eq!(probe.http_status, 200);
+
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 3);
+        for req in reqs.iter() {
+            let lower = req.to_ascii_lowercase();
+            assert!(lower.contains("authorization: bearer mm-plan-token"), "{req}");
+            assert!(!lower.contains("x-api-key:"), "{req}");
+            assert!(lower.contains("anthropic-version: 2023-06-01"), "{req}");
+        }
+        assert!(reqs[2].contains("\"max_tokens\":4096"), "{}", reqs[2]);
+        assert!(!reqs[2].contains("\"temperature\""), "{}", reqs[2]);
+    }
+
+    #[test]
+    fn codex_discovery_headers_and_incomplete_sse_events_work() {
+        let preset = find_provider("chatgpt-codex").unwrap();
+        assert_eq!(preset.default_model, "gpt-5.3-codex");
+        assert_eq!(preset.extra_headers.get("version").map(String::as_str), Some("0.19.0"));
+        assert_eq!(
+            preset.extra_headers.get("originator").map(String::as_str),
+            Some("codex_cli_rs")
+        );
+        assert_eq!(
+            preset.extra_headers.get("OpenAI-Beta").map(String::as_str),
+            Some("responses=experimental")
+        );
+
+        let dummy_auth = ResolvedAuth {
+            bearer_token: "tok".into(),
+            base_url: preset.base_url.clone(),
+            account_id: Some("acct_1".into()),
+            extra_headers: preset.extra_headers.clone(),
+            source: "test".into(),
+        };
+        let models = transport::discover_models(&preset, &dummy_auth).unwrap();
+        assert!(models.iter().any(|m| m.id == "gpt-5.3-codex" && m.supports_vision));
+        assert!(models.iter().any(|m| m.id == "gpt-5.2-codex" && m.supports_vision));
+
+        // Verify `response.incomplete` SSE event still extracts text & usage cleanly.
+        let sse = "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"output\":[{\"content\":[{\"text\":\"{\\\"operations\\\":[]}\"}]}],\"usage\":{\"input_tokens\":100,\"output_tokens\":20,\"total_tokens\":120}}}\n\n";
+        let (text, usage) = transport::parse_codex_sse_stream(std::io::Cursor::new(sse)).unwrap();
+        assert_eq!(text, "{\"operations\":[]}");
+        assert_eq!(
+            usage,
+            Some(TokenUsage {
+                input_tokens: 100,
+                output_tokens: 20,
+                total_tokens: 120,
+            })
+        );
+    }
+
+    #[test]
+    fn github_copilot_sends_api_version_and_conditional_vision_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured_clone = Arc::clone(&captured);
+
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let req = read_http_request(&mut stream);
+                captured_clone.lock().unwrap().push(req);
+                let body = serde_json::json!({
+                    "choices": [{"message": {"content": "{\"operations\":[]}"}}]
+                })
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let mut preset = find_provider("github-copilot").unwrap();
+        preset.base_url = base_url;
+        let dir = tempdir().unwrap();
+        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
+        let auth = resolve_runtime_auth(&preset, Some("tid=copilot_sess_token"), None, &mut store).unwrap();
+
+        let text_payload = PromptPayload {
+            system_prompt: "Return JSON.",
+            user_text: "Text only",
+            preview_jpeg: None,
+            reference_jpeg: None,
+        };
+        let vision_payload = PromptPayload {
+            system_prompt: "Return JSON.",
+            user_text: "With preview",
+            preview_jpeg: Some(b"\xff\xd8\xff\xe0test"),
+            reference_jpeg: None,
+        };
+        let _ = transport::execute_completion(&preset, &auth, "gpt-4.1", &text_payload).unwrap();
+        let _ = transport::execute_completion(&preset, &auth, "gpt-4.1", &vision_payload).unwrap();
+
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 2);
+        let r0 = reqs[0].to_ascii_lowercase();
+        let r1 = reqs[1].to_ascii_lowercase();
+        assert!(r0.contains("x-github-api-version: 2025-04-01"), "{}", reqs[0]);
+        assert!(!r0.contains("copilot-vision-request"), "{}", reqs[0]);
+        assert!(r1.contains("x-github-api-version: 2025-04-01"), "{}", reqs[1]);
+        assert!(r1.contains("copilot-vision-request: true"), "{}", reqs[1]);
+    }
+
+    #[test]
+    fn kimi_code_device_oauth_flow_sends_complete_msh_telemetry_headers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured_clone = Arc::clone(&captured);
+
+        std::thread::spawn(move || {
+            for idx in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let req = read_http_request(&mut stream);
+                captured_clone.lock().unwrap().push(req);
+                let body = if idx == 0 {
+                    r#"{"device_code":"kimi-dev-1","user_code":"KIMI-99","verification_uri":"https://auth.kimi.com/device","expires_in":600,"interval":1}"#
+                } else {
+                    r#"{"access_token":"kimi-oauth-access","refresh_token":"kimi-oauth-refresh","expires_in":3600,"token_type":"Bearer"}"#
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let mut preset = find_provider("kimi-code").unwrap();
+        let oauth = preset.oauth.as_mut().unwrap();
+        oauth.device_code_url = Some(format!("{base}/api/oauth/device_authorization"));
+        oauth.token_url = format!("{base}/api/oauth/token");
+
+        let dir = tempdir().unwrap();
+        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
+        let session = start_device_login(&preset, &mut store).unwrap();
+        assert_eq!(session.user_code, "KIMI-99");
+        let outcome = poll_device_login_once(&preset, &session, &mut store).unwrap();
+        assert!(matches!(outcome, DevicePollOutcome::Authorized { .. }));
+
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 2);
+        for req in reqs.iter() {
+            let lower = req.to_ascii_lowercase();
+            assert!(lower.contains("user-agent: kimicli/1.0.0"), "{req}");
+            assert!(lower.contains("x-msh-platform: kimi_cli"), "{req}");
+            assert!(lower.contains("x-msh-version: 1.0.0"), "{req}");
+            assert!(lower.contains("x-msh-device-id:"), "{req}");
+            assert!(lower.contains("x-msh-device-name:"), "{req}");
+            assert!(lower.contains("x-msh-device-model:"), "{req}");
+            assert!(lower.contains("x-msh-os-version:"), "{req}");
+        }
+    }
+
+    #[test]
+    fn loopback_browser_oauth_skips_favicon_and_accepts_ipv4_and_ipv6_callbacks() {
+        let targets: Vec<&str> = if TcpListener::bind(("::1", 0)).is_ok() {
+            vec!["127.0.0.1", "::1"]
+        } else {
+            vec!["127.0.0.1"]
+        };
+
+        for bind_host in targets {
+            let (token_server_url, _) = spawn_one_shot_http_server(
+                "application/json",
+                r#"{"key":"sk-or-v1-loopback-verified"}"#.into(),
+            );
+            let mut preset = find_provider("openrouter").unwrap();
+            let oauth = preset.oauth.as_mut().unwrap();
+            oauth.token_url = format!("{token_server_url}/api/v1/auth/keys");
+            oauth.loopback_port = None;
+            oauth.redirect_uri = None;
+
+            let dir = tempdir().unwrap();
+            let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
+            let host_owned = bind_host.to_string();
+
+            let status = run_loopback_browser_login(
+                &preset,
+                std::time::Duration::from_secs(5),
+                &mut store,
+                move |challenge| {
+                    let cb_url = url::Url::parse(&challenge.redirect_uri).unwrap();
+                    let port = cb_url.port().unwrap();
+                    let state = challenge.state.clone();
+                    std::thread::spawn(move || {
+                        let addr = if host_owned == "::1" {
+                            format!("[::1]:{port}")
+                        } else {
+                            format!("127.0.0.1:{port}")
+                        };
+                        // 1. Send /favicon.ico first; server must reply 404 and keep waiting.
+                        if let Ok(mut s) = std::net::TcpStream::connect(&addr) {
+                            let _ = s.write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: localhost\r\n\r\n");
+                            let mut resp = [0u8; 128];
+                            let n = s.read(&mut resp).unwrap_or(0);
+                            assert!(String::from_utf8_lossy(&resp[..n]).contains("404"));
+                        }
+                        // 2. Send real OAuth callback with matching state.
+                        let mut s = std::net::TcpStream::connect(&addr).unwrap();
+                        let req = format!(
+                            "GET /auth/callback?code=cb-code-ok&state={state} HTTP/1.1\r\nHost: localhost\r\n\r\n"
+                        );
+                        s.write_all(req.as_bytes()).unwrap();
+                        let mut resp = [0u8; 512];
+                        let n = s.read(&mut resp).unwrap_or(0);
+                        assert!(String::from_utf8_lossy(&resp[..n]).contains("200 OK"));
+                    });
+                },
+            )
+            .unwrap();
+
+            assert!(status.authenticated, "failed for loopback host {bind_host}");
+            assert_eq!(status.auth_kind.as_deref(), Some("apiKey"));
+        }
+    }
+
+    #[test]
+    fn openai_sse_streaming_emits_reasoning_and_content_chunks_and_captures_usage() {
+        let sse = concat!(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Analyzing sky highlights... \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"intentUnderstanding\\\":\\\"Recover sky\\\",\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"\\\"summary\\\":\\\"Sky\\\",\\\"operations\\\":[{\\\"op\\\":\\\"set\\\",\\\"id\\\":\\\"light.highlights\\\",\\\"value\\\":-20,\\\"reason\\\":\\\"Hold clouds\\\"}]}\"}}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":420,\"completion_tokens\":95,\"total_tokens\":515}}\n\n",
+            "data: [DONE]\n\n"
+        )
+        .to_string();
+        let (base_url, captured) = spawn_one_shot_http_server("text/event-stream", sse);
+
+        let mut req = base_req("recover sky highlights", AiInputMode::Summary);
+        req.profile = "lmstudio".into();
+        req.base_url_override = Some(base_url);
+
+        let mut chunks = Vec::<String>::new();
+        let mut cb = |chunk: &str| chunks.push(chunk.to_string());
+        let resp = propose_plan_streaming(&req, Some(&mut cb)).unwrap();
+        assert_eq!(resp.plan.operations[0].control_id(), "light.highlights");
+        assert_eq!(
+            resp.usage,
+            Some(TokenUsage {
+                input_tokens: 420,
+                output_tokens: 95,
+                total_tokens: 515,
+            })
+        );
+        assert_eq!(chunks.len(), 3);
+        assert!(chunks[0].contains("Analyzing sky highlights"));
+        assert!(chunks[1].contains("intentUnderstanding"));
+        let raw_http = captured.lock().unwrap().clone();
+        assert!(raw_http.contains("\"stream\":true"), "{raw_http}");
+        assert!(raw_http.contains("\"include_usage\":true"), "{raw_http}");
+    }
+
+    #[test]
+    fn openai_sse_streaming_retries_without_stream_options_on_400() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured_clone = Arc::clone(&captured);
+
+        std::thread::spawn(move || {
+            for idx in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let req = read_http_request(&mut stream);
+                captured_clone.lock().unwrap().push(req);
+                let (status, ctype, body) = if idx == 0 {
+                    ("400 Bad Request", "application/json", r#"{"error":"unknown field stream_options"}"#.to_string())
+                } else {
+                    (
+                        "200 OK",
+                        "text/event-stream",
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"operations\\\":[{\\\"op\\\":\\\"set\\\",\\\"id\\\":\\\"light.contrast\\\",\\\"value\\\":10}]}\"}}]}\n\ndata: [DONE]\n\n".to_string(),
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let mut req = base_req("add subtle contrast", AiInputMode::Summary);
+        req.profile = "lmstudio".into();
+        req.base_url_override = Some(base_url);
+        let mut streamed = String::new();
+        let mut cb = |chunk: &str| streamed.push_str(chunk);
+        let resp = propose_plan_streaming(&req, Some(&mut cb)).unwrap();
+        assert_eq!(resp.plan.operations[0].control_id(), "light.contrast");
+        assert!(streamed.contains("light.contrast"));
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 2);
+        assert!(reqs[0].contains("\"stream_options\""));
+        assert!(!reqs[1].contains("\"stream_options\""));
+        assert!(reqs[1].contains("\"stream\":true"));
+    }
+
+    #[test]
+    fn anthropic_sse_streaming_emits_thinking_and_text_deltas_and_captures_usage() {
+        let sse = concat!(
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":300,\"output_tokens\":1}}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Checking contrast... \"}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"operations\\\":[{\\\"op\\\":\\\"set\\\",\\\"id\\\":\\\"light.shadows\\\",\\\"value\\\":18}]}\"}}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":80}}\n\n"
+        )
+        .to_string();
+        let (base_url, captured) = spawn_one_shot_http_server("text/event-stream", sse);
+
+        let mut preset = find_provider("minimax-coding").unwrap();
+        preset.base_url = base_url;
+        let dir = tempdir().unwrap();
+        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
+        let auth = resolve_runtime_auth(&preset, Some("mm-stream-key"), None, &mut store).unwrap();
+        let payload = PromptPayload {
+            system_prompt: "Return JSON.",
+            user_text: "Open shadows.",
+            preview_jpeg: None,
+            reference_jpeg: None,
+        };
+        let mut chunks = Vec::<String>::new();
+        let mut cb = |chunk: &str| chunks.push(chunk.to_string());
+        let out = transport::execute_completion_streaming(
+            &preset,
+            &auth,
+            &preset.default_model,
+            &payload,
+            Some(&mut cb),
+        )
+        .unwrap();
+        assert!(out.text.contains("light.shadows"));
+        assert_eq!(
+            out.usage,
+            Some(TokenUsage {
+                input_tokens: 300,
+                output_tokens: 80,
+                total_tokens: 380,
+            })
+        );
+        assert_eq!(chunks.len(), 2);
+        assert!(chunks[0].contains("Checking contrast"));
+        let raw_http = captured.lock().unwrap().clone();
+        assert!(raw_http.contains("\"stream\":true"), "{raw_http}");
     }
 
     #[test]

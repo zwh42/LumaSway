@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Existing release tag (e.g. v0.2.0)"
         required: true
-        default: "v0.1.0"
 
 permissions:
   contents: write
@@ -21,16 +20,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Resolve release version
         id: meta
         shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            TAG="${{ github.event.inputs.tag }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
           VERSION="${TAG#v}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
@@ -64,8 +62,9 @@ jobs:
         run: ./scripts/package_macos_release.sh
 
       - name: Generate release notes
-        id: notes
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
         run: |
           cat > build/release/RELEASE_NOTES.md <<'EOF'
           ## LumaSway (弄影) ${{ steps.meta.outputs.tag }} for macOS (Apple Silicon)
@@ -76,11 +75,13 @@ jobs:
           - **`lumasway-cli-${{ steps.meta.outputs.version }}-macos-arm64.tar.gz`**: Standalone `lumasway` headless CLI & `lumasway mcp` stdio server.
           - **`SHA256SUMS.txt`**: SHA-256 verification hashes for all release files.
 
-          ### Highlights
-          - Pure-Rust non-destructive photo editing core (Apache-2.0) with 58 parametric controls in Linear Rec.2020 + perceptual display space.
-          - Zen x Pixelmator Pro 3-zone macOS SwiftUI darkroom with dedicated explainable **Agent Studio** (BYOK) and zero-copy off-main-thread rendering (~4.8 ms p50 interactive scrub).
-          - 16 source-attributed photography styles and bilingual [First-Principles Color Grading Guide](https://github.com/zwh42/LumaSway/blob/main/docs/guides/color-grading-first-principles.md).
-
+          EOF
+          awk -v tag="$RELEASE_TAG" '
+            /^## / { if (found) exit; found = ($0 == "## " tag); next }
+            found { print }
+            END { if (!found) exit 1 }
+          ' CHANGELOG.md >> build/release/RELEASE_NOTES.md
+          cat >> build/release/RELEASE_NOTES.md <<'EOF'
           ### First-Launch Note (Ad-Hoc Signed Build)
           Until Apple Developer ID notarization is configured, macOS Gatekeeper may warn on first launch. After dragging `LumaSway.app` to `/Applications`, clear the quarantine attribute once:
 

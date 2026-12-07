@@ -16,6 +16,7 @@ public struct PrecisionSliderRow: View {
     let hint: String
     let lowLabel: String?
     let highLabel: String?
+    let step: Double
     @Binding var value: Double
     let range: ClosedRange<Double>
     let defaultValue: Double
@@ -32,6 +33,7 @@ public struct PrecisionSliderRow: View {
         hint: String = "",
         lowLabel: String? = nil,
         highLabel: String? = nil,
+        step: Double? = nil,
         value: Binding<Double>,
         range: ClosedRange<Double>,
         defaultValue: Double = 0,
@@ -45,6 +47,7 @@ public struct PrecisionSliderRow: View {
         self.hint = hint
         self.lowLabel = lowLabel
         self.highLabel = highLabel
+        self.step = step ?? (range.upperBound - range.lowerBound) / 100
         self._value = value
         self.range = range
         self.defaultValue = defaultValue
@@ -70,29 +73,29 @@ public struct PrecisionSliderRow: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(isModified ? Color.white : Color.white.opacity(0.82))
+                    .foregroundStyle(isModified ? Color.primary : Color.primary.opacity(0.82))
                     .onTapGesture(count: 2) { onReset() }
                     .help(hint)
 
                 if isModified {
                     Circle()
-                        .fill(Color(red: 0.96, green: 0.65, blue: 0.25))
+                        .fill(StudioStyle.tint)
                         .frame(width: 4, height: 4)
                 }
 
                 Spacer()
 
-                Text(String(format: format, value))
+                Text(displayValue)
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(isModified ? Color(red: 0.98, green: 0.72, blue: 0.34) : Color.white.opacity(0.45))
+                    .foregroundStyle(isModified ? StudioStyle.tint : Color.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        isModified ? Color.white.opacity(0.08) : Color.clear,
+                        isModified ? Color.primary.opacity(0.08) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 4)
                     )
                     .onTapGesture(count: 2) { onReset() }
@@ -106,7 +109,7 @@ public struct PrecisionSliderRow: View {
                 ZStack(alignment: .leading) {
                     // Base track
                     trackBackground
-                        .frame(height: 5)
+                        .frame(height: 3)
                         .clipShape(Capsule())
 
                     // Active fill segment
@@ -115,36 +118,36 @@ public struct PrecisionSliderRow: View {
                         let left = min(zeroX, knobX)
                         let segW = max(abs(knobX - zeroX), 0)
                         Capsule()
-                            .fill(Color(red: 0.96, green: 0.66, blue: 0.28).opacity(0.88))
-                            .frame(width: segW, height: 5)
+                            .fill(StudioStyle.tint.opacity(0.88))
+                            .frame(width: segW, height: 3)
                             .offset(x: left)
 
                         // Subtle center notch
                         Rectangle()
-                            .fill(Color.white.opacity(0.32))
+                            .fill(Color.primary.opacity(0.35))
                             .frame(width: 1, height: 9)
                             .offset(x: zeroX - 0.5)
 
                     case .fillFromStart:
                         Capsule()
-                            .fill(Color(red: 0.96, green: 0.66, blue: 0.28).opacity(0.88))
-                            .frame(width: max(knobX, 2), height: 5)
+                            .fill(StudioStyle.tint.opacity(0.88))
+                            .frame(width: max(knobX, 2), height: 3)
 
                     case .colorAccent(let accent):
                         let left = min(zeroX, knobX)
                         let segW = max(abs(knobX - zeroX), 0)
                         Capsule()
                             .fill(accent.opacity(0.85))
-                            .frame(width: segW, height: 5)
+                            .frame(width: segW, height: 3)
                             .offset(x: left)
                         Rectangle()
-                            .fill(Color.white.opacity(0.35))
+                            .fill(Color.primary.opacity(0.35))
                             .frame(width: 1, height: 9)
                             .offset(x: zeroX - 0.5)
 
                     case .warmth, .tint, .rainbowHue:
                         Rectangle()
-                            .fill(Color.white.opacity(0.4))
+                            .fill(Color.primary.opacity(0.4))
                             .frame(width: 1, height: 9)
                             .offset(x: zeroX - 0.5)
                     }
@@ -154,10 +157,10 @@ public struct PrecisionSliderRow: View {
                         .fill(Color.white)
                         .shadow(color: .black.opacity(0.55), radius: 3, y: 1)
                         .overlay(Circle().stroke(Color.black.opacity(0.18), lineWidth: 0.5))
-                        .frame(width: isDragging ? 15 : 13, height: isDragging ? 15 : 13)
+                        .frame(width: isDragging ? 14 : 12, height: isDragging ? 14 : 12)
                         .offset(x: min(max(knobX - 6.5, 0), width - 13))
                 }
-                .frame(height: 18)
+                .frame(height: 21)
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -174,9 +177,7 @@ public struct PrecisionSliderRow: View {
                         }
                 )
             }
-            .frame(height: 18)
-            .accessibilityLabel(title)
-            .accessibilityValue(String(format: format, value))
+            .frame(height: 21)
 
             if let lowLabel, let highLabel {
                 HStack {
@@ -184,17 +185,41 @@ public struct PrecisionSliderRow: View {
                     Spacer()
                     Text(highLabel)
                 }
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.32))
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
+        .help(hint)
+        .focusable()
+        .onKeyPress(.leftArrow) { adjust(by: -step); return .handled }
+        .onKeyPress(.rightArrow) { adjust(by: step); return .handled }
+        .accessibilityRepresentation {
+            Slider(value: Binding(get: { value }, set: { newValue in
+                value = newValue
+                onCommit(newValue)
+            }), in: range, step: step) { Text(title) }
+                .accessibilityValue(displayValue)
+                .accessibilityHint(hint)
+        }
+    }
+
+    private var displayValue: String {
+        let number = format.contains("%%") && range == 0...1 ? value * 100 : value
+        return String(format: format, number)
+    }
+
+    private func adjust(by amount: Double) {
+        let adjusted = (value + amount).clamped(to: range)
+        guard adjusted != value else { return }
+        value = adjusted
+        onCommit(adjusted)
     }
 
     @ViewBuilder
     private var trackBackground: some View {
         switch trackStyle {
         case .centeredNeutral, .fillFromStart, .colorAccent:
-            Color.white.opacity(0.11)
+            Color.primary.opacity(0.17)
         case .warmth:
             LinearGradient(
                 colors: [

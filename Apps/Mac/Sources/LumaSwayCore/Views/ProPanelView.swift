@@ -15,8 +15,8 @@ public struct ProPanelView: View {
     @Bindable var vm: EditorViewModel
 
     @State private var expandLight = true
-    @State private var expandColor = true
-    @State private var expandHsl = true
+    @State private var expandColor = false
+    @State private var expandHsl = false
     @State private var expandGrading = false
     @State private var expandCurve = false
     @State private var expandEffects = false
@@ -37,9 +37,10 @@ public struct ProPanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let stats = vm.stats {
                 rgbHistogramCard(stats)
+                    .environment(\.colorScheme, .dark)
             }
 
-            zenCard(title: vm.strings.sectionLight, isExpanded: $expandLight) {
+            adjustmentSection(vm.strings.sectionLight, icon: "sun.max", isExpanded: $expandLight) {
                 VStack(spacing: 11) {
                     proSlider("light.exposure", value: $vm.draftRecipe.lightExposure, range: -5...5, fmt: "%+.2f EV")
                     proSlider("light.contrast", value: $vm.draftRecipe.lightContrast, range: -100...100)
@@ -47,14 +48,10 @@ public struct ProPanelView: View {
                     proSlider("light.shadows", value: $vm.draftRecipe.lightShadows, range: -100...100)
                     proSlider("light.whites", value: $vm.draftRecipe.lightWhites, range: -100...100)
                     proSlider("light.blacks", value: $vm.draftRecipe.lightBlacks, range: -100...100)
-                    Divider().overlay(Color.white.opacity(0.06))
-                    proSlider("light.dehaze", value: $vm.draftRecipe.lightDehaze, range: -100...100)
-                    proSlider("detail.clarity", value: $vm.draftRecipe.detailClarity, range: -100...100)
-                    proSlider("detail.texture", value: $vm.draftRecipe.detailTexture, range: -100...100)
                 }
             }
 
-            zenCard(title: vm.strings.sectionColor, isExpanded: $expandColor) {
+            adjustmentSection(vm.strings.sectionColor, icon: "drop", isExpanded: $expandColor) {
                 VStack(spacing: 11) {
                     if vm.inspect?.isRaw != true {
                         proSlider("color.warmth", value: $vm.draftRecipe.colorWarmth, range: -100...100, style: .warmth)
@@ -65,44 +62,48 @@ public struct ProPanelView: View {
                 }
             }
 
-            zenCard(title: vm.strings.sectionHsl, isExpanded: $expandHsl) {
+            adjustmentSection(vm.strings.sectionHsl, icon: "slider.horizontal.3", isExpanded: $expandHsl) {
                 hslMixerContent
             }
 
-            zenCard(title: vm.strings.sectionGrading, isExpanded: $expandGrading) {
+            adjustmentSection(vm.strings.sectionGrading, icon: "circle.hexagongrid", isExpanded: $expandGrading) {
                 colorGradingContent
             }
 
-            zenCard(title: vm.strings.sectionCurve, isExpanded: $expandCurve) {
+            adjustmentSection(vm.strings.sectionCurve, icon: "point.topleft.down.to.point.bottomright.curvepath", isExpanded: $expandCurve) {
                 toneCurveContent
             }
 
-            zenCard(title: vm.strings.sectionEffects, isExpanded: $expandEffects) {
+            adjustmentSection(vm.strings.sectionEffects, icon: "camera.filters", isExpanded: $expandEffects) {
                 VStack(spacing: 11) {
+                    proSlider("light.dehaze", value: $vm.draftRecipe.lightDehaze, range: -100...100)
+                    proSlider("detail.clarity", value: $vm.draftRecipe.detailClarity, range: -100...100)
+                    proSlider("detail.texture", value: $vm.draftRecipe.detailTexture, range: -100...100)
+
                     proSlider("effects.vignette", value: $vm.draftRecipe.effectsVignette, range: -100...100)
                     proSlider("effects.grain", value: $vm.draftRecipe.effectsGrain, range: 0...100, fmt: "%.0f", style: .fillFromStart)
                     proSlider("effects.fade", value: $vm.draftRecipe.effectsFade, range: 0...100, fmt: "%.0f", style: .fillFromStart)
                 }
             }
 
-            zenCard(title: vm.strings.sectionDetailLut, isExpanded: $expandDetail) {
+            adjustmentSection(vm.strings.sectionDetailLut, icon: "viewfinder", isExpanded: $expandDetail) {
                 detailAndLutContent
             }
 
-            zenCard(title: vm.strings.sectionGeometry, isExpanded: $expandGeometry) {
+            adjustmentSection(vm.strings.sectionGeometry, icon: "crop.rotate", isExpanded: $expandGeometry) {
                 geometryContent
             }
 
-            zenCard(title: vm.strings.sectionHistory, isExpanded: $expandHistory) {
+            adjustmentSection(vm.strings.sectionHistory, icon: "clock.arrow.circlepath", isExpanded: $expandHistory) {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(vm.history.reversed()) { rev in
                         HStack {
                             Text("Rev \(rev.revision)")
                                 .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(rev.revision == vm.inspect?.currentRevision ? Color(red: 0.96, green: 0.68, blue: 0.28) : .white.opacity(0.48))
+                                .foregroundStyle(rev.revision == vm.inspect?.currentRevision ? StudioStyle.tint : Color.primary.opacity(0.48))
                             Text(rev.summary ?? rev.kind)
                                 .font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(0.82))
+                                .foregroundStyle(Color.primary.opacity(0.82))
                                 .lineLimit(1)
                             Spacer()
                         }
@@ -136,17 +137,19 @@ public struct ProPanelView: View {
                                 .fill(hslColor(band))
                                 .frame(width: isSelected ? 18 : 14, height: isSelected ? 18 : 14)
                                 .overlay(
-                                    Circle().stroke(Color.white, lineWidth: isSelected ? 2 : 0)
+                                    Circle().stroke(Color.primary, lineWidth: isSelected ? 2 : 0)
                                 )
                             Circle()
-                                .fill(isMod ? Color.white.opacity(0.85) : Color.clear)
+                                .fill(isMod ? Color.primary.opacity(0.85) : Color.clear)
                                 .frame(width: 3, height: 3)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 3)
-                        .background(isSelected ? Color.white.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .background(isSelected ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(band.label(for: vm.language))
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .help(band.label(for: vm.language))
                 }
             }
@@ -197,7 +200,7 @@ public struct ProPanelView: View {
 
     private var toneCurveContent: some View {
         let accent: Color = switch selectedCurveChannel {
-        case .master: Color(red: 0.96, green: 0.68, blue: 0.28)
+        case .master: StudioStyle.tint
         case .red: Color(red: 0.95, green: 0.32, blue: 0.32)
         case .green: Color(red: 0.30, green: 0.84, blue: 0.45)
         case .blue: Color(red: 0.32, green: 0.58, blue: 0.98)
@@ -234,7 +237,7 @@ public struct ProPanelView: View {
             HStack {
                 Text("3D .cube LUT")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Color.primary.opacity(0.85))
                 Spacer()
                 Button(vm.strings.importLut, systemImage: "square.and.arrow.down") {
                     vm.importLutPanel()
@@ -318,20 +321,9 @@ public struct ProPanelView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
 
-            HStack(spacing: 5) {
-                cropButton(vm.strings.cropOriginal, ratio: nil)
-                cropButton("16:9", ratio: 16.0 / 9.0)
-                cropButton("3:2", ratio: 3.0 / 2.0)
-                cropButton("4:3", ratio: 4.0 / 3.0)
-                cropButton("1:1", ratio: 1.0)
-            }
+            Button(vm.strings.cropPhoto, systemImage: "crop") { vm.startCropping() }
+                .disabled(vm.inspect?.readOnly != false)
         }
-    }
-
-    private func cropButton(_ title: String, ratio: Double?) -> some View {
-        Button(title) { vm.applyCropAspectRatio(ratio) }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
     }
 
     // MARK: - Multi-Channel RGB + Luminance Histogram
@@ -349,13 +341,13 @@ public struct ProPanelView: View {
             HStack {
                 Text(vm.strings.histogramTitle)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Color.primary.opacity(0.75))
                 Spacer()
                 Text(String(format: "%@ %.1f%% · %@ %.1f%%",
                             vm.strings.shadowClip, stats.shadowClipRatio * 100,
                             vm.strings.highlightClip, stats.highlightClipRatio * 100))
                     .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(stats.highlightClipRatio > 0.05 ? Color(red: 0.96, green: 0.68, blue: 0.28) : .white.opacity(0.45))
+                    .foregroundStyle(stats.highlightClipRatio > 0.05 ? StudioStyle.tint : Color.primary.opacity(0.45))
             }
 
             Canvas { ctx, size in
@@ -383,14 +375,14 @@ public struct ProPanelView: View {
             .frame(height: 62)
         }
         .padding(11)
-        .background(Color.black.opacity(0.36), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 0.6))
+        .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 0.6))
     }
 
     // MARK: - Helpers
 
-    private func zenCard<Content: View>(
-        title: String,
+    private func adjustmentSection<Content: View>(
+        _ title: String, icon: String,
         isExpanded: Binding<Bool>,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
@@ -398,13 +390,13 @@ public struct ProPanelView: View {
             content()
                 .padding(.top, 10)
         } label: {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .foregroundStyle(Color.primary.opacity(0.92))
         }
         .padding(12)
-        .background(Color.white.opacity(0.042), in: RoundedRectangle(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.white.opacity(0.075), lineWidth: 0.6))
+        .background(Color.primary.opacity(0.042), in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.primary.opacity(0.075), lineWidth: 0.6))
     }
 
     private func proSlider(
@@ -418,6 +410,7 @@ public struct ProPanelView: View {
         return PrecisionSliderRow(
             title: spec?.label.text(for: vm.language) ?? id,
             hint: spec?.hint.text(for: vm.language) ?? "",
+            step: spec?.step,
             value: value,
             range: range,
             defaultValue: 0,

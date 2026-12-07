@@ -98,6 +98,8 @@ pub struct ProviderPreset {
     pub category: ProviderCategory,
     pub region: String,
     pub protocol: WireProtocol,
+    #[serde(default)]
+    pub anthropic_bearer_auth: bool,
     pub auth_method: AuthMethod,
     pub base_url: String,
     pub default_model: String,

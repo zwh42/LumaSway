@@ -7,6 +7,9 @@
 //! - Deterministic `0..1` strength blending across scalars, 4-channel curves, HSL, grading, and LUTs
 //! - Canonical payload hashing and stable error/exit codes.
 
+pub mod exif;
+pub use exif::ExifFields;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -55,6 +58,7 @@ pub enum ControlGroup {
     Detail,
     Look,
     Geometry,
+    Metadata,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +102,7 @@ pub enum ControlValueKind {
     CropRect,
     QuarterTurns,
     Toggle,
+    Exif,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -295,6 +300,7 @@ pub enum ControlValue {
     CurvePoints(Vec<[f64; 2]>),
     LutRef(Option<LutRef>),
     CropRect(CropRect),
+    Exif(ExifFields),
 }
 
 fn default_identity_curve() -> Vec<[f64; 2]> {
@@ -382,6 +388,8 @@ pub struct EditRecipe {
     pub geometry_flip_v: bool,
     #[serde(default)]
     pub geometry_crop: CropRect,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_exif: Option<ExifFields>,
 }
 
 impl Default for EditRecipe {
@@ -421,6 +429,7 @@ impl Default for EditRecipe {
             geometry_flip_h: false,
             geometry_flip_v: false,
             geometry_crop: CropRect::default(),
+            metadata_exif: None,
         }
     }
 }
@@ -482,6 +491,7 @@ impl EditRecipe {
             "geometry.straighten" => Some(ControlValue::Number(self.geometry_straighten)),
             "geometry.flipH" => Some(ControlValue::Number(if self.geometry_flip_h { 1.0 } else { 0.0 })),
             "geometry.flipV" => Some(ControlValue::Number(if self.geometry_flip_v { 1.0 } else { 0.0 })),
+            "metadata.exif" => Some(ControlValue::Exif(self.metadata_exif.clone().unwrap_or_default())),
             "geometry.crop" => Some(ControlValue::CropRect(self.geometry_crop)),
             _ => self.get_hsl(id).map(ControlValue::Number),
         }
@@ -1163,6 +1173,18 @@ fn control_specs() -> &'static [ControlSpec] {
                 default_value: ControlValue::CropRect(CropRect::default()),
                 render_order: 84,
             });
+            list.push(ControlSpec {
+                id: "metadata.exif".into(),
+                group: ControlGroup::Metadata,
+                level: AudienceLevel::Pro,
+                label: LocalizedText::new("Export EXIF", "导出 EXIF"),
+                plain_label: LocalizedText::new("Photo information", "照片信息"),
+                hint: LocalizedText::new("Editable EXIF fields for exported photos.", "写入导出照片的 EXIF 字段。"),
+                low_label: None, high_label: None, unit: "tags".into(), kind: ControlValueKind::Exif,
+                applicability: InputApplicability::All, interpolation: InterpolationMode::Discrete,
+                min: None, max: None, step: None,
+                default_value: ControlValue::Exif(ExifFields::default()), render_order: 90,
+            });
             list
         })
 }
@@ -1348,6 +1370,13 @@ fn parse_and_validate_value(
                 strength: lut.strength,
             })))
         }
+        ControlValueKind::Exif => {
+            let fields: ExifFields = serde_json::from_value(raw.clone()).map_err(|_| ContractError::InvalidValue {
+                id: spec.id.clone(), reason: "expected an object of EXIF field names and string values".into(),
+            })?;
+            fields.validate()?;
+            Ok(ControlValue::Exif(fields))
+        }
         ControlValueKind::CropRect => {
             let rect: CropRect =
                 serde_json::from_value(raw.clone()).map_err(|_| ContractError::InvalidValue {
@@ -1446,6 +1475,7 @@ fn apply_default(recipe: &mut EditRecipe, id: &str) {
         "geometry.straighten" => recipe.geometry_straighten = 0.0,
         "geometry.flipH" => recipe.geometry_flip_h = false,
         "geometry.flipV" => recipe.geometry_flip_v = false,
+        "metadata.exif" => recipe.metadata_exif = None,
         "geometry.crop" => recipe.geometry_crop = def.geometry_crop,
         _ => recipe.set_hsl(id, 0.0),
     }
@@ -1489,6 +1519,7 @@ fn apply_value(recipe: &mut EditRecipe, id: &str, value: ControlValue) {
         ("geometry.straighten", ControlValue::Number(v)) => recipe.geometry_straighten = v,
         ("geometry.flipH", ControlValue::Number(v)) => recipe.geometry_flip_h = v >= 0.5,
         ("geometry.flipV", ControlValue::Number(v)) => recipe.geometry_flip_v = v >= 0.5,
+        ("metadata.exif", ControlValue::Exif(fields)) => recipe.metadata_exif = (!fields.0.is_empty()).then_some(fields),
         ("geometry.crop", ControlValue::CropRect(rect)) => recipe.geometry_crop = rect,
         (other, ControlValue::Number(v)) => recipe.set_hsl(other, v),
         _ => {}
@@ -1647,6 +1678,7 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
         geometry_straighten: lerp(base.geometry_straighten, target.geometry_straighten, t),
         geometry_flip_h: if t >= 0.5 { target.geometry_flip_h } else { base.geometry_flip_h },
         geometry_flip_v: if t >= 0.5 { target.geometry_flip_v } else { base.geometry_flip_v },
+        metadata_exif: if t >= 0.5 { &target.metadata_exif } else { &base.metadata_exif }.clone(),
         geometry_crop: if t >= 0.5 { target.geometry_crop } else { base.geometry_crop },
     }
 }

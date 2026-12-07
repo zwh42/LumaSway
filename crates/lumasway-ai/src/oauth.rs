@@ -187,12 +187,8 @@ pub fn normalize_resource_base_url(resource_url: &str) -> String {
     }
 }
 
-fn oauth_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(15))
-        .timeout(Duration::from_secs(30))
-        .redirects(0)
-        .build()
+fn oauth_agent(target_url: &str) -> ureq::Agent {
+    crate::transport::build_http_agent(target_url, 30)
 }
 
 pub fn build_browser_login_challenge(
@@ -352,6 +348,9 @@ where
         .local_addr()
         .map_err(|e| AiError::OAuth(e.to_string()))?
         .port();
+    // Also bind IPv6 loopback (::1) on the same port when available, because browsers on macOS
+    // often resolve `localhost` to `::1` before `127.0.0.1`.
+    let ipv6_listener = TcpListener::bind(("::1", actual_port)).ok();
     let redirect_uri = match &oauth.redirect_uri {
         Some(template) if oauth.loopback_port.is_some() => template.clone(),
         _ => format!("http://127.0.0.1:{actual_port}/auth/callback"),
@@ -363,42 +362,57 @@ where
     listener
         .set_nonblocking(true)
         .map_err(|e| AiError::OAuth(e.to_string()))?;
+    if let Some(ref l6) = ipv6_listener {
+        let _ = l6.set_nonblocking(true);
+    }
     let deadline = std::time::Instant::now() + timeout;
 
+    let mut listeners = vec![listener];
+    if let Some(l6) = ipv6_listener {
+        listeners.push(l6);
+    }
+
     let request_target = loop {
-        match listener.accept() {
-            Ok((mut stream, _)) => {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                let mut buf = [0u8; 8192];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let req_text = String::from_utf8_lossy(&buf[..n]);
-                let first_line = req_text.lines().next().unwrap_or("");
-                let target = first_line.split_whitespace().nth(1).unwrap_or("/");
-                if target == "/favicon.ico" {
-                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
-                    continue;
+        let mut accepted = None;
+        for l in &listeners {
+            match l.accept() {
+                Ok((stream, _)) => {
+                    accepted = Some(stream);
+                    break;
                 }
-                let html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>LumaSway Sign-In</title></head><body style=\"font-family:-apple-system,sans-serif;background:#111113;color:#f5f5f7;display:grid;place-items:center;height:100vh;margin:0\"><div style=\"text-align:center\"><h2>LumaSway · 弄影</h2><p>Authentication received. You may close this tab and return to LumaSway.</p><p>授权已完成，可关闭此标签页返回弄影。</p></div></body></html>";
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    html.len(),
-                    html
-                );
-                let _ = stream.write_all(resp.as_bytes());
-                let _ = stream.flush();
-                break target.to_string();
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(e) => return Err(AiError::OAuth(format!("callback accept error: {e}"))),
             }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if std::time::Instant::now() >= deadline {
-                    return Err(AiError::OAuth(
-                        "timed out waiting for browser OAuth callback; retry or use `--manual`"
-                            .into(),
-                    ));
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => return Err(AiError::OAuth(format!("callback accept error: {e}"))),
         }
+        if let Some(mut stream) = accepted {
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut buf = [0u8; 8192];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req_text = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req_text.lines().next().unwrap_or("");
+            let target = first_line.split_whitespace().nth(1).unwrap_or("/");
+            if target == "/favicon.ico" {
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                continue;
+            }
+            let html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>LumaSway Sign-In</title></head><body style=\"font-family:-apple-system,sans-serif;background:#111113;color:#f5f5f7;display:grid;place-items:center;height:100vh;margin:0\"><div style=\"text-align:center\"><h2>LumaSway · 弄影</h2><p>Authentication received. You may close this tab and return to LumaSway.</p><p>授权已完成，可关闭此标签页返回弄影。</p></div></body></html>";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                html.len(),
+                html
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+            break target.to_string();
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(AiError::OAuth(
+                "timed out waiting for browser OAuth callback; retry or use `--manual`"
+                    .into(),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
     };
 
     let full_cb = format!("http://localhost:{actual_port}{request_target}");
@@ -411,7 +425,7 @@ pub fn exchange_authorization_code(
     code_verifier: &str,
     redirect_uri: &str,
 ) -> Result<StoredCredential, AiError> {
-    let agent = oauth_agent();
+    let agent = oauth_agent(&oauth.token_url);
     let now = now_unix_secs();
 
     match oauth.token_exchange_kind {
@@ -478,7 +492,7 @@ pub fn start_device_login(
         None
     };
 
-    let agent = oauth_agent();
+    let agent = oauth_agent(device_url);
     let mut req = agent
         .post(device_url)
         .set("Accept", "application/json");
@@ -554,7 +568,7 @@ pub fn poll_device_login_once(
         AiError::OAuth(format!("provider `{}` has no OAuth configuration", preset.id))
     })?;
 
-    let agent = oauth_agent();
+    let agent = oauth_agent(&oauth.token_url);
     let mut req = agent
         .post(&oauth.token_url)
         .set("Accept", "application/json");
@@ -642,7 +656,7 @@ pub fn refresh_oauth_token(
     refresh_token: &str,
     store: &mut AuthStore,
 ) -> Result<StoredCredential, AiError> {
-    let agent = oauth_agent();
+    let agent = oauth_agent(&oauth.token_url);
     let mut req = agent
         .post(&oauth.token_url)
         .set("Accept", "application/json");
@@ -669,7 +683,7 @@ pub fn exchange_github_copilot_session(
         .session_exchange_url
         .as_deref()
         .unwrap_or("https://api.github.com/copilot_internal/v2/token");
-    let agent = oauth_agent();
+    let agent = oauth_agent(exchange_url);
     let mut req = agent
         .get(exchange_url)
         .set("Authorization", &format!("token {github_token}"))
@@ -756,11 +770,7 @@ pub fn resolve_runtime_auth_for_slot(
         .is_some_and(|o| o.send_device_telemetry_headers)
     {
         let device_id = store.ensure_device_id().map_err(AiError::OAuth)?;
-        extra_headers.insert("X-Msh-Device-Id".into(), device_id);
-        extra_headers.insert(
-            "X-Msh-Version".into(),
-            env!("CARGO_PKG_VERSION").to_string(),
-        );
+        insert_kimi_device_headers(&mut extra_headers, &device_id);
     }
 
     // App-supplied credentials are scoped by the app's connection settings.
@@ -1036,18 +1046,32 @@ fn parse_oauth_json_response(
     }
 }
 
+fn insert_kimi_device_headers(headers: &mut BTreeMap<String, String>, device_id: &str) {
+    headers.insert("X-Msh-Device-Id".into(), device_id.to_string());
+    headers
+        .entry("X-Msh-Version".into())
+        .or_insert_with(|| "1.0.0".into());
+    headers
+        .entry("X-Msh-Device-Name".into())
+        .or_insert_with(|| std::env::consts::OS.to_string());
+    headers
+        .entry("X-Msh-Os-Version".into())
+        .or_insert_with(|| std::env::consts::OS.to_string());
+    headers
+        .entry("X-Msh-Device-Model".into())
+        .or_insert_with(|| std::env::consts::ARCH.to_string());
+}
+
 fn attach_kimi_device_headers(
     mut req: ureq::Request,
     extra_headers: &BTreeMap<String, String>,
     device_id: &str,
 ) -> ureq::Request {
-    for (k, v) in extra_headers {
+    let mut merged = extra_headers.clone();
+    insert_kimi_device_headers(&mut merged, device_id);
+    for (k, v) in &merged {
         req = req.set(k, v);
     }
-    req = req.set("X-Msh-Device-Id", device_id);
-    req = req.set("X-Msh-Version", env!("CARGO_PKG_VERSION"));
-    req = req.set("X-Msh-Os-Version", std::env::consts::OS);
-    req = req.set("X-Msh-Device-Model", std::env::consts::ARCH);
     req
 }
 

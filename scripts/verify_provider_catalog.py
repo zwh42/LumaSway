@@ -136,6 +136,14 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
         if proto not in ALLOWED_PROTOCOLS:
             errors.append(f"provider `{pid}` has invalid protocol: {proto!r}")
 
+        if "anthropicBearerAuth" in p:
+            if not isinstance(p["anthropicBearerAuth"], bool):
+                errors.append(f"provider `{pid}` anthropicBearerAuth must be boolean")
+            elif p["anthropicBearerAuth"] and proto != "anthropicMessages":
+                errors.append(
+                    f"provider `{pid}` sets anthropicBearerAuth=true on non-Anthropic protocol {proto!r}"
+                )
+
         auth_method = p.get("authMethod")
         if auth_method not in ALLOWED_AUTH_METHODS:
             errors.append(f"provider `{pid}` has invalid authMethod: {auth_method!r}")

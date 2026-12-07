@@ -10,7 +10,7 @@ Open `index.html` directly. The prototype starts with an Agent proposal. Compare
 
 ## 演示素材 / Sample asset
 
-[雨后街角 / After the rain](rainy-street.jpg) 由内置 ImageGen 生成，并转换为 1120 × 1400 JPEG。照片用于本地设计原型。 / Generated with built-in ImageGen and converted to a 1120 × 1400 JPEG for the local design prototype.
+[雨后街角 / After the rain](rainy-street.jpg) 由内置 ImageGen 生成，并转换为 1120 × 1400 JPEG。设计原型和 macOS、iOS 应用共用这张示例照片。 / Generated with built-in ImageGen and converted to a 1120 × 1400 JPEG. The prototype and the macOS and iOS apps share this sample photo.
 
 > Use case: photorealistic-natural. Make a single portrait 4:5 sample photo for a premium iPhone photo-editing design prototype. Quiet roadside on the Italian coast after light rain, pale terracotta and warm ivory stucco buildings, stone arch and green shutters, with one anonymous adult cyclist wearing a dark moss jacket crossing in the middle distance. Warm sunlight grazes the architecture, softly overcast sky above, cool shadows and muted wet stone in the foreground. Carefully framed editorial travel photograph, real lens and documentary texture, sympathetic colors, subtle tonal separation, no artificial vignette. Strong depth and an open upper wall, the cyclist around 62% of frame height. Original scene, no text, no watermarks, no interface, no borders.
 

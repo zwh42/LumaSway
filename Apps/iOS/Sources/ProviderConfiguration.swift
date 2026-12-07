@@ -200,7 +200,8 @@ struct ProviderKeyStore: Sendable {
     private func query(_ configuration: ProviderConfiguration) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
-         kSecAttrAccount as String: configuration.keyAccount]
+         kSecAttrAccount as String: configuration.keyAccount,
+         kSecAttrSynchronizable as String: kCFBooleanFalse!]
     }
 
     func contains(for configuration: ProviderConfiguration) -> Bool {

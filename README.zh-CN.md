@@ -45,7 +45,8 @@
 ## 核心亮点
 
 - **《调色第一性原理指南》（人类教材 + Agent 决策协议）**：告别盲目套预设，从光学线性与人眼对数感知、亚当斯分区、主色调/聚焦色/辅助色功能理论出发，一路抽丝剥茧映射到精确 LumaSway 参数与防翻车护栏（[简体中文](docs/guides/color-grading-first-principles.zh-CN.md) · [English](docs/guides/color-grading-first-principles.md)）。
-- **Zen x Pixelmator Pro 风格 macOS 原生应用**：三栏暗房工作区，左侧独立 **Agent Studio**（`Cmd+L`），中央 `#111113` 悬浮 HUD 画布与左右分屏原图对比（`\`），右侧基础/专业/预设/分析栏（内置 11 分区影调识别、OKLab 主色卡与点睛色、36 格色环与配色和谐度、分区 Lab 色彩倾向、6D 色彩雷达、亮度波形/RGB 分量/矢量示波器、人像肤色校验、地平线倾角一键拉直与双图参考对比）。
+- **macOS 照片暗房**支持拖放照片与项目。打开内置《雨后街角》即可试用。工具栏的「外观」可选跟随系统、浅色或深色，重开后保留选择。磨砂侧栏和中性灰画布随外观切换，画布支持分屏对比（`\`）。用 `⌘L` 收起 AI 调色师，或用 `⌘,` 接入 AI 模型。生成时，输入区下方单行跟随最新输出。右侧提供基础、专业、预设和分析四栏，包含曝光、颜色混合器、色调曲线及示波器。
+- 在画布下方点 **裁剪** 可按比例重新取景、旋转 90°，并切换三分或黄金构图辅助线。点照片名称旁的 **ⓘ** 可查看、编辑 EXIF。[操作与点位示例](docs/guides/crop-and-photo-info.zh-CN.md)
 - **零卡顿实时渲染管线**：后台合并渲染队列（`CoalescingRenderWorker`）、画布状态隔离（`CanvasFrameStore`）、FFI 零拷贝 `CGDataProvider`、4096 项 sRGB LUT 与三级分辨率金字塔，在 Apple Silicon 上实测 **`768px` 拖动 p50 约 `4.8 ms`**、**`1200px` 精修 p50 约 `11.5 ms`**，主线程零阻塞。
 - **16 套带完整版权溯源的摄影风格知识库**：覆盖胶片、电影、日系、风光、黑白五大类，完整保留摄影师/教程/视频出处，统一驱动预设库与 AI RAG 推理（[knowledge/grading-styles.json](knowledge/grading-styles.json)）。
 - **多协议网页订阅、Coding Plan 与隐私优先 BYOK（长期重点维护）**：本地修图、CLI 与 MCP 零网络请求；Agent Studio 与 `lumasway` 支持网页浏览器 PKCE / 设备码订阅登录（ChatGPT Plus/Pro Codex、GitHub Copilot、Kimi Code、Qwen OAuth、OpenRouter）、官方 Coding Plan 专用端点（智谱 GLM/Z.AI、MiniMax、阿里云百炼、火山引擎方舟）、开放平台 API（Anthropic 控制台、Gemini、OpenAI、GLM、DeepSeek、MiniMax、Kimi、Ollama/自定义）及离线顾问（`mock`），统一由 [knowledge/provider-catalog.json](knowledge/provider-catalog.json) 驱动（[接入与维护指南](docs/guides/ai-providers-and-subscriptions.zh-CN.md)）。上传 1024px 脱敏预览需显式授权。
@@ -53,6 +54,8 @@
 ---
 
 ## 安装与快速开始（macOS 15+ Apple Silicon）
+
+每个版本提供 DMG 安装包、App 的 ZIP 压缩包、独立 CLI 和 SHA-256 校验文件。[版本更新记录](CHANGELOG.md)
 
 ### 方式一：直接下载 GitHub Releases 安装包
 

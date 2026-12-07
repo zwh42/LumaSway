@@ -12,10 +12,11 @@ public struct AppStrings: Sendable {
         lang == .zhCN ? zh : en
     }
 
+    public var appearance: String { t("外观", "Appearance") }
     public var appTitle: String { t("弄影 · LumaSway", "LumaSway · 弄影") }
     public var openPhoto: String { t("打开照片", "Open Photo") }
     public var openProject: String { t("打开项目", "Open Project") }
-    public var loadDemo: String { t("载入示例图体验", "Try Built-in Demo") }
+    public var loadDemo: String { t("打开示例照片", "Open Sample Photo") }
     public var undo: String { t("撤销", "Undo") }
     public var redo: String { t("重做", "Redo") }
     public var agentPanelToggle: String { t("AI 调色师", "AI Studio") }
@@ -26,26 +27,25 @@ public struct AppStrings: Sendable {
     public var compareSplit: String { t("前后对比", "Compare") }
     public var holdOriginal: String { t("原片", "Original") }
     public var edited: String { t("成片", "Edited") }
-    public var aiSettings: String { t("模型与密钥", "AI Settings") }
+    public var aiSettings: String { t("接入 AI 模型", "Connect AI Model") }
     public var exportPhoto: String { t("导出", "Export") }
     public var aboutLicenses: String { t("许可与致谢", "Licenses") }
 
     // Empty state
     public var welcomeHeadline: String { t("光影随心，原片无损", "Quiet darkroom. Precision control.") }
+    public var darkroomTitle: String { t("弄影 · 照片暗房", "Photo darkroom") }
+    public var demoTitle: String { t("雨后街角", "After the Rain") }
     public var welcomeSubtitle: String {
-        t(
-            "拖入一张照片（JPEG、PNG、TIFF、WebP）或 .photoproj 项目开始修图。左侧与 AI 调色师对话，右侧在基础、专业与 16 套胶片/电影预设之间自由切换。",
-            "Drop a photo or .photoproj bundle to start. Converse with the AI Colorist on the left, or fine-tune with 58 pro controls and 16 film/cinema presets on the right."
-        )
+        t("拖入照片开始调色，或打开 .photoproj 项目继续编辑。", "Drop a photo to start editing, or open a .photoproj project to pick up where you left off.")
     }
 
     // Dedicated Agent Studio
-    public var agentStudioTitle: String { t("AI 调色师工作台", "AI Colorist Studio") }
-    public var agentEmptyTitle: String { t("告诉我你想要的画面氛围", "Describe the mood you envision") }
+    public var agentStudioTitle: String { t("AI 调色师", "AI Colorist") }
+    public var agentEmptyTitle: String { t("选择一种起始风格", "Choose a starting look") }
     public var agentEmptySubtitle: String {
         t(
-            "支持中文或英文自然语言，也可以直接点选下方风格灵感。每次执行都会完整说明意图理解、参考的调色知识库来源，以及每一项动作的原因。",
-            "Write in English or Chinese, or pick a curated look below. Every proposal explains how your intent was understood, cites grading sources, and justifies each action."
+            "点选风格预览方案，也可以在下方描述想要的画面。",
+            "Preview a look below, or describe the edit you have in mind."
         )
     }
     public var intentHeader: String { t("意图理解与画面判断", "Intent & Photo Diagnosis") }
@@ -54,6 +54,16 @@ public struct AppStrings: Sendable {
     public var aiPromptPlaceholder: String { t("描述想要的风格或问题，例如：调成王家卫港风霓虹，或保住天空层次让肤色通透…", "Describe a style or fix, e.g. Kodak Portra 400 look, or recover sky highlights…") }
     public var aiSendPreviewToggle: String { t("发送 1024px 去隐私图", "Send 1024px scrubbed preview") }
     public var aiGenerate: String { t("生成方案", "Propose") }
+    public var modelOutputStreamTitle: String { t("模型输出 Token", "Model Token Output") }
+    public var streamingWaitingFirstToken: String { t("正在连接模型，等待首个 token…", "Connecting, waiting for first token…") }
+    public var streamingInProgress: String { t("实时生成中", "Streaming") }
+    public var streamingCompleted: String { t("已完成", "Done") }
+    public var tokenUsageTitle: String { t("Token 消耗", "Tokens") }
+    public var tokenLastLabel: String { t("本次", "Last") }
+    public var tokenSessionLabel: String { t("累计", "Total") }
+    public var tokenInputShort: String { t("入", "In") }
+    public var tokenOutputShort: String { t("出", "Out") }
+    public var resetTokenUsageHelp: String { t("清零本次会话 Token 统计", "Reset session token counter") }
     public var strengthLabel: String { t("方案强度", "Strength") }
     public var applyChanges: String { t("应用所选动作", "Apply Selected") }
     public var discardChanges: String { t("放弃", "Discard") }
@@ -73,7 +83,7 @@ public struct AppStrings: Sendable {
     public var diagnosisTitle: String { t("智能画面诊断", "Smart Diagnosis") }
     public var diagnosisHealthy: String { t("曝光与色彩基础均衡，可以直接挑选风格预设或让左侧 AI 调色师出谋划策。", "Exposure and color look balanced. Try a curated style or ask the AI Studio.") }
     public var oneClickAutoFix: String { t("一键智能优化", "Auto Enhance") }
-    public var basicSlidersTitle: String { t("基础核心微调", "Essential Adjustments") }
+    public var basicSlidersTitle: String { t("调整", "Adjustments") }
     public var resetControlHint: String { t("双击标签复原", "Double-click label to reset") }
     public var resetAll: String { t("全部重置", "Reset All") }
 
@@ -81,24 +91,26 @@ public struct AppStrings: Sendable {
     public var histogramTitle: String { t("RGB 与亮度直方图", "RGB & Luma Histogram") }
     public var shadowClip: String { t("暗部", "Shd") }
     public var highlightClip: String { t("高光", "Hi") }
-    public var sectionLight: String { t("光影与通透 · Light", "Light & Presence") }
-    public var sectionColor: String { t("白平衡与色彩 · Color", "White Balance & Color") }
-    public var sectionHsl: String { t("HSL 八色混色器 · Color Mixer", "HSL Color Mixer") }
-    public var sectionGrading: String { t("三向色彩分级 · Color Grading", "Color Grading") }
-    public var sectionCurve: String { t("四通道曲线 · Tone Curves", "Tone Curves (RGB)") }
-    public var sectionEffects: String { t("胶片质感与暗角 · Effects", "Film & Effects") }
+    public var sectionLight: String { t("光线", "Light") }
+    public var sectionColor: String { t("颜色", "Color") }
+    public var sectionHsl: String { t("颜色混合器 · HSL", "Color Mixer · HSL") }
+    public var sectionGrading: String { t("颜色分级", "Color Grading") }
+    public var sectionCurve: String { t("色调曲线", "Tone Curve") }
+    public var sectionEffects: String { t("效果", "Effects") }
     public var sectionDetailLut: String { t("细节与 3D LUT", "Detail & 3D LUT") }
-    public var sectionGeometry: String { t("几何与构图 · Geometry", "Geometry & Crop") }
+    public var sectionGeometry: String { t("裁剪与旋转", "Crop & Rotate") }
     public var sectionHistory: String { t("修订历史", "Revision History") }
     public var importLut: String { t("导入 .cube", "Import .cube") }
     public var noLutSelected: String { t("无 LUT", "None") }
     public var lutStrength: String { t("LUT 强度", "LUT Strength") }
     public var resetCurve: String { t("重置此通道", "Reset Channel") }
     public var curveHint: String { t("点击添加控制点，拖动塑形", "Click to add point, drag to shape") }
-    public var rotateLeft: String { t("左转 90°", "Rotate L") }
-    public var rotateRight: String { t("右转 90°", "Rotate R") }
+    public var rotateLeft: String { t("左转 90°", "Left 90°") }
+    public var rotateRight: String { t("右转 90°", "Right 90°") }
     public var flipH: String { t("水平翻转", "Flip H") }
     public var flipV: String { t("垂直翻转", "Flip V") }
+    public var photoInfo: String { t("照片信息 · EXIF", "Photo Info · EXIF") }
+    public var cropPhoto: String { t("裁剪", "Crop") }
     public var cropOriginal: String { t("原比例", "Orig") }
 
     // Presets categories
@@ -121,10 +133,28 @@ public struct AppStrings: Sendable {
     }
 
     // Settings & Export
-    public var providerLabel: String { t("AI 服务商与订阅", "AI Provider / Subscription") }
+    public var providerLabel: String { t("AI 服务商", "AI Provider") }
     public var modelLabel: String { t("模型 ID", "Model ID") }
-    public var baseUrlLabel: String { t("自定义端点（可选）", "Base URL Override (optional)") }
-    public var apiKeyLabel: String { t("API / Coding Plan 密钥（存于钥匙串）", "API / Coding Plan Key (Keychain)") }
+    public var baseUrlLabel: String { t("自定义端点", "Custom Base URL") }
+    public var fixedEndpointLabel: String { t("接口地址", "Endpoint") }
+    public var apiKeyLabel: String { t("API Key", "API Key") }
+    public var apiKeyPlaceholder: String { t("请直接粘贴 API Key（仅加密存于本机钥匙串）", "Paste API key here (stored locally in Keychain)") }
+    public var apiKeySavedPlaceholder: String { t("已安全保存（输入新密钥可覆盖）", "Saved locally (enter new key to replace)") }
+    public var saveKeyButton: String { t("保存密钥", "Save Key") }
+    public var removeKeyButton: String { t("删除", "Remove") }
+    public var apiKeyLocalOnlyNote: String {
+        t(
+            "仅加密保存在本机系统钥匙串（不同步 iCloud、不写入工程文件、绝不上传至弄影或第三方服务器，仅在调用该厂商接口时直连使用）。",
+            "Encrypted in local macOS Keychain only (no iCloud sync, never written to projects, never uploaded to LumaSway or third parties; sent directly to the selected provider)."
+        )
+    }
+    public var missingApiKeyPrompt: String {
+        t(
+            "请先在上方输入框粘贴 API Key，再点击「保存密钥」或「测试连接」。",
+            "Paste your API key in the field above first, then click Save Key or Test Connection."
+        )
+    }
+    public var keySavedBadge: String { t("已存本机钥匙串", "Saved in Keychain") }
     public var signInWithBrowser: String { t("网页浏览器登录", "Sign in with Browser") }
     public var signInWithDeviceCode: String { t("获取网页设备登录码", "Sign in with Device Code") }
     public var signingInStatus: String { t("正在等待浏览器授权…", "Waiting for browser authorization…") }

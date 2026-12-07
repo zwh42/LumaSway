@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreGraphics
 import Foundation
 import Observation
@@ -101,10 +102,15 @@ public final class EditorViewModel {
     public var isAnalyzing: Bool = false
 
     // Canvas interaction state
+    public var showExifEditor = false
+    var cropEditor: CropEditSession?
     public var showSplitCompare: Bool = false
     public var splitPosition: CGFloat = 0.5
     public var peekingOriginal: Bool = false
     public var zoomScale: CGFloat = 1.0
+
+    let providerKeys = ProviderKeySession()
+    @ObservationIgnored private var keySessionObservers = Set<AnyCancellable>()
 
     // Dedicated Agent Studio state
     public var agentTurns: [AgentTurn] = []
@@ -122,6 +128,12 @@ public final class EditorViewModel {
     public var aiSendPreview: Bool = false
     public var aiPrompt: String = ""
     public var isGeneratingAI: Bool = false
+    public var streamingOutputText: String = ""
+    public var streamingChunkCount: Int = 0
+    public var lastTokenUsage: TokenUsage? = nil
+    public var sessionInputTokens: UInt64 = 0
+    public var sessionOutputTokens: UInt64 = 0
+    public var sessionTotalTokens: UInt64 = 0
 
     // Sheets & banners
     public var showSettingsSheet: Bool = false
@@ -151,6 +163,15 @@ public final class EditorViewModel {
                 canvasStore.isHiRes = isHiRes
             }
         }
+        let workspace = NSWorkspace.shared.notificationCenter
+        let lockEvents = [
+            workspace.publisher(for: NSWorkspace.willSleepNotification),
+            workspace.publisher(for: NSWorkspace.sessionDidResignActiveNotification),
+            DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.screenIsLocked"))
+        ]
+        Publishers.MergeMany(lockEvents)
+            .sink { [providerKeys] _ in Task { await providerKeys.clear() } }
+            .store(in: &keySessionObservers)
         loadStaticMetadata()
     }
 
@@ -214,9 +235,14 @@ public final class EditorViewModel {
                     let baseDir = FileManager.default.temporaryDirectory
                         .appendingPathComponent("LumaSwayDemo-\(UUID().uuidString.prefix(8))", isDirectory: true)
                     try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
-                    let photoURL = baseDir.appendingPathComponent("sunset-demo.png")
-                    let projectDir = baseDir.appendingPathComponent("sunset-demo.photoproj", isDirectory: true)
-                    try RustSession.createDemoPhoto(at: photoURL)
+                    let sample = Bundle.main.url(forResource: "rainy-street", withExtension: "jpg")
+                    let photoURL = baseDir.appendingPathComponent(sample?.lastPathComponent ?? "sunset-demo.png")
+                    let projectDir = photoURL.deletingPathExtension().appendingPathExtension("photoproj")
+                    if let sample {
+                        try FileManager.default.copyItem(at: sample, to: photoURL)
+                    } else {
+                        try RustSession.createDemoPhoto(at: photoURL)
+                    }
                     let sess = try RustSession.create(inputURL: photoURL, projectDir: projectDir, portable: false)
                     let env = try sess.inspect(includeStats: true)
                     let orig = try sess.renderOriginal(maxEdge: 1600)
@@ -224,7 +250,7 @@ public final class EditorViewModel {
                 }.value
 
                 attachSession(sess, env: env, original: origImg)
-                showToast(language == .zhCN ? "已载入内置日落示例图" : "Loaded built-in demo photo")
+                showToast(language == .zhCN ? "已打开示例照片" : "Loaded built-in demo photo")
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -281,6 +307,8 @@ public final class EditorViewModel {
     }
 
     private func attachSession(_ newSession: RustSession, env: SessionInspectEnvelope, original: CGImage) {
+        self.showExifEditor = false
+        self.cropEditor = nil
         self.session = newSession
         self.inspect = env.project
         self.stats = env.stats
@@ -457,6 +485,7 @@ public final class EditorViewModel {
         guard let session, let project = inspect else { return }
         let ops = controls
             .filter { spec in
+                if spec.id == "metadata.exif" { return false }
                 if spec.applicability == "rawOnly" { return project.isRaw }
                 if spec.applicability == "rasterOnly" { return !project.isRaw }
                 return true
@@ -492,10 +521,15 @@ public final class EditorViewModel {
     }
 
     public func rotate(deltaClockwise: Int) {
-        guard session != nil, inspect != nil else { return }
-        let next = (Int(draftRecipe.geometryRotate90) + deltaClockwise + 360) % 360
-        draftRecipe.geometryRotate90 = UInt16(next)
-        commitScalarChange(id: "geometry.rotate90", value: Double(next), summary: "Rotate \(next)°")
+        guard let project = inspect, let session else { return }
+        var recipe = project.recipe
+        let turns = ((deltaClockwise / 90) % 4 + 4) % 4
+        for _ in 0..<turns { recipe.rotateCrop(clockwise: true) }
+        do {
+            try commitCrop(recipe, editor: CropEditSession(project: project, session: session))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     public func toggleFlip(horizontal: Bool) {
@@ -508,40 +542,63 @@ public final class EditorViewModel {
         }
     }
 
+    func comparisonPreview(geometry: EditRecipe) async -> CGImage? {
+        guard let session else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            try? session.renderPreview(recipe: geometry)
+        }.value
+    }
+
+    public func startCropping() {
+        guard let project = inspect, !project.readOnly, let session else { return }
+        cropEditor = CropEditSession(project: project, session: session)
+    }
+
     public func applyCropAspectRatio(_ ratio: Double?) {
-        guard let session, let project = inspect else { return }
-        let rect: CropRect
-        if let ratio {
-            let rotated = draftRecipe.geometryRotate90 == 90 || draftRecipe.geometryRotate90 == 270
-            let w = Double(rotated ? project.height : project.width)
-            let h = Double(rotated ? project.width : project.height)
-            let currentRatio = w / max(h, 1.0)
-            if currentRatio > ratio {
-                let normW = ratio / currentRatio
-                rect = CropRect(x: (1.0 - normW) / 2.0, y: 0.0, width: normW, height: 1.0)
-            } else {
-                let normH = currentRatio / ratio
-                rect = CropRect(x: 0.0, y: (1.0 - normH) / 2.0, width: 1.0, height: normH)
-            }
-        } else {
-            rect = .identity
+        guard let project = inspect, let session else { return }
+        let editor = CropEditSession(project: project, session: session)
+        var recipe = project.recipe
+        let size = editor.sourceSize(for: recipe.geometryRotate90)
+        recipe.geometryCrop = ratio.map { CropRect.identity.fitted(to: $0, in: size) } ?? .identity
+        do {
+            try commitCrop(recipe, editor: editor)
+        } catch {
+            errorMessage = error.localizedDescription
         }
-        let val = JSONValue.object([
-            "x": .number(rect.x),
-            "y": .number(rect.y),
-            "width": .number(rect.width),
-            "height": .number(rect.height)
-        ])
+    }
+
+    func commitCrop(_ recipe: EditRecipe, editor: CropEditSession) throws {
+        let project = editor.project
+        guard editor.session === session, project.currentRevision == inspect?.currentRevision else {
+            throw BridgeError.rustError(language == .zhCN ? "项目已更改，请重新打开裁剪。" : "The project changed. Reopen Crop.")
+        }
+        let operations = recipe.cropOperations(from: project.recipe)
+        guard !operations.isEmpty else { return }
         let plan = EditPlanPayload(
             schemaVersion: 1,
             assetId: project.assetId,
             baseRevision: project.currentRevision,
             requestId: nextRequestId(prefix: "crop"),
-            summary: ratio == nil ? "Reset crop" : "Crop",
+            summary: recipe.geometryRotate90 == project.recipe.geometryRotate90 ? strings.cropPhoto : strings.sectionGeometry,
             intentUnderstanding: nil,
-            operations: [EditOperationPayload(op: "set", id: "geometry.crop", value: val)]
+            operations: operations
         )
-        commitPlan(plan, strength: 1.0, session: session)
+        _ = try editor.session.applyPlan(plan, strength: 1.0, dryRun: false)
+        refreshInspection()
+    }
+
+    func saveExif(_ fields: [String: String], for project: ProjectInspect) throws {
+        guard let session, inspect?.projectPath == project.projectPath, inspect?.currentRevision == project.currentRevision else {
+            throw BridgeError.rustError(language == .zhCN ? "项目已更改，请重新打开照片信息。" : "The project changed. Reopen Photo Info.")
+        }
+        guard fields != (project.recipe.metadataExif ?? [:]) else { return }
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: project.assetId, baseRevision: project.currentRevision,
+                                   requestId: nextRequestId(prefix: "exif"), summary: strings.photoInfo,
+                                   intentUnderstanding: nil, operations: [
+                                    EditOperationPayload(op: "set", id: "metadata.exif", value: .object(fields.mapValues(JSONValue.string)))
+                                   ])
+        _ = try session.applyPlan(plan)
+        refreshInspection()
     }
 
     // MARK: - LUT Management
@@ -639,28 +696,30 @@ public final class EditorViewModel {
     }
 
     public func requestAiProposal(forceOfflineMock: Bool = false) {
-        guard let session else { return }
+        guard !isGeneratingAI, let session else { return }
         let prompt = aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
 
         let providerId = forceOfflineMock ? "mock" : selectedProviderId
         let provider = providers.first { $0.id == providerId }
         let model = customModelId.isEmpty ? nil : customModelId
-        let baseUrl = customBaseUrl.isEmpty ? nil : customBaseUrl
+        let baseUrl = provider?.baseUrl.isEmpty == true && !customBaseUrl.isEmpty ? customBaseUrl : nil
         let credentialEndpoint = provider?.baseUrl.isEmpty == true ? customBaseUrl : provider?.baseUrl ?? ""
         let acceptsApiKey = provider?.acceptsApiKey == true
-        let sendPreview = providerId == "mock" ? false : aiSendPreview
+        let sendPreview = (providerId == "mock" || provider?.supportsVision == false) ? false : aiSendPreview
         aiSendPreview = false
         let reqId = nextRequestId(prefix: "ai")
 
         isGeneratingAI = true
+        streamingOutputText = ""
+        streamingChunkCount = 0
         errorMessage = nil
 
-        Task {
+        Task { [self] in
             do {
-                let response = try await Task.detached(priority: .userInitiated) {
-                    let apiKey = acceptsApiKey
-                        ? KeychainVault.loadKey(forProvider: providerId, endpoint: credentialEndpoint) : nil
+                let apiKey = acceptsApiKey
+                    ? try await providerKeys.key(for: providerId, endpoint: credentialEndpoint) : nil
+                let response = try await Task.detached(priority: .userInitiated) { [weak self] in
                     return try session.proposeAiPlan(
                         profile: providerId,
                         model: model,
@@ -668,12 +727,22 @@ public final class EditorViewModel {
                         apiKey: apiKey,
                         sendPreview: sendPreview,
                         prompt: prompt,
-                        requestId: reqId
+                        requestId: reqId,
+                        onToken: { chunk in
+                            DispatchQueue.main.async {
+                                MainActor.assumeIsolated {
+                                    guard let self else { return }
+                                    self.streamingOutputText.append(chunk)
+                                    self.streamingChunkCount += 1
+                                }
+                            }
+                        }
                     )
                 }.value
 
                 await MainActor.run {
                     self.isGeneratingAI = false
+                    self.recordTokenUsage(response.usage)
                     let providerName = self.providers.first(where: { $0.id == response.provider })?.displayName.text(for: self.language) ?? response.provider
                     let usageSuffix = response.usage.map { " · \($0.totalTokens) tok" } ?? ""
                     let turn = AgentTurn(
@@ -686,7 +755,9 @@ public final class EditorViewModel {
                         plan: response.plan,
                         enabledOperationIds: Set(response.plan.operations.map(\.controlId)),
                         strength: 1.0,
-                        status: .staged
+                        status: .staged,
+                        usage: response.usage,
+                        streamedOutput: self.streamingOutputText
                     )
                     self.aiPrompt = ""
                     self.appendAndPreviewTurn(turn)
@@ -694,10 +765,39 @@ public final class EditorViewModel {
             } catch {
                 await MainActor.run {
                     self.isGeneratingAI = false
-                    self.errorMessage = error.localizedDescription
+                    self.errorMessage = self.providerErrorMessage(error)
                 }
             }
         }
+    }
+
+    func providerErrorMessage(_ error: Error) -> String {
+        if let keychainError = error as? KeychainReadError { return keychainError.message(for: language) }
+        let raw = error.localizedDescription
+        if raw.contains("missing API key") || raw.contains("missing credentials") {
+            return strings.missingApiKeyPrompt
+        }
+        return raw
+    }
+
+    public func recordTokenUsage(_ usage: TokenUsage?) {
+        lastTokenUsage = usage
+        guard let usage else { return }
+        sessionInputTokens &+= usage.inputTokens
+        sessionOutputTokens &+= usage.outputTokens
+        sessionTotalTokens &+= usage.totalTokens
+    }
+
+    public func resetTokenUsageStats() {
+        lastTokenUsage = nil
+        sessionInputTokens = 0
+        sessionOutputTokens = 0
+        sessionTotalTokens = 0
+    }
+
+    public func clearStreamingOutput() {
+        streamingOutputText = ""
+        streamingChunkCount = 0
     }
 
     private func appendAndPreviewTurn(_ turn: AgentTurn) {
@@ -794,6 +894,7 @@ public final class EditorViewModel {
             discardTurn(id: active)
         }
         agentTurns.removeAll()
+        clearStreamingOutput()
     }
 
     private func commitPlan(_ plan: EditPlanPayload, strength: Double, session: RustSession) {

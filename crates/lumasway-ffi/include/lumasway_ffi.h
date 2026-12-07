@@ -220,9 +220,20 @@ typedef struct {
     uint16_t http_status;
 } LumaSwayAiFailure;
 
+typedef void (*LumaSwayAiTokenCallback)(void *context, const uint8_t *utf8_bytes, size_t len);
+
 char *lumasway_session_ai_plan_with_status_json(
     const LumaSwaySession *session,
     const char *request_json,
+    LumaSwayAiFailure *failure_out,
+    char **err_out
+);
+
+char *lumasway_session_ai_plan_streaming_json(
+    const LumaSwaySession *session,
+    const char *request_json,
+    void *token_context,
+    LumaSwayAiTokenCallback on_token,
     LumaSwayAiFailure *failure_out,
     char **err_out
 );

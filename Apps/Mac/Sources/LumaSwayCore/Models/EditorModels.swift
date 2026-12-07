@@ -492,6 +492,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var geometryStraighten: Double
     public var geometryFlipH: Bool
     public var geometryFlipV: Bool
+    public var metadataExif: [String: String]? = nil
     public var geometryCrop: CropRect
 
     public static let neutral = EditRecipe(
@@ -706,6 +707,36 @@ public struct AgentTurn: Identifiable, Equatable, Sendable {
     public var enabledOperationIds: Set<String>
     public var strength: Double
     public var status: ProposalStatus
+    public let usage: TokenUsage?
+    public let streamedOutput: String
+
+    public init(
+        id: String,
+        userPrompt: String,
+        providerLabel: String,
+        intentUnderstanding: String,
+        summary: String,
+        citations: [KnowledgeCitation],
+        plan: EditPlanPayload,
+        enabledOperationIds: Set<String>,
+        strength: Double,
+        status: ProposalStatus,
+        usage: TokenUsage? = nil,
+        streamedOutput: String = ""
+    ) {
+        self.id = id
+        self.userPrompt = userPrompt
+        self.providerLabel = providerLabel
+        self.intentUnderstanding = intentUnderstanding
+        self.summary = summary
+        self.citations = citations
+        self.plan = plan
+        self.enabledOperationIds = enabledOperationIds
+        self.strength = strength
+        self.status = status
+        self.usage = usage
+        self.streamedOutput = streamedOutput
+    }
 }
 
 // MARK: - Photographic Analysis, Scopes & Reference Comparison

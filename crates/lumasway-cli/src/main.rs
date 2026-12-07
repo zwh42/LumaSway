@@ -982,13 +982,15 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 },
             )
             .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-            let report = export_image(
+            let report = lumasway_imaging::export_image_with_metadata(
                 &rendered,
                 &out,
                 ExportOptions {
                     format: format.into(),
                     jpeg_quality: quality,
                 },
+                info.recipe.metadata_exif.as_ref(),
+                &|| false,
             )
             .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
             Ok(serde_json::to_value(report).unwrap_or(Value::Null))

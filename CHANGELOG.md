@@ -1,5 +1,23 @@
 # Changelog · 更新记录
 
+## v0.2.0
+
+### English
+
+- On Mac, open the bundled *After the rain* photo to try the workspace. Crop with a fixed or free aspect ratio, position a subject with composition guides, and rotate in 90° steps. Crop and rotation share one undo step. Choose System, Light or Dark appearance from the toolbar.
+- Photo Info lets you choose which of 11 EXIF fields to write to JPEG, PNG, WebP and 16-bit TIFF. The selection travels with the project, including exports from the CLI and MCP. GPS and maker notes stay out of exports. AI requests omit the export EXIF fields.
+- Agent Studio streams provider output below the prompt. Provider connections add proxy support, loopback OAuth callback handling and improved compatibility with reasoning models and Coding Plan endpoints.
+- Use `lumasway analyze` to inspect tones, color and scopes, or `lumasway compare` to compare a grade with a reference photo and sample matching regions. The bilingual grading guide includes 16 examples and four runnable color chart exercises.
+- The source release includes the native iPhone editor with Photos, Files and local FTP import, versioned edits and export. The downloadable app and standalone CLI target Apple Silicon Macs running macOS 15 or later.
+
+### 简体中文
+
+- 在 Mac 上打开内置的《雨后街角》即可试用工作台。裁剪支持自由或固定比例、构图辅助线和 90° 旋转，一次撤销可还原整次取景。工具栏可选择跟随系统、浅色或深色外观。
+- 在「照片信息」中选择要写入 JPEG、PNG、WebP 和 16 位 TIFF 的 EXIF 字段，共 11 项。设置随项目保存，CLI 和 MCP 导出也会沿用。GPS 和厂商私有标签不随导出复制，AI 请求会移除配方中的导出 EXIF 字段。
+- Agent Studio 在输入框下方实时显示服务商输出。服务商连接支持代理，改进了本机 OAuth 浏览器回调、推理模型和 Coding Plan 端点兼容性。
+- 用 `lumasway analyze` 查看影调、颜色和示波器，用 `lumasway compare` 对照参考图并比较对应样区。双语调色指南新增 16 个场景示例和四个可复现的色卡练习。
+- 源码包含原生 iPhone 编辑器，支持从照片、文件和局域网 FTP 导入，保存编辑历史并导出。可下载安装的 App 和独立 CLI 适用于 macOS 15 及以上的 Apple Silicon Mac。
+
 ## v0.1.1
 
 - Imported raster images now use their embedded RGB or grayscale ICC profile. JPEG, PNG, WebP, and 16-bit TIFF exports embed the selected sRGB or Display P3 profile.

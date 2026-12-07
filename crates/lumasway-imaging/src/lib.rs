@@ -8,6 +8,7 @@
 //!   Basic & Pro controls (Light, Dehaze, WB, 8-Band HSL, 3-Way Grading, 4-Channel Curves,
 //!   Clarity, Texture, Sharpness, Denoise, Vignette, Grain, Fade, 3D LUT, Straighten, Flip, Crop).
 
+mod exif;
 mod grading_scope;
 mod icc;
 pub mod photo_analysis;
@@ -34,7 +35,7 @@ use lumasway_color::{
     display_srgb_to_linear_rec2020, kelvin_wb_gains, linear_rec2020_to_display, rec2020_luma,
     relative_wb_gains,
 };
-use lumasway_contract::{EditRecipe, InputClassification, LocalizedText, is_curve_identity_pts};
+use lumasway_contract::{EditRecipe, ExifFields, InputClassification, LocalizedText, is_curve_identity_pts};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -1074,11 +1075,16 @@ fn write_profiled_rgb8(
     mut encoder: impl ImageEncoder,
     rendered: &RenderedImage,
     profile: Vec<u8>,
+    metadata: Option<&ExifFields>,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<(), ImagingError> {
     encoder
         .set_icc_profile(profile)
         .map_err(|e| ImagingError::Encode(e.to_string()))?;
+    if let Some(fields) = metadata {
+        let bytes = exif::encode(fields).map_err(|e| ImagingError::Encode(e.to_string()))?;
+        encoder.set_exif_metadata(bytes).map_err(|e| ImagingError::Encode(e.to_string()))?;
+    }
     let rgb8 = to_rgb8(rendered);
     check_cancelled(is_cancelled)?;
     encoder
@@ -1130,6 +1136,19 @@ pub fn export_image_with_cancel(
     options: ExportOptions,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<ExportReport, ImagingError> {
+    export_image_with_metadata(rendered, out_path, options, None, is_cancelled)
+}
+
+pub fn export_image_with_metadata(
+    rendered: &RenderedImage,
+    out_path: &Path,
+    options: ExportOptions,
+    metadata: Option<&ExifFields>,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<ExportReport, ImagingError> {
+    if let Some(fields) = metadata {
+        fields.validate().map_err(|e| ImagingError::Encode(e.to_string()))?;
+    }
     check_cancelled(is_cancelled)?;
     let profile = icc::output_profile(rendered.target_color_space)?;
     if let Some(parent) = out_path.parent()
@@ -1150,17 +1169,17 @@ pub fn export_image_with_cancel(
     let encoded = match options.format {
         ExportFormat::Jpeg => {
             let encoder = JpegEncoder::new_with_quality(&mut writer, options.jpeg_quality.clamp(1, 100));
-            write_profiled_rgb8(encoder, rendered, profile, is_cancelled)
+            write_profiled_rgb8(encoder, rendered, profile, metadata, is_cancelled)
         }
         ExportFormat::Png => {
-            write_profiled_rgb8(PngEncoder::new(&mut writer), rendered, profile, is_cancelled)
+            write_profiled_rgb8(PngEncoder::new(&mut writer), rendered, profile, metadata, is_cancelled)
         }
         ExportFormat::Tiff16 => {
-            icc::write_tiff16(&mut writer, rendered, &profile)
+            icc::write_tiff16(&mut writer, rendered, &profile, metadata)
                 .map_err(|e| ImagingError::Encode(e.to_string()))
         }
         ExportFormat::Webp => {
-            write_profiled_rgb8(WebPEncoder::new_lossless(&mut writer), rendered, profile, is_cancelled)
+            write_profiled_rgb8(WebPEncoder::new_lossless(&mut writer), rendered, profile, metadata, is_cancelled)
         }
     };
 

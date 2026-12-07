@@ -3,7 +3,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_BUNDLE="${ROOT}/build/LumaSway.app"
-VERSION="${LUMASWAY_VERSION:-0.1.0}"
 BUILD_NUMBER="${LUMASWAY_BUILD_NUMBER:-1}"
 ICON_SRC="${ROOT}/Apps/Mac/Resources/AppIcon.icns"
 
@@ -13,6 +12,12 @@ if [[ -n "${SSL_CERT_FILE:-}" && -z "${CARGO_HTTP_CAINFO:-}" ]]; then
   export CARGO_HTTP_CAINFO="${SSL_CERT_FILE}"
 fi
 cargo build --release --manifest-path "${ROOT}/Cargo.toml" -p lumasway-ffi -p lumasway-cli
+CLI_VERSION="$("${ROOT}/target/release/lumasway" --version)"
+VERSION="${LUMASWAY_VERSION:-${CLI_VERSION##* }}"
+if [[ "${VERSION}" != "${CLI_VERSION##* }" ]]; then
+  echo "Release version ${VERSION} differs from ${CLI_VERSION}" >&2
+  exit 1
+fi
 
 echo "[2/4] Syncing C FFI header..."
 cp "${ROOT}/crates/lumasway-ffi/include/lumasway_ffi.h" \
@@ -33,6 +38,8 @@ cp "${BIN_DIR}/LumaSway" "${APP_BUNDLE}/Contents/MacOS/LumaSway"
 cp "${ROOT}/target/release/lumasway" "${APP_BUNDLE}/Contents/Helpers/lumasway"
 cp "${ROOT}/THIRD_PARTY_NOTICES" "${APP_BUNDLE}/Contents/Resources/THIRD_PARTY_NOTICES"
 cp "${ROOT}/LICENSE" "${APP_BUNDLE}/Contents/Resources/LICENSE"
+
+cp "${ROOT}/docs/planning/ios-prototype/rainy-street.jpg" "${APP_BUNDLE}/Contents/Resources/"
 
 ICON_PLIST_ENTRY=""
 if [[ -f "${ICON_SRC}" ]]; then

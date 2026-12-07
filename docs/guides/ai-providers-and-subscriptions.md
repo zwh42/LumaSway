@@ -28,13 +28,13 @@ LumaSway takes its separation of provider configuration, authentication, and wir
 Instead of per-vendor `if/else` chains scattered across crates, `crates/lumasway-ai` models all providers with three orthogonal enums:
 
 1. **Wire Protocol (`WireProtocol`):**
-   - `openAiChatCompletions`: `POST {baseUrl}/chat/completions` for OpenAI, Copilot, Kimi Code, GLM/Z.AI Coding Plans, Bailian Coding Plans, Volcengine Ark Coding Plan, Qwen OAuth, OpenRouter, Gemini, DeepSeek, and Ollama.
-   - `openAiCodexResponses`: `POST {baseUrl}/responses` with `instructions`, `input`, `store: false`, `stream: true`, `chatgpt-account-id` extracted from the OAuth JWT, and an SSE stream parser (`response.output_text.delta` / `response.completed`).
-   - `anthropicMessages`: `POST {baseUrl}/v1/messages` with `x-api-key` and `anthropic-version: 2023-06-01` for Anthropic Console API, MiniMax Coding Plan, and custom Anthropic-compatible proxies.
+   - `openAiChatCompletions`: `POST {baseUrl}/chat/completions` for OpenAI, Copilot, Kimi Code, GLM/Z.AI Coding Plans, Bailian Coding Plans, Volcengine Ark Coding Plan, Qwen OAuth, OpenRouter, Gemini, DeepSeek, and Ollama. Automatically omits custom `temperature` for reasoning/fixed-sampling models (GPT-5/o3/o4, Kimi K3, DeepSeek-R1, etc.), and falls back to a zero-photo text ping during `provider test` when `/models` returns 404/405.
+   - `openAiCodexResponses`: `POST {baseUrl}/responses` with `instructions`, `input`, `store: false`, `stream: true`, client version header, `chatgpt-account-id` extracted from the OAuth JWT, and an SSE stream parser (`response.output_text.delta` / `response.completed` / `response.incomplete`).
+   - `anthropicMessages`: `POST {baseUrl}/v1/messages` with `anthropic-version: 2023-06-01` and `max_tokens: 4096`. Uses `x-api-key` for Anthropic Console API and `Authorization: Bearer` for MiniMax Coding Plan Anthropic-compatible endpoints (`anthropicBearerAuth: true`), omitting unsupported `temperature` on Claude 5 and MiniMax-M4 reasoning models.
 2. **Authentication Flow (`AuthMethod` and `TokenExchangeKind`):**
-   - `oauthPkceBrowser`: Local loopback HTTP callback server with PKCE S256 and CSRF `state` validation, plus `--manual` URL/code paste fallback (ChatGPT Codex, OpenRouter PKCE).
-   - `oauthDeviceCode`: RFC 8628 Device Authorization Grant with support for secondary session token exchange (GitHub Copilot `/copilot_internal/v2/token`), device telemetry headers (Kimi Code), and Device Flow PKCE plus dynamic `resource_url` routing (Qwen OAuth).
-   - `apiKey`, `apiKeyOrDeviceCode`, and `apiKeyOrPkceBrowser`: Supports Keychain, environment variables, and `auth.json`.
+   - `oauthPkceBrowser`: Local dual-stack IPv4 (`127.0.0.1`) + IPv6 (`::1`) loopback HTTP callback server with PKCE S256 and CSRF `state` validation, plus `--manual` URL/code paste fallback (ChatGPT Codex, OpenRouter PKCE).
+   - `oauthDeviceCode`: RFC 8628 Device Authorization Grant with secondary session token exchange (GitHub Copilot `/copilot_internal/v2/token` + `x-github-api-version`), full Kimi Code device telemetry headers (`X-Msh-Platform: kimi_cli`, `X-Msh-Version`, `X-Msh-Device-*`), and Device Flow PKCE plus dynamic `resource_url` routing (Qwen OAuth).
+   - `apiKey`, `apiKeyOrDeviceCode`, and `apiKeyOrPkceBrowser`: Supports Keychain, environment variables, and `auth.json`. Remote HTTPS requests honor `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` and macOS system proxy settings, while loopback runtimes always connect directly.
 3. **Compliance and Policy Tier (`PolicyStatus`):**
    - `official`: Vendor-documented Open Platform APIs, dedicated Coding Plan endpoints, and official third-party PKCE login (OpenRouter).
    - `communityOAuth`: OAuth and Device Flow subscription adapters matching OpenCode, Kimi Code, pi-mono, and oh-my-pi, continuously tracked against vendor changes.
@@ -57,16 +57,16 @@ All rows mirror [knowledge/provider-catalog.json](../../knowledge/provider-catal
 | `openrouter` | Open API / Web | Official PKCE web login or API key | `openAiChatCompletions` | `https://openrouter.ai/api/v1` | `official` |
 | `glm-coding` | Coding Plan | `GLM_CODING_API_KEY` (China) | `openAiChatCompletions` | `https://open.bigmodel.cn/api/coding/paas/v4` | `official` |
 | `zai-coding` | Coding Plan | `ZAI_CODING_API_KEY` (Global) | `openAiChatCompletions` | `https://api.z.ai/api/coding/paas/v4` | `official` |
-| `minimax-coding` | Coding Plan | `MINIMAX_CODING_API_KEY` (China) | `anthropicMessages` | `https://api.minimaxi.com/anthropic` | `official` |
-| `minimax-coding-global` | Coding Plan | `MINIMAX_CODING_GLOBAL_API_KEY` (Global) | `anthropicMessages` | `https://api.minimax.io/anthropic` | `official` |
-| `bailian-coding` | Coding Plan | `BAILIAN_CODING_API_KEY` (`sk-sp-...`) | `openAiChatCompletions` | `https://coding.dashscope.aliyuncs.com/v1` | `official` |
-| `bailian-coding-global` | Coding Plan | `BAILIAN_CODING_GLOBAL_API_KEY` (Singapore) | `openAiChatCompletions` | `https://coding-intl.dashscope.aliyuncs.com/v1` | `official` |
-| `volcengine-coding` | Coding Plan | `ARK_CODING_API_KEY` (China) | `openAiChatCompletions` | `https://ark.cn-beijing.volces.com/api/coding/v3` | `official` |
+| `minimax-coding` | Coding Plan | `MINIMAX_CODING_API_KEY` (China, `Bearer`) | `anthropicMessages` | `https://api.minimaxi.com/anthropic` | `official` |
+| `minimax-coding-global` | Coding Plan | `MINIMAX_CODING_GLOBAL_API_KEY` (Global, `Bearer`) | `anthropicMessages` | `https://api.minimax.io/anthropic` | `official` |
+| `bailian-coding` | Coding Plan | `BAILIAN_CODING_API_KEY` (`sk-sp-...`, default `qwen3.5-plus`) | `openAiChatCompletions` | `https://coding.dashscope.aliyuncs.com/v1` | `official` |
+| `bailian-coding-global` | Coding Plan | `BAILIAN_CODING_GLOBAL_API_KEY` (Singapore, default `qwen3.5-plus`) | `openAiChatCompletions` | `https://coding-intl.dashscope.aliyuncs.com/v1` | `official` |
+| `volcengine-coding` | Coding Plan | `ARK_CODING_API_KEY` / `VOLCENGINE_API_KEY` (default `ark-code-latest`) | `openAiChatCompletions` | `https://ark.cn-beijing.volces.com/api/coding/v3` | `official` |
 | `anthropic` | Open API | `ANTHROPIC_API_KEY` | `anthropicMessages` | `https://api.anthropic.com` | `official` |
 | `gemini` | Open API | `GEMINI_API_KEY` | `openAiChatCompletions` | `https://generativelanguage.googleapis.com/v1beta/openai` | `official` |
 | `siliconflow` | Open Aggregator | `SILICONFLOW_API_KEY` | `openAiChatCompletions` | `https://api.siliconflow.cn/v1` | `official` |
 | `groq`, `xai` | Open API | `GROQ_API_KEY` / `XAI_API_KEY` | `openAiChatCompletions` | `api.groq.com/openai/v1`, `api.x.ai/v1` | `official` |
-| `glm`, `deepseek`, `minimax`, `kimi`, `openai` | Open API | Vendor Open Platform API keys | `openAiChatCompletions` | Standard vendor endpoints | `official` |
+| `glm`, `deepseek`, `minimax`, `kimi`, `kimi-global`, `openai` | Open API | Vendor Open Platform API keys (MiniMax CN `api.minimaxi.com/v1`; Moonshot Global `api.moonshot.ai/v1`) | `openAiChatCompletions` | Standard vendor endpoints | `official` |
 | `ollama`, `lmstudio` | Local | None (loopback auto-detect) | `openAiChatCompletions` | `127.0.0.1:11434/v1`, `127.0.0.1:1234/v1` | `official` |
 | `custom`, `custom-anthropic` | Custom | Connection-specific key or environment reference | OpenAI / Anthropic | User HTTPS or localhost HTTP (append `#` for verbatim URL) | `official` |
 
@@ -157,15 +157,19 @@ For macOS and iOS App Store distribution, LumaSway follows strict neutral-client
 
 ### 3.3 macOS App Settings
 
-1. Open **AI Settings**.
+1. Choose **Connect AI Model** (the chip icon) in the macOS toolbar, or press **⌘,**. While editing a photo, you can also click the provider name above the AI Colorist prompt.
 2. Pick a provider tagged with **[Web OAuth]**, **[Coding Plan]**, or **[Open API]**.
 3. Click **Sign in with Browser** (for PKCE providers) or **Sign in with Device Code** (copies the verification code, opens the vendor approval page, and polls in the background).
 4. Click **Test Connection** to verify credentials and latency without uploading any image data.
 5. Expand **Subscription Policies & MCP Advice** to inspect vendor policy advisories.
 
+After you save an API key, connection tests, model discovery and successive proposals reuse it in memory for the same provider and endpoint. Opening settings checks only whether a Keychain item exists. Locking the screen, sleeping the Mac, switching macOS users or quitting LumaSway clears the session copy. The next request reads from Keychain again. Replacing or deleting a key takes effect immediately in the app.
+
+After an update to a locally ad hoc signed build, macOS may request the login password again to access an existing item. To keep a consistent signing identity across local builds, set `LUMASWAY_CODESIGN_IDENTITY` to the same signing certificate when building. [Apple’s code signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
+
 ### iOS Agent Settings
 
-Open **Settings → Provider** to search the same catalog for API providers, Coding Plans and local services. Select the specific plan when it has its own endpoint and key. The app keeps each key in the device Keychain under its profile and endpoint. **Find models** makes an authenticated request without sending photo data. Where the service has no model list, enter the model ID. [iOS guide](../../Apps/iOS/README.md)
+Open **Settings → Provider** to search the same catalog for API providers, Coding Plans and local services. Select the specific plan when it has its own endpoint and key. The app keeps each key in the device Keychain under its profile and endpoint and disables iCloud synchronization for these items. **Find models** makes an authenticated request without sending photo data. Where the service has no model list, enter the model ID. [iOS guide](../../Apps/iOS/README.md)
 
 At the catalog's OpenRouter endpoint, **Authorize with OpenRouter** uses its browser-based PKCE flow without a callback URL. Copy the one-time code back into the app and verify it. Tap **Save** to keep the API key in Keychain. The CLI and macOS flows described above handle device-code sign-in. [OpenRouter PKCE documentation](https://openrouter.ai/docs/guides/overview/auth/oauth)
 
@@ -176,10 +180,10 @@ At the catalog's OpenRouter endpoint, **Authorize with OpenRouter** uses its bro
 - **Local Auth Store:** Defaults to `~/.config/lumasway/auth.json` (overridable via `XDG_CONFIG_HOME` or `LUMASWAY_AUTH_FILE`), created with `0600` Unix permissions and updated via temp-file atomic rename.
 - **Built-in services** use their catalog endpoints. An explicitly supplied key takes priority, followed by stored credentials for that provider and then its dedicated environment variables. Regional Coding Plans and pay-as-you-go APIs use distinct variables. Provider-issued dynamic inference endpoints require HTTPS.
 - **Custom connections** require an explicit endpoint. A named connection uses its own stored key or the variable it names with `--credential-env`. LumaSway persists the name and reads the value at request time. The legacy `LUMASWAY_API_KEY` can be paired with `LUMASWAY_BASE_URL` for unnamed custom connections. Error messages summarize provider failures and omit raw upstream error text.
-- **Local runtimes** accept loopback addresses and send no authentication header for discovery, probes, or inference. macOS and iOS store keys by provider and endpoint and read them when sending or probing. For a macOS key saved under a provider alone in an older version, re-enter it once for the intended endpoint.
+- **Local runtimes** accept loopback addresses and send no authentication header for discovery, probes, or inference. macOS and iOS store keys by provider and endpoint. The Mac app first checks the current session when sending or probing. For a macOS key saved under a provider alone in an older version, re-enter it once for the intended endpoint.
 - **Zero Secret Leakage:** `lumasway auth status`, `lumasway provider list`, `lumasway provider test`, `lumasway doctor`, and `.photoproj` bundles never emit or persist plaintext keys or tokens.
 - **Media Consent Gate:** All subscriptions and Coding Plans enforce the same privacy contract. Summary telemetry is the default; sending a scrubbed 1024px sRGB preview requires `--input-mode preview --allow-media-to <profile>`.
-- The model request includes a compact control catalog, luminance percentiles and a 16-bin luminance histogram, clipping ratios, and the available color analysis. Imported LUT entries carry a name and content hash. Style citations are attached locally to the result, and the model request omits internal LUT paths.
+- The model request includes a compact control catalog, luminance percentiles and a 16-bin luminance histogram, clipping ratios, and the available color analysis. Imported LUT entries carry a name and content hash. Style citations are attached locally to the result, and the model request omits internal LUT paths and the export EXIF fields saved in the recipe.
 
 ---
 

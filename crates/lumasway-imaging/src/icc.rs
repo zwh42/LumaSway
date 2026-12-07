@@ -116,9 +116,14 @@ pub(super) fn write_tiff16(
     writer: impl Write + Seek,
     rendered: &RenderedImage,
     profile: &[u8],
+    metadata: Option<&lumasway_contract::ExifFields>,
 ) -> tiff::TiffResult<()> {
     let mut encoder = TiffEncoder::new(writer)?;
+    let capture = metadata.map(|fields| super::exif::write_capture(&mut encoder, fields)).transpose()?.flatten();
     let mut image = encoder.new_image::<RGB16>(rendered.width, rendered.height)?;
+    if let Some(fields) = metadata {
+        super::exif::write_root(image.encoder(), fields, capture)?;
+    }
     image
         .encoder()
         .write_tag(Tag::IccProfile, IccTag(profile))?;

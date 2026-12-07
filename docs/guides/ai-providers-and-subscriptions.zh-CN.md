@@ -28,13 +28,13 @@
 如果把每家厂商写成独立分支，端点或头字段一变就会全局散落。弄影在 `crates/lumasway-ai` 中把所有服务商收敛为三条正交轴：
 
 1. **线协议（`WireProtocol`）**：
-   - `openAiChatCompletions`：`POST {baseUrl}/chat/completions`，兼容 OpenAI、Copilot、Kimi Code、GLM/Z.AI Coding Plan、百炼 Coding Plan、火山方舟 Coding Plan、Qwen OAuth、OpenRouter、Gemini、DeepSeek、Ollama。
-   - `openAiCodexResponses`：`POST {baseUrl}/responses`，发送 `instructions`、`input`、`store: false`、`stream: true` 及从 JWT 解析出的 `chatgpt-account-id`，解析 SSE 事件流（`response.output_text.delta` / `response.completed`）。
-   - `anthropicMessages`：`POST {baseUrl}/v1/messages`，发送 `x-api-key` 与 `anthropic-version: 2023-06-01`，同时支持官方 Anthropic 控制台 API 与 MiniMax Coding Plan 等 Anthropic 兼容套餐。
+   - `openAiChatCompletions`：`POST {baseUrl}/chat/completions`，兼容 OpenAI、Copilot、Kimi Code、GLM/Z.AI Coding Plan、百炼 Coding Plan、火山方舟 Coding Plan、Qwen OAuth、OpenRouter、Gemini、DeepSeek、Ollama。推理类模型（GPT-5/o3/o4、Kimi K3、DeepSeek-R1 等）自动省略自定义 `temperature`；若 `/models` 返回 404/405，连接测试自动回退到零发图文本 ping。
+   - `openAiCodexResponses`：`POST {baseUrl}/responses`，发送 `instructions`、`input`、`store: false`、`stream: true`、客户端版本头及从 JWT 解析出的 `chatgpt-account-id`，解析 SSE 事件流（`response.output_text.delta` / `response.completed` / `response.incomplete`）。
+   - `anthropicMessages`：`POST {baseUrl}/v1/messages`，附带 `anthropic-version: 2023-06-01` 与 `max_tokens: 4096`，按服务商目录区分 `x-api-key`（Anthropic 官方控制台）与 `Authorization: Bearer`（MiniMax Coding Plan 专用鉴权），并对新版 Claude 5 / MiniMax-M4 推理模型省略不支持的 `temperature` 参数。
 2. **认证流程（`AuthMethod` + `TokenExchangeKind`）**：
-   - `oauthPkceBrowser`：本地回环 HTTP 回调 + PKCE S256 + CSRF `state` 校验，支持 `--manual` 手动粘贴回调 URL（ChatGPT Codex、OpenRouter PKCE）。
-   - `oauthDeviceCode`：RFC 8628 设备码授权，支持二次会话令牌换取（GitHub Copilot `/copilot_internal/v2/token`）、设备遥测头（Kimi Code）与设备流 PKCE + 动态 `resource_url`（Qwen OAuth）。
-   - `apiKey` / `apiKeyOrDeviceCode` / `apiKeyOrPkceBrowser`：兼容系统钥匙串、环境变量与 `auth.json`。
+   - `oauthPkceBrowser`：同时监听本地 IPv4（`127.0.0.1`）与 IPv6（`::1`）回环回调 + PKCE S256 + CSRF `state` 校验，支持 `--manual` 手动粘贴回调 URL（ChatGPT Codex、OpenRouter PKCE）。
+   - `oauthDeviceCode`：RFC 8628 设备码授权，支持二次会话令牌换取（GitHub Copilot `/copilot_internal/v2/token` + `x-github-api-version`）、完整 Kimi Code 设备遥测头（`X-Msh-Platform: kimi_cli`、`X-Msh-Version`、`X-Msh-Device-*`）与设备流 PKCE + 动态 `resource_url`（Qwen OAuth）。
+   - `apiKey` / `apiKeyOrDeviceCode` / `apiKeyOrPkceBrowser`：兼容系统钥匙串、环境变量与 `auth.json`。远程 HTTPS 请求自动遵循 `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` 及 macOS 系统代理设置，本机回环始终直连。
 3. **政策与合规分级（`PolicyStatus`）**：
    - `official`：厂商公开文档支持的官方 API、Coding Plan 专用端点或官方 PKCE 网页登录。
    - `communityOAuth`：与 OpenCode、Kimi Code、pi-mono、oh-my-pi 一致的社区 OAuth / 设备流订阅接入，随上游变化持续维护。
@@ -57,16 +57,16 @@
 | `openrouter` | 开放平台 / 网页登录 | 官方 PKCE 网页登录签发 Key，或手动 Key | `openAiChatCompletions` | `https://openrouter.ai/api/v1` | `official` |
 | `glm-coding` | Coding Plan | `GLM_CODING_API_KEY`（中国区专用） | `openAiChatCompletions` | `https://open.bigmodel.cn/api/coding/paas/v4` | `official` |
 | `zai-coding` | Coding Plan | `ZAI_CODING_API_KEY`（国际区专用） | `openAiChatCompletions` | `https://api.z.ai/api/coding/paas/v4` | `official` |
-| `minimax-coding` | Coding Plan | `MINIMAX_CODING_API_KEY`（中国区） | `anthropicMessages` | `https://api.minimaxi.com/anthropic` | `official` |
-| `minimax-coding-global` | Coding Plan | `MINIMAX_CODING_GLOBAL_API_KEY`（国际区） | `anthropicMessages` | `https://api.minimax.io/anthropic` | `official` |
-| `bailian-coding` | Coding Plan | `BAILIAN_CODING_API_KEY`（`sk-sp-...`） | `openAiChatCompletions` | `https://coding.dashscope.aliyuncs.com/v1` | `official` |
-| `bailian-coding-global` | Coding Plan | `BAILIAN_CODING_GLOBAL_API_KEY`（新加坡） | `openAiChatCompletions` | `https://coding-intl.dashscope.aliyuncs.com/v1` | `official` |
-| `volcengine-coding` | Coding Plan | `ARK_CODING_API_KEY`（方舟专用） | `openAiChatCompletions` | `https://ark.cn-beijing.volces.com/api/coding/v3` | `official` |
+| `minimax-coding` | Coding Plan | `MINIMAX_CODING_API_KEY`（中国区，`Bearer`） | `anthropicMessages` | `https://api.minimaxi.com/anthropic` | `official` |
+| `minimax-coding-global` | Coding Plan | `MINIMAX_CODING_GLOBAL_API_KEY`（国际区，`Bearer`） | `anthropicMessages` | `https://api.minimax.io/anthropic` | `official` |
+| `bailian-coding` | Coding Plan | `BAILIAN_CODING_API_KEY`（`sk-sp-...`，默认 `qwen3.5-plus`） | `openAiChatCompletions` | `https://coding.dashscope.aliyuncs.com/v1` | `official` |
+| `bailian-coding-global` | Coding Plan | `BAILIAN_CODING_GLOBAL_API_KEY`（新加坡，默认 `qwen3.5-plus`） | `openAiChatCompletions` | `https://coding-intl.dashscope.aliyuncs.com/v1` | `official` |
+| `volcengine-coding` | Coding Plan | `ARK_CODING_API_KEY` / `VOLCENGINE_API_KEY`（默认 `ark-code-latest`） | `openAiChatCompletions` | `https://ark.cn-beijing.volces.com/api/coding/v3` | `official` |
 | `anthropic` | 开放平台 API | `ANTHROPIC_API_KEY` | `anthropicMessages` | `https://api.anthropic.com` | `official` |
 | `gemini` | 开放平台 API | `GEMINI_API_KEY` | `openAiChatCompletions` | `https://generativelanguage.googleapis.com/v1beta/openai` | `official` |
 | `siliconflow` | 开放平台聚合 | `SILICONFLOW_API_KEY` | `openAiChatCompletions` | `https://api.siliconflow.cn/v1` | `official` |
 | `groq` / `xai` | 开放平台 API | `GROQ_API_KEY` / `XAI_API_KEY` | `openAiChatCompletions` | `api.groq.com/openai/v1` / `api.x.ai/v1` | `official` |
-| `glm` / `deepseek` / `minimax` / `kimi` / `openai` | 开放平台 API | 各厂商开放平台 Key | `openAiChatCompletions` | 各厂商标准端点 | `official` |
+| `glm` / `deepseek` / `minimax` / `kimi` / `kimi-global` / `openai` | 开放平台 API | 各厂商开放平台 Key（MiniMax 中国区 `api.minimaxi.com/v1`；Moonshot 国际区 `api.moonshot.ai/v1`） | `openAiChatCompletions` | 各厂商标准端点 | `official` |
 | `ollama` / `lmstudio` | 本机离线 | 无需鉴权（自动回环探测） | `openAiChatCompletions` | `127.0.0.1:11434/v1` / `127.0.0.1:1234/v1` | `official` |
 | `custom` / `custom-anthropic` | 自定义端点 | 连接专用 Key 或环境变量引用 | OpenAI / Anthropic | 用户指定 HTTPS 或本机 HTTP（末尾 `#` 原样直连） | `official` |
 
@@ -157,11 +157,15 @@ lumasway ai plan --project scene.photoproj --profile work-gateway --prompt "压�
 
 ### 3.3 macOS App 图形界面
 
-1. 打开「模型与密钥（AI Settings）」面板。
+1. 点击 macOS 工具栏带芯片图标的 **接入 AI 模型**，或按 **⌘,**。编辑照片时，也可以点 AI 调色师输入区上方的当前服务商名称。
 2. 在下拉列表中选择带有 `[网页订阅登录]`、`[Coding Plan 套餐]` 或 `[开放平台 API]` 标签的服务商。
 3. 支持网页登录的服务商直接点击 **网页浏览器登录** 或 **获取网页设备登录码**；设备码模式下可直接复制授权码并打开授权页，面板自动轮询完成登录。
 4. 点击 **测试连接** 进行零发图连通性探测。
 5. 底部可展开 **厂商订阅政策与 MCP 建议** 查看受限订阅的官方接入方案。
+
+保存 API Key 后，测试连接、拉取模型和连续生成方案共用该服务商与端点的会话密钥。打开设置仅检查是否存在钥匙串条目。锁屏、系统睡眠、切换 macOS 用户或退出弄影后，会话副本会清除，下次使用时由钥匙串重新授权读取。更换或删除密钥即时生效。
+
+本机临时签名构建更新后，macOS 可能再次要求输入登录密码来读取旧条目。需要在多次构建间维持签名身份时，可将 `LUMASWAY_CODESIGN_IDENTITY` 设为同一个签名证书再构建。[Apple 代码签名身份说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
 
 ### iOS Agent 设置
 
@@ -176,10 +180,10 @@ lumasway ai plan --project scene.photoproj --profile work-gateway --prompt "压�
 - **本地凭据文件**：默认位于 `~/.config/lumasway/auth.json`（可通过 `XDG_CONFIG_HOME` 或 `LUMASWAY_AUTH_FILE` 覆盖），在 Unix 平台强制 `0600` 权限，写入采用临时文件加原子重命名。
 - **内置服务商**采用目录中的固定 API 端点，运行时先用该连接显式提供的 Key，再找该服务商的本机凭据，最后查目录指定的环境变量。中国区、国际区、Coding Plan 和开放平台各用独立的环境变量。OAuth 返回的动态推理端点须使用 HTTPS。
 - **自定义连接**须显式配置端点。命名连接只使用连接专用的本机密钥或 `--credential-env` 指定的环境变量。CLI 将变量名写入连接配置，发起请求时读取变量值。旧的 `LUMASWAY_API_KEY` 可与 `LUMASWAY_BASE_URL` 成对用于未命名的自定义端点。请求错误只显示通用诊断，服务商原始错误正文不会进入输出。
-- **本机服务**仅允许回环地址，模型列表、连接测试和推理均不附带鉴权头。macOS 和 iOS 按服务商与端点存放 Key，仅在发送或探测时读取。升级后，macOS 旧版只按服务商保存的 Key 需要为相应端点重新输入一次。
+- **本机服务**仅允许回环地址，模型列表、连接测试和推理均不附带鉴权头。macOS 和 iOS 按服务商与端点存放 Key。iOS 将这些钥匙串条目的 iCloud 同步设为关闭。macOS 发送或探测时优先复用当前解锁会话的密钥。升级后，macOS 旧版只按服务商保存的 Key 需要为相应端点重新输入一次。
 - **零泄露保证**：`lumasway auth status`、`lumasway provider list`、`lumasway provider test`、`lumasway doctor` 与 `.photoproj` 工程包永不输出或写入明文密钥与令牌。
 - **隐私发图门禁**：所有订阅与套餐通道复用同一隐私边界。默认仅发送直方图与色彩分析摘要；发送 1024px 去 EXIF/GPS 预览图必须显式开启 `--input-mode preview --allow-media-to <profile>`。
-- 模型请求使用精简的控件目录、亮度分位数、16 档亮度直方图、亮暗部溢出比例和可用的色彩分析。导入的 LUT 条目包含名称与内容哈希。风格引用由本地引擎附到结果中，模型请求省略项目内部的 LUT 路径。
+- 模型请求使用精简的控件目录、亮度分位数、16 档亮度直方图、亮暗部溢出比例和可用的色彩分析。导入的 LUT 条目包含名称与内容哈希。风格引用由本地引擎附到结果中，模型请求省略项目内部的 LUT 路径和配方中的导出 EXIF 字段。
 
 ---
 

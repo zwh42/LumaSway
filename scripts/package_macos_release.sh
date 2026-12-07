@@ -2,7 +2,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${LUMASWAY_VERSION:-0.1.0}"
 ARCH="${LUMASWAY_ARCH:-$(uname -m)}"
 APP_BUNDLE="${ROOT}/build/LumaSway.app"
 OUT_DIR="${ROOT}/build/release"
@@ -10,7 +9,14 @@ STAGE_DIR="${ROOT}/build/dmg-stage"
 
 if [[ ! -d "${APP_BUNDLE}" ]]; then
   echo "App bundle missing at ${APP_BUNDLE}; building first..."
-  LUMASWAY_VERSION="${VERSION}" "${ROOT}/scripts/build_macos_app.sh"
+  "${ROOT}/scripts/build_macos_app.sh"
+fi
+
+BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${APP_BUNDLE}/Contents/Info.plist")"
+VERSION="${LUMASWAY_VERSION:-${BUNDLE_VERSION}}"
+if [[ "${VERSION}" != "${BUNDLE_VERSION}" ]]; then
+  echo "Requested version ${VERSION} differs from app bundle ${BUNDLE_VERSION}" >&2
+  exit 1
 fi
 
 rm -rf "${OUT_DIR}" "${STAGE_DIR}"

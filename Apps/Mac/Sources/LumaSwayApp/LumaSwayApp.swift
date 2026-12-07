@@ -8,9 +8,10 @@ struct LumaSwayApp: App {
     var body: some Scene {
         WindowGroup(vm.strings.appTitle) {
             MainWorkspaceView(vm: vm)
-                .frame(minWidth: 1180, minHeight: 720)
+                .frame(minWidth: 880, minHeight: 580)
         }
         .windowStyle(.automatic)
+        .defaultSize(width: 1220, height: 770)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button(vm.strings.openPhoto) {
@@ -34,6 +35,11 @@ struct LumaSwayApp: App {
                 }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(!vm.hasProject)
+            }
+
+            CommandGroup(replacing: .appSettings) {
+                Button(vm.strings.aiSettings) { vm.showSettingsSheet = true }
+                    .keyboardShortcut(",", modifiers: .command)
             }
 
             CommandGroup(replacing: .undoRedo) {
@@ -75,6 +81,12 @@ struct LumaSwayApp: App {
                 .keyboardShortcut("3", modifiers: .command)
 
                 Divider()
+
+                Button(vm.strings.cropPhoto) { vm.startCropping() }
+                    .disabled(vm.inspect?.readOnly != false)
+                Button(vm.strings.photoInfo) { vm.showExifEditor = true }
+                    .keyboardShortcut("i", modifiers: .command)
+                    .disabled(!vm.hasProject)
 
                 Button(vm.strings.compareSplit) {
                     vm.showSplitCompare.toggle()

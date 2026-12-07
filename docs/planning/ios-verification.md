@@ -1301,6 +1301,31 @@ iPhone SE 第三代模拟器运行 iOS 18.5，在最大辅助功能字号下手�
 
 用当前签名 IPA 执行 Apple `altool` 验证。Apple 返回错误 19，说明找不到 `com.lumasway.ios` 对应的数字 App ID。App Store Connect 应用记录仍是处理构建和 TestFlight 验收的前置条件。运行日志与 XCTest 结果位于 `target/ios-verification/release-workflows/`。 / Apple `altool` validation of the current signed IPA returned error 19 because no numeric App ID matched `com.lumasway.ios`. The app record is still required before processing a build and checking it in TestFlight. Logs and XCTest results are in the evidence directory above. [Apple 的构建流程 / Apple build workflow](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)
 
+<a id="scrub-recipe-iphone12"></a>
+
+## 滑块配方准备真机对照 · On-device slider recipe comparison
+
+2026-12-07，在 iPhone 12（iOS 27.2.1）上交替运行两轮基线和两轮 Apple Development 签名的 Release 测试构建。所有轮次使用内置 `rainy-street.jpg`、相同曝光位置，预热一次后分别采集 32 次。长历史用例构造了含 4,096 条重做配方的项目清单（4,305,656 字节）。普通用例另行计量长边 768 像素的预览画面和直方图。 / On Dec 7, two baseline runs alternated with two optimized runs on an iPhone 12 (iOS 27.2.1) using Apple Development-signed Release test builds. All runs used the bundled `rainy-street.jpg`, the same exposure positions, and 32 samples after one warmup. The long-history case used a 4,305,656-byte manifest with 4,096 redo recipes. The regular case timed its 768 px preview and histogram separately.
+
+| 计时路径 / Timed operation | 基线 p50 (ms) / Baseline | 优化 p50 (ms) / Optimized | 两轮结果 / Across both pairs |
+| --- | ---: | ---: | --- |
+| 长重做历史的配方准备 / Recipe preparation with long redo history | 9.620–9.630 | 0.1225–0.1231 | 78.2–78.5× |
+| 普通项目的配方准备 / Recipe preparation on a regular project | 0.428–0.458 | 0.272–0.278 | 1.54–1.68× |
+| 预览画面渲染 / Preview frame rendering | 5.582–5.723 | 5.837–5.884 | 中位数小幅上升 / Slightly higher median |
+| 带直方图的预览 / Preview with histogram | 6.442–6.442 | 6.564–6.983 | 中位数小幅上升 / Slightly higher median |
+
+长历史配方准备的 p95 从 9.75–9.90 ms 降到 0.134–0.138 ms。两版的 4 轮测试各通过 3 项，均在拖动中达到至少 3 帧的门槛，最终预览像素和完整直方图的 SHA-256 完全一致。测量的提速限于配方准备，整帧渲染耗时未改善。项目摘要根据清单文件的版本更新，配方校验复用常驻控件定义。Rust 回归验证另一会话提交和撤销后可以读到最新状态，原片移除和清单损坏仍可识别。 / Long-history recipe preparation p95 moved from 9.75–9.90 ms to 0.134–0.138 ms. All four runs passed all three checks and reached the threshold of at least three frames during a drag. Their final pixel and full histogram digests matched. The speedup applied to recipe preparation. Frame rendering did not improve in these runs. The project summary tracks the manifest’s file version, and recipe validation reuses the in-memory control definitions. Rust coverage verifies external commits and undo, source removal, and manifest corruption.
+
+优化后同一真机的离线测试结果为 62 项通过、1 项失败、2 项跳过。11 张固定 RAW 样片均以线性 RAW 打开。JPEG、PNG、WebP 和 TIFF16 的 sRGB 与 Display P3 导出通过 CLI 逐字节对照。Canon CR3 项目副本仍保留独立修订。两版单独复测均复现重复恢复时没有复用画面，表明该问题早于本轮滑块优化。跳过项需要本地视觉服务或启用独立的重复导入基准。 / The optimized build passed 62 offline checks, with one failure and two skips on the same phone. All 11 pinned RAW files opened as linear RAW. JPEG, PNG, WebP, and TIFF16 exports in sRGB and Display P3 matched the CLI byte for byte. The Canon CR3 project copies kept independent revisions. Separate runs reproduced the lack of frame reuse on both builds, establishing that it predates this slider optimization. The skipped cases require a local vision service or opt-in repeated-import benchmarking.
+
+同一 iPhone 上，由 Mac 经 Wi‑Fi 被动 FTP 发送 Sony α7C II ARW 和 JPEG。中断的 JPEG 未入库，后续两张照片通过导入和原片 SHA-256 校验。主动 FTP 复测返回 425，接收日志记录 iOS 拒绝本地网络访问，数据连接尚未建立。实体相机互通仍待验证。XCUITest 在启动阶段等待自动化模式超时，相机入口与手动调整界面用例没有开始。 / On the same iPhone, a Mac sent Sony α7C II ARW and JPEG fixtures over passive FTP via Wi-Fi. The interrupted JPEG stayed out of the library, and both complete photos passed import and original SHA-256 checks. The active FTP retry returned 425, with an iOS local network denial logged before the data connection opened. Interoperability with a physical camera remains unverified. XCUITest timed out waiting for automation mode, before the camera entry and manual adjustment UI cases started.
+
+设备回读、构建哈希、XCTest 结果和性能日志位于 `target/ios-verification/preview-latency/hardware/`。 / Device information, build digests, XCTest results, and performance logs are in the directory above. [性能用例 / Performance tests](../../Apps/iOS/Tests/EditorPerformanceTests.swift)
+
+## 2026-12-08 · GitHub v0.2.0 服务商回归 / Provider regression
+
+Xcode 27.2，iOS 26.5 arm64 模拟器。针对 iOS 钥匙串查询与共享服务商目录运行三个 `EditorTests`，全部通过。用临时端点和合成 Key 检查保存、读取、删除及端点隔离，核对 Coding Plan 与开放平台的选择和 OpenRouter 授权端点限制。/ Three targeted simulator tests passed using a synthetic key. Coverage included Keychain operations, isolation by endpoint, Coding Plan selection and OpenRouter authorization URL handling.
+
 ## 文件 / Files
 
 - [iOS 工程与构建配置 / iOS project and build configuration](../../Apps/iOS/project.yml)

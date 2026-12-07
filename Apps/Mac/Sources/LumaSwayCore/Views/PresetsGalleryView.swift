@@ -28,13 +28,13 @@ public struct PresetsGalleryView: View {
                             selectedCategory = cat
                         }
                         .font(.system(size: 11.5, weight: selectedCategory == cat ? .semibold : .regular))
-                        .foregroundStyle(selectedCategory == cat ? .black : .white.opacity(0.75))
+                        .foregroundStyle(selectedCategory == cat ? StudioStyle.tint : Color.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
                             selectedCategory == cat
-                                ? Color(red: 0.96, green: 0.68, blue: 0.28)
-                                : Color.white.opacity(0.07),
+                                ? StudioStyle.tint.opacity(0.20)
+                                : Color.primary.opacity(0.06),
                             in: Capsule()
                         )
                         .buttonStyle(.plain)
@@ -59,18 +59,18 @@ public struct PresetsGalleryView: View {
 
                 Text(preset.name.text(for: vm.language))
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.primary)
 
                 Spacer()
 
                 Text("\(preset.operations.count) ops")
                     .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.4))
+                    .foregroundStyle(Color.primary.opacity(0.4))
             }
 
             Text(preset.description.text(for: vm.language))
                 .font(.system(size: 11.5))
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(Color.primary.opacity(0.65))
                 .lineSpacing(2)
 
             if let firstSource = preset.sources.first {
@@ -80,7 +80,7 @@ public struct PresetsGalleryView: View {
                         : "Source: \(firstSource.author) · \(firstSource.title)"
                 )
                 .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.38))
+                .foregroundStyle(Color.primary.opacity(0.38))
                 .lineLimit(1)
             }
 
@@ -97,15 +97,15 @@ public struct PresetsGalleryView: View {
                 }
                 .font(.system(size: 11, weight: .medium))
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.95, green: 0.62, blue: 0.22))
+                .tint(StudioStyle.tint)
                 .controlSize(.small)
             }
             .padding(.top, 2)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 0.6))
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08), lineWidth: 0.6))
     }
 
     private func categorySwatch(_ cat: String) -> Color {

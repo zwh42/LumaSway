@@ -9,7 +9,7 @@ use lumasway_contract::{
     EditPlan, control_catalog, find_preset, smart_presets, validate_plan,
 };
 use lumasway_imaging::{
-    ExportFormat, ExportOptions, RenderOptions, analyze_image, decode_file, export_image,
+    ExportFormat, ExportOptions, RenderOptions, analyze_image, decode_file,
     render_cpu,
 };
 use lumasway_store::ProjectStore;
@@ -442,13 +442,15 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
                 },
             )
             .map_err(|e| e.to_string())?;
-            let report = export_image(
+            let report = lumasway_imaging::export_image_with_metadata(
                 &rendered,
                 out_path,
                 ExportOptions {
                     format: fmt,
                     jpeg_quality: quality,
                 },
+                info.recipe.metadata_exif.as_ref(),
+                &|| false,
             )
             .map_err(|e| e.to_string())?;
             serde_json::to_value(report).map_err(|e| e.to_string())

@@ -79,7 +79,7 @@ public struct ToneCurveEditorView: View {
                             .position(x: pt[0] * w, y: (1.0 - pt[1]) * h)
                     }
                 }
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.09), lineWidth: 0.6))
                 .contentShape(Rectangle())
                 .gesture(
@@ -133,7 +133,7 @@ public struct ToneCurveEditorView: View {
             HStack {
                 Text(strings.curveHint)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.42))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button(strings.resetCurve) {
                     points = [[0.0, 0.0], [1.0, 1.0]]

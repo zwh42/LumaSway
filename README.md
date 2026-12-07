@@ -45,7 +45,8 @@
 ## Core Highlights
 
 - **First-Principles Color Grading Guide (Humans + Agents):** Moves beyond blind presets by decomposing light physics, Weber-Fechner perception, Ansel Adams Zones, and Dominant/Focal/Subordinate color roles directly into exact LumaSway controls and guardrails ([English](docs/guides/color-grading-first-principles.md) · [简体中文](docs/guides/color-grading-first-principles.zh-CN.md)).
-- **Zen x Pixelmator Pro macOS App (Apple Silicon):** 3-zone darkroom layout with a dedicated left **Agent Studio** (`Cmd+L`), `#111113` floating-HUD canvas with split before/after comparison (`\`), and right Basic/Pro/Presets/Scopes inspector (including 11-zone tonal key, OKLab palette & focal accents, hue wheel & color harmony, zone Lab color bias, 6D radar, broadcast Waveform/RGB Parade/Vectorscope, verified skin-tone check, horizon tilt auto-straighten, and dual-photo reference comparison).
+- **The macOS photo darkroom** opens photos and projects by drag and drop. Try it with the built-in *After the Rain* sample. Choose Follow System, Light or Dark in the Appearance toolbar menu. The app remembers the choice across launches and adapts the frosted sidebars and neutral canvas. Use split comparison (`\`). Press `⌘L` to toggle AI Colorist or `⌘,` to connect a model. During generation, one line below the prompt follows the latest output. The Basic, Pro, Presets and Scopes tabs include exposure controls, a color mixer, tone curves and broadcast scopes.
+- Click **Crop** below the canvas to reframe, rotate in quarter turns and switch composition guides. Click **ⓘ** above the canvas to read or edit EXIF. [Controls and framing examples](docs/guides/crop-and-photo-info.md)
 - **Zero-Lag Interactive Pipeline:** Off-main-thread `CoalescingRenderWorker`, isolated `CanvasFrameStore`, zero-copy `CGDataProvider` FFI transfer, 4096-entry sRGB LUT, and a 3-tier resolution pyramid deliver **`~4.8 ms` p50** (`768px` interactive scrub) and **`~11.5 ms` p50** (`1200px` hi-res) on Apple Silicon.
 - **16 Source-Attributed Photography Styles:** Curated Film, Cinematic, Japanese, Landscape, and Monochrome recipes in [knowledge/grading-styles.json](knowledge/grading-styles.json) with explicit author/article/video citations powering both presets and AI RAG.
 - **Multi-Protocol Subscriptions, Coding Plans & Privacy-First BYOK (Continuously Maintained):** Local editing, CLI, and MCP make zero network requests. Agent Studio and `lumasway` support browser PKCE / Device-Code web sign-in (ChatGPT Plus/Pro Codex, GitHub Copilot, Kimi Code, Qwen OAuth, OpenRouter), dedicated Coding Plans (GLM/Z.AI, MiniMax, Alibaba Bailian, Volcengine Ark), Open Platform APIs (OpenAI, Anthropic Console, Gemini, GLM, DeepSeek, MiniMax, Kimi, Ollama/custom), and an offline advisor (`mock`), all driven from [knowledge/provider-catalog.json](knowledge/provider-catalog.json) ([Guide](docs/guides/ai-providers-and-subscriptions.md)). Preview uploads require explicit opt-in and strip EXIF metadata.
@@ -53,6 +54,8 @@
 ---
 
 ## Install & Quick Start (macOS 15+ Apple Silicon)
+
+Release downloads include the app in DMG and ZIP formats, a standalone CLI, and SHA-256 checksums. [Release history and changes](CHANGELOG.md)
 
 ### Option 1: Download Prebuilt macOS Release
 

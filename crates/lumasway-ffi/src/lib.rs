@@ -15,7 +15,7 @@
 use lumasway_ai::{
     AiError, AiInputMode, AiPlanRequest, AuthStore, DeviceLoginSession, discover_local_runtimes,
     discover_provider_models, find_provider, inspect_api_key_mismatch_hint,
-    open_in_default_browser, poll_device_login_once, propose_plan, provider_advisories,
+    open_in_default_browser, poll_device_login_once, propose_plan_streaming, provider_advisories,
     provider_catalog, provider_presets, resolve_request_url, run_loopback_browser_login,
     start_device_login, test_provider_connection,
 };
@@ -28,7 +28,7 @@ use lumasway_contract::{
 use lumasway_imaging::{
     DecodedImage, ExportFormat, ExportOptions, ImageStats, RenderOptions, RenderedImage,
     analyze_image, analyze_preview_rgba8, analyze_srgb_render, decode_file, diff_photo_analyses,
-    encode_scrubbed_preview_jpeg, export_image, export_image_with_cancel, render_cpu,
+    encode_scrubbed_preview_jpeg, export_image, export_image_with_metadata, render_cpu,
     render_cpu_with_cancel, render_grading_scope,
     render_photo_analysis,
 };
@@ -1529,6 +1529,9 @@ pub struct LumaSwayAiFailure {
     pub http_status: u16,
 }
 
+pub type LumaSwayAiTokenCallback =
+    unsafe extern "C" fn(context: *mut c_void, utf8_bytes: *const u8, len: usize);
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_session_ai_plan_json(
     session: *const LumaSwaySession,
@@ -1542,6 +1545,27 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_json(
 pub unsafe extern "C" fn lumasway_session_ai_plan_with_status_json(
     session: *const LumaSwaySession,
     request_json: *const c_char,
+    failure_out: *mut LumaSwayAiFailure,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        lumasway_session_ai_plan_streaming_json(
+            session,
+            request_json,
+            ptr::null_mut(),
+            None,
+            failure_out,
+            err_out,
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
+    session: *const LumaSwaySession,
+    request_json: *const c_char,
+    token_context: *mut c_void,
+    on_token: Option<LumaSwayAiTokenCallback>,
     failure_out: *mut LumaSwayAiFailure,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
@@ -1615,7 +1639,20 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_with_status_json(
             preview_jpeg,
             reference_jpeg: None,
         };
-        let resp = propose_plan(&req).map_err(|error| {
+        let mut token_cb = |chunk: &str| {
+            if let Some(cb) = on_token
+                && !chunk.is_empty()
+            {
+                let bytes = chunk.as_bytes();
+                unsafe { cb(token_context, bytes.as_ptr(), bytes.len()) };
+            }
+        };
+        let stream_arg: Option<&mut dyn FnMut(&str)> = if on_token.is_some() {
+            Some(&mut token_cb)
+        } else {
+            None
+        };
+        let resp = propose_plan_streaming(&req, stream_arg).map_err(|error| {
             failure.exit_code = error.error_code().exit_code();
             failure.http_status = match &error {
                 AiError::AuthFailed(status) | AiError::Transient { status, .. } => *status,
@@ -1723,13 +1760,14 @@ pub unsafe extern "C" fn lumasway_session_export_json_cancellable(
             &is_cancelled,
         )
         .map_err(|e| e.to_string())?;
-        let report = export_image_with_cancel(
+        let report = export_image_with_metadata(
             &rendered,
             out_p,
             ExportOptions {
                 format: fmt,
                 jpeg_quality: quality,
             },
+            info.recipe.metadata_exif.as_ref(),
             &is_cancelled,
         )
         .map_err(|e| e.to_string())?;

@@ -1,6 +1,7 @@
 import CLumaSway
 import CoreGraphics
 import Foundation
+import LocalAuthentication
 import Security
 
 public enum BridgeError: LocalizedError, Sendable {
@@ -556,7 +557,8 @@ public final class RustSession: @unchecked Sendable {
         requestId: String,
         expectedAssetId: String? = nil,
         expectedRevision: UInt64? = nil,
-        classifyFailures: Bool = false
+        classifyFailures: Bool = false,
+        onToken: (@Sendable (String) -> Void)? = nil
     ) throws -> AiPlanResponse {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         struct Req: Encodable {
@@ -569,6 +571,12 @@ public final class RustSession: @unchecked Sendable {
             let requestId: String
             let expectedAssetId: String?
             let expectedRevision: UInt64?
+        }
+        final class TokenStreamBox {
+            let callback: @Sendable (String) -> Void
+            init(_ callback: @escaping @Sendable (String) -> Void) {
+                self.callback = callback
+            }
         }
         let body = Req(
             profile: profile,
@@ -585,7 +593,28 @@ public final class RustSession: @unchecked Sendable {
         let jsonStr = String(decoding: encoded, as: UTF8.self)
         var errPtr: UnsafeMutablePointer<CChar>?
         var failure = LumaSwayAiFailure(exit_code: 0, http_status: 0)
-        let rawPtr = jsonStr.withCString { cReq in
+        let rawPtr: UnsafeMutablePointer<CChar>? = jsonStr.withCString { cReq in
+            if let onToken {
+                let box = Unmanaged.passRetained(TokenStreamBox(onToken))
+                defer { box.release() }
+                let callback: LumaSwayAiTokenCallback = { context, bytes, len in
+                    guard let context, let bytes, len > 0 else { return }
+                    let holder = Unmanaged<TokenStreamBox>.fromOpaque(context).takeUnretainedValue()
+                    let buffer = UnsafeBufferPointer(start: bytes, count: len)
+                    let chunk = String(decoding: buffer, as: UTF8.self)
+                    if !chunk.isEmpty {
+                        holder.callback(chunk)
+                    }
+                }
+                if classifyFailures {
+                    return lumasway_session_ai_plan_streaming_json(
+                        handle, cReq, box.toOpaque(), callback, &failure, &errPtr
+                    )
+                }
+                return lumasway_session_ai_plan_streaming_json(
+                    handle, cReq, box.toOpaque(), callback, nil, &errPtr
+                )
+            }
             if classifyFailures {
                 return lumasway_session_ai_plan_with_status_json(handle, cReq, &failure, &errPtr)
             }
@@ -673,40 +702,93 @@ public final class RustSession: @unchecked Sendable {
     }
 }
 
+struct KeychainReadError: Error {
+    let status: OSStatus
+
+    func message(for lang: AppLanguage) -> String {
+        if status == errSecUserCanceled || status == errSecAuthFailed {
+            return lang == .zhCN
+                ? "钥匙串未授权读取已存的 API Key。请重试，并在系统弹窗中允许弄影访问。"
+                : "Keychain access was declined. Retry and allow LumaSway to read the saved API key."
+        }
+        return lang == .zhCN
+            ? "无法读取钥匙串中的 API Key（\(status)）。请确认钥匙串已解锁后重试。"
+            : "Could not read the API key from Keychain (\(status)). Check that the keychain is unlocked and retry."
+    }
+}
+
 public enum KeychainVault {
     private static let service = "com.lumasway.byok"
 
-    private static func query(provider: String, endpoint: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: "\(provider.lowercased())|\(endpoint.trimmingCharacters(in: .whitespacesAndNewlines))"]
+    public static func sanitizeKey(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func accountIdentifier(forProvider provider: String, endpoint: String) -> String {
+        "\(provider.lowercased())|\(endpoint.trimmingCharacters(in: .whitespacesAndNewlines))"
+    }
+
+    /// Builds a strictly local, non-iCloud-synced Keychain query scoped to (provider, endpoint).
+    static func baseQuery(provider: String, endpoint: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: accountIdentifier(forProvider: provider, endpoint: endpoint),
+            kSecAttrSynchronizable as String: kCFBooleanFalse!,
+        ]
+    }
+
+    /// Builds local-only insert attributes (never uploaded or synced to iCloud; readable only when unlocked).
+    static func insertAttributes(keyData: Data, provider: String, endpoint: String) -> [String: Any] {
+        var attrs = baseQuery(provider: provider, endpoint: endpoint)
+        attrs[kSecValueData as String] = keyData
+        attrs[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return attrs
     }
 
     public static func saveKey(_ key: String, forProvider provider: String, endpoint: String) -> Bool {
-        let query = query(provider: provider, endpoint: endpoint)
-        let values = [kSecValueData as String: Data(key.utf8)]
+        let clean = sanitizeKey(key)
+        guard !clean.isEmpty, let data = clean.data(using: .utf8) else { return false }
+        let query = baseQuery(provider: provider, endpoint: endpoint)
+        let values: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ]
         let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
         guard status == errSecItemNotFound else { return status == errSecSuccess }
-        let insert = query.merging(values) { _, value in value }
+        let insert = insertAttributes(keyData: data, provider: provider, endpoint: endpoint)
         return SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
     }
 
     public static func hasKey(forProvider provider: String, endpoint: String) -> Bool {
-        SecItemCopyMatching(query(provider: provider, endpoint: endpoint) as CFDictionary, nil) == errSecSuccess
+        // Settings needs only the presence of the item, never permission to read its secret.
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var query = baseQuery(provider: provider, endpoint: endpoint)
+        query[kSecUseAuthenticationContext as String] = context
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
     }
 
     public static func removeKey(forProvider provider: String, endpoint: String) -> Bool {
-        let status = SecItemDelete(query(provider: provider, endpoint: endpoint) as CFDictionary)
+        let status = SecItemDelete(baseQuery(provider: provider, endpoint: endpoint) as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }
 
     public static func loadKey(forProvider provider: String, endpoint: String) -> String? {
-        var query = query(provider: provider, endpoint: endpoint)
+        try? readKey(forProvider: provider, endpoint: endpoint)
+    }
+
+    static func readKey(forProvider provider: String, endpoint: String) throws -> String? {
+        var query = baseQuery(provider: provider, endpoint: endpoint)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw KeychainReadError(status: status) }
+        guard let data = result as? Data, let key = String(data: data, encoding: .utf8),
+              !key.isEmpty else { throw KeychainReadError(status: errSecDecode) }
+        return key
     }
 }

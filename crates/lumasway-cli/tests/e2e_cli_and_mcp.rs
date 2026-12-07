@@ -597,12 +597,14 @@ fn provider_catalog_auth_lifecycle_and_zero_secret_leakage() {
     assert_eq!(code, 0);
     assert_eq!(listed["ok"], true);
     let providers = listed["result"]["providers"].as_array().unwrap();
-    assert!(providers.iter().any(|p| p["id"] == "chatgpt-codex" && p["authMethod"] == "oauthPkceBrowser"));
+    assert!(providers.iter().any(|p| p["id"] == "chatgpt-codex" && p["authMethod"] == "oauthPkceBrowser" && p["defaultModel"] == "gpt-5.3-codex"));
     assert!(providers.iter().any(|p| p["id"] == "github-copilot" && p["authMethod"] == "oauthDeviceCode"));
     assert!(providers.iter().any(|p| p["id"] == "kimi-code" && p["authMethod"] == "apiKeyOrDeviceCode"));
-    assert!(providers.iter().any(|p| p["id"] == "glm-coding" && p["category"] == "codingPlan"));
-    assert!(providers.iter().any(|p| p["id"] == "minimax-coding" && p["protocol"] == "anthropicMessages"));
-    assert!(providers.iter().any(|p| p["id"] == "bailian-coding" && p["category"] == "codingPlan"));
+    assert!(providers.iter().any(|p| p["id"] == "kimi-global" && p["baseUrl"] == "https://api.moonshot.ai/v1"));
+    assert!(providers.iter().any(|p| p["id"] == "glm-coding" && p["category"] == "codingPlan" && p["defaultModel"] == "glm-5"));
+    assert!(providers.iter().any(|p| p["id"] == "minimax-coding" && p["protocol"] == "anthropicMessages" && p["anthropicBearerAuth"] == true));
+    assert!(providers.iter().any(|p| p["id"] == "bailian-coding" && p["category"] == "codingPlan" && p["defaultModel"] == "qwen3.5-plus"));
+    assert!(providers.iter().any(|p| p["id"] == "volcengine-coding" && p["defaultModel"] == "ark-code-latest"));
     assert!(
         listed["result"]["advisories"]
             .as_array()
@@ -792,4 +794,116 @@ fn native_connections_use_only_their_assigned_credentials() {
     assert!(requests[0].contains("authorization: bearer synthetic-profile-key"));
     assert!(!requests[1].contains("authorization:"));
     assert!(requests.iter().all(|req| !req.contains("synthetic-unrelated-key") && !req.contains("synthetic-provider-key")));
+}
+
+#[test]
+fn cli_provider_test_falls_back_to_ping_on_404_models_endpoint() {
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let dir = tempdir().unwrap();
+    let auth_file = dir.path().join("auth.json");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+
+    let server = std::thread::spawn(move || {
+        let mut paths = Vec::new();
+        for _ in 0..2 {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_nonblocking(false).unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            let mut header_end: Option<usize> = None;
+            let mut content_length: usize = 0;
+            loop {
+                match socket.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
+                            header_end = Some(pos + 4);
+                            let headers = String::from_utf8_lossy(&raw[..pos + 4]);
+                            for line in headers.lines() {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.eq_ignore_ascii_case("content-length")
+                                {
+                                    content_length = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(hend) = header_end
+                            && raw.len() >= hend + content_length
+                        {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let req = String::from_utf8_lossy(&raw).to_string();
+            let first = req.lines().next().unwrap_or("").to_string();
+            paths.push(first.clone());
+            let (status, body) = if first.starts_with("GET /v1/models") {
+                ("404 Not Found", r#"{"error":"not supported"}"#)
+            } else {
+                ("200 OK", r#"{"choices":[{"message":{"content":"OK"}}]}"#)
+            };
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(resp.as_bytes()).unwrap();
+            socket.flush().unwrap();
+        }
+        paths
+    });
+
+    let save_out = Command::new(lumasway_bin())
+        .args([
+            "--json",
+            "provider",
+            "profile",
+            "save",
+            "--name",
+            "coding-gw",
+            "--provider",
+            "custom",
+            "--base-url",
+            &endpoint,
+            "--model",
+            "gpt-5-mini",
+            "--api-key-stdin",
+        ])
+        .env("LUMASWAY_AUTH_FILE", &auth_file)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            child.stdin.as_mut().unwrap().write_all(b"sk-gw-test-key")?;
+            child.wait_with_output()
+        })
+        .unwrap();
+    assert!(save_out.status.success(), "{}", String::from_utf8_lossy(&save_out.stderr));
+
+    let test_out = Command::new(lumasway_bin())
+        .args(["--json", "provider", "test", "--profile", "coding-gw"])
+        .env("LUMASWAY_AUTH_FILE", &auth_file)
+        .output()
+        .unwrap();
+    assert!(test_out.status.success(), "{}", String::from_utf8_lossy(&test_out.stderr));
+    let val: Value = serde_json::from_slice(&test_out.stdout).unwrap();
+    assert_eq!(val["ok"], true);
+    assert_eq!(val["result"]["ok"], true);
+    assert_eq!(val["result"]["httpStatus"], 200);
+    assert_eq!(val["result"]["model"], "gpt-5-mini");
+
+    let paths = server.join().unwrap();
+    assert_eq!(paths.len(), 2);
+    assert!(paths[0].starts_with("GET /v1/models"));
+    assert!(paths[1].starts_with("POST /v1/chat/completions"));
 }

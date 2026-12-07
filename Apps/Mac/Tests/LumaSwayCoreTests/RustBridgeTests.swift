@@ -1,5 +1,6 @@
 import Foundation
-import LumaSwayCore
+@testable import LumaSwayCore
+import Security
 import Testing
 
 @Test func swiftBridgeProControlsRagAndFastScrubBenchmark() throws {
@@ -118,4 +119,127 @@ import Testing
     let localRuntimes = try RustSession.discoverLocalRuntimes()
     #expect(localRuntimes.contains { $0.provider == "ollama" })
     #expect(localRuntimes.contains { $0.provider == "lmstudio" })
+}
+
+@Test @MainActor func providerCatalogDefaultsAndMacViewModelSafety() throws {
+    let catalog = try RustSession.loadProviderCatalog()
+    let byId = Dictionary(uniqueKeysWithValues: catalog.providers.map { ($0.id, $0) })
+
+    #expect(byId["chatgpt-codex"]?.defaultModel == "gpt-5.3-codex")
+    #expect(byId["bailian-coding"]?.defaultModel == "qwen3.5-plus")
+    #expect(byId["bailian-coding"]?.supportsVision == true)
+    #expect(byId["volcengine-coding"]?.defaultModel == "ark-code-latest")
+    #expect(byId["glm-coding"]?.defaultModel == "glm-5")
+    #expect(byId["glm"]?.defaultModel == "glm-4.6v")
+    #expect(byId["minimax"]?.baseUrl == "https://api.minimaxi.com/v1")
+    #expect(byId["kimi-global"]?.baseUrl == "https://api.moonshot.ai/v1")
+    #expect(byId["anthropic"]?.defaultModel == "claude-sonnet-5-5")
+    #expect(byId["xai"]?.defaultModel == "grok-4.7")
+    #expect(byId["groq"]?.defaultModel == "qwen/qwen3.8-27b")
+    #expect(byId["deepseek"]?.supportsVision == false)
+
+    // Codex model discovery over FFI returns curated active Codex models without hitting network.
+    let codexModels = try RustSession.discoverProviderModels(
+        profile: "chatgpt-codex",
+        apiKey: "synthetic-codex-token"
+    )
+    #expect(codexModels.contains { $0.id == "gpt-5.3-codex" && $0.supportsVision })
+    #expect(codexModels.contains { $0.id == "gpt-5.2-codex" && $0.supportsVision })
+
+    // Switching providers in EditorViewModel clears stale customBaseUrl, customModelId, and preview toggle.
+    let vm = EditorViewModel()
+    vm.selectedProviderId = "custom"
+    vm.customBaseUrl = "https://gateway.example.com/v1"
+    vm.customModelId = "custom-vlm"
+    vm.aiSendPreview = true
+
+    vm.selectedProviderId = "deepseek"
+    #expect(vm.customBaseUrl.isEmpty)
+    #expect(vm.customModelId.isEmpty)
+    #expect(vm.aiSendPreview == false)
+}
+
+@Test func keychainVaultEnforcesLocalOnlyNonSyncableStorageAndEndpointIsolation() {
+    #expect(KeychainVault.sanitizeKey("  sk-demo-key-123 \n\t ") == "sk-demo-key-123")
+    #expect(KeychainVault.sanitizeKey("   \n  ").isEmpty)
+
+    let acctCoding = KeychainVault.accountIdentifier(
+        forProvider: "glm-coding",
+        endpoint: "https://open.bigmodel.cn/api/coding/paas/v4"
+    )
+    let acctOpen = KeychainVault.accountIdentifier(
+        forProvider: "glm",
+        endpoint: "https://open.bigmodel.cn/api/paas/v4"
+    )
+    #expect(acctCoding != acctOpen)
+    #expect(acctCoding == "glm-coding|https://open.bigmodel.cn/api/coding/paas/v4")
+
+    let attrs = KeychainVault.insertAttributes(
+        keyData: Data("synthetic-secret".utf8),
+        provider: "glm-coding",
+        endpoint: "https://open.bigmodel.cn/api/coding/paas/v4"
+    )
+    let syncFlag = attrs[kSecAttrSynchronizable as String] as? Bool
+    #expect(syncFlag == false)
+    let accessible = attrs[kSecAttrAccessible as String] as? String
+    #expect(accessible == (kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String))
+}
+
+@Test @MainActor func streamingTokenCallbackAndSessionTokenUsageAccounting() throws {
+    let tmp = FileManager.default.temporaryDirectory
+        .appendingPathComponent("LumaSwayStreamTest-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+
+    let demoURL = tmp.appendingPathComponent("demo.png")
+    let projDir = tmp.appendingPathComponent("demo.photoproj", isDirectory: true)
+    try RustSession.createDemoPhoto(at: demoURL)
+    let session = try RustSession.create(inputURL: demoURL, projectDir: projDir)
+
+    final class ChunkCollector: @unchecked Sendable {
+        let lock = NSLock()
+        var chunks: [String] = []
+        func append(_ chunk: String) {
+            lock.lock()
+            chunks.append(chunk)
+            lock.unlock()
+        }
+    }
+    let collector = ChunkCollector()
+    let resp = try session.proposeAiPlan(
+        profile: "mock",
+        model: nil,
+        baseUrl: nil,
+        apiKey: nil,
+        sendPreview: false,
+        prompt: "柯达 Portra 400 暖胶片",
+        requestId: "stream-test-1",
+        onToken: { chunk in
+            collector.append(chunk)
+        }
+    )
+    #expect(!resp.plan.operations.isEmpty)
+    #expect(!collector.chunks.isEmpty)
+    #expect(!collector.chunks.joined().isEmpty)
+
+    // Verify ViewModel session token accumulation and reset.
+    let vm = EditorViewModel()
+    #expect(vm.sessionTotalTokens == 0)
+    vm.recordTokenUsage(TokenUsage(inputTokens: 400, outputTokens: 120, totalTokens: 520))
+    #expect(vm.lastTokenUsage?.totalTokens == 520)
+    #expect(vm.sessionInputTokens == 400)
+    #expect(vm.sessionOutputTokens == 120)
+    #expect(vm.sessionTotalTokens == 520)
+
+    vm.recordTokenUsage(TokenUsage(inputTokens: 600, outputTokens: 180, totalTokens: 780))
+    #expect(vm.lastTokenUsage?.totalTokens == 780)
+    #expect(vm.sessionInputTokens == 1000)
+    #expect(vm.sessionOutputTokens == 300)
+    #expect(vm.sessionTotalTokens == 1300)
+
+    vm.resetTokenUsageStats()
+    #expect(vm.lastTokenUsage == nil)
+    #expect(vm.sessionInputTokens == 0)
+    #expect(vm.sessionOutputTokens == 0)
+    #expect(vm.sessionTotalTokens == 0)
 }
