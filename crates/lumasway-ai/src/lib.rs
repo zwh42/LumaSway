@@ -345,7 +345,7 @@ pub fn propose_plan(req: &AiPlanRequest) -> Result<AiPlanResponse, AiError> {
 
 pub fn propose_plan_streaming(
     req: &AiPlanRequest,
-    mut on_token: Option<&mut dyn FnMut(&str)>,
+    on_token: Option<&mut dyn FnMut(&str)>,
 ) -> Result<AiPlanResponse, AiError> {
     let mut store = AuthStore::for_request(&req.profile, req.api_key.as_deref()).map_err(AiError::OAuth)?;
     let (preset, slot, eff_model, eff_base) = resolve_profile_or_provider(
@@ -363,38 +363,10 @@ pub fn propose_plan_streaming(
     }
 
     let matched_styles = retrieve_matching_styles(&req.prompt, 2);
-    let citations: Vec<KnowledgeCitation> = matched_styles
-        .iter()
-        .map(|s| KnowledgeCitation {
-            style_id: s.id.clone(),
-            style_name: s.name.clone(),
-            sources: s.sources.clone(),
-        })
-        .collect();
-
     if preset.protocol == WireProtocol::OfflineMock {
-        let (intent, plan) =
-            first_principles::synthesize_first_principles_plan(req, &matched_styles);
-        let lut_hashes: Vec<String> = req.luts.iter().map(|l| l.sha256.clone()).collect();
-        validate_plan(&plan, req.classification, &lut_hashes)?;
-        if let Some(cb) = on_token.as_deref_mut() {
-            cb(&intent);
-            if let Ok(plan_preview) = serde_json::to_string_pretty(&plan.operations) {
-                cb("\n");
-                cb(&plan_preview);
-            }
-        }
-        return Ok(AiPlanResponse {
-            provider: preset.id,
-            model: preset.default_model,
-            input_mode: req.input_mode,
-            sent_image_bytes: 0,
-            usage: None,
-            intent_understanding: intent,
-            knowledge_references: citations,
-            plan,
-        });
+        return local_proposal(req, preset, &matched_styles, on_token);
     }
+    let citations = style_citations(&matched_styles);
 
     let auth = resolve_runtime_auth_for_slot(
         &preset,
@@ -458,6 +430,57 @@ pub fn propose_plan_streaming(
         knowledge_references: citations,
         plan,
     })
+}
+
+/// Generate a proposal with the built-in advisor without preparing a provider connection.
+pub fn propose_local_plan_streaming(
+    req: &AiPlanRequest,
+    on_token: Option<&mut dyn FnMut(&str)>,
+) -> Result<AiPlanResponse, AiError> {
+    if req.profile != "mock" {
+        return Err(AiError::UnknownProvider(req.profile.clone()));
+    }
+    if req.input_mode != AiInputMode::Summary || req.reference_jpeg.is_some() || req.preview_jpeg.is_some() {
+        return Err(AiError::MediaConsentRequired(req.profile.clone()));
+    }
+    let preset = find_provider("mock").ok_or_else(|| AiError::UnknownProvider(req.profile.clone()))?;
+    local_proposal(req, preset, &retrieve_matching_styles(&req.prompt, 2), on_token)
+}
+
+fn local_proposal(
+    req: &AiPlanRequest,
+    preset: ProviderPreset,
+    matched_styles: &[SmartPreset],
+    on_token: Option<&mut dyn FnMut(&str)>,
+) -> Result<AiPlanResponse, AiError> {
+    let (intent, plan) = first_principles::synthesize_first_principles_plan(req, matched_styles);
+    let lut_hashes: Vec<String> = req.luts.iter().map(|lut| lut.sha256.clone()).collect();
+    validate_plan(&plan, req.classification, &lut_hashes)?;
+    if let Some(cb) = on_token {
+        cb(&intent);
+        if let Ok(operations) = serde_json::to_string_pretty(&plan.operations) {
+            cb("\n");
+            cb(&operations);
+        }
+    }
+    Ok(AiPlanResponse {
+        provider: preset.id,
+        model: preset.default_model,
+        input_mode: req.input_mode,
+        sent_image_bytes: 0,
+        usage: None,
+        intent_understanding: intent,
+        knowledge_references: style_citations(matched_styles),
+        plan,
+    })
+}
+
+fn style_citations(styles: &[SmartPreset]) -> Vec<KnowledgeCitation> {
+    styles.iter().map(|style| KnowledgeCitation {
+        style_id: style.id.clone(),
+        style_name: style.name.clone(),
+        sources: style.sources.clone(),
+    }).collect()
 }
 
 fn resolve_model(preset: &ProviderPreset, model_override: Option<&str>) -> String {

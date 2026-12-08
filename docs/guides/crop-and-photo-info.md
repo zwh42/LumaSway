@@ -30,4 +30,17 @@ Click **ⓘ Photo Info · EXIF** above the canvas. Expand Original Tags to inspe
 
 Save records the populated fields in project history and includes them in subsequent JPEG, PNG, 16-bit TIFF and WebP exports. Clear a field to omit it, or choose Clear Export Metadata to restore the default EXIF-free export. The original file is preserved. GPS and maker notes are excluded from exports.
 
+Run `lumasway inspect --project scene.photoproj --include-exif --json` to read the original photo’s tags and the 11 editable fields that are present. EXIF inspection is opt-in and can show GPS coordinates stored in the source. JPEG, PNG, TIFF, WebP, HEIF/AVIF and some TIFF-based RAW containers are supported by the headless reader. ImageIO on macOS may expose additional formats and tags.
+
+Pass the operations below in one EditPlan to `lumasway recipe apply --project scene.photoproj --plan crop.json --json`. Use the current asset ID and revision from `inspect`. Coordinates are normalized from the top left after rotating clockwise.
+
+```json
+[
+  {"op":"set","id":"geometry.rotate90","value":90},
+  {"op":"set","id":"geometry.crop","value":{"x":0.25,"y":0.25,"width":0.5,"height":0.5}}
+]
+```
+
+The crop overlay, ratios and gestures are visual aids in the Mac editor. The CLI accepts the resulting rectangle directly.
+
 The CLI accepts the same operation. For example, `{"op":"set","id":"metadata.exif","value":{"artist":"Studio","iso":"400","exposureTime":"1/125"}}` replaces the export field set. Use `{"op":"reset","id":"metadata.exif"}` to clear it.

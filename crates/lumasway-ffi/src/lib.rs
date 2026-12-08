@@ -15,11 +15,15 @@
 use lumasway_ai::{
     AiError, AiInputMode, AiPlanRequest, AuthStore, DeviceLoginSession, discover_local_runtimes,
     discover_provider_models, find_provider, inspect_api_key_mismatch_hint,
-    open_in_default_browser, poll_device_login_once, propose_plan_streaming, provider_advisories,
+    open_in_default_browser, poll_device_login_once, provider_advisories,
     provider_catalog, provider_presets, resolve_request_url, run_loopback_browser_login,
     start_device_login, test_provider_connection,
 };
 use lumasway_ai::oauth::{redeem_openrouter_code, start_openrouter_code_login};
+#[cfg(feature = "local-advisor-only")]
+use lumasway_ai::propose_local_plan_streaming as propose_plan_streaming;
+#[cfg(not(feature = "local-advisor-only"))]
+use lumasway_ai::propose_plan_streaming;
 use lumasway_color::{TargetColorSpace, display_srgb_to_linear_rec2020};
 use lumasway_contract::{
     EditPlan, EditRecipe, InputClassification, apply_plan_with_strength, control_catalog,
@@ -41,6 +45,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::ptr;
 use std::sync::Arc;
+
+fn require_external_providers() -> Result<(), String> {
+    if cfg!(feature = "local-advisor-only") {
+        Err("This build uses the on-device photo advisor.".into())
+    } else {
+        Ok(())
+    }
+}
 
 const THIRD_PARTY_NOTICES_EMBEDDED: &str = include_str!("../../../THIRD_PARTY_NOTICES");
 const SCRUB_PREVIEW_MAX_EDGE: u32 = 768;
@@ -350,6 +362,9 @@ pub extern "C" fn lumasway_providers_json() -> *mut c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn lumasway_auth_openrouter_code_login_json() -> *mut c_char {
     catch_unwind(|| {
+        if require_external_providers().is_err() {
+            return ptr::null_mut();
+        }
         start_openrouter_code_login()
             .ok()
             .and_then(|challenge| serde_json::to_string(&challenge).ok())
@@ -364,6 +379,9 @@ pub unsafe extern "C" fn lumasway_auth_redeem_openrouter_code(
     verifier: *const c_char,
 ) -> *mut c_char {
     catch_unwind(|| {
+        if require_external_providers().is_err() {
+            return ptr::null_mut();
+        }
         let Ok(code) = (unsafe { read_c_str(code, "code") }) else {
             return ptr::null_mut();
         };
@@ -432,6 +450,7 @@ pub unsafe extern "C" fn lumasway_auth_browser_login_json(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        require_external_providers()?;
         let id = unsafe { read_c_str(profile, "profile")? };
         let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
         let mut store = AuthStore::load_default()?;
@@ -465,6 +484,7 @@ pub unsafe extern "C" fn lumasway_auth_start_device_login_json(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        require_external_providers()?;
         let id = unsafe { read_c_str(profile, "profile")? };
         let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
         let mut store = AuthStore::load_default()?;
@@ -496,6 +516,7 @@ pub unsafe extern "C" fn lumasway_auth_poll_device_login_json(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        require_external_providers()?;
         let id = unsafe { read_c_str(profile, "profile")? };
         let raw = unsafe { read_c_str(session_json, "session_json")? };
         let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
@@ -539,6 +560,7 @@ pub unsafe extern "C" fn lumasway_provider_test_json(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        require_external_providers()?;
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req: FfiProviderTestRequest =
             serde_json::from_str(&raw).map_err(|e| format!("invalid provider test JSON: {e}"))?;
@@ -570,6 +592,7 @@ pub unsafe extern "C" fn lumasway_provider_models_json(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        require_external_providers()?;
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req: FfiProviderTestRequest =
             serde_json::from_str(&raw).map_err(|e| format!("invalid model discovery JSON: {e}"))?;
@@ -597,6 +620,7 @@ pub unsafe extern "C" fn lumasway_provider_models_json(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_provider_local_json(err_out: *mut *mut c_char) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        require_external_providers()?;
         let runtimes = discover_local_runtimes();
         serde_json::to_string(&json!({ "runtimes": runtimes })).map_err(|e| e.to_string())
     }));
@@ -1575,6 +1599,10 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req_in: FfiAiRequest =
             serde_json::from_str(&raw).map_err(|e| format!("invalid AI request JSON: {e}"))?;
+        if cfg!(feature = "local-advisor-only") && (req_in.profile != "mock" || req_in.send_preview) {
+            failure.exit_code = 3;
+            return Err("This build uses the on-device photo advisor.".into());
+        }
         let info = s.store.inspect().map_err(|e| e.to_string())?;
         if req_in.expected_asset_id.as_ref().is_some_and(|expected| expected != &info.asset_id) {
             failure.exit_code = 6;
@@ -1983,6 +2011,21 @@ mod tests {
                 serde_json::from_str(CStr::from_ptr(ai_resp).to_str().unwrap()).unwrap();
             lumasway_string_free(ai_resp);
 
+            #[cfg(feature = "local-advisor-only")]
+            for (profile, send_preview) in [("openrouter", false), ("mock", true)] {
+                let request = CString::new(json!({
+                    "profile": profile,
+                    "prompt": "keep sky detail",
+                    "requestId": "local-only-check",
+                    "sendPreview": send_preview,
+                }).to_string()).unwrap();
+                assert!(lumasway_session_ai_plan_json(sess, request.as_ptr(), &mut err).is_null());
+                assert!(!err.is_null());
+                assert_eq!(CStr::from_ptr(err).to_str().unwrap(), "This build uses the on-device photo advisor.");
+                lumasway_string_free(err);
+                err = ptr::null_mut();
+            }
+
             let plan_str = CString::new(serde_json::to_string(&ai_val["plan"]).unwrap()).unwrap();
             let applied =
                 lumasway_session_apply_plan_json(sess, plan_str.as_ptr(), 0.75, false, &mut err);
@@ -2013,12 +2056,19 @@ mod tests {
 
             let probe_req = CString::new(r#"{"profile":"mock"}"#).unwrap();
             let probe_res = lumasway_provider_test_json(probe_req.as_ptr(), &mut err);
-            assert!(!probe_res.is_null());
-            let probe_val: serde_json::Value =
-                serde_json::from_str(CStr::from_ptr(probe_res).to_str().unwrap()).unwrap();
-            lumasway_string_free(probe_res);
-            assert_eq!(probe_val["ok"], true);
-            assert_eq!(probe_val["provider"], "mock");
+            if cfg!(feature = "local-advisor-only") {
+                assert!(probe_res.is_null());
+                assert!(!err.is_null());
+                assert_eq!(CStr::from_ptr(err).to_str().unwrap(), "This build uses the on-device photo advisor.");
+                lumasway_string_free(err);
+            } else {
+                assert!(!probe_res.is_null());
+                let probe_val: serde_json::Value =
+                    serde_json::from_str(CStr::from_ptr(probe_res).to_str().unwrap()).unwrap();
+                lumasway_string_free(probe_res);
+                assert_eq!(probe_val["ok"], true);
+                assert_eq!(probe_val["provider"], "mock");
+            }
         }
     }
 }

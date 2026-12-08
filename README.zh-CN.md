@@ -115,6 +115,8 @@ lumasway preset apply --project scene.photoproj --preset kodak-portra-400 --stre
 lumasway export --project scene.photoproj --out final.tif --format tiff16 --color-space display-p3 --json
 ```
 
+用 `inspect --include-exif` 读取原片标签。用 `ai plan --stream` 将实时输出写到标准错误流，最终方案 JSON 仍从标准输出读取。[裁剪与 EXIF 命令示例](docs/guides/crop-and-photo-info.zh-CN.md)
+
 在任意支持 MCP 的客户端中配置 `lumasway mcp`：
 
 ```json

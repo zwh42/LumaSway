@@ -136,7 +136,7 @@ struct LibraryView: View {
     }
 
     private var configuration: ProviderConfiguration {
-        (try? JSONDecoder().decode(ProviderConfiguration.self, from: providerData)) ?? ProviderConfiguration()
+        ProviderConfiguration.effective(saved: providerData)
     }
 
     var body: some View {
@@ -674,7 +674,9 @@ struct LibraryView: View {
         let library = self.library
         do {
             let data = try await Task.detached(priority: .userInitiated) {
-                (try RustSession.loadSchema(), try ProviderConfiguration.catalog.get().providers, try library.list())
+                let providers = ProviderConfiguration.allowsExternalProviders
+                    ? try ProviderConfiguration.catalog.get().providers : []
+                return (try RustSession.loadSchema(), providers, try library.list())
             }.value
             schema = data.0
             providers = data.1

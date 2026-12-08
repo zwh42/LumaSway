@@ -264,6 +264,7 @@ pub(crate) fn host_matches_no_proxy(host: &str, no_proxy_list: &str) -> bool {
     false
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn parse_macos_scutil_proxy(scutil_output: &str, scheme: &str, host: &str) -> Option<String> {
     let mut kv = std::collections::HashMap::<String, String>::new();
     let mut in_exceptions = false;

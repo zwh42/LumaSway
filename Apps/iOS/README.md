@@ -58,6 +58,8 @@ open Apps/iOS/LumaSway.xcodeproj
 
 Select the `LumaSway` scheme in Xcode. The build phase compiles the Rust static library. For an isolated Rust toolchain, set `LUMASWAY_RUST_BIN` in the Xcode build environment to the directory that contains `cargo` and `rustc`. A physical-device run also requires Apple Development signing and a device connection.
 
+The `AppStore` configuration uses the built-in advisor and camera-only local-network permission text. Use `Debug` or `Release` to test external providers. The app can fetch camera help when opened and includes a local copy. [Release preparation](Release/README.md)
+
 ## Edit and export
 
 - Open a recent project to continue editing. Use the menu on its card and confirm **Delete Project** to remove its local edit history and imported copy from LumaSway. Photos and Files manage their source copies, and saved exports live at the location you chose.

@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 struct AgentSettingsView: View {
@@ -14,6 +15,9 @@ struct AgentSettingsView: View {
     @State private var availableModels: [String] = []
     @State private var modelSearch: UUID?
     @State private var showPrivacy = false
+    #if LUMASWAY_LOCAL_ADVISOR_ONLY
+    @State private var showCameraHelp = false
+    #endif
     @State private var openRouterLogin: OpenRouterCodeLogin?
     @State private var authorizedKeyReady = false
     private let keys = ProviderKeyStore()
@@ -34,6 +38,7 @@ struct AgentSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                #if !LUMASWAY_LOCAL_ADVISOR_ONLY
                 Section(language.text("Agent provider", "Agent 服务")) {
                     NavigationLink {
                         ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile)
@@ -54,6 +59,7 @@ struct AgentSettingsView: View {
                         }
                     }
                 }
+                #endif
                 Section(language.text("Interface language", "界面语言")) {
                     Picker(language.text("Language", "语言"), selection: $preferredLanguage) {
                         Text(language.text("System", "跟随系统")).tag("")
@@ -63,6 +69,10 @@ struct AgentSettingsView: View {
                 }
                 Section {
                     Button(language.text("Privacy policy", "隐私政策")) { showPrivacy = true }
+                    #if LUMASWAY_LOCAL_ADVISOR_ONLY
+                    Button(language.text("Camera import help", "相机导入帮助")) { showCameraHelp = true }
+                        .accessibilityIdentifier("support.camera-help")
+                    #endif
                     if let value = Bundle.main.object(forInfoDictionaryKey: "LumaSwaySupportURL") as? String,
                        let url = URL(string: value), url.scheme == "https" {
                         Link(language.text("Help and support", "帮助与支持"), destination: url)
@@ -81,19 +91,26 @@ struct AgentSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(language.text("Close", "关闭")) { dismiss() } }
+                #if !LUMASWAY_LOCAL_ADVISOR_ONLY
                 ToolbarItem(placement: .confirmationAction) {
                     Button(language.text("Save", "保存"), action: save).accessibilityIdentifier("provider.save")
                 }
+                #endif
             }
+            #if !LUMASWAY_LOCAL_ADVISOR_ONLY
             .task(id: draft.keyAccount) {
                 hasKey = draft.requiresKey && keys.contains(for: draft)
             }
             .task(id: modelSearch) {
                 if let modelSearch { await discoverModels(modelSearch) }
             }
+            #endif
             .task {
                 notices = await Task.detached { try? RustSession.loadLicenses().notices }.value
             }
+            #if LUMASWAY_LOCAL_ADVISOR_ONLY
+            .sheet(isPresented: $showCameraHelp) { CameraImportHelpView(language: language) }
+            #endif
             .sheet(isPresented: $showPrivacy) {
                 NavigationStack {
                     ScrollView {
@@ -109,6 +126,7 @@ struct AgentSettingsView: View {
                     }
                 }
             }
+            #if !LUMASWAY_LOCAL_ADVISOR_ONLY
             .sheet(item: $openRouterLogin) { login in
                 OpenRouterAuthorizationView(language: language, login: login) { apiKey in
                     guard draft.canAuthorizeOpenRouter else { return }
@@ -116,6 +134,7 @@ struct AgentSettingsView: View {
                     authorizedKeyReady = true
                 }
             }
+            #endif
         }
     }
 
@@ -330,6 +349,57 @@ private struct OpenRouterAuthorizationView: View {
         }
     }
 }
+
+#if LUMASWAY_LOCAL_ADVISOR_ONLY
+private struct CameraImportHelpView: View {
+    private struct SupportDocument: Decodable {
+        let app: String
+        let schemaVersion: Int
+        let help: [String: String]
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var guidance: String?
+    let language: AppLanguage
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(guidance ?? language.text(
+                    "Connect the camera and iPhone to the same Wi-Fi network and allow Local Network access in Settings. If a transfer stops, reopen the receiver and resend the affected files.",
+                    "请将相机与 iPhone 接入同一 Wi‑Fi，并在设置中允许本地网络访问。传输中断后可重新开启接收，再从相机重发受影响的文件。"
+                ))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .accessibilityIdentifier("support.camera-guidance")
+            }
+            .navigationTitle(language.text("Camera import help", "相机导入帮助"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(language.text("Done", "完成")) { dismiss() }
+                }
+            }
+        }
+        .task { await updateGuidance() }
+    }
+
+    private func updateGuidance() async {
+        guard let url = URL(string: "https://api.kachaapp.cn/lumasway/v1/support.json") else { return }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == url,
+              data.count <= 4096, let document = try? JSONDecoder().decode(SupportDocument.self, from: data),
+              document.app == "com.lumasway.ios", document.schemaVersion == 1,
+              let updated = document.help[language == .zhCN ? "zh-Hans" : "en"],
+              !updated.isEmpty, !Task.isCancelled else { return }
+        guidance = updated
+    }
+}
+#endif
 
 private struct ProviderPicker: View {
     @Environment(\.dismiss) private var dismiss

@@ -10,6 +10,9 @@ description = "LumaSway panic-safe C ABI bridge for macOS/iOS SwiftUI, Windows, 
 [lib]
 crate-type = ["staticlib", "rlib"]
 
+[features]
+local-advisor-only = []
+
 [dependencies]
 lumasway-ai = { workspace = true }
 lumasway-color = { workspace = true }

@@ -16,4 +16,8 @@ export CARGO_PROFILE_RELEASE_DEBUG=0
 # Cargo uses the target SDK selected by its linker. Xcode supplies a different
 # SDKROOT for host-side Rust build scripts and proc-macros.
 unset SDKROOT
-cargo build --locked --release --target "$target" --target-dir "$root/target" -p lumasway-ffi
+args=(build --locked --release --target "$target" --target-dir "$root/target" -p lumasway-ffi)
+if [[ "${CONFIGURATION:-}" == AppStore ]]; then
+  args+=(--features lumasway-ffi/local-advisor-only)
+fi
+cargo "${args[@]}"

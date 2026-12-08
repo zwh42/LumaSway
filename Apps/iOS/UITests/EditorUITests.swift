@@ -37,6 +37,42 @@ import XCTest
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 6), .completed)
     }
 
+    #if LUMASWAY_LOCAL_ADVISOR_ONLY
+    func testAppStoreBuildOffersOnlyLocalAdvisor() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-ios.language", "en",
+                               "-ios.agent", "{\"profile\":\"openrouter\",\"endpoint\":\"https://openrouter.ai/api/v1\",\"model\":\"saved\"}"]
+        app.launch()
+        let settings = app.buttons["library.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(app.buttons["Privacy policy"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["provider.profile"].exists)
+        XCTAssertFalse(app.buttons["provider.openrouter.authorize"].exists)
+        XCTAssertFalse(app.buttons["provider.find-models"].exists)
+        XCTAssertFalse(app.buttons["provider.save"].exists)
+        app.buttons["support.camera-help"].tap()
+        let guidance = app.staticTexts["support.camera-guidance"]
+        XCTAssertTrue(guidance.waitForExistence(timeout: 10))
+        if ProcessInfo.processInfo.environment["LUMASWAY_LIVE_SUPPORT"] == "1" {
+            let remote = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "If camera transfer stalls"),
+                                                   object: guidance)
+            XCTAssertEqual(XCTWaiter.wait(for: [remote], timeout: 12), .completed)
+        }
+        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
+
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        XCTAssertTrue(app.buttons["chat.suggest-mono"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["chat.attach"].exists)
+        app.buttons["chat.suggest-mono"].tap()
+        XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 15))
+        waitEnabled(app.buttons["chat.apply"])
+        XCTAssertFalse(app.buttons["chat.provider.settings"].exists)
+    }
+    #endif
+
     func testProviderSettingsSeparateCodingPlanFromOpenAPI() {
         checkProviderSettings(language: "en")
     }

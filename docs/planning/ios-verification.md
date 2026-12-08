@@ -1326,6 +1326,32 @@ iPhone SE 第三代模拟器运行 iOS 18.5，在最大辅助功能字号下手�
 
 Xcode 27.2，iOS 26.5 arm64 模拟器。针对 iOS 钥匙串查询与共享服务商目录运行三个 `EditorTests`，全部通过。用临时端点和合成 Key 检查保存、读取、删除及端点隔离，核对 Coding Plan 与开放平台的选择和 OpenRouter 授权端点限制。/ Three targeted simulator tests passed using a synthetic key. Coverage included Keychain operations, isolation by endpoint, Coding Plan selection and OpenRouter authorization URL handling.
 
+<a id="app-store-local-advisor"></a>
+
+## App Store 首发本地顾问 · Local advisor for the initial App Store release
+
+2026-12-07，iOS `AppStore` 配置从 `dbaaada` 的发行工作树归档 `com.lumasway.ios` 0.1.0 (3)，Xcode 27.2、iPhone、最低 iOS 18。Swift 隐藏外部服务商、授权和附图入口，旧服务商偏好在此构建下返回本地顾问。Rust FFI 拒绝外部连接和图片预览请求，直接调用本地规则。对分发 IPA 检查签名、描述文件、证书、双语隐私哈希和仅相机用途的局域网说明。此包的 SHA-256 为 `8a6411e53428ebc129681129266ffa5887e06e528b30ddbabb7a4935d77934e5`。 / The AppStore build routes advice to the local planner, rejects external provider requests at the bridge, and retains the offline editing and camera import flows. Local package checks covered the Apple Distribution signature, provisioning profile, signing certificate, both privacy policies, and the localized camera-only permission text.
+
+在 iPhone 17 Pro · iOS 26.5 模拟器中，AppStore 专项 UI 用例通过，核对设置内无外部服务商入口、对话里无附图入口、内置样片可生成并预览方案。Rust 工作区 72 项测试通过。支持站的七条环回路径通过，双语隐私正文哈希与 IPA 匹配。Mac 版已构建并暂存更新，已安装实例的编辑会话留待用户处理后退出。 / The focused simulator test passed. The Rust workspace passed 72 tests. The seven support routes passed local HTTP checks, and both privacy-source hashes matched the IPA. The Mac build and staging completed. Installation is waiting for the active editing session to close.
+
+Apple 已接收 build 3，上传编号 `ce98b85b-0ffb-4581-9175-3dd92159605e`，当前在处理。简体中文和英文商店文案及审核备注已调整为本地顾问。销售范围草稿包含中国大陆，阿里云登录后的原备案主体已定位，新增服务等待短信核验。 / App Store Connect received build 3 and is processing it. The localizations and review notes now describe the on-device advisor. Mainland China is selected in the availability draft, and adding a service under the existing Alibaba Cloud filing requires SMS verification.
+
+### 阿里云接入与 Mac 安装 · Alibaba Cloud integration and Mac installation
+
+2026-12-07，阿里云在 Pixort 原个人主体下创建「弄影」新增 App 备案草稿。复用深圳 ECS 和现有 HTTPS 主机，在独立 API 路径部署双语相机导入说明。公网返回 HTTP 200 并通过 App 标识与双语响应检查，Pixort 接口在 Nginx 重载前后返回相同字节。阿里云已保存 iOS 平台签名资料，当前等候负责人完成证件与人脸核验。Apple 端 build 3 已验证并关联，AIGC 和安全评估答复回读为有效。 / The filing draft uses the existing Shenzhen ECS. The isolated support API returned the app identifier and both localizations on public HTTPS. Pixort's endpoint returned identical bytes across the reload. Alibaba Cloud requires the app owner's document and facial verification. Apple validated and attached build 3, and both compliance declarations were read back as valid.
+
+已使用主工作区的最新 Mac 应用包替换 `/Applications/LumaSway.app`。对安装件执行 `codesign --verify --deep --strict`，并以 `open` 启动后核对运行进程路径与已暂存二进制的 SHA-256。 / The rebuilt app from the main workspace was installed at `/Applications/LumaSway.app`. Strict signing, a successful launch, the process executable path and a matching binary digest were verified.
+
+App Store build 4 在「相机导入帮助」打开时读取已部署的双语说明，离线使用包内说明。iPhone 17 Pro · iOS 26.5 专项用例实际读到深圳 ECS 返回的英文正文，同时通过本地顾问和外部入口关闭检查。签名 IPA 的 SHA-256 为 `f1b6717daae58a581dd4c75b58fd1fdf6258b0f62dcdc8637b537f3377085292`，发行证书与备案草稿一致，内置隐私政策哈希与支持站草稿一致。 / Build 4 retrieves the support instructions when Camera import help is opened. The simulator exercised receipt of the live response while verifying the on-device advisor and the absence of external provider controls. The signed IPA uses the filing certificate, and both privacy-policy digests match the site draft.
+
+2026-12-08，Apple 将 build 4 标为有效并关联至 iOS 0.1.0，App 隐私已发布为「未收集数据」。双语支持与隐私页面部署到 [GitHub Pages 项目站](https://zwh42.github.io/LumaSway/)，沿用 Pixort 的公开客服邮箱。七条公网 HTTPS 入口返回 200，深圳 ECS 的四个商店页面也返回 200，英文支持页在 IPv4 重试后通过。ChatGPT Sites 版在深圳 ECS 返回 403。Apple 后台已换用 GitHub Pages 的四个实际页面地址，签名包内双语政策与网页来源哈希一致。 / Build 4 is valid and attached to iOS 0.1.0. The published privacy label says Data Not Collected. All seven public HTTPS routes passed, and all four store-facing pages returned 200 from the Shenzhen ECS, with an IPv4 retry for English support. The alternative ChatGPT Sites deployment returned 403 from the same instance. App Store Connect points to the verified GitHub Pages URLs, and the policy source digests match the signed IPA.
+
+阿里云新增 App 订单已提交，状态为初审「审核中」。中国大陆已选为销售地区。工信部颁发弄影的独立 App 备案号后，将号码与正式支持站 URL 写入签名包，更新网站及 Apple 后台，再提交 App Review。 / Alibaba Cloud has received the new app filing and preliminary review is in progress. Mainland China is selected for distribution. App Review remains pending until the assigned filing number and production support URL are included in the signed build and the filing number is entered in App Store Connect.
+
+### v0.2.1 合入验收 / Integration verification
+
+2026-12-08，iOS 26.5 arm64 模拟器以 `-configuration AppStore ENABLE_TESTABILITY=YES` 运行 `EditorUITests/testAppStoreBuildOffersOnlyLocalAdvisor`。测试用旧 OpenRouter 偏好启动，验证设置与对话入口，内置照片成功生成可应用的本机方案。支持站在 `/LumaSway/` 路径实测七个本机 HTTP 入口，构建产物中两份隐私文本的 SHA-256 与站点匹配。公开 GitHub Pages 的七条路径经 IPv4 返回 200。/ The integrated build passed the local-advisor simulator UI test with a saved OpenRouter configuration. All seven local and public support paths returned HTTP 200. The two bundled privacy documents matched the local site hashes.
+
 ## 文件 / Files
 
 - [iOS 工程与构建配置 / iOS project and build configuration](../../Apps/iOS/project.yml)

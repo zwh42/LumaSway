@@ -115,6 +115,8 @@ lumasway preset apply --project scene.photoproj --preset kodak-portra-400 --stre
 lumasway export --project scene.photoproj --out final.tif --format tiff16 --color-space display-p3 --json
 ```
 
+Use `inspect --include-exif` to read source photo tags. Use `ai plan --stream` to view live provider output on stderr while keeping the final JSON proposal on stdout. [Crop and EXIF command examples](docs/guides/crop-and-photo-info.md)
+
 Add `lumasway mcp` to any MCP-compatible client:
 
 ```json

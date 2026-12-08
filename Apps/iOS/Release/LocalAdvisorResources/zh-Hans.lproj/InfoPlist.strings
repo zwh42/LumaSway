@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "弄影";
+"NSLocalNetworkUsageDescription" = "通过同一 Wi‑Fi 网络接收相机原片。";
+"NSPhotoLibraryUsageDescription" = "从相册读取你选中照片的 RAW 原片。";

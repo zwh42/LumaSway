@@ -2,13 +2,14 @@
 
 mod compare;
 mod mcp;
+mod photo_metadata;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use lumasway_ai::{
     AiInputMode, AiPlanRequest, AuthStore, ConnectionProfile, DevicePollOutcome, StoredCredential,
     build_browser_login_challenge, complete_browser_login_manual, discover_local_runtimes,
     discover_provider_models, find_provider, open_in_default_browser, poll_device_login_once,
-    propose_plan, provider_advisories, provider_catalog, provider_presets,
+    propose_plan_streaming, provider_advisories, provider_catalog, provider_presets,
     run_loopback_browser_login, start_device_login, test_provider_connection,
 };
 use lumasway_color::TargetColorSpace;
@@ -24,7 +25,7 @@ use lumasway_imaging::{
 use lumasway_store::ProjectStore;
 use serde_json::{Value, json};
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -64,6 +65,9 @@ enum Commands {
         project: PathBuf,
         #[arg(long)]
         include_stats: bool,
+        /// Read the original photo’s EXIF locally, including any GPS tags.
+        #[arg(long)]
+        include_exif: bool,
     },
     /// Run full read-only tonal, palette, harmony, zone Lab, skin, composition, and optional scope analysis.
     Analyze {
@@ -365,6 +369,9 @@ enum AiCmd {
         out: Option<PathBuf>,
         #[arg(long)]
         request_id: Option<String>,
+        /// Stream provider output to stderr. The final proposal still goes to stdout.
+        #[arg(long)]
+        stream: bool,
     },
 }
 
@@ -711,6 +718,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
         Commands::Inspect {
             project,
             include_stats,
+            include_exif,
         } => {
             let store = ProjectStore::open(&project)
                 .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
@@ -727,7 +735,15 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             } else {
                 None
             };
-            Ok(json!({"project": info, "stats": stats}))
+            let mut result = json!({"project": info, "stats": stats});
+            if include_exif {
+                let original = store.resolve_original_path()
+                    .map_err(|error| CliErr::new(error.error_code(), error.to_string()))?;
+                let source_exif = photo_metadata::read(&original)
+                    .map_err(|error| CliErr::new(ErrorCode::ErrIoOrRender, error.to_string()))?;
+                result["sourceExif"] = json!(source_exif);
+            }
+            Ok(result)
         }
         Commands::Analyze {
             project,
@@ -1183,6 +1199,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 prompt,
                 out,
                 request_id,
+                stream,
             } => {
                 let known_profile = find_provider(&profile).is_some()
                     || AuthStore::load_default()
@@ -1267,8 +1284,18 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     preview_jpeg,
                     reference_jpeg,
                 };
-                let resp =
-                    propose_plan(&req).map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+                let mut stderr = io::stderr().lock();
+                let mut emit = |chunk: &str| {
+                    let _ = stderr.write_all(chunk.as_bytes()).and_then(|()| stderr.flush());
+                };
+                let proposal = propose_plan_streaming(
+                    &req,
+                    stream.then_some(&mut emit as &mut dyn FnMut(&str)),
+                );
+                if stream {
+                    let _ = writeln!(stderr);
+                }
+                let resp = proposal.map_err(|error| CliErr::new(error.error_code(), error.to_string()))?;
                 if let Some(out_path) = out {
                     let plan_bytes = serde_json::to_vec_pretty(&resp.plan)
                         .map_err(|e| CliErr::new(ErrorCode::ErrInternal, e.to_string()))?;

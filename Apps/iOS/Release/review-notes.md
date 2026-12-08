@@ -9,7 +9,7 @@ No sign-in or developer credentials are required. On a fresh install, tap Edit s
 3. In Export, tap Render export. Use Save to Files or Share. Stop export cancels an active render.
 4. In the library, open the ellipsis menu and choose From camera. Tap Start Wi-Fi receiver. The app is designed to receive JPEG and original ARW files from cameras such as the Sony α7C II (ILCE-7CM2) using FTP over a shared Wi-Fi network. Send both formats with passive FTP and the temporary login shown. Preview both entries, then Select all → Import selected. Interrupted transfers appear under Photos to resend. Stop import keeps finished projects and leaves unfinished photos for retry.
 5. Use the project-card menu to Save Project Copy. Open it in Files or choose Restore Project in the library. To read the RAW member of a Photos pair, choose RAW original from Photos and grant access. Manage Photos Access can resume an import blocked by limited access. The regular Photos button uses the system picker.
-6. Settings → Privacy policy opens the bundled policy. Optional AI providers use the selected endpoint and device Keychain. Model discovery sends no photos. Each photo-related request shows its destination and payload and requires approval. Attach preview is separate and off by default. OpenRouter's browser authorization exchanges a one-time code and saves the key only after Save.
+6. Settings → Privacy policy opens the bundled policy. Camera import help reads public instructions when opened and keeps built-in guidance available offline. The built-in advisor works on-device and gives editable, rule-based proposals from the selected photo and editing instructions.
 
 ## 简体中文
 
@@ -20,4 +20,4 @@ No sign-in or developer credentials are required. On a fresh install, tap Edit s
 3. 在「导出」生成文件，再分享或存储到「文件」。渲染中可点「停止导出」。
 4. 在项目库点省略号，选择「从相机导入」并开启 Wi‑Fi 接收。App 可在同一 Wi‑Fi 网络中，通过 FTP 接收 Sony α7C II（ILCE-7CM2）等相机的 JPEG 和原始 ARW。用界面显示的临时凭据，通过被动 FTP 发送两种文件，预览后全选并导入。中断的文件可重发。停止导入会保留已入库的项目。
 5. 从项目卡片保存副本，可从「文件」打开或在项目库恢复。用「相册 RAW 原片」可读取相册配对中的 RAW，有限访问时可在「管理相册访问」继续。普通照片入口使用系统选片器。
-6. 在「设置 → 隐私政策」查看说明。可选外部 AI 按所选端点发送，密钥存本机钥匙串。发现模型不发送照片。每次照片请求均展示接收方和发送内容并征求同意，附加预览默认关闭。OpenRouter 浏览器授权在点「保存」后才保存密钥。
+6. 在「设置 → 隐私政策」查看说明。「相机导入帮助」打开时读取公开说明，离线也可查看内置内容。内置顾问根据所选照片、统计和编辑要求在本机生成可编辑的规则方案。

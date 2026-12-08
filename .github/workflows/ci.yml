@@ -35,6 +35,9 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --workspace
 
+      - name: Verify iOS local-advisor bridge configuration
+        run: cargo test --locked -p lumasway-ffi --features local-advisor-only
+
       - name: Build macOS SwiftUI app bundle
         run: ./scripts/build_macos_app.sh
 

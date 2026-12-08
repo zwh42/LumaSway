@@ -167,7 +167,11 @@ After you save an API key, connection tests, model discovery and successive prop
 
 After an update to a locally ad hoc signed build, macOS may request the login password again to access an existing item. To keep a consistent signing identity across local builds, set `LUMASWAY_CODESIGN_IDENTITY` to the same signing certificate when building. [Apple’s code signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
 
+Add `--stream` to `lumasway ai plan` to follow provider output on stderr. With `--json`, the completed proposal remains one JSON envelope on stdout and `--out` writes the validated plan file.
+
 ### iOS Agent Settings
+
+The iOS `AppStore` configuration uses the on-device photo advisor for the first release, including Mainland China. It omits provider setup, sign-in and preview attachments. The `Debug` and `Release` configurations retain provider support for development and verification. Apple reviews one build per iOS version, and Mainland China requires separate AIGC declarations and filing information for applicable third-party model services. [Apple build selection](https://developer.apple.com/help/app-store-connect/manage-builds/choose-a-build-to-submit/) · [Apple China mainland compliance](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information)
 
 Open **Settings → Provider** to search the same catalog for API providers, Coding Plans and local services. Select the specific plan when it has its own endpoint and key. The app keeps each key in the device Keychain under its profile and endpoint and disables iCloud synchronization for these items. **Find models** makes an authenticated request without sending photo data. Where the service has no model list, enter the model ID. [iOS guide](../../Apps/iOS/README.md)
 

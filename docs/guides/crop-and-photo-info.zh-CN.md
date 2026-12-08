@@ -30,4 +30,17 @@
 
 点「保存」后，列出的非空字段随项目修订保存，写入此后的 JPEG、PNG、16 位 TIFF 和 WebP 导出。留空可省略单个字段，「清除导出信息」可恢复默认的无 EXIF 导出。原片内容保留，GPS 和厂商私有标签不随导出复制。
 
+将 `lumasway inspect --project scene.photoproj --include-exif --json` 用于读取原片标签和已有的可编辑字段。读取须显式开启，输出可包含原片的 GPS 坐标。命令行支持 JPEG、PNG、TIFF、WebP、HEIF/AVIF 和部分基于 TIFF 的 RAW。macOS ImageIO 可能额外支持其他格式和标签。
+
+把下面的操作放入同一份 EditPlan，执行 `lumasway recipe apply --project scene.photoproj --plan crop.json --json`。资源 ID 和版本从 `inspect` 读取。坐标以顺时针旋转后画面的左上角为原点，使用归一化数值。
+
+```json
+[
+  {"op":"set","id":"geometry.rotate90","value":90},
+  {"op":"set","id":"geometry.crop","value":{"x":0.25,"y":0.25,"width":0.5,"height":0.5}}
+]
+```
+
+构图线、比例按钮和手势属于 Mac 界面。CLI 直接接受最终裁剪矩形。
+
 CLI 可用同一条操作。例如，`{"op":"set","id":"metadata.exif","value":{"artist":"弄影","iso":"400","exposureTime":"1/125"}}` 替换本次导出的字段集合；`{"op":"reset","id":"metadata.exif"}` 清除该集合。

@@ -120,7 +120,8 @@ fn mcp_tool_definitions() -> Value {
                 "required": ["project"],
                 "properties": {
                     "project": {"type": "string"},
-                    "includeStats": {"type": "boolean", "default": true}
+                    "includeStats": {"type": "boolean", "default": true},
+                    "includeExif": {"type": "boolean", "default": false, "description": "Read source EXIF including any GPS tags"}
                 }
             }
         },
@@ -310,7 +311,13 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
             } else {
                 None
             };
-            Ok(json!({"project": inspect, "stats": stats}))
+            let mut result = json!({"project": inspect, "stats": stats});
+            if args.get("includeExif").and_then(Value::as_bool).unwrap_or(false) {
+                let original = store.resolve_original_path().map_err(|error| error.to_string())?;
+                let exif = crate::photo_metadata::read(&original).map_err(|error| error.to_string())?;
+                result["sourceExif"] = json!(exif);
+            }
+            Ok(result)
         })(),
         "analyze_photo" => serde_json::from_value(args)
             .map_err(|error| error.to_string())

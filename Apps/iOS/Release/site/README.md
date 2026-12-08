@@ -1,4 +1,4 @@
-# Alibaba Cloud support and privacy site · 阿里云支持与隐私站
+# Support and privacy site · 支持与隐私站
 
 The site has no application backend. It serves bilingual pages and a static product health document. The iOS app uses the same privacy source text. Reuse the Pixort ECS and Nginx where the approved Alibaba Cloud access and domain permit it. Use a separate release directory and virtual host for LumaSway.
 
@@ -21,6 +21,12 @@ python3 smoke.py http://127.0.0.1:8086 --draft
 ```
 
 ## Production · 生产
+
+Use `--local-advisor-only` when building the site for the first `AppStore` binary. The site then uses the exact localized policy bundled in that configuration. / 首发 `AppStore` 构建的正式站点加上 `--local-advisor-only`，使用与签名包一致的双语隐私政策。
+
+The GitHub Pages project site is built with `--base-path /LumaSway --email-contact-only`. Set the contact configuration host to `zwh42.github.io`. Publish the generated files and `.nojekyll` from the root of `codex/lumasway-support-pages`, then run `python3 Apps/iOS/Release/site/smoke.py https://zwh42.github.io/LumaSway/ --email-contact-only`. / GitHub Pages 项目站使用上述路径和公开支持邮箱。从发布分支根目录部署，分别验证公共 HTTPS 和中国大陆访问后，再更新商店链接。
+
+### Alibaba Cloud hosting · 阿里云托管
 
 1. Copy the contact example into ignored local deployment storage. Enter the verified hostname, operator, public support address, telephone number and email, policy effective date, and any issued filing numbers. The Chinese and English support pages display the same public contact information. Set the supported domain’s DNS entry and use the existing TLS provisioning method for that hostname after checking the filing and DNS requirements. The current Nginx template expects a Let’s Encrypt certificate under `/etc/letsencrypt/live/<host>`. [Contact example](contact.example.json) · [Apple support URL requirements](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
 2. Build production at the repository root with `python3 Apps/iOS/Release/site/build.py --config target/ios-release/contact.json --out target/ios-release/site`. Transfer the static artifact over the verified channel. On the server, `python3 stage.py --site ./site --production-host "$HOSTNAME_FOR_LUMASWAY"` stages the content and emits the LumaSway Nginx configuration. The stage command does not reload or edit Nginx.

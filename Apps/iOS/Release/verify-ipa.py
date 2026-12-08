@@ -20,11 +20,12 @@ def verify_production_site(app, info, site):
 
     support_setting = info.get("LumaSwaySupportURL")
     support_url = urlsplit(support_setting if isinstance(support_setting, str) else "")
-    support_pages = {f"/support-{locale}.html" for locale in POLICY_LOCALES}
+    base_path = site_info.get("basePath", "")
+    support_pages = {f"{base_path}/support-{locale}.html" for locale in POLICY_LOCALES}
     if (support_url.scheme != "https" or support_url.hostname != site_info["host"] or
             support_url.port not in (None, 443) or support_url.username is not None or
             support_url.password is not None or support_url.query or support_url.fragment or
-            support_url.path not in ({"", "/"} | support_pages)):
+            support_url.path not in ({base_path, f"{base_path}/"} | support_pages)):
         raise ValueError("The signed app’s support URL must point to the production site.")
 
     filing_number = site_info.get("appFilingNumber")

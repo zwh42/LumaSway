@@ -1,4 +1,8 @@
 name: LumaSway
+configs:
+  Debug: debug
+  Release: release
+  AppStore: release
 options:
   bundleIdPrefix: com.lumasway
   deploymentTarget:
@@ -32,6 +36,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: 'ReleaseInfo.plist'
         GENERATE_INFOPLIST_FILE: YES
+        LUMASWAY_LOCAL_NETWORK_USAGE: Receive original photos from your camera and connect to AI services you configure on the local network.
         INFOPLIST_KEY_CFBundleDisplayName: LumaSway
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_LSRequiresIPhoneOS: YES
@@ -41,9 +46,26 @@ targets:
       configs:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+        AppStore:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY"
+          CURRENT_PROJECT_VERSION: 4
+          LUMASWAY_LOCAL_NETWORK_USAGE: Receive original photos from your camera over your local Wi-Fi network.
     preBuildScripts:
       - name: Build LumaSway Rust engine
         script: '"${SRCROOT}/../../scripts/build_ios_engine.sh"'
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      - name: Install App Store privacy resources
+        script: |
+          set -eu
+          if [ "$CONFIGURATION" = AppStore ]; then
+            resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+            store="$SRCROOT/Release/LocalAdvisorResources"
+            cp "$store"/PrivacyPolicy-*.txt "$resources/"
+            for language in en zh-Hans; do
+              cp "$store/$language.lproj/InfoPlist.strings" "$resources/$language.lproj/InfoPlist.strings"
+            done
+          fi
         basedOnDependencyAnalysis: false
   LumaSwayUITests:
     type: bundle.ui-testing
@@ -57,6 +79,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lumasway.ios.uitests
         GENERATE_INFOPLIST_FILE: YES
+      configs:
+        AppStore:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY"
     dependencies:
       - target: LumaSway
   LumaSwayTests:

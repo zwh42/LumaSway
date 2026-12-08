@@ -10,6 +10,8 @@ This release includes the changes since v0.1.1 and fixes compilation of the rule
 - Photo Info lets you choose which of 11 EXIF fields to write to JPEG, PNG, WebP and 16-bit TIFF. The selection travels with the project, including exports from the CLI and MCP. GPS and maker notes stay out of exports. AI requests omit the export EXIF fields.
 - Agent Studio streams provider output below the prompt. Provider connections add proxy support, loopback OAuth callback handling and improved compatibility with reasoning models and Coding Plan endpoints.
 - Use `lumasway analyze` to inspect tones, color and scopes, or `lumasway compare` to compare a grade with a reference photo and sample matching regions. The bilingual grading guide includes 16 examples and four runnable color chart exercises.
+- The CLI can read original EXIF with `inspect --include-exif` and show model output with `ai plan --stream`. The final JSON proposal remains on stdout. MCP project inspection also accepts `includeExif`.
+- The iOS `AppStore` configuration ships the on-device advisor and bilingual privacy resources. Development configurations retain external provider access.
 - The source release includes the native iPhone editor with Photos, Files and local FTP import, versioned edits and export. The downloadable app and standalone CLI target Apple Silicon Macs running macOS 15 or later.
 
 ### 简体中文
@@ -18,6 +20,8 @@ This release includes the changes since v0.1.1 and fixes compilation of the rule
 - 在「照片信息」中选择要写入 JPEG、PNG、WebP 和 16 位 TIFF 的 EXIF 字段，共 11 项。设置随项目保存，CLI 和 MCP 导出也会沿用。GPS 和厂商私有标签不随导出复制，AI 请求会移除配方中的导出 EXIF 字段。
 - Agent Studio 在输入框下方实时显示服务商输出。服务商连接支持代理，改进了本机 OAuth 浏览器回调、推理模型和 Coding Plan 端点兼容性。
 - 用 `lumasway analyze` 查看影调、颜色和示波器，用 `lumasway compare` 对照参考图并比较对应样区。双语调色指南新增 16 个场景示例和四个可复现的色卡练习。
+- CLI 可用 `inspect --include-exif` 读取原片 EXIF，用 `ai plan --stream` 查看模型实时输出，最终方案 JSON 仍从标准输出读取。MCP 项目检查支持 `includeExif`。
+- iOS 的 `AppStore` 构建内置本机顾问和双语隐私资源，开发构建可使用外部服务商。
 - 源码包含原生 iPhone 编辑器，支持从照片、文件和局域网 FTP 导入，保存编辑历史并导出。可下载安装的 App 和独立 CLI 适用于 macOS 15 及以上的 Apple Silicon Mac。
 
 ## v0.2.0

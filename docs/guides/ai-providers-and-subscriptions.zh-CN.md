@@ -167,7 +167,11 @@ lumasway ai plan --project scene.photoproj --profile work-gateway --prompt "压�
 
 本机临时签名构建更新后，macOS 可能再次要求输入登录密码来读取旧条目。需要在多次构建间维持签名身份时，可将 `LUMASWAY_CODESIGN_IDENTITY` 设为同一个签名证书再构建。[Apple 代码签名身份说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
 
+为 `lumasway ai plan` 加上 `--stream`，可在标准错误流查看服务商实时输出。`--json` 仍在标准输出生成一份完整方案，`--out` 可写入通过校验的配方。
+
 ### iOS Agent 设置
+
+包含中国大陆的 iOS 首发使用 `AppStore` 构建配置，提供本机画面顾问，关闭服务商配置、授权和附图请求入口。`Debug` 和 `Release` 配置保留服务商支持，用于开发和验证。Apple 的每个 iOS 版本提交一个审核构建。向中国大陆提供适用的第三方模型服务，还须完成 AIGC 声明并提供备案及授权资料。 [Apple 选择审核构建](https://developer.apple.com/help/app-store-connect/manage-builds/choose-a-build-to-submit/) · [Apple 中国大陆合规](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information)
 
 在 **设置 → 服务商** 中搜索共享目录，选择开放 API、Coding Plan 或本机服务。有套餐专用端点与密钥时，选择对应的 Coding Plan。密钥按服务配置和端点保存在设备钥匙串。点 **查找模型** 会向该端点发起带鉴权的模型查询，查询不发送照片数据。服务商不提供模型列表时，可手填模型 ID。 [iOS 运行说明](../../Apps/iOS/README.zh-CN.md)
 

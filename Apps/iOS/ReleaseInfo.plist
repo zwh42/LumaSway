@@ -7,7 +7,7 @@
     <key>LumaSwaySupportURL</key>
     <string>$(LUMASWAY_SUPPORT_URL)</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Receive original photos from your camera and connect to AI services you configure on the local network.</string>
+    <string>$(LUMASWAY_LOCAL_NETWORK_USAGE)</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Read the RAW original for the photo you select in RAW original from Photos.</string>
     <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>

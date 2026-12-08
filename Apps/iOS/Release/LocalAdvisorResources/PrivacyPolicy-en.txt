@@ -1,0 +1,17 @@
+Photos and projects
+LumaSway imports the photo or file you select. The original copy, edit revisions, and project thumbnails stay in the app’s storage. Editing, rendering and the built-in photo advisor run on your device. You choose where to save or share an export using the system sheet. If you save an editable project copy to Files, it includes the original, revisions, and project LUTs. Files you export stay at the destination you select.
+
+RAW originals in Photos
+When you use RAW original from Photos, the app requests Photos access to read the RAW file attached to the selected photo. You can limit access to specific photos in iOS Settings. Importing from the regular Photos picker uses the items provided by that picker.
+
+Wi-Fi camera import
+Camera import starts a temporary receiver on the iPhone when you choose Start Wi-Fi receiver. The camera sends originals over FTP on the local Wi-Fi network. FTP is unencrypted. The receiver uses a temporary password by default. If you enable Reuse camera password, the password is stored only in this iPhone’s Keychain. Turn the option off while the receiver is stopped to delete it. Closing the camera import screen discards unimported photos.
+
+Camera import help
+When you open Camera import help, the app checks its public support service for updated instructions. The request includes no photos, project data, or account information. Built-in instructions remain available offline.
+
+Accounts and diagnostics
+LumaSway has no developer-operated account or photo upload service. The app does not use advertising or in-app analytics SDKs. If you contact support, the operator uses what you provide to respond to the request. Please keep private photos out of support messages.
+
+Removing local data
+Use Delete Project in its library menu to remove the local project, edit history, and imported copy. Deleting the app removes its app data from this device. Source files outside LumaSway and exports you have saved are managed in Photos, Files or their destination app.

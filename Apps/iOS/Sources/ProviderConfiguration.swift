@@ -3,6 +3,17 @@ import Foundation
 import Security
 
 struct ProviderConfiguration: Codable, Equatable, Sendable {
+    #if LUMASWAY_LOCAL_ADVISOR_ONLY
+    static let allowsExternalProviders = false
+    #else
+    static let allowsExternalProviders = true
+    #endif
+
+    static func effective(saved: Data) -> Self {
+        guard allowsExternalProviders else { return Self() }
+        return (try? JSONDecoder().decode(Self.self, from: saved)) ?? Self()
+    }
+
     static let catalog = Result { try RustSession.loadProviderCatalog() }
 
     var profile = "mock"
@@ -37,6 +48,7 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
 
     func validate() throws {
         if isLocalAdvisor { return }
+        guard Self.allowsExternalProviders else { throw ProviderConfigurationError.localAdvisorOnly }
         guard let preset, preset.mobileGroup != nil else { throw ProviderConfigurationError.profile }
         guard let url = URLComponents(string: requestEndpoint),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
@@ -68,12 +80,14 @@ struct OpenRouterCodeLogin: Decodable, Identifiable, Sendable {
     enum Failure: Error { case begin, redeem }
 
     static func begin() throws -> Self {
-        guard let raw = lumasway_auth_openrouter_code_login_json() else { throw Failure.begin }
+        guard ProviderConfiguration.allowsExternalProviders,
+              let raw = lumasway_auth_openrouter_code_login_json() else { throw Failure.begin }
         defer { lumasway_string_free(raw) }
         return try JSONDecoder().decode(Self.self, from: Data(String(cString: raw).utf8))
     }
 
     func redeem(_ code: String) async throws -> String {
+        guard ProviderConfiguration.allowsExternalProviders else { throw Failure.redeem }
         let apiKey = try await Task.detached(priority: .userInitiated) {
             let result = code.withCString { codePointer in
                 codeVerifier.withCString { verifierPointer in
@@ -112,6 +126,7 @@ extension ProviderPreset {
 
 enum ProviderConfigurationError: LocalizedError {
     case endpoint, localEndpoint, codingEndpoint, providerEndpoint, profile, missingKey, keychain(OSStatus)
+    case localAdvisorOnly
 }
 
 struct ProviderIssue: Equatable {
@@ -127,6 +142,9 @@ struct ProviderIssue: Equatable {
         let retry = retryPrompt.map(Recovery.retry)
         if let configuration = error as? ProviderConfigurationError {
             switch configuration {
+            case .localAdvisorOnly:
+                return Self(message: language.text("This version uses the on-device photo advisor.",
+                                                   "此版本使用本机画面顾问。"))
             case .endpoint:
                 return Self(message: language.text("Use an HTTPS endpoint or HTTP on localhost.",
                                                    "请使用 HTTPS 端点，或使用本机 HTTP 端点。"), recovery: .settings)

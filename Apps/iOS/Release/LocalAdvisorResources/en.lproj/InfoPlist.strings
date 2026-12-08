@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "LumaSway";
+"NSLocalNetworkUsageDescription" = "Receive original photos from your camera over your local Wi-Fi network.";
+"NSPhotoLibraryUsageDescription" = "Read the RAW original for the photo you select in RAW original from Photos.";

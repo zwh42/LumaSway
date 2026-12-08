@@ -58,6 +58,8 @@ open Apps/iOS/LumaSway.xcodeproj
 
 在 Xcode 选择 `LumaSway` scheme 后运行。构建阶段会自动编译 Rust 静态库。使用独立 Rust 工具链时，可让 Xcode 构建进程读取 `LUMASWAY_RUST_BIN`，其值指向同时含 `cargo` 和 `rustc` 的目录。真机运行还需要可用的 Apple Development 签名和设备连接。
 
+`AppStore` 构建使用本机顾问，并在局域网权限提示中说明相机接收。外部服务商配置可在 `Debug` 或 `Release` 构建使用。打开相机帮助可获取最新说明，离线时显示包内版本。[上架准备](Release/README.zh-CN.md)
+
 ## 编辑和导出
 
 - 打开最近项目可继续编辑。通过卡片菜单选择并确认 **删除项目**，可从弄影清除本机项目、编辑记录和导入副本。源照片由「照片」或「文件」管理，导出文件由所选的保存位置管理。

@@ -907,3 +907,136 @@ fn cli_provider_test_falls_back_to_ping_on_404_models_endpoint() {
     assert!(paths[0].starts_with("GET /v1/models"));
     assert!(paths[1].starts_with("POST /v1/chat/completions"));
 }
+
+#[test]
+fn cli_crop_exif_and_streaming_keep_the_machine_output_stable() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("original.png");
+    let project = dir.path().join("edit.photoproj");
+    let export = dir.path().join("result.jpg");
+    write_test_png(&source);
+    let original_bytes = fs::read(&source).unwrap();
+    let source_path = source.to_str().unwrap();
+    let project_path = project.to_str().unwrap();
+    let export_path = export.to_str().unwrap();
+    assert_eq!(
+        run_json(&[
+            "project",
+            "create",
+            "--input",
+            source_path,
+            "--project",
+            project_path,
+            "--json"
+        ])
+        .0,
+        0
+    );
+
+    let (_, normal) = run_json(&["inspect", "--project", project_path, "--json"]);
+    let result = &normal["result"];
+    assert!(!result.as_object().unwrap().contains_key("sourceExif"));
+    let (_, with_exif) = run_json(&[
+        "inspect",
+        "--project",
+        project_path,
+        "--include-exif",
+        "--json",
+    ]);
+    assert_eq!(with_exif["result"]["sourceExif"], Value::Null);
+
+    let plan = dir.path().join("edit.json");
+    fs::write(&plan, serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 1,
+        "assetId": result["project"]["assetId"],
+        "baseRevision": 0,
+        "requestId": "geometry-and-metadata",
+        "operations": [
+            {"op": "set", "id": "geometry.rotate90", "value": 90},
+            {"op": "set", "id": "geometry.crop", "value": {"x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5}},
+            {"op": "set", "id": "metadata.exif", "value": {"artist": "弄影", "iso": "400", "exposureTime": "1/125"}}
+        ]
+    })).unwrap()).unwrap();
+    for action in ["validate", "apply"] {
+        let (code, result) = run_json(&[
+            "recipe",
+            action,
+            "--project",
+            project_path,
+            "--plan",
+            plan.to_str().unwrap(),
+            "--json",
+        ]);
+        assert_eq!(code, 0, "{result}");
+    }
+    let (code, report) = run_json(&[
+        "export",
+        "--project",
+        project_path,
+        "--out",
+        export_path,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    let rendered = lumasway_imaging::decode_file(&export, None).unwrap();
+    assert_eq!((rendered.width, rendered.height), (18, 24));
+    let reimport = dir.path().join("reimport.photoproj");
+    assert_eq!(
+        run_json(&[
+            "project",
+            "create",
+            "--input",
+            export_path,
+            "--project",
+            reimport.to_str().unwrap(),
+            "--json"
+        ])
+        .0,
+        0
+    );
+    let (code, result) = run_json(&[
+        "inspect",
+        "--project",
+        reimport.to_str().unwrap(),
+        "--include-exif",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{result}");
+    let fields = &result["result"]["sourceExif"]["fields"];
+    assert_eq!(fields["artist"], "弄影");
+    assert_eq!(fields["iso"], "400");
+    assert_eq!(fields["exposureTime"], "1/125");
+
+    let args = [
+        "ai",
+        "plan",
+        "--project",
+        project_path,
+        "--profile",
+        "mock",
+        "--prompt",
+        "Make it black and white",
+        "--json",
+    ];
+    let normal = Command::new(lumasway_bin()).args(args).output().unwrap();
+    let streamed = Command::new(lumasway_bin())
+        .args(args)
+        .arg("--stream")
+        .output()
+        .unwrap();
+    assert!(normal.status.success() && streamed.status.success());
+    assert_eq!(normal.stdout, streamed.stdout);
+    assert!(normal.stderr.is_empty());
+    assert!(!streamed.stderr.is_empty());
+
+    assert_eq!(
+        run_json(&["history", "undo", "--project", project_path, "--json"]).0,
+        0
+    );
+    let (_, undone) = run_json(&["inspect", "--project", project_path, "--json"]);
+    let undone_recipe = &undone["result"]["project"]["recipe"];
+    assert_eq!(undone_recipe["geometryRotate90"], 0);
+    assert_eq!(undone_recipe["geometryCrop"]["width"], 1.0);
+    assert_eq!(undone_recipe["metadataExif"], Value::Null);
+    assert_eq!(fs::read(&source).unwrap(), original_bytes);
+}

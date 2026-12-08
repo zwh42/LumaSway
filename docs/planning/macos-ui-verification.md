@@ -49,8 +49,21 @@ macOS 26.6.2 arm64，Swift 6.4.2，SwiftPM Release。输入为内置《雨后街
 
 | 检查 / Check | 结果 / Result |
 | --- | --- |
-| Rust 与 Swift / Regression | `cargo test --locked --workspace` 通过 87 项。macOS Swift 测试在 Debug 和 Release 各通过 9 项，覆盖裁剪、EXIF 导出、流式回调及钥匙串。/ All 87 Rust tests and all 9 Mac tests in each configuration passed. |
+| Rust 与 Swift / Regression | `cargo test --locked --workspace` 通过 88 项。macOS Swift 测试在 Debug 和 Release 各通过 9 项，覆盖裁剪、EXIF 导出、流式回调及钥匙串。/ All 88 Rust tests and all 9 Mac tests in each configuration passed. |
 | 安装 / Installation | 运行 `./scripts/build_macos_app.sh`，正常退出旧版后完整替换应用包。`codesign --verify --deep --strict /Applications/LumaSway.app` 成功，`open /Applications/LumaSway.app` 后进程存活。App 和内置 CLI 均报告 0.2.1。/ The installed bundle passed strict signature verification and launched. Both the app and CLI reported 0.2.1. |
 | 打包 / Distribution | `scripts/package_macos_release.sh` 生成 DMG、App ZIP、独立 CLI 压缩包和 SHA-256 清单。三个本地包的校验和均匹配，DMG 和 ZIP 完整性检查通过。/ All three local archives matched the checksum file. DMG and ZIP integrity checks passed. |
 
 版本号由 Rust 工作区、构建与打包脚本核对。GitHub 工作流从对应版本的更新记录生成发行说明。/ The build and packaging scripts check the version. The release workflow reads its bilingual notes from the matching changelog entry. [更新记录 / Changelog](../../CHANGELOG.md)
+
+
+## CLI 与 GUI 功能核对 / CLI and GUI parity
+
+| 功能 / Feature | CLI 路径与验证 / CLI path and evidence |
+| --- | --- |
+| 裁剪、旋转及历史 / Crop, rotation and history | `lumasway recipe validate` 与 `recipe apply` 可在一次提交写入 `geometry.rotate90` 和 `geometry.crop`。48 × 36 测试 PNG 转为旋转、裁剪后的 18 × 24 JPEG。撤销恢复全图，原片字节相同。Mac Swift 回归覆盖旋转、裁框、撤销、重做和重开。/ The headless test verified the output dimensions, undo and unchanged source bytes. The Mac test exercises the same recipe operations. |
+| 原片与导出 EXIF / Original and export EXIF | 用 `inspect --include-exif` 读取原片。通过 `metadata.exif` 写入中文作者、ISO 与曝光时间，再重新导入 JPEG 验证。默认 `inspect` 保持原 JSON 结构。MCP `inspect_project` 也支持显式请求 EXIF。/ Reimport verified Unicode author, ISO and exposure time. Default inspection retains its JSON shape. |
+| AI 建议 / AI proposals | `lumasway ai plan --profile mock --stream --json` 在标准错误流显示建议过程。与关闭流式输出的标准输出逐字节相同。远程协议使用 Rust 回环替身验证。/ The offline CLI proposal had identical stdout with and without streaming. Rust loopback fixtures exercised provider streaming. |
+| 平台与交互例外 / Platform and interaction exceptions | 取景辅助线、比例按钮、拖拽、外观、分屏和系统导入界面由 GUI 提供。CLI 接受最终裁框，用 `preview`、`compare` 与 `project create` 完成对应工作。iOS 局域网相机接收、Photos RAW 选择和 Apple 平台解码留在 iOS，CLI 从已取得的文件导入。CLI 的 EXIF 解码覆盖范围受容器类型限制。GUI 使用系统钥匙串，CLI 使用本机凭据文件或环境变量。/ GUI-only surfaces include composition controls, system pickers and iOS camera reception. CLI works with acquired files and numeric recipes. Its metadata container support and credential store differ from the Apple apps. |
+| App Store 构建 / App Store configuration | iOS `AppStore` 仅用本机顾问与相机局域网权限，CLI 对应 `ai plan --profile mock`。CLI 和 iOS 开发构建均提供已配置的外部服务商。/ The iOS distribution configuration uses the local advisor. The CLI selects the same advisor with `--profile mock`. |
+
+[双语命令示例 / Command examples](../guides/crop-and-photo-info.md) · [中文](../guides/crop-and-photo-info.zh-CN.md) · [CLI/MCP 回归 / Regression tests](../../crates/lumasway-cli/tests/e2e_cli_and_mcp.rs)
