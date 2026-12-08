@@ -30,10 +30,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Clippy lint check
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Run Rust workspace tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Verify iOS local-advisor bridge configuration
         run: cargo test --locked -p lumasway-ffi --features local-advisor-only

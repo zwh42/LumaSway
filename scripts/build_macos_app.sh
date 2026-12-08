@@ -11,7 +11,7 @@ export MACOSX_DEPLOYMENT_TARGET="15.0"
 if [[ -n "${SSL_CERT_FILE:-}" && -z "${CARGO_HTTP_CAINFO:-}" ]]; then
   export CARGO_HTTP_CAINFO="${SSL_CERT_FILE}"
 fi
-cargo build --release --manifest-path "${ROOT}/Cargo.toml" -p lumasway-ffi -p lumasway-cli
+cargo build --locked --release --manifest-path "${ROOT}/Cargo.toml" -p lumasway-ffi -p lumasway-cli
 CLI_VERSION="$("${ROOT}/target/release/lumasway" --version)"
 VERSION="${LUMASWAY_VERSION:-${CLI_VERSION##* }}"
 if [[ "${VERSION}" != "${CLI_VERSION##* }" ]]; then

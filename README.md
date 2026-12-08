@@ -57,6 +57,8 @@
 
 Release downloads include the app in DMG and ZIP formats, a standalone CLI, and SHA-256 checksums. [Release history and changes](CHANGELOG.md)
 
+To test the release build on GitHub, run `gh workflow run release-macos.yml --ref main -f verify_only=true`. This builds and checks the packages on the macOS 15 runner without publishing a release.
+
 ### Option 1: Download Prebuilt macOS Release
 
 1. Download `LumaSway-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/zwh42/LumaSway/releases/latest).

@@ -55,6 +55,12 @@ macOS 26.6.2 arm64，Swift 6.4.2，SwiftPM Release。输入为内置《雨后街
 
 版本号由 Rust 工作区、构建与打包脚本核对。GitHub 工作流从对应版本的更新记录生成发行说明。/ The build and packaging scripts check the version. The release workflow reads its bilingual notes from the matching changelog entry. [更新记录 / Changelog](../../CHANGELOG.md)
 
+## GitHub 发行构建验证 / GitHub release build verification
+
+2026-12-08，macOS 26.6.2 arm64。以 `v0.2.2` 的源码和锁定依赖重建 App 与 CLI，Rust 工作区、仅本机顾问的 FFI 测试和 9 项 Swift 测试通过。替换本机 App 后，严格签名和启动检查通过。三个发行包均匹配 SHA-256 清单，DMG 与 ZIP 通过完整性检查。/ Rebuilt the v0.2.2 sources with the locked dependencies. The Rust workspace, local-advisor bridge, all nine Swift tests, local installation, and archive checks passed.
+
+GitHub 发布流程在上传前检查签名、校验和及归档完整性。手动运行时可打开 `verify_only` 并留空标签，以验证所选分支的发行构建。/ The workflow checks the signature, checksums, and archive integrity before publishing. Use `verify_only` with no tag to exercise the release build on the selected branch. [中英文构建入口 / Build instructions](../../README.md) · [简体中文](../../README.zh-CN.md)
+
 
 ## CLI 与 GUI 功能核对 / CLI and GUI parity
 

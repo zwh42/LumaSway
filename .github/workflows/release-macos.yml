@@ -7,8 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag (e.g. v0.2.1)"
-        required: true
+        description: "Existing release tag. Leave blank to verify the selected branch."
+        required: false
+        type: string
+      verify_only:
+        description: "Build and verify packages without publishing a release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -21,14 +26,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: Resolve release version
         id: meta
         shell: bash
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          VERIFY_ONLY: ${{ inputs.verify_only || false }}
         run: |
+          if [[ -z "${TAG}" && "${VERIFY_ONLY}" != "true" ]]; then
+            echo "::error::Select an existing release tag or enable verify_only."
+            exit 1
+          fi
           VERSION="${TAG#v}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
@@ -45,7 +55,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run Rust workspace tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Build macOS app bundle (LumaSway.app + Helpers/lumasway)
         env:
@@ -61,7 +71,16 @@ jobs:
           LUMASWAY_VERSION: ${{ steps.meta.outputs.version }}
         run: ./scripts/package_macos_release.sh
 
+      - name: Verify signature and packaged downloads
+        run: |
+          codesign --verify --deep --strict build/LumaSway.app
+          cd build/release
+          shasum -a 256 -c SHA256SUMS.txt
+          hdiutil verify LumaSway-*-macos-arm64.dmg
+          unzip -tq LumaSway-*-macos-arm64.zip
+
       - name: Generate release notes
+        if: ${{ !inputs.verify_only }}
         shell: bash
         env:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
@@ -93,12 +112,14 @@ jobs:
           EOF
 
       - name: Publish GitHub Release
+        if: ${{ !inputs.verify_only }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: LumaSway ${{ steps.meta.outputs.tag }} (macOS Apple Silicon)
           body_path: build/release/RELEASE_NOTES.md
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             build/release/LumaSway-*-macos-*.dmg
             build/release/LumaSway-*-macos-*.zip

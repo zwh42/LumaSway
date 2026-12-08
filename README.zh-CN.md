@@ -57,6 +57,8 @@
 
 每个版本提供 DMG 安装包、App 的 ZIP 压缩包、独立 CLI 和 SHA-256 校验文件。[版本更新记录](CHANGELOG.md)
 
+用 `gh workflow run release-macos.yml --ref main -f verify_only=true` 可在 GitHub 的 macOS 15 环境构建并校验发行包，此模式无需创建 Release。
+
 ### 方式一：直接下载 GitHub Releases 安装包
 
 1. 前往 [GitHub Releases](https://github.com/zwh42/LumaSway/releases/latest) 下载 `LumaSway-<version>-macos-arm64.dmg`。
