@@ -52,6 +52,14 @@ struct AppleImageDecoder {
         return session
     }
 
+    // Use the same oriented extent as the full renderer without materializing RAW pixels.
+    static func rawDimensions(_ url: URL) -> (width: UInt32, height: UInt32)? {
+        guard let extent = raw(url)?.extent.integral, !extent.isInfinite,
+              let width = UInt32(exactly: extent.width), let height = UInt32(exactly: extent.height),
+              width > 0, height > 0 else { return nil }
+        return (width, height)
+    }
+
     private static func raster(_ url: URL) -> CIImage? {
         CIImage(contentsOf: url, options: [.applyOrientationProperty: true])
     }

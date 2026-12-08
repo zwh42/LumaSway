@@ -119,7 +119,7 @@ pub fn decode_file(
     decode_raster_file(path)
 }
 
-fn decode_raster_file(path: &Path) -> Result<DecodedImage, ImagingError> {
+fn read_raster(path: &Path, working_byte_limit: Option<u64>) -> Result<(DynamicImage, Option<Vec<u8>>), ImagingError> {
     let reader = ImageReader::open(path)
         .map_err(|e| ImagingError::Io {
             path: path.display().to_string(),
@@ -154,12 +154,41 @@ fn decode_raster_file(path: &Path) -> Result<DecodedImage, ImagingError> {
             .icc_profile()
             .map_err(|e| ImagingError::Decode(format!("cannot read ICC profile: {e}")))?
     };
+    if let Some(limit) = working_byte_limit {
+        let (width, height) = decoder.dimensions();
+        // An ICC conversion holds input and output float RGB buffers. Leave larger
+        // jobs to the selected-photo path rather than allocating them while browsing.
+        let color_bytes = if icc.is_some() {
+            u64::from(width).saturating_mul(u64::from(height)).saturating_mul(24)
+        } else {
+            0
+        };
+        if decoder.total_bytes().saturating_add(color_bytes) > limit {
+            return Err(ImagingError::Decode("image exceeds the background preparation budget".into()));
+        }
+    }
     let mut img =
         DynamicImage::from_decoder(decoder).map_err(|e| ImagingError::Decode(e.to_string()))?;
     if let Some(ori) = orientation {
         img.apply_orientation(ori);
     }
 
+    Ok((img, icc))
+}
+
+/// Validate the camera JPEG with the editor's decoder, orientation and embedded profile.
+/// An untagged image needs no floating-point working buffer just to enter the library.
+pub fn camera_jpeg_dimensions(path: &Path) -> Result<(u32, u32), ImagingError> {
+    let (image, profile) = read_raster(path, Some(128 * 1024 * 1024))?;
+    let dimensions = (image.width(), image.height());
+    if let Some(profile) = profile {
+        icc::to_linear_rec2020(image, &profile)?;
+    }
+    Ok(dimensions)
+}
+
+fn decode_raster_file(path: &Path) -> Result<DecodedImage, ImagingError> {
+    let (img, icc) = read_raster(path, None)?;
     let (width, height) = (img.width(), img.height());
     let pixels = if let Some(profile) = &icc {
         icc::to_linear_rec2020(img, profile)?

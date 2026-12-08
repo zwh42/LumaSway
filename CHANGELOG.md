@@ -1,5 +1,19 @@
 # Changelog · 更新记录
 
+## v0.2.2
+
+### English
+
+- The iOS camera inbox prepares portable projects for supported Sony ARW and JPEG originals while you select photos. The project card shows the camera thumbnail until the editor renders the full image. Original bytes and the initial recipe are preserved.
+- Passive FTP tests on an iOS 26.5 simulator measured an 8.8–12.7× improvement from send to library entry for two pinned Sony ARW files. Confirming a prepared selection took about 1 ms. See [the timing and verification record](https://github.com/zwh42/LumaSway/blob/v0.2.2/docs/planning/ios-verification.md#sony-相机导入耗时--sony-camera-import-latency) for the benchmark scope and first editable frame timings.
+- This GitHub release includes the iOS source update and macOS Apple Silicon downloads.
+
+### 简体中文
+
+- iOS 相机收件箱在选片时为支持的 Sony ARW 和 JPEG 准备可移植项目。项目卡片先显示相机缩略图，首次打开编辑器时再渲染完整图像。原片字节和初始配方保持一致。
+- 在 iOS 26.5 模拟器上通过被动 FTP 发送两张固定 Sony ARW 样片，从发送到入库提速 8.8～12.7 倍。后台准备完毕后，确认入库约需 1 毫秒。测试范围与编辑首帧耗时见[验收记录](https://github.com/zwh42/LumaSway/blob/v0.2.2/docs/planning/ios-verification.md#sony-相机导入耗时--sony-camera-import-latency)。
+- 此 GitHub 版本包含 iOS 源码更新和 Apple Silicon Mac 下载包。
+
 ## v0.2.1
 
 This release includes the changes since v0.1.1 and fixes compilation of the rule-of-thirds crop guide on the macOS 15 build runner. / 本版包含 v0.1.1 以来的功能更新，并修复了三分法裁剪辅助线在 macOS 15 构建环境中的编译问题。

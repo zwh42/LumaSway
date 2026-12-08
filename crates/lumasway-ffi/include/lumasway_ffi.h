@@ -107,6 +107,14 @@ LumaSwaySession *lumasway_session_open_with_linear_frame(
     const char *project_dir, const LumaSwayLinearFrame *frame, char **err_out
 );
 
+/* Copy a private, immutable FTP receipt into a portable project. digest is its
+ * streaming SHA-256 (32 bytes). For ARW, pass the Apple renderer dimensions.
+ * For JPEG, pass zeros; Rust validates the image and reads its oriented size. */
+bool lumasway_project_create_camera_receipt(
+    const char *project_dir, const char *input_path, const uint8_t digest[32],
+    uint32_t width, uint32_t height, char **err_out
+);
+
 /* Synchronously render into a Rust-owned top-down linear Rec.2020 RGBA32F buffer.
  * Do not keep rgba after the callback returns. Pass NULL input_to_import to reopen. */
 typedef bool (*LumaSwayRenderLinearFrame)(void *context, float *rgba, size_t len);

@@ -267,11 +267,34 @@ impl ProjectStore {
         width: u32,
         height: u32,
     ) -> Result<Self, StoreError> {
+        Self::create_original(
+            project_dir, original_path, portable, None, classification, decoder.into(), (width, height),
+        )
+    }
+
+    /// The receiver has hashed the complete, immutable file while writing it. Its owner
+    /// must keep that file unchanged until the portable copy has been created.
+    pub fn create_received(
+        project_dir: &Path, original_path: &Path, digest: [u8; 32],
+        classification: InputClassification, decoder: &str, dimensions: (u32, u32),
+    ) -> Result<Self, StoreError> {
+        Self::create_original(
+            project_dir, original_path, true, Some(digest), classification, decoder.into(), dimensions,
+        )
+    }
+
+    fn create_original(
+        project_dir: &Path, original_path: &Path, portable: bool, received_digest: Option<[u8; 32]>,
+        classification: InputClassification, decoder: String, (width, height): (u32, u32),
+    ) -> Result<Self, StoreError> {
         if project_dir.join("manifest.json").exists() {
             return Err(StoreError::AlreadyExists(project_dir.display().to_string()));
         }
         let abs_original = fs::canonicalize(original_path)?;
-        let original_sha256 = sha256_file(&abs_original)?;
+        let original_sha256 = match received_digest {
+            Some(digest) => hex::encode(digest),
+            None => sha256_file(&abs_original)?,
+        };
 
         fs::create_dir_all(project_dir.join("history"))?;
         fs::create_dir_all(project_dir.join("assets").join("luts"))?;
@@ -299,7 +322,7 @@ impl ProjectStore {
             original_sha256,
             portable,
             classification,
-            decoder: decoder.into(),
+            decoder,
             width,
             height,
             current_revision: 0,

@@ -303,6 +303,9 @@ import XCTest
             throw XCTSkip("Stage the pinned Sony ARW and run on a dedicated simulator.")
         }
         let raw = URL(filePath: rawPath)
+        // Include a cold-decoded RAW so the mid-batch Stop button is exercisable by UI automation.
+        let canon = raw.deletingLastPathComponent().appending(path: "cr3-canon-r6m2-craw.cr3")
+        try XCTSkipUnless(FileManager.default.isReadableFile(atPath: canon.path), "Stage the Canon CR3 beside the Sony ARW.")
         let jpeg = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "rainy-street", withExtension: "jpg"))
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -312,7 +315,7 @@ import XCTest
 
         let prefix = "camera-batch-\(UUID().uuidString.lowercased().prefix(8))"
         let jpegName = "\(prefix).JPG"
-        let rawNames = (1...8).map { "\(prefix)-\($0).ARW" }
+        let rawNames = ["\(prefix)-sony.ARW"] + (1...7).map { "\(prefix)-\($0).CR3" }
         let damagedName = "\(prefix)-damaged.ARW"
         let total = 2 + rawNames.count
         let app = XCUIApplication()
@@ -326,7 +329,9 @@ import XCTest
         let sender = try connect(in: app)
         try sender.signIn(username: connectionValue("user", in: app), password: connectionValue("password", in: app))
         try sender.store(jpeg, name: jpegName, extendedPassive: false)
-        for name in rawNames { try sender.store(raw, name: name, extendedPassive: true) }
+        for name in rawNames {
+            try sender.store(name.hasSuffix(".ARW") ? raw : canon, name: name, extendedPassive: true)
+        }
         try sender.store(damaged, name: damagedName, extendedPassive: true)
         try sender.send("QUIT")
         try sender.expect("221")

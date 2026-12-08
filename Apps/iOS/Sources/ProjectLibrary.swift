@@ -137,6 +137,7 @@ enum LocalPhotoSource: Sendable {
     case photos(PhotosPickerItem)
     case rawOriginal(PhotosPickerItem)
     case file(URL, scoped: Bool)
+    case camera(ReceivedCameraPhoto)
 
     @MainActor
     func withFile<Result>(_ body: (URL, Bool) async throws -> Result) async throws -> Result {
@@ -172,6 +173,8 @@ enum LocalPhotoSource: Sendable {
             try await PHAssetResourceManager.default().writeData(for: raw, toFile: file, options: options)
             try Task.checkCancellation()
             return try await body(file, false)
+        case .camera(let photo):
+            return try await body(photo.file, false)
         case .file(let url, let scoped):
             return try await body(url, scoped)
         }
@@ -195,6 +198,7 @@ enum LocalPhotoBatch {
             do {
                 let project = try await source.withFile { url, scoped in
                     filename = url.lastPathComponent
+                    if case .camera(let photo) = source { return try await opener.importCameraPhoto(photo) }
                     return try await opener.importIntoLibrary(url, scoped: scoped)
                 }
                 guard !Task.isCancelled, isCurrent() else {
@@ -293,6 +297,24 @@ struct ProjectLibrary: Sendable {
             try? updateThumbnail(for: project, with: frame, revision: inspection.project.currentRevision)
             return (project, session, inspection.project)
         }
+    }
+
+    func publishCameraProject(_ photo: ReceivedCameraPhoto, staged: ReceivedCameraPhoto.StagedProject) throws -> MobileProject? {
+        // A cancelled import may have already consumed the staged copy. The inbox original can be retried.
+        guard FileManager.default.fileExists(atPath: staged.directory.path) else { return nil }
+        guard ProjectFileVersion(staged.original) == staged.originalVersion else { throw ProjectTransferError.checksumMismatch }
+        let destination = projects.appending(path: "\(UUID().uuidString).photoproj", directoryHint: .isDirectory)
+        let project = try summary(for: staged.directory, at: destination)
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        try Task.checkCancellation()
+        try FileManager.default.moveItem(at: staged.directory, to: destination)
+        // The first editor session replaces this camera JPEG with a rendered, revision-tagged thumbnail.
+        if let thumbnail = photo.thumbnail {
+            try? writeThumbnail(for: project, image: thumbnail.image, metadata: [
+                kCGImagePropertyOrientation: thumbnail.orientation.rawValue
+            ])
+        }
+        return project
     }
 
     private func withNewProject<Result>(
@@ -512,7 +534,6 @@ struct ProjectLibrary: Sendable {
     }
 
     func updateThumbnail(for project: MobileProject, with frame: CGImage, revision: UInt64) throws {
-        try FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
         let scale = min(1, Double(Self.thumbnailMaxEdge) / Double(max(frame.width, frame.height)))
         let width = max(1, Int(Double(frame.width) * scale))
         let height = max(1, Int(Double(frame.height) * scale))
@@ -522,12 +543,17 @@ struct ProjectLibrary: Sendable {
         )
         context?.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
         guard let image = context?.makeImage() else { return }
+        try writeThumbnail(for: project, image: image, metadata: [
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: String(revision)]
+        ])
+    }
+
+    private func writeThumbnail(for project: MobileProject, image: CGImage, metadata: [CFString: Any]) throws {
+        try FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
         let data = NSMutableData()
         guard let output = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return }
-        let properties: [CFString: Any] = [
-            kCGImageDestinationLossyCompressionQuality: 0.82,
-            kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: String(revision)]
-        ]
+        var properties = metadata
+        properties[kCGImageDestinationLossyCompressionQuality] = 0.82
         CGImageDestinationAddImage(output, image, properties as CFDictionary)
         if CGImageDestinationFinalize(output) { try (data as Data).write(to: project.thumbnail, options: .atomic) }
     }
@@ -563,6 +589,18 @@ actor ProjectOpener {
     func createEmbeddedPreviewProject(from project: MobileProject) throws -> OpenProject {
         discardWarmProject()
         return try library.createEmbeddedPreviewProject(from: project)
+    }
+
+    func importCameraPhoto(_ photo: ReceivedCameraPhoto) async throws -> MobileProject {
+        try Task.checkCancellation()
+        discardWarmProject()
+        let staged = await photo.preparation?.value
+        try Task.checkCancellation()
+        if let version = photo.fileVersion, ProjectFileVersion(photo.file) != version {
+            throw ProjectTransferError.checksumMismatch
+        }
+        if let staged, let project = try library.publishCameraProject(photo, staged: staged) { return project }
+        return try importIntoLibrary(photo.file, scoped: false)
     }
 
     func importIntoLibrary(_ url: URL, scoped: Bool) throws -> MobileProject {

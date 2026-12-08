@@ -11,9 +11,40 @@ struct ReceivedCameraPhoto: Identifiable, Sendable {
         let digest: SHA256.Digest
     }
 
+    struct StagedProject: Sendable {
+        let directory: URL
+        let original: URL
+        let originalVersion: ProjectFileVersion
+
+        static func prepare(file: URL, version: ProjectFileVersion, digest: SHA256.Digest) -> Self? {
+            guard ProjectFileVersion(file) == version else { return nil }
+            var size: (width: UInt32, height: UInt32) = (0, 0)
+            if file.pathExtension.lowercased() == "arw" {
+                guard let dimensions = AppleImageDecoder.rawDimensions(file) else { return nil }
+                size = dimensions
+            }
+            let directory = file.deletingLastPathComponent().appending(path: "Project.photoproj", directoryHint: .isDirectory)
+            do {
+                try RustSession.stageCameraReceipt(project: directory, input: file, digest: Array(digest),
+                                                 width: size.width, height: size.height)
+                let original = directory.appending(path: "assets/original").appending(path: file.lastPathComponent)
+                guard ProjectFileVersion(file) == version, let originalVersion = ProjectFileVersion(original) else {
+                    throw ProjectTransferError.checksumMismatch
+                }
+                return Self(directory: directory, original: original, originalVersion: originalVersion)
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                return nil
+            }
+        }
+    }
+
     let id: UUID
     let file: URL
     let thumbnail: RawEmbeddedPreview.Frame?
+    // Only this receiver's private inbox original is eligible for digest reuse.
+    let fileVersion: ProjectFileVersion?
+    let preparation: Task<StagedProject?, Never>?
     let fingerprint: Fingerprint
     var name: String { file.lastPathComponent }
     var format: String { ["jpg", "jpeg"].contains(file.pathExtension.lowercased()) ? "JPEG" : "RAW" }
@@ -171,6 +202,15 @@ final class CameraPhotoReceiver: @unchecked Sendable {
     private let password: String
     private let writeChunk: @Sendable (FileHandle, Data) throws -> Void
     private let notify: @Sendable (Event) -> Void
+    // Serialize image validation to bound decoder memory, independently of FTP and the selection list.
+    private actor ProjectPreparer {
+        func prepare(_ file: URL, version: ProjectFileVersion, digest: SHA256.Digest) -> ReceivedCameraPhoto.StagedProject? {
+            guard !Task.isCancelled else { return nil }
+            return autoreleasepool { ReceivedCameraPhoto.StagedProject.prepare(file: file, version: version, digest: digest) }
+        }
+    }
+    private let preparer = ProjectPreparer()
+    private var preparations: [Task<ReceivedCameraPhoto.StagedProject?, Never>] = []
     private var host: String?
     private var wifiObservationID: UUID?
     private var cancelWiFiObservation: (@Sendable () -> Void)?
@@ -193,7 +233,7 @@ final class CameraPhotoReceiver: @unchecked Sendable {
     private var photoCount = 0
     private var completed: Set<ReceivedCameraPhoto.Fingerprint>
 
-    private struct Upload {
+    private final class Upload {
         let id: UUID
         let file: URL
         let writer: FileHandle
@@ -201,6 +241,13 @@ final class CameraPhotoReceiver: @unchecked Sendable {
         var digest = SHA256()
         var bytes = 0
         var reportedBytes = 0
+
+        init(id: UUID, file: URL, writer: FileHandle, declaredSize: Int?) {
+            self.id = id
+            self.file = file
+            self.writer = writer
+            self.declaredSize = declaredSize
+        }
     }
 
     init(folder: URL, host: String? = nil, port: NWEndpoint.Port = .any,
@@ -297,13 +344,16 @@ final class CameraPhotoReceiver: @unchecked Sendable {
         listener.start(queue: queue)
     }
 
-    func stop() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+    func stop(discardPending: Bool = false) async {
+        let pending = await withCheckedContinuation { continuation in
             queue.async {
                 self.stopListening()
-                continuation.resume()
+                continuation.resume(returning: self.preparations)
             }
         }
+        // The sheet may delete its inbox as soon as stop returns.
+        if discardPending { for preparation in pending { preparation.cancel() } }
+        for preparation in pending { _ = await preparation.value }
     }
 
     private func makeListener(host: String, port: NWEndpoint.Port = .any) throws -> NWListener {
@@ -619,8 +669,8 @@ final class CameraPhotoReceiver: @unchecked Sendable {
                 }
                 do {
                     try self.writeChunk(upload.writer, data)
-                    self.upload?.digest.update(data: data)
-                    self.upload?.bytes = bytes
+                    upload.digest.update(data: data)
+                    upload.bytes = bytes
                 } catch {
                     self.failFileOperation(error, fallback: "451 Could not write photo")
                     return
@@ -632,7 +682,7 @@ final class CameraPhotoReceiver: @unchecked Sendable {
 
     private func publishProgress() {
         guard let upload, upload.bytes != upload.reportedBytes else { return }
-        self.upload?.reportedBytes = upload.bytes
+        upload.reportedBytes = upload.bytes
         notify(.transfer(.receiving(name: upload.file.lastPathComponent, bytes: upload.bytes)))
     }
 
@@ -683,12 +733,22 @@ final class CameraPhotoReceiver: @unchecked Sendable {
             // Some iOS versions cannot expose the RAW container through ImageIO.
             thumbnail = RawEmbeddedPreview.thumbnail(upload.file, maxEdge: 192)
         }
+        var preparation: Task<ReceivedCameraPhoto.StagedProject?, Never>?
+        let version = ProjectFileVersion(upload.file)
+        if let version, thumbnail != nil, jpeg || upload.file.pathExtension.lowercased() == "arw" {
+            let task = Task(priority: .userInitiated) { [preparer, file = upload.file] in
+                await preparer.prepare(file, version: version, digest: fingerprint.digest)
+            }
+            preparations.append(task)
+            preparation = task
+        }
         self.upload = nil
         completed.insert(fingerprint)
         totalBytes += upload.bytes
         photoCount += 1
         resetData()
-        notify(.received(.init(id: upload.id, file: upload.file, thumbnail: thumbnail, fingerprint: fingerprint)))
+        notify(.received(.init(id: upload.id, file: upload.file, thumbnail: thumbnail,
+                               fileVersion: version, preparation: preparation, fingerprint: fingerprint)))
         notify(.transfer(.completed(name: fingerprint.name)))
         reply("226 Photo received")
     }

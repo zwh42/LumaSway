@@ -1352,6 +1352,27 @@ App Store build 4 在「相机导入帮助」打开时读取已部署的双语�
 
 2026-12-08，iOS 26.5 arm64 模拟器以 `-configuration AppStore ENABLE_TESTABILITY=YES` 运行 `EditorUITests/testAppStoreBuildOffersOnlyLocalAdvisor`。测试用旧 OpenRouter 偏好启动，验证设置与对话入口，内置照片成功生成可应用的本机方案。支持站在 `/LumaSway/` 路径实测七个本机 HTTP 入口，构建产物中两份隐私文本的 SHA-256 与站点匹配。公开 GitHub Pages 的七条路径经 IPv4 返回 200。/ The integrated build passed the local-advisor simulator UI test with a saved OpenRouter configuration. All seven local and public support paths returned HTTP 200. The two bundled privacy documents matched the local site hashes.
 
+## Sony 相机导入耗时 · Sony camera import latency
+
+2026-12-08，Apple M4、macOS 26.6.2、Xcode 27.2、iOS 26.5 arm64 模拟器，Release。基线为 `97fc0fc`。同一模拟器分别运行旧版和新版，经被动 FTP 回环发送清单中的 α7C II ARW（18,927,616 字节）和 α7 IV ARW（32,804,864 字节）。每个版本、每张图预热一次，再收取五次，逐次使用新文件名和独立项目。下表单位为毫秒，各列独立取中位数。 / The baseline and candidate used the same simulator, Release configuration, pinned files and passive loopback FTP sender. Each value is a median of five transfers following one warm-up per file and build. Each transfer used a fresh filename and project. [样片与摘要 / Corpus and digests](../../fixtures/raw-corpus.json)
+
+| 测量区间 · Timing interval (ms) | α7C II 旧版 → 新版 | α7 IV 旧版 → 新版 |
+| --- | ---: | ---: |
+| 发起单张传输至取得选片项 · Send to selectable receipt | 26.53 → 25.80 | 35.52 → 35.06 |
+| 选片项可用后等待后台准备 · Remaining background preparation | — → 45.84 | — → 50.36 |
+| 准备完毕后确认至项目可用 · Confirm prepared selection to library | 606.99 → 0.86 (706×) | 1,069.29 → 0.91 (1,172×) |
+| 发起单张传输至项目可用 · Send to library, including preparation | 635.18 → 72.26 (8.79×) | 1,104.79 → 86.85 (12.72×) |
+| 入库后立即打开至可编辑 · Open immediately after import | 50.89 → 595.90 | 50.20 → 888.64 |
+| 发起单张传输至可编辑首帧 · Send to first editable frame | 688.03 → 668.16 (1.03×) | 1,154.99 → 979.61 (1.18×) |
+
+“项目可用”以项目包移入最近项目且缩略图写入返回为终点。基准通过界面使用的批量导入入口计时，排除人工选片和 SwiftUI 刷新。首帧使用完整 RAW、相同的零号配方与渲染尺寸。100 倍目标在后台准备完毕后的确认入库阶段达成。提前选择仍需等待剩余准备工作。 / The library timer ends when the selection handler returns the published project and card thumbnail. It excludes human selection time and UI redraw. Opening immediately uses the full RAW, revision-zero recipe and the same preview size. The 100× threshold applies to confirmation of prepared receipts. Immediate selection also incurs any pending preparation. [处理流程 / Library](../../Apps/iOS/Sources/ProjectLibrary.swift) · [计时与像素对照 / Benchmark and pixel checks](../../Apps/iOS/Tests/CameraImportTests.swift)
+
+接收器边写入边计算 SHA-256。在独立的串行任务中，Apple 解码器确认 ARW 的输出范围，Rust 校验 JPEG，项目存储写入私有的可移植副本、清单和初始历史。点选导入后才移入项目库。入库时复核收件文件和项目原片的文件版本。完整 ARW 显影发生在第一次打开编辑器时，项目卡片随即换成配方渲染结果。未准备好的格式可走原有导入路径。 / The receiver hashes the incoming bytes. Serial background preparation probes the Apple RAW output extent or validates a JPEG with the Rust decoder and stages a portable project. Confirmation checks the file versions and publishes the bundle. First open renders the full image and replaces the camera thumbnail. The regular import path handles ineligible receipts. [接收器 / Receiver](../../Apps/iOS/Sources/CameraPhotoReceiver.swift) · [解码器 / Decoder](../../Apps/iOS/Sources/AppleImageDecoder.swift) · [Rust FFI](../../crates/lumasway-ffi/src/lib.rs) · [项目存储 / Store](../../crates/lumasway-store/src/lib.rs)
+
+iOS 26.5 通过 17 项原生用例和两项相机界面用例。iOS 18.5 通过 16 项原生用例。覆盖主被动 FTP、截断重发、磁盘写入失败、完整 RAW 与 JPEG 首帧像素对照、批量中止后继续和重启后保留所选项目。两套系统均完成 8 种导出与 CLI 的字节对照。对 iOS 26.5 界面实际导入的 Sony ARW 和 JPEG，安装版 CLI 的 `inspect` 和 MCP 的 `inspect_project`（关闭统计）返回相同的解码器、尺寸、零号配方与 SHA-256，项目原片与发送端逐字节相同。FTP 接收和 Apple RAW 解码属于 iOS 平台入口。 / Both simulators passed the camera and export parity checks. UI automation on iOS 26.5 covered interrupted batches, selective retry and persistence. The installed CLI and MCP inspected the same two UI-created projects. Both matched each other and the original sender bytes. The iOS device Release test build succeeded. Xcode timed out connecting to the paired iPhone 12. Physical Sony-to-iPhone Wi-Fi performance remains unmeasured.
+
+复现使用 `LumaSwayTests/CameraImportTests/testSonyCameraImportPerformance`。另在同一构建内用同一份收件原片对照常规文件导入与已准备的相机导入，五次中位数之比分别为 685 倍与 973 倍，均通过 100 倍回归断言（`gate26.xcresult`）。本机结果包位于 `target/sony-import-bench/` 下的 `baseline.xcresult`、`release26.xcresult`、`ios18.xcresult` 和 `ui26.xcresult`。Rust 工作区通过 88 项测试和全目标 Clippy。macOS App 已重新安装到 `/Applications/LumaSway.app`，通过严格签名校验并启动。 / The result bundles contain the per-run timings and simulator regressions. All 88 Rust tests and workspace Clippy passed. The rebuilt macOS app passed strict signature verification and launched from Applications.
+
 ## 文件 / Files
 
 - [iOS 工程与构建配置 / iOS project and build configuration](../../Apps/iOS/project.yml)

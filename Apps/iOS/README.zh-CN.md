@@ -40,6 +40,8 @@
 
 支持的 TIFF 类 RAW、CR3 或 RAF 容器若声明了尚未收到的图像数据，接收页会把该文件列入 **待重新发送的照片**。检查只读取容器信息，无需完整解码原片。
 
+选片时，弄影会在临时收件箱中为支持的 Sony ARW 和 JPEG 准备项目，相机可以继续发送下一张。点 **导入所选** 后，已准备好的项目随即进入最近项目。若文件仍在准备，导入会等待它完成。项目卡片先显示相机缩略图，首次打开时从原片渲染，并更新卡片。尺寸较大的 JPEG 及需要其他解码器的文件沿用常规导入流程。
+
 批量选片可点 **全选**。导入时会显示进度，可随时点 **停止导入**。已入库的照片保留在最近项目中，未完成的照片继续留在面板里并保持选中，可以再次导入。无法读取的文件会在文件名下标为 **导入失败**，其他照片仍可继续导入。
 
 接收端支持被动 FTP 与 IPv4 主动 FTP，优先使用被动模式。主动模式下，iPhone 会向已登录的同一台相机建立数据连接。Nikon Z8 的选项是 **PASV 模式**，Canon EOS R5 Mark II 的选项是 **被动模式**。Fujifilm 手册也记录了配备 FT‑XH 的 X‑H2S 的 FTP 传输。Sony α7C II 是首个真机验收目标。 [Nikon](https://onlinemanual.nikonimglib.com/z8/en/nwm_connect_to_ftp_server_354.html) · [Canon](https://cam.start.canon/en/C017/manual/html/UG-06_Network_0170.html) · [Fujifilm](https://fujifilm-dsc.com/en/manual/x-h2s_connection/overview_usage/ftp_upload/index.html)
@@ -133,7 +135,7 @@ cargo test --locked --workspace
 
 `CameraImportTests` 以主动和被动 FTP 通过回环传输演示 JPEG 和固定 RAW 样片。`AgentQualityTests` 验证内置顾问处理 20 条中英文请求时的候选、渲染、提交及原片哈希。 [中英文用例](../../fixtures/ios/agent-quality-cases.json)
 
-在专用模拟器上设置 `TEST_RUNNER_CAMERA_IMPORT_UI=1`，运行 `LumaSwayUITests/CameraTransferUITests`。测试从界面启动接收、发送 JPEG，确认只有勾选的文件生成项目。将 `TEST_RUNNER_CAMERA_IMPORT_ARW_PATH` 设为固定 Sony 样片的绝对路径，可同时覆盖 JPEG 与 RAW 双文件导入。模拟器测试默认使用回环地址。若主机允许接收该 Wi‑Fi 地址的连接，可设置 `TEST_RUNNER_CAMERA_IMPORT_LAN=1` 检查实际显示的地址。 设置 `TEST_RUNNER_CAMERA_IMPORT_ACTIVE_UI=1`，可使用主动 FTP 复测完整文件的接收流程。
+在专用模拟器上设置 `TEST_RUNNER_CAMERA_IMPORT_UI=1`，运行 `LumaSwayUITests/CameraTransferUITests`。测试从界面启动接收、发送 JPEG，确认只有勾选的文件生成项目。将 `TEST_RUNNER_CAMERA_IMPORT_ARW_PATH` 设为固定 Sony 样片的绝对路径，可同时覆盖 JPEG 与 RAW 双文件导入。模拟器测试默认使用回环地址。若主机允许接收该 Wi‑Fi 地址的连接，可设置 `TEST_RUNNER_CAMERA_IMPORT_LAN=1` 检查实际显示的地址。 设置 `TEST_RUNNER_CAMERA_IMPORT_ACTIVE_UI=1`，可使用主动 FTP 复测完整文件的接收流程。 批量停止用例还需要把固定的 Canon CR3 放在 Sony ARW 旁。复测 Sony 导入性能时，把清单中的两张 Sony 样片放入测试 App 的 RAW 样本目录，以 Release 配置和 `ENABLE_TESTABILITY=YES` 运行 `CameraImportTests/testSonyCameraImportPerformance`。输出分别记录 FTP 确认、收到选片项、后台准备、确认入库和首个可编辑帧的耗时。
 
 要测试真机的 Wi‑Fi 接收，将 Mac 和 iPhone 连到同一 Wi‑Fi，让 iPhone 与 Xcode 配对，并在测试 App 的 RAW 样片目录放入固定的 Sony α7C II ARW。用 `uuidgen` 生成测试编号，再用 `--device`、`--ticket` 和 `--raw` 参数启动 Mac 发送脚本。用相同编号设置 `TEST_RUNNER_CAMERA_LAN_TICKET`，在 iPhone 上运行 `LumaSwayTests/CameraImportTests/testPhysicalWiFiReceiverWithExternalSender`。Xcode 设备连接用于读取会话，照片通过 Wi‑Fi 传输。加上 `--active` 可测试 `PORT` 和 `EPRT`。 [Mac 发送脚本](../../scripts/test_ios_camera_lan.py)
 

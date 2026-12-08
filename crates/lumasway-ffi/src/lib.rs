@@ -876,6 +876,42 @@ fn reopen_platform_frame(store: ProjectStore, decoded: DecodedImage) -> Result<L
     Ok(LumaSwaySession::from_decoded(store, decoded))
 }
 
+/// Register an immutable JPEG or Apple-probed ARW already hashed by the camera receiver.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_project_create_camera_receipt(
+    project_dir: *const c_char, input_path: *const c_char, digest: *const [u8; 32],
+    width: u32, height: u32, err_out: *mut *mut c_char,
+) -> bool {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let project = unsafe { read_c_str(project_dir, "project_dir")? };
+        let input = unsafe { read_c_str(input_path, "input_path")? };
+        let digest = unsafe { digest.as_ref().ok_or("missing original SHA-256")? };
+        let input = Path::new(&input);
+        let extension = input.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+        let (class, decoder, dimensions) = match extension.to_ascii_lowercase().as_str() {
+            "arw" if width > 0 && height > 0 => (InputClassification::LinearRaw, "apple-raw", (width, height)),
+            "jpg" | "jpeg" => {
+                let size = lumasway_imaging::camera_jpeg_dimensions(input).map_err(|error| error.to_string())?;
+                (InputClassification::Raster, "lumasway-raster", size)
+            }
+            _ => return Err("unsupported camera receipt or missing RAW dimensions".into()),
+        };
+        ProjectStore::create_received(Path::new(&project), input, *digest, class, decoder, dimensions)
+            .map_err(|error| error.to_string())
+    }));
+    match result {
+        Ok(Ok(_)) => true,
+        Ok(Err(error)) => {
+            unsafe { set_err(err_out, error) };
+            false
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic while importing camera original") };
+            false
+        }
+    }
+}
+
 /// A synchronous platform renderer supplies linear Rec.2020 RGBA floats in Rust-owned storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_session_with_linear_renderer(

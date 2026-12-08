@@ -6,6 +6,90 @@ import XCTest
 @testable import LumaSway
 
 @MainActor final class CameraImportTests: XCTestCase {
+    func testSonyCameraImportPerformance() async throws {
+        let samples = [
+            ("arw-sony-a7c2-aps-c.arw", "002c86d38a16b08a2438780728b4fda8efcc745fa6c26231dad6af67b383b11e"),
+            ("arw-sony-a7m4-lossless-m.arw", "d453005714327addd75bcb99c1c6223173dc92f2a59542d82e6761ef0e0e7571")
+        ]
+        let corpus = URL.documentsDirectory.appending(path: "LumaSway QA/RAW Corpus")
+        guard samples.allSatisfy({ FileManager.default.fileExists(atPath: corpus.appending(path: $0.0).path) }) else {
+            throw XCTSkip("Stage both pinned Sony ARW files in the RAW corpus.")
+        }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = ProjectLibrary(root: root.appending(path: "library"))
+        let opener = ProjectOpener(library: library)
+        let (stream, events) = AsyncStream.makeStream(of: CameraPhotoReceiver.Event.self)
+        let receiver = CameraPhotoReceiver(folder: root.appending(path: "inbox"), host: "127.0.0.1") { events.yield($0) }
+        receiver.start()
+        do {
+            var iterator = stream.makeAsyncIterator()
+            guard case .listening(let address) = await iterator.next() else { throw ReceiverError.unexpectedEvent }
+            let client = try FTPTestClient(port: address.port)
+            try client.expect("220")
+            try client.signIn(username: CameraTransferAddress.username, password: address.password)
+            for (filename, digest) in samples {
+                let source = corpus.appending(path: filename)
+                XCTAssertEqual(try sha256(source), digest)
+                var preparedImports: [Duration] = []
+                var eagerImports: [Duration] = []
+                for run in 0...5 {
+                    let start = ContinuousClock.now
+                    try client.store(source, name: "\(run)-\(filename)", extendedPassive: true)
+                    let acknowledged = ContinuousClock.now
+                    var receipt: ReceivedCameraPhoto?
+                    while let event = await iterator.next() {
+                        if case .received(let photo) = event { receipt = photo; break }
+                    }
+                    let photo = try XCTUnwrap(receipt)
+                    let received = ContinuousClock.now
+                    let staged = await photo.preparation?.value
+                    let ready = ContinuousClock.now
+                    XCTAssertNotNil(staged)
+                    var added: MobileProject?
+                    let failures = await LocalPhotoBatch.run([.camera(photo)], opener: opener,
+                                                             isCurrent: { true }) { _, project in added = project }
+                    let published = ContinuousClock.now
+                    XCTAssertTrue(failures.isEmpty)
+                    let project = try XCTUnwrap(added)
+                    let opened = try await opener.resume(project)
+                    let editable = ContinuousClock.now
+                    let info = opened.inspection.project
+                    XCTAssertEqual(info.classification, "linearRaw")
+                    XCTAssertEqual(info.originalSha256, digest)
+                    XCTAssertEqual(try sha256(project.directory.appending(path: info.originalPath)), digest)
+                    XCTAssertEqual(info.currentRevision, 0)
+                    XCTAssertEqual(library.thumbnailRevision(for: project), 0)
+                    let milliseconds = { (a: ContinuousClock.Instant, b: ContinuousClock.Instant) in
+                        Double(a.duration(to: b) / .microseconds(1)) / 1_000
+                    }
+                    print("SONY-PERF \(filename) run=\(run) ftp=\(milliseconds(start, acknowledged)) receive=\(milliseconds(start, received)) " +
+                          "prepare=\(milliseconds(received, ready)) import=\(milliseconds(ready, published)) open=\(milliseconds(published, editable)) " +
+                          "toLibrary=\(milliseconds(start, published)) toEditor=\(milliseconds(start, editable))")
+                    try await opener.remove(project)
+                    // The ordinary file-import path still builds the full session. Compare the same receipt
+                    // and the same durable project outcome, outside the FTP-to-editor measurement.
+                    let referenceStart = ContinuousClock.now
+                    let eager = try await opener.importIntoLibrary(photo.file, scoped: false)
+                    let referenceTime = referenceStart.duration(to: .now)
+                    try await opener.remove(eager)
+                    if run > 0 {
+                        preparedImports.append(ready.duration(to: published))
+                        eagerImports.append(referenceTime)
+                    }
+                    try FileManager.default.removeItem(at: photo.file.deletingLastPathComponent())
+                }
+                let speedup = eagerImports.sorted()[2] / preparedImports.sorted()[2]
+                print("SONY-PREPARED-P50 \(filename) eager/prepared=\(speedup)")
+                XCTAssertGreaterThanOrEqual(speedup, 100, "Prepared camera import versus eager import of the same ARW")
+            }
+        } catch {
+            await receiver.stop()
+            throw error
+        }
+        await receiver.stop()
+    }
+
     func testCameraReceptionRestoresTheOriginalIdleTimerSetting() {
         let application = UIApplication.shared
         let startingSetting = application.isIdleTimerDisabled
@@ -359,7 +443,7 @@ import XCTest
                 let preview = try XCTUnwrap(photo.preview(), sample.id)
                 XCTAssertLessThanOrEqual(max(preview.image.width, preview.image.height), 1600)
                 XCTAssertEqual(try sha256(photo.file), sample.sha256)
-                let project = try library.createLibraryItem(from: photo.file).project
+                let project = try await ProjectOpener(library: library).importCameraPhoto(photo)
                 let reopened = try library.open(project: project)
                 let info = reopened.inspection.project
                 let validClasses: Set<String> = ["linearRaw", "mosaicRaw", "embeddedPreview"]
@@ -825,11 +909,38 @@ import XCTest
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: inbox.path), [photo.id.uuidString])
         XCTAssertTrue(try library.list().isEmpty)
 
-        let project = try await ProjectOpener(library: library).importFile(photo.file, scoped: false)
+        let opener = ProjectOpener(library: library)
+        // Confirm immediately, including when background validation is still running.
+        let card = try await opener.importCameraPhoto(photo)
+        XCTAssertNotNil(photo.preparation)
+        let savedThumbnail = await ProjectLibrary.loadThumbnail(at: card.thumbnail)
+        XCTAssertNotNil(savedThumbnail)
+        XCTAssertNil(library.thumbnailRevision(for: card))
+        let project = try await opener.resume(card)
         let inspection = project.inspection.project
         XCTAssertTrue(expectedClasses.contains(inspection.classification), inspection.classification)
-        XCTAssertEqual(try sha256(project.project.directory.appending(path: inspection.originalPath)), try sha256(source))
-        XCTAssertEqual(try library.list().map(\.id), [project.project.id])
+        XCTAssertEqual(try sha256(card.directory.appending(path: inspection.originalPath)), try sha256(source))
+        XCTAssertEqual(try library.list().map(\.id), [card.id])
+        XCTAssertEqual(library.thumbnailRevision(for: card), 0)
+        let reference = try ProjectLibrary(root: library.root.appending(path: "reference")).create(from: source)
+        XCTAssertEqual(inspection.recipe, reference.inspection.project.recipe)
+        XCTAssertEqual(inspection.width, reference.inspection.project.width)
+        XCTAssertEqual(inspection.height, reference.inspection.project.height)
+        XCTAssertEqual(inspection.decoder, reference.inspection.project.decoder)
+        let pixels = try XCTUnwrap(project.frame.dataProvider?.data) as Data
+        let referencePixels = try XCTUnwrap(reference.frame.dataProvider?.data) as Data
+        XCTAssertEqual(SHA256.hash(data: pixels), SHA256.hash(data: referencePixels))
+
+        // Cancelling after publication discards the card; the same inbox file is still retryable.
+        await opener.discardImport(card)
+        let retry = try await opener.importCameraPhoto(photo)
+        XCTAssertEqual(try library.list().map(\.id), [retry.id])
+        try Data("changed receipt".utf8).write(to: photo.file, options: .atomic)
+        do {
+            _ = try await opener.importCameraPhoto(photo)
+            XCTFail("An altered receipt must not reuse the digest recorded at reception.")
+        } catch ProjectTransferError.checksumMismatch { }
+        XCTAssertEqual(try library.list().map(\.id), [retry.id])
         print("CAMERA IMPORT \(photo.format) \(inspection.classification) \(inspection.width)x\(inspection.height)")
     }
 

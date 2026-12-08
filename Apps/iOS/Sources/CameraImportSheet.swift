@@ -111,7 +111,7 @@ struct CameraImportSheet: View {
             eventTask?.cancel()
             currentImport?.cancel()
             Task {
-                await currentReceiver?.stop()
+                await currentReceiver?.stop(discardPending: true)
                 await currentImport?.value
                 try? FileManager.default.removeItem(at: folder)
             }
@@ -140,7 +140,7 @@ struct CameraImportSheet: View {
         screenWake.setTransferActive(false)
         eventTask?.cancel()
         Task {
-            await receiver?.stop()
+            await receiver?.stop(discardPending: true)
             try? FileManager.default.removeItem(at: staging)
             dismiss()
         }
@@ -542,7 +542,7 @@ struct CameraImportSheet: View {
 
     private func importPhotos(_ queued: [ReceivedCameraPhoto]) async {
         var imported: [MobileProject] = []
-        let sources = queued.map { LocalPhotoSource.file($0.file, scoped: false) }
+        let sources = queued.map(LocalPhotoSource.camera)
         _ = await LocalPhotoBatch.run(sources, opener: opener, isCurrent: { !closing }) { processed, project in
             importProgress?.processed = processed
             let photo = queued[processed - 1]

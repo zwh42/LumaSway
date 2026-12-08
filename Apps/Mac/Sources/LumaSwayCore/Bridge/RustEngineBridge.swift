@@ -307,6 +307,13 @@ public final class RustSession: @unchecked Sendable {
         guard published else { throw BridgeError.rustError(Self.takeError(error)) }
     }
 
+    static func stageCameraReceipt(project: URL, input: URL, digest: [UInt8], width: UInt32, height: UInt32) throws {
+        guard digest.count == 32 else { throw BridgeError.rustError("Invalid original SHA-256") }
+        var error: UnsafeMutablePointer<CChar>?
+        let ok = lumasway_project_create_camera_receipt(project.path, input.path, digest, width, height, &error)
+        guard ok else { throw BridgeError.rustError(takeError(error)) }
+    }
+
     public static func openPlatformDecoded(
         projectDir: URL,
         originalToImport: URL?,
