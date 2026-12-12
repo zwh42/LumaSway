@@ -21,7 +21,9 @@ permissions:
 jobs:
   build-and-release-macos:
     name: Build & Publish macOS App (arm64)
-    runs-on: macos-15
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

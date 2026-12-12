@@ -12,8 +12,10 @@ concurrency:
 
 jobs:
   macos-build-and-test:
-    name: Build & Test (macOS 15 Apple Silicon)
-    runs-on: macos-15
+    name: Build & Test (Xcode 27.2 Apple Silicon)
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
