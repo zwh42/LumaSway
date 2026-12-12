@@ -1381,3 +1381,8 @@ iOS 26.5 通过 17 项原生用例和两项相机界面用例。iOS 18.5 通过 
 - [相机接收 / Camera receiver](../../Apps/iOS/Sources/CameraPhotoReceiver.swift) · [相机选片 / Camera selection](../../Apps/iOS/Sources/CameraImportSheet.swift) · [相机集成测试 / Camera integration tests](../../Apps/iOS/Tests/CameraImportTests.swift) · [本地顾问用例 / Local advisor cases](../../Apps/iOS/Tests/AgentQualityTests.swift)
 - [摄影复核打包 / Photographic review packager](../../scripts/package_ios_agent_review.py)
 - [Rust FFI](../../crates/lumasway-ffi/src/lib.rs) · [本地 HTTP 替身 / Local HTTP substitute](../../scripts/test_ios_provider_stub.py)
+
+## 2026-12-12 · 主屏幕图标 / Home Screen icon
+
+- **模拟器 / Simulator**　使用同一张 2048 × 2048 水墨相机 JPEG，更新 `AppIcon.appiconset` 中的图像与 `Contents.json`，输入为 1024 × 1024 sRGB 不透明 PNG。Xcode 27.2 构建并启动 iPhone 17 模拟器上的弄影，iOS 27.2 主屏显示完整相机、红色快门与系统圆角。本轮未测真机。/ Xcode compiled the opaque PNG as the primary AppIcon. Verified launch and the icon on the iOS 27.2 simulator Home Screen. No physical device was tested for this change.
+- **支持站点 / Support site**　更新 `Apps/iOS/Release/site/favicon.png`，以 `build.py --draft` 构建本地草稿并运行 `smoke.py`。64 × 64 PNG 与草稿内文件一致，访问返回 HTTP 200。/ The local draft served the matching favicon. No site was deployed.

@@ -73,3 +73,8 @@ GitHub 发布流程在上传前检查签名、校验和及归档完整性。手�
 | App Store 构建 / App Store configuration | iOS `AppStore` 仅用本机顾问与相机局域网权限，CLI 对应 `ai plan --profile mock`。CLI 和 iOS 开发构建均提供已配置的外部服务商。/ The iOS distribution configuration uses the local advisor. The CLI selects the same advisor with `--profile mock`. |
 
 [双语命令示例 / Command examples](../guides/crop-and-photo-info.md) · [中文](../guides/crop-and-photo-info.zh-CN.md) · [CLI/MCP 回归 / Regression tests](../../crates/lumasway-cli/tests/e2e_cli_and_mcp.rs)
+
+## 2026-12-12 · 水墨相机图标 / Ink-wash camera icon
+
+- **图标资源 / Assets**　使用提供的 2048 × 2048 sRGB JPEG，保留纸纹和红色快门。在 macOS 26.7.3 arm64 上用 `iconutil -c iconset` 解包 `Apps/Mac/Resources/AppIcon.icns`，确认 16、32、128、256、512 pt 的 1× 和 2× 图标均为透明外缘，512 px 图像与双语 README 引用的 `assets/brand/lumasway-icon.png` 逐像素一致。/ All ten Mac representations have transparent corners. The 512 px icon matches the README artwork.
+- **本机安装 / Local installation**　执行 `./scripts/build_macos_app.sh`，正常退出后完整替换 `/Applications/LumaSway.app`。构建包和安装包逐文件一致，`codesign --verify --deep --strict /Applications/LumaSway.app` 和 `open /Applications/LumaSway.app` 通过。系统与运行中应用返回相同的新图标。/ Verified the installed bundle, signature, launch and matching NSWorkspace and NSRunningApplication icons. This check covers the app icon only.

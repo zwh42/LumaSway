@@ -1,5 +1,17 @@
 # Changelog · 更新记录
 
+## v0.2.3
+
+### English
+
+- Look for an ink-wash camera with a red shutter button in the Mac Dock and on the iPhone Home Screen. The README and support site source include the same artwork.
+- This release includes macOS Apple Silicon downloads and the iOS icon in source. Editing, CLI and MCP behavior is unchanged.
+
+### 简体中文
+
+- Mac 程序坞和 iPhone 主屏幕上的弄影图标换成了水墨相机，米色纸面上点缀着一枚红色快门。项目主页和支持站点源码中的图标也已同步。
+- 本次提供 Apple Silicon Mac 下载包，iOS 图标随源码提供。修图、CLI 和 MCP 功能保持不变。
+
 ## v0.2.2
 
 ### English
