@@ -251,8 +251,10 @@ import XCTest
         let modified = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: cachedCube.path)[.modificationDate])
         try Data(cube.replacingOccurrences(of: "1.0", with: "0.0").utf8).write(to: cachedCube, options: .atomic)
         try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: cachedCube.path)
-        let replaced = try await renderer.render(result)
-        XCTAssertNotEqual(try previewDigest(replaced.image), expectedDigest)
+        do {
+            _ = try await renderer.render(result)
+            XCTFail("Replacing the LUT must invalidate both caches and fail the SHA-256 check.")
+        } catch is BridgeError {}
         try FileManager.default.removeItem(at: cachedCube)
         do {
             _ = try await renderer.render(result)

@@ -165,7 +165,7 @@ enum LocalPhotoSource: Sendable {
             let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
-            let originalName = (raw.originalFilename as NSString).lastPathComponent
+            let originalName = ((raw.filename ?? "") as NSString).lastPathComponent
             let name = ["", ".", ".."].contains(originalName) ? "RAW Original.raw" : originalName
             let file = folder.appending(path: name, directoryHint: .notDirectory)
             let options = PHAssetResourceRequestOptions()
@@ -272,7 +272,7 @@ struct ProjectLibrary: Sendable {
 
     func createEmbeddedPreviewProject(from project: MobileProject) throws -> OpenProject {
         let manifest = try readManifest(in: project.directory)
-        guard manifest.formatVersion == 1, manifest.portable, manifest.source == .raw else {
+        guard PortableProject.supportedVersions.contains(manifest.formatVersion), manifest.portable, manifest.source == .raw else {
             throw ProjectTransferError.invalidPackage
         }
         return try createFromSavedOriginal(in: project, manifest: manifest, decoder: "apple-embedded-preview")
@@ -396,7 +396,7 @@ struct ProjectLibrary: Sendable {
             guard manifest.source == .raw, AppleImageDecoder.isRaw(URL(fileURLWithPath: manifest.originalPath)) else {
                 throw ProjectTransferError.invalidPackage
             }
-            // The portable copy has already passed original, LUT, and history verification.
+            // The portable copy has already passed original, LUT, mask, and history verification.
             let project = try summary(for: staging, at: destination)
             try Task.checkCancellation()
             try files.moveItem(at: staging, to: destination)
@@ -488,7 +488,9 @@ struct ProjectLibrary: Sendable {
             }
         }
 
-        var canCreateFullRAWProject: Bool { formatVersion == 1 && portable && source == .embeddedPreview }
+        var canCreateFullRAWProject: Bool {
+            PortableProject.supportedVersions.contains(formatVersion) && portable && source == .embeddedPreview
+        }
     }
 
     private func readManifest(in directory: URL) throws -> Manifest {

@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct EditorView: View {
     @Bindable var model: EditorModel
@@ -8,10 +7,13 @@ struct EditorView: View {
     let onSettings: () -> Void
     let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
+    @AppStorage("ios.starredTools") private var savedTools = ""
     @State private var presentation: Presentation?
-    @State private var showLutImporter = false
-    @State private var adjustSpecialty: AdjustPanel.Specialty?
+    @State private var showToolbox = false
+    @State private var canvasOnly = false
     @FocusState private var typing: Bool
+
+    private var favoriteTools: Set<String> { Set(savedTools.split(separator: ",").map(String.init)) }
 
     enum Presentation: String, Identifiable {
         case history, export
@@ -21,42 +23,57 @@ struct EditorView: View {
     var body: some View {
         GeometryReader { proxy in
             let request = model.previewRequest
+            let choosingTool = showToolbox && model.mode == .adjust
+            let canvasHeight = choosingTool
+                ? max(72, proxy.size.height * (1 - Toolbox.openFraction) - 64)
+                : accessibleCanvasHeight(in: proxy.size.height)
             VStack(spacing: 0) {
-                if !isAccessibleComposition { toolbar }
+                if !isAccessibleComposition { toolbar.padding(.bottom, 6) }
                 PhotoCanvas(image: model.displayFrame.image, label: frameLabel, language: language,
-                            adjustment: canvasAdjustment, onOriginalChanged: { model.isHoldingOriginal = $0 },
+                            project: model.info, recipe: model.displayFrame.recipe,
+                            isScrubFrame: model.lastRenderedRequest?.interactive == true,
+                            fitForToolPicker: choosingTool, adjustment: canvasAdjustment, onOriginalChanged: { model.isHoldingOriginal = $0 },
                             onScrubbingChanged: { model.interactive = $0 })
-                    .frame(height: accessibleCanvasHeight(in: proxy.size.height))
-                    .frame(maxWidth: .infinity, maxHeight: textSize.isAccessibilitySize ? nil : .infinity)
+                    .frame(height: canvasHeight)
+                    .frame(maxWidth: .infinity, maxHeight: canvasHeight == nil ? .infinity : nil)
                     .clipped()
                     .accessibilityHidden(isAccessibleComposition)
-                    .padding(.horizontal, 12)
-                if !isAccessibleComposition { comparisonBar }
-                if model.showsHistogram, let stats = model.displayFrame.stats, !typing {
-                    HistogramView(stats: stats, language: language).padding(.horizontal, 12).padding(.bottom, 8)
+                if choosingTool { Spacer(minLength: 0) }
+                if !canvasOnly && !choosingTool {
+                    VStack(spacing: 0) {
+                        if !isAccessibleComposition && !isBrowsingTools { comparisonBar }
+                        if !isBrowsingTools, model.showsHistogram, let stats = model.displayFrame.stats, !typing {
+                            HistogramView(stats: stats, language: language)
+                                .padding(.horizontal, 12).padding(.bottom, 6)
+                        }
+                        tools(maxHeight: toolHeight(in: proxy.size.height))
+                    }
+                    .photoGlass(in: .rect(cornerRadius: 26))
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
+                    modeBar
                 }
-                Divider()
-                tools(maxHeight: toolHeight(in: proxy.size.height))
-                Divider()
-                modeBar
             }
             .task(id: request) { await model.render(request) }
         }
-        .background(Color.filmCanvas)
+        .background {
+            if canvasOnly {
+                Color.white.ignoresSafeArea()
+            } else {
+                PhotoBackdrop(image: model.displayFrame.image)
+            }
+        }
         .task(priority: .utility) { await model.prepareEditHistory() }
         .onDisappear { model.stopInteractivePreview() }
-        .onChange(of: model.mode) { _, _ in adjustSpecialty = nil }
+        .onChange(of: model.mode) { _, mode in if mode != .adjust { showToolbox = false } }
+        .sheet(isPresented: $showToolbox) {
+            Toolbox(model: model, language: language, currentID: model.showsAdjustmentControls ? model.activeToolID : nil,
+                    favorites: favoriteTools, select: model.selectTool)
+        }
         .sheet(item: $presentation) { sheet in
             switch sheet {
             case .history: HistoryView(model: model, language: language)
             case .export: ExportView(model: model, language: language)
-            }
-        }
-        .fileImporter(isPresented: $showLutImporter,
-                      allowedContentTypes: [UTType(filenameExtension: "cube") ?? .plainText]) { result in
-            switch result {
-            case .success(let url): Task { await model.importLUT(url) }
-            case .failure(let error): model.errorMessage = error.localizedDescription
             }
         }
         .alert(language.text("Edit unavailable", "暂时无法编辑"), isPresented: errorBinding) {
@@ -68,20 +85,25 @@ struct EditorView: View {
         Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
     }
 
+    private var isBrowsingTools: Bool { model.mode == .adjust && !model.showsAdjustmentControls }
+
     private var isAccessibleComposition: Bool {
         textSize.isAccessibilitySize && model.mode == .chat && typing
     }
 
     private func accessibleCanvasHeight(in height: CGFloat) -> CGFloat? {
-        guard textSize.isAccessibilitySize else { return nil }
+        guard textSize.isAccessibilitySize && !canvasOnly else { return nil }
         return isAccessibleComposition ? 0 : min(132, height * 0.20)
     }
 
     private func toolHeight(in height: CGFloat) -> CGFloat {
         if textSize.isAccessibilitySize { return height }
-        if model.mode == .adjust && model.activeControl?.kind == "curvePoints" {
+        if model.mode == .adjust && (model.activeControl?.kind == "curvePoints" || model.specialty == .grading
+                                    || model.specialty == .lut || model.specialty == .mask) {
             return max(194, min(340, height * 0.52))
         }
+        if model.mode == .looks { return max(128, min(270, height * 0.42)) }
+        if model.mode == .adjust { return max(130, min(202, height * 0.33)) }
         return max(112, min(255, height * 0.36))
     }
 
@@ -98,28 +120,39 @@ struct EditorView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 8) {
             iconButton("chevron.left", language.text("Projects", "项目"), "editor.back") { onClose() }
+                .photoGlass(in: Circle(), interactive: true)
                 .disabled(model.busy)
-            Spacer(minLength: 5)
-            VStack(spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
-                Text(sourceLabel).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                Text(sourceLabel).font(.caption2.monospaced().weight(.semibold)).foregroundStyle(.secondary)
                     .accessibilityIdentifier("editor.source")
             }
-            Spacer(minLength: 5)
-            iconButton("clock.arrow.circlepath", language.text("Edit history", "编辑历史"), "editor.history") {
-                typing = false
-                presentation = .history
+            Spacer(minLength: 2)
+            HStack(spacing: 0) {
+                iconButton(canvasOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                           canvasOnly ? language.text("Show editing tools", "显示编辑工具") : language.text("View photo only", "只看照片"),
+                           "editor.focus") {
+                    typing = false
+                    canvasOnly.toggle()
+                }
+                .accessibilityAddTraits(canvasOnly ? .isSelected : [])
+                iconButton("clock.arrow.circlepath", language.text("Edit history", "编辑历史"), "editor.history") {
+                    typing = false
+                    presentation = .history
+                }
             }
-            iconButton("square.and.arrow.up", language.text("Export", "导出"), "editor.export") {
-                typing = false
-                presentation = .export
+            .photoGlass(in: Capsule())
+            if canvasOnly {
+                iconButton("square.and.arrow.up", language.text("Export", "导出"), "editor.export") {
+                    presentation = .export
+                }
+                .photoGlass(in: Circle(), interactive: true)
+                .disabled(model.busy)
             }
-            .foregroundStyle(Color.filmAccent)
-            .disabled(model.busy)
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 12)
         .frame(minHeight: 54)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -179,7 +212,7 @@ struct EditorView: View {
 
     private var frameStatus: some View {
         Text(frameLabel).font(.caption.weight(.medium))
-            .foregroundStyle(frameLabel == language.text("Applied", "已应用") ? Color.secondary : Color.filmAccent)
+            .foregroundStyle(frameLabel == language.text("Applied", "已应用") ? Color.secondary : Color.studioInk)
             .accessibilityIdentifier("editor.frame-status")
     }
 
@@ -205,16 +238,25 @@ struct EditorView: View {
             typing = false
             model.showsHistogram.toggle()
         }
-        .foregroundStyle(model.showsHistogram ? Color.filmAccent : Color.secondary)
+        .foregroundStyle(model.showsHistogram ? Color.studioInk : Color.secondary)
         .accessibilityAddTraits(model.showsHistogram ? .isSelected : [])
     }
 
     private var canvasAdjustment: PhotoCanvas.Adjustment? {
-        guard model.mode == .adjust, adjustSpecialty == nil, model.displayedComparison == .result,
-              !model.busy, !model.info.readOnly, let control = model.activeControl, control.kind == "number",
-              let lower = control.min, let upper = control.max, lower < upper else { return nil }
-        return PhotoCanvas.Adjustment(id: control.id, range: lower...upper, step: control.step ?? 1,
-                                      value: model.number(control)) {
+        guard !canvasOnly, !showToolbox, model.displayedComparison == .result, !model.busy, !model.info.readOnly else { return nil }
+        if model.mode == .looks, model.presetDraft != nil {
+            return PhotoCanvas.Adjustment(id: "look.strength", title: language.text("Look strength", "风格强度"),
+                                          scale: ParameterScale(range: 0...1, step: 0.01), value: model.presetStrength,
+                                          readout: model.presetStrength.formatted(.percent.precision(.fractionLength(0))),
+                                          controls: [], select: nil) { model.presetStrength = $0 }
+        }
+        guard model.mode == .adjust, model.showsAdjustmentControls, model.specialty == nil, let control = model.activeControl, control.kind == "number",
+              let scale = control.parameterScale else { return nil }
+        let number = model.number(control)
+        return PhotoCanvas.Adjustment(id: control.id, title: control.label.text(for: language),
+                                      scale: scale, value: number,
+                                      readout: control.formattedNumber(number), controls: model.canvasControls,
+                                      select: model.selectCanvasControl) {
             model.setNumber($0, for: control, language: language)
         }
     }
@@ -224,8 +266,7 @@ struct EditorView: View {
         case .looks:
             LooksPanel(model: model, language: language, maximumHeight: maxHeight)
         case .adjust:
-            AdjustPanel(model: model, language: language, maximumHeight: maxHeight,
-                        importLUT: { showLutImporter = true }, specialty: $adjustSpecialty)
+            AdjustPanel(model: model, language: language, maximumHeight: maxHeight, showToolbox: $showToolbox)
         case .chat:
             ChatPanel(model: model, language: language, configuration: configuration,
                       maximumHeight: textSize.isAccessibilitySize ? nil : (typing ? max(70, maxHeight - 38) : maxHeight),
@@ -236,29 +277,69 @@ struct EditorView: View {
 
     private var modeBar: some View {
         HStack(spacing: 8) {
+            modeButtons
+            Button {
+                typing = false
+                presentation = .export
+            } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium))
+                    Text(language.text("Export", "导出")).font(.caption2.weight(.medium))
+                }
+                .frame(width: 56, height: 50).contentShape(Capsule())
+            }
+            .buttonStyle(.plain).photoGlass(in: Capsule(), interactive: true)
+            .accessibilityLabel(language.text("Export", "导出"))
+            .accessibilityIdentifier("editor.export")
+            .disabled(model.busy)
+        }
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 3)
+    }
+
+    @ViewBuilder private func modeIcon(_ mode: EditorMode) -> some View {
+        switch mode {
+        case .looks: Image(systemName: "square.on.square")
+        case .adjust: Image(systemName: "slider.horizontal.3")
+        case .chat: AgentRobotIcon(size: 18)
+        }
+    }
+
+    private var modeButtons: some View {
+        HStack(spacing: 0) {
             ForEach(EditorMode.allCases) { mode in
                 let selected = mode == model.mode
                 Button {
                     typing = false
-                    model.mode = mode
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: mode.icon).font(.system(size: 17, weight: .medium))
-                        Text(mode.title(language)).font(.caption.weight(selected ? .semibold : .regular))
+                    if selected && mode == .adjust && !model.busy && !model.info.readOnly {
+                        showToolbox = true
+                    } else {
+                        model.mode = mode
                     }
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .foregroundStyle(selected ? Color.filmAccent : Color.secondary)
-                    .background(selected ? Color.filmAccent.opacity(0.13) : .clear, in: .rect(cornerRadius: 9))
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            modeIcon(mode)
+                            Text(mode.title(language)).fixedSize()
+                        }
+                        VStack(spacing: 3) {
+                            modeIcon(mode).font(.system(size: 17, weight: .medium))
+                            Text(mode.title(language)).font(.caption.weight(selected ? .semibold : .regular))
+                        }
+                    }
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .background(selected ? Color.white.opacity(0.86) : .clear, in: Capsule())
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(mode.title(language))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("mode.\(mode.rawValue)")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .background(Color.filmPanel)
+        .padding(4)
+        .photoGlass(in: Capsule())
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
@@ -294,7 +375,7 @@ struct HistogramView: View {
             .foregroundStyle(.secondary)
         }
         .padding(7)
-        .background(Color.filmPanel, in: .rect(cornerRadius: 8))
+        .background(Color.white.opacity(0.35), in: .rect(cornerRadius: 8))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("editor.histogram.data")
     }

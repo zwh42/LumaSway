@@ -84,9 +84,9 @@ public struct AnalysisScopesView: View {
     private var modeToolbarCard: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 4) {
-                modePill(.current, title: vm.strings.analysisCurrent)
-                modePill(.reference, title: vm.strings.analysisReference)
-                modePill(.compare, title: vm.strings.analysisCompare)
+                modePill(.current, title: vm.strings.analysisCurrent, icon: "photo")
+                modePill(.reference, title: vm.strings.analysisReference, icon: "photo.on.rectangle")
+                modePill(.compare, title: vm.strings.analysisCompare, icon: "square.split.2x1")
             }
             .padding(3)
             .background(Color.black.opacity(0.28), in: Capsule())
@@ -118,6 +118,7 @@ public struct AnalysisScopesView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .accessibilityLabel(vm.strings.refreshAnalysis)
                 .help(vm.strings.refreshAnalysis)
                 .disabled(vm.isAnalyzing)
             }
@@ -126,7 +127,7 @@ public struct AnalysisScopesView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "link")
                         .font(.system(size: 9.5))
-                        .foregroundStyle(Color(red: 0.36, green: 0.78, blue: 0.96))
+                        .foregroundStyle(.white)
                     Text(url.lastPathComponent)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.white.opacity(0.68))
@@ -139,17 +140,29 @@ public struct AnalysisScopesView: View {
         .background(cardBackground)
     }
 
-    private func modePill(_ mode: AnalysisDisplayMode, title: String) -> some View {
+    private func modePill(_ mode: AnalysisDisplayMode, title: String, icon: String) -> some View {
         let active = vm.analysisMode == mode
-        return Button(title) {
+        return Button {
             vm.analysisMode = mode
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    Image(systemName: icon).font(.system(size: 11, weight: .medium))
+                    Text(title)
+                }
+                .fixedSize()
+                Text(title)
+            }
+            .font(.system(size: 11, weight: active ? .semibold : .medium))
+            .lineLimit(1)
+            .foregroundStyle(active ? .black : .white.opacity(0.8))
+            .frame(maxWidth: .infinity, minHeight: 25)
+            .background(active ? Color.white : Color.clear, in: Capsule())
+            .contentShape(Capsule())
         }
-        .font(.system(size: 11, weight: active ? .semibold : .medium))
-        .foregroundStyle(active ? .black : .white.opacity(0.72))
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 4.5)
-        .background(active ? Color(red: 0.96, green: 0.68, blue: 0.28) : Color.clear, in: Capsule())
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private var emptyReferenceCard: some View {
@@ -162,7 +175,8 @@ public struct AnalysisScopesView: View {
                 vm.pickReferencePhotoPanel()
             }
             .buttonStyle(.borderedProminent)
-            .tint(Color(red: 0.95, green: 0.62, blue: 0.22))
+            .tint(.white)
+            .foregroundStyle(.black)
             .controlSize(.small)
         }
         .padding(13)
@@ -175,16 +189,14 @@ public struct AnalysisScopesView: View {
     private func referenceDiffCard(_ cmp: ReferenceCompareEnvelope) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label(vm.strings.diffCardTitle, systemImage: "square.split.2x1")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                sectionHeading(vm.strings.diffCardTitle, icon: "square.split.2x1")
                 Spacer()
                 Text(cmp.reference.tonal.label.text(for: vm.language))
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.36, green: 0.78, blue: 0.96))
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
-                    .background(Color(red: 0.36, green: 0.78, blue: 0.96).opacity(0.14), in: Capsule())
+                    .background(Color.white.opacity(0.14), in: Capsule())
             }
 
             HStack(spacing: 8) {
@@ -206,7 +218,7 @@ public struct AnalysisScopesView: View {
                 ForEach(Array(cmp.diff.highlights.enumerated()), id: \.offset) { _, line in
                     HStack(alignment: .top, spacing: 6) {
                         Circle()
-                            .fill(Color(red: 0.36, green: 0.78, blue: 0.96))
+                            .fill(Color.white)
                             .frame(width: 4.5, height: 4.5)
                             .padding(.top, 5)
                         Text(line.text(for: vm.language))
@@ -217,14 +229,17 @@ public struct AnalysisScopesView: View {
                 }
             }
 
+            #if !LUMASWAY_LOCAL_ADVISOR_ONLY
             Button(vm.strings.matchReferenceWithAi, systemImage: "sparkles") {
                 vm.askAiToMatchReference()
             }
             .font(.system(size: 11.5, weight: .semibold))
             .buttonStyle(.borderedProminent)
-            .tint(Color(red: 0.95, green: 0.62, blue: 0.22))
+            .tint(.white)
+            .foregroundStyle(.black)
             .controlSize(.small)
             .frame(maxWidth: .infinity, alignment: .trailing)
+            #endif
         }
         .padding(12)
         .background(cardBackground)
@@ -234,7 +249,7 @@ public struct AnalysisScopesView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.system(size: 9.5))
-                .foregroundStyle(.white.opacity(0.48))
+                .foregroundStyle(.white.opacity(0.64))
             Text(value)
                 .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.9))
@@ -250,13 +265,11 @@ public struct AnalysisScopesView: View {
     private func tonalZonesCard(_ tonal: TonalAnalysisData) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline) {
-                Text(vm.strings.tonalCardTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                sectionHeading(vm.strings.tonalCardTitle, icon: "sun.max")
                 Spacer()
                 Text(tonal.label.text(for: vm.language))
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.96, green: 0.68, blue: 0.28))
+                    .foregroundStyle(.white)
             }
 
             Text(tonal.description.text(for: vm.language))
@@ -274,7 +287,7 @@ public struct AnalysisScopesView: View {
                             .frame(height: max(3, CGFloat(val / maxZone) * 38))
                         Text("\(idx)")
                             .font(.system(size: 8.5).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.4))
+                            .foregroundStyle(.white.opacity(0.64))
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -313,12 +326,12 @@ public struct AnalysisScopesView: View {
                 HStack {
                     Text(String(format: "μ %.0f%% · σ %.0f%% · Span %.0f%%", tonal.meanLuma * 100, tonal.stdLuma * 100, tonal.lumaSpan * 100))
                         .font(.system(size: 10).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.56))
+                        .foregroundStyle(.white.opacity(0.64))
                     Spacer()
                     if let cct = tonal.approxCctKelvin {
                         Text("≈\(cct) K")
                             .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundStyle(Color(red: 0.96, green: 0.68, blue: 0.28))
+                            .foregroundStyle(.white)
                     }
                 }
             }
@@ -331,9 +344,7 @@ public struct AnalysisScopesView: View {
 
     private func paletteCard(_ swatches: [PaletteSwatchData]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(vm.strings.paletteCardTitle)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white)
+            sectionHeading(vm.strings.paletteCardTitle, icon: "paintpalette")
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                 ForEach(swatches.prefix(8)) { sw in
@@ -354,12 +365,12 @@ public struct AnalysisScopesView: View {
                                         .foregroundStyle(.black)
                                         .padding(.horizontal, 4)
                                         .padding(.vertical, 1)
-                                        .background(Color(red: 0.96, green: 0.68, blue: 0.28), in: Capsule())
+                                        .background(Color.white, in: Capsule())
                                 }
                             }
                             Text(String(format: "%.0f%% · H%.0f° S%.0f%%", sw.weight * 100, sw.hsl.first ?? 0, (sw.hsl.count > 1 ? sw.hsl[1] : 0) * 100))
                                 .font(.system(size: 9.5).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.5))
+                                .foregroundStyle(.white.opacity(0.64))
                         }
                         Spacer(minLength: 0)
                     }
@@ -377,13 +388,11 @@ public struct AnalysisScopesView: View {
     private func hueWheelHarmonyCard(_ harmony: ColorHarmonyData, palette: [PaletteSwatchData]) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(vm.strings.hueWheelCardTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                sectionHeading(vm.strings.hueWheelCardTitle, icon: "circle.dotted")
                 Spacer()
                 Text("\(harmony.label.text(for: vm.language)) · \(Int(round(harmony.score * 100)))%")
                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Color(red: 0.96, green: 0.68, blue: 0.28))
+                    .foregroundStyle(.white)
             }
 
             HStack(spacing: 12) {
@@ -417,13 +426,14 @@ public struct AnalysisScopesView: View {
                         ctx.stroke(Path(ellipseIn: rect), with: .color(.white.opacity(0.85)), lineWidth: 1)
                     }
 
-                    // Golden mean-hue needle
+                    // The neutral needle stays visible over every hue.
                     if harmony.chromaticRatio >= 0.15, let meanHue = harmony.meanHueDegrees {
                         let rad = (Double(meanHue) - 90.0) * .pi / 180.0
                         var line = Path()
                         line.move(to: CGPoint(x: cx, y: cy))
                         line.addLine(to: CGPoint(x: cx + cos(rad) * (radius - 2), y: cy + sin(rad) * (radius - 2)))
-                        ctx.stroke(line, with: .color(Color(red: 0.96, green: 0.68, blue: 0.28)), lineWidth: 1.8)
+                        ctx.stroke(line, with: .color(.black.opacity(0.7)), lineWidth: 3)
+                        ctx.stroke(line, with: .color(.white), lineWidth: 1.5)
                     }
                 }
                 .frame(width: 112, height: 112)
@@ -436,7 +446,7 @@ public struct AnalysisScopesView: View {
 
                     Text(String(format: vm.language == .zhCN ? "有色像素 %.0f%% · 均值饱和 %.0f%%" : "Chromatic %.0f%% · Mean Sat %.0f%%", harmony.chromaticRatio * 100, harmony.meanSaturation * 100))
                         .font(.system(size: 10).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.48))
+                        .foregroundStyle(.white.opacity(0.64))
 
                     if !harmony.keyHues.isEmpty {
                         Text(harmony.keyHues.map { "\(Int(round($0)))°" }.joined(separator: " / "))
@@ -455,13 +465,11 @@ public struct AnalysisScopesView: View {
     private func zoneBiasCard(_ bias: ZoneColorBiasData) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(vm.strings.zoneBiasCardTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                sectionHeading(vm.strings.zoneBiasCardTitle, icon: "drop")
                 Spacer()
                 Text(String(format: vm.language == .zhCN ? "分离 %.1f" : "Split %.1f", bias.splitToneDistance))
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Color(red: 0.96, green: 0.68, blue: 0.28))
+                    .foregroundStyle(.white)
             }
 
             if let sh = bias.shadows {
@@ -496,13 +504,13 @@ public struct AnalysisScopesView: View {
                 if entry.labD65.count == 3 {
                     Text(String(format: "L%.0f a%+.1f b%+.1f", entry.labD65[0], entry.labD65[1], entry.labD65[2]))
                         .font(.system(size: 9.5).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white.opacity(0.64))
                 }
             }
             Spacer()
             Text(String(format: "%.0f%%", entry.share * 100))
                 .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.white.opacity(0.64))
         }
     }
 
@@ -515,14 +523,12 @@ public struct AnalysisScopesView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(vm.strings.radarCardTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                sectionHeading(vm.strings.radarCardTitle, icon: "hexagon")
                 Spacer()
                 if reference != nil {
                     HStack(spacing: 8) {
-                        legendDot(color: Color(red: 0.96, green: 0.68, blue: 0.28), text: vm.strings.analysisCurrent)
-                        legendDot(color: Color(red: 0.36, green: 0.78, blue: 0.96), text: vm.strings.analysisReference)
+                        radarLegend(vm.strings.analysisCurrent, reference: false)
+                        radarLegend(vm.strings.analysisReference, reference: true)
                     }
                 }
             }
@@ -556,15 +562,12 @@ public struct AnalysisScopesView: View {
 
                 if let reference, reference.count == count {
                     let refPath = radarPolygon(axes: reference, cx: cx, cy: cy, radius: r)
-                    let cyan = Color(red: 0.36, green: 0.78, blue: 0.96)
-                    ctx.fill(refPath, with: .color(cyan.opacity(0.18)))
-                    ctx.stroke(refPath, with: .color(cyan), lineWidth: 1.5)
+                    ctx.stroke(refPath, with: .color(.white.opacity(0.7)), style: radarStroke(reference: true))
                 }
 
                 let curPath = radarPolygon(axes: current, cx: cx, cy: cy, radius: r)
-                let amber = Color(red: 0.96, green: 0.68, blue: 0.28)
-                ctx.fill(curPath, with: .color(amber.opacity(0.24)))
-                ctx.stroke(curPath, with: .color(amber), lineWidth: 1.8)
+                ctx.fill(curPath, with: .color(.white.opacity(0.14)))
+                ctx.stroke(curPath, with: .color(.white), style: radarStroke(reference: false))
 
                 for (i, ax) in current.enumerated() {
                     let a = Double(i) / Double(count) * 2 * .pi - .pi / 2
@@ -584,7 +587,7 @@ public struct AnalysisScopesView: View {
                     HStack(spacing: 3) {
                         Text(ax.label.text(for: vm.language))
                             .font(.system(size: 9.5))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(.white.opacity(0.64))
                             .lineLimit(1)
                         Spacer(minLength: 2)
                         Text("\(ax.value)")
@@ -593,7 +596,7 @@ public struct AnalysisScopesView: View {
                         if let delta, delta != 0 {
                             Text(String(format: "%+d", delta))
                                 .font(.system(size: 9).monospacedDigit())
-                                .foregroundStyle(Color(red: 0.36, green: 0.78, blue: 0.96))
+                                .foregroundStyle(.white)
                         }
                     }
                     .padding(.horizontal, 6)
@@ -618,9 +621,18 @@ public struct AnalysisScopesView: View {
         return path
     }
 
-    private func legendDot(color: Color, text: String) -> some View {
+    private func radarStroke(reference: Bool) -> StrokeStyle {
+        StrokeStyle(lineWidth: reference ? 1.5 : 1.8, dash: reference ? [4, 3] : [])
+    }
+
+    private func radarLegend(_ text: String, reference: Bool) -> some View {
         HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 6, height: 6)
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 2))
+                path.addLine(to: CGPoint(x: 12, y: 2))
+            }
+            .stroke(.white.opacity(reference ? 0.7 : 1), style: radarStroke(reference: reference))
+            .frame(width: 12, height: 4)
             Text(text).font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.6))
         }
     }
@@ -630,13 +642,11 @@ public struct AnalysisScopesView: View {
     private func broadcastScopesCard(_ scopes: BroadcastScopesData) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(vm.strings.scopesCardTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                sectionHeading(vm.strings.scopesCardTitle, icon: "waveform")
                 Spacer()
             }
 
-            Picker("Scope", selection: $vm.selectedScopeKind) {
+            Picker(vm.strings.scopesCardTitle, selection: $vm.selectedScopeKind) {
                 Text(vm.strings.scopeWaveform).tag(BroadcastScopeKind.waveform)
                 Text(vm.strings.scopeParade).tag(BroadcastScopeKind.parade)
                 Text(vm.strings.scopeVectorscope).tag(BroadcastScopeKind.vectorscope)
@@ -646,7 +656,7 @@ public struct AnalysisScopesView: View {
 
             ZStack {
                 RoundedRectangle(cornerRadius: 9)
-                    .fill(Color(red: 0.05, green: 0.052, blue: 0.06))
+                    .fill(Color(white: 0.05))
 
                 switch vm.selectedScopeKind {
                 case .waveform:
@@ -654,7 +664,7 @@ public struct AnalysisScopesView: View {
                         b64: scopes.lumaWaveformB64,
                         cols: Int(scopes.waveformCols),
                         bins: Int(scopes.waveformBins),
-                        tint: (68, 212, 128)
+                        tint: (255, 255, 255)
                     ) {
                         Image(decorative: cg, scale: 1.0)
                             .resizable()
@@ -715,7 +725,7 @@ public struct AnalysisScopesView: View {
             var skinLine = Path()
             skinLine.move(to: CGPoint(x: cx, y: cy))
             skinLine.addLine(to: CGPoint(x: cx + cos(rad) * r, y: cy - sin(rad) * r))
-            ctx.stroke(skinLine, with: .color(Color(red: 0.96, green: 0.68, blue: 0.28).opacity(0.75)), lineWidth: 1.1)
+            ctx.stroke(skinLine, with: .color(Color.white.opacity(0.75)), lineWidth: 1.1)
 
             // Standard 75% Rec.601 targets (u = Cb/128, v = Cr/128)
             let targets: [(String, Double, Double, Color)] = [
@@ -734,7 +744,7 @@ public struct AnalysisScopesView: View {
                     with: .color(col.opacity(0.75)),
                     lineWidth: 1
                 )
-                ctx.draw(Text(lbl).font(.system(size: 8, weight: .semibold)).foregroundColor(col.opacity(0.8)), at: CGPoint(x: tx + 8, y: ty))
+                ctx.draw(Text(lbl).font(.system(size: 8, weight: .semibold)).foregroundColor(.white), at: CGPoint(x: tx + 7, y: ty), anchor: .leading)
             }
         }
         .allowsHitTesting(false)
@@ -745,13 +755,14 @@ public struct AnalysisScopesView: View {
     private func skinToneCard(_ skin: SkinToneAnalysisData) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(vm.strings.skinCardTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                sectionHeading(vm.strings.skinCardTitle, icon: "person.crop.circle")
                 Spacer()
-                Text(skin.inNaturalRange ? (vm.language == .zhCN ? "自然暖区" : "Natural") : (vm.language == .zhCN ? "注意偏色" : "Check Cast"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(skin.inNaturalRange ? .green : Color(red: 0.96, green: 0.68, blue: 0.28))
+                Label(
+                    skin.inNaturalRange ? (vm.language == .zhCN ? "自然暖区" : "Natural") : (vm.language == .zhCN ? "注意偏色" : "Check Cast"),
+                    systemImage: skin.inNaturalRange ? "checkmark.circle" : "exclamationmark.triangle"
+                )
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white)
             }
 
             HStack(spacing: 10) {
@@ -766,7 +777,7 @@ public struct AnalysisScopesView: View {
                     if skin.labD65.count == 3 {
                         Text(String(format: "Lab (%.0f, %+.1f, %+.1f)", skin.labD65[0], skin.labD65[1], skin.labD65[2]))
                             .font(.system(size: 9.5).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(.white.opacity(0.64))
                     }
                 }
             }
@@ -784,9 +795,7 @@ public struct AnalysisScopesView: View {
 
     private func compositionCard(_ comp: CompositionAnalysisData) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(vm.strings.structureCardTitle)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white)
+            sectionHeading(vm.strings.structureCardTitle, icon: "viewfinder")
 
             HStack(spacing: 12) {
                 // 12-bin edge orientation rose
@@ -814,7 +823,7 @@ public struct AnalysisScopesView: View {
                                 clockwise: false
                             )
                             wedge.closeSubpath()
-                            ctx.fill(wedge, with: .color(Color(red: 0.96, green: 0.68, blue: 0.28).opacity(0.75)))
+                            ctx.fill(wedge, with: .color(Color.white.opacity(0.75)))
                         }
                     }
                 }
@@ -832,7 +841,7 @@ public struct AnalysisScopesView: View {
                                     .overlay(
                                         Text("\(Int(round(lv * 100)))")
                                             .font(.system(size: 8).monospacedDigit())
-                                            .foregroundStyle(lv > 0.55 ? .black.opacity(0.75) : .white.opacity(0.8))
+                                            .foregroundStyle(lv > 0.65 ? .black : .white)
                                     )
                             }
                         }
@@ -840,7 +849,7 @@ public struct AnalysisScopesView: View {
                         if comp.visualCenter.count == 2 {
                             GeometryReader { geo in
                                 Circle()
-                                    .fill(Color(red: 0.96, green: 0.68, blue: 0.28))
+                                    .fill(Color.black)
                                     .frame(width: 7, height: 7)
                                     .overlay(Circle().stroke(.white, lineWidth: 1))
                                     .position(
@@ -861,7 +870,7 @@ public struct AnalysisScopesView: View {
                         )
                     )
                     .font(.system(size: 9.5).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.54))
+                    .foregroundStyle(.white.opacity(0.64))
                 }
             }
 
@@ -873,13 +882,14 @@ public struct AnalysisScopesView: View {
                             .foregroundStyle(.white.opacity(0.85))
                         Text(String(format: vm.language == .zhCN ? "置信度 %.0f%%" : "Confidence %.0f%%", comp.horizonConfidence * 100))
                             .font(.system(size: 9.5).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.48))
+                            .foregroundStyle(.white.opacity(0.64))
                     }
                     Spacer()
                     if abs(angle) >= 0.4 && vm.analysisMode == .current {
                         Button(vm.strings.applyHorizonStraighten, systemImage: "level") {
                             vm.applyDetectedHorizonStraighten()
                         }
+                        .disabled(!vm.canAdjust)
                         .font(.system(size: 10.5, weight: .semibold))
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -892,6 +902,19 @@ public struct AnalysisScopesView: View {
     }
 
     // MARK: - Helpers & Bitmap Scope Builders
+
+    private func sectionHeading(_ title: String, icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 14)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .foregroundStyle(.white)
+        .accessibilityAddTraits(.isHeader)
+    }
 
     private var cardBackground: some View {
         RoundedRectangle(cornerRadius: 14)

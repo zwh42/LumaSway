@@ -4,7 +4,7 @@ use lumasway_imaging::{
     DecodedImage, GradingScope, PhotoAnalysis, decode_file, diff_photo_analyses,
     render_grading_scope_with_samples, render_photo_analysis,
 };
-use lumasway_store::{ProjectStore, StoreError};
+use lumasway_store::{ProjectInspect, ProjectStore, StoreError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -55,6 +55,35 @@ pub(crate) fn read_samples(path: &Path) -> Result<Vec<SamplePair>, CliErr> {
     })
 }
 
+/// Preview, analysis and comparison must all simulate the same project revision.
+pub(crate) fn candidate_recipe(
+    snapshot: &ProjectInspect,
+    plan: &EditPlan,
+    strength: f64,
+) -> Result<EditRecipe, CliErr> {
+    if plan.asset_id != snapshot.asset_id {
+        return Err(store_error(StoreError::AssetMismatch {
+            plan: plan.asset_id.clone(),
+            project: snapshot.asset_id.clone(),
+        }));
+    }
+    if plan.base_revision != snapshot.current_revision {
+        return Err(store_error(StoreError::RevisionConflict {
+            plan: plan.base_revision,
+            current: snapshot.current_revision,
+        }));
+    }
+    apply_plan_with_strength(
+        &snapshot.recipe,
+        plan,
+        snapshot.classification,
+        &snapshot.known_assets(),
+        strength,
+    )
+    .map(|(recipe, _)| recipe)
+    .map_err(|err| CliErr::new(err.error_code(), err.to_string()))
+}
+
 pub(crate) fn analyze_photo(args: AnalyzeArgs) -> Result<Value, CliErr> {
     if args.project.is_some() == args.file.is_some() {
         return Err(CliErr::new(
@@ -96,42 +125,16 @@ pub(crate) fn analyze_photo(args: AnalyzeArgs) -> Result<Value, CliErr> {
     let store = ProjectStore::open(&project).map_err(store_error)?;
     let snapshot = store.inspect().map_err(store_error)?;
     let effective_recipe = if let Some(plan) = args.plan.as_ref() {
-        if plan.asset_id != snapshot.asset_id {
-            return Err(store_error(StoreError::AssetMismatch {
-                plan: plan.asset_id.clone(),
-                project: snapshot.asset_id.clone(),
-            }));
-        }
-        if plan.base_revision != snapshot.current_revision {
-            return Err(store_error(StoreError::RevisionConflict {
-                plan: plan.base_revision,
-                current: snapshot.current_revision,
-            }));
-        }
-        let hashes: Vec<_> = snapshot.luts.iter().map(|lut| lut.sha256.clone()).collect();
-        apply_plan_with_strength(
-            &snapshot.recipe,
-            plan,
-            snapshot.classification,
-            &hashes,
-            args.strength.unwrap_or(1.0),
-        )
-        .map(|(recipe, _)| recipe)
-        .map_err(|err| CliErr::new(err.error_code(), err.to_string()))?
+        candidate_recipe(&snapshot, plan, args.strength.unwrap_or(1.0))?
     } else {
         snapshot.recipe.clone()
     };
 
     let original_path = store.resolve_original_path().map_err(store_error)?;
     let decoded = decode_file(&original_path, None).map_err(imaging_error)?;
-    let lut = effective_recipe
-        .look_lut
-        .as_ref()
-        .map(|lut_ref| store.load_lut(&lut_ref.sha256))
-        .transpose()
-        .map_err(store_error)?;
+    let assets = store.render_assets(&effective_recipe).map_err(store_error)?;
     let (analysis, scopes) =
-        render_photo_analysis(&decoded, &effective_recipe, lut.as_ref(), args.include_scopes)
+        render_photo_analysis(&decoded, &effective_recipe, Some(&assets), args.include_scopes)
             .map_err(imaging_error)?;
 
     Ok(json!({
@@ -177,30 +180,7 @@ pub(crate) fn compare_grading(args: CompareArgs) -> Result<Value, CliErr> {
     let candidate_recipe = args
         .plan
         .as_ref()
-        .map(|plan| {
-            if plan.asset_id != snapshot.asset_id {
-                return Err(store_error(StoreError::AssetMismatch {
-                    plan: plan.asset_id.clone(),
-                    project: snapshot.asset_id.clone(),
-                }));
-            }
-            if plan.base_revision != snapshot.current_revision {
-                return Err(store_error(StoreError::RevisionConflict {
-                    plan: plan.base_revision,
-                    current: snapshot.current_revision,
-                }));
-            }
-            let hashes: Vec<_> = snapshot.luts.iter().map(|lut| lut.sha256.clone()).collect();
-            apply_plan_with_strength(
-                &snapshot.recipe,
-                plan,
-                snapshot.classification,
-                &hashes,
-                args.strength.unwrap_or(1.0),
-            )
-            .map(|(recipe, _)| recipe)
-            .map_err(|err| CliErr::new(err.error_code(), err.to_string()))
-        })
+        .map(|plan| candidate_recipe(&snapshot, plan, args.strength.unwrap_or(1.0)))
         .transpose()?;
 
     let original_path = if snapshot.portable {
@@ -279,13 +259,8 @@ fn project_scope(
     recipe: &EditRecipe,
     regions: &[(&str, CropRect)],
 ) -> Result<GradingScope, CliErr> {
-    let lut = recipe
-        .look_lut
-        .as_ref()
-        .map(|lut_ref| store.load_lut(&lut_ref.sha256))
-        .transpose()
-        .map_err(store_error)?;
-    render_grading_scope_with_samples(decoded, recipe, lut.as_ref(), regions).map_err(imaging_error)
+    let assets = store.render_assets(recipe).map_err(store_error)?;
+    render_grading_scope_with_samples(decoded, recipe, Some(&assets), regions).map_err(imaging_error)
 }
 
 fn project_analysis(
@@ -293,13 +268,8 @@ fn project_analysis(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
 ) -> Result<PhotoAnalysis, CliErr> {
-    let lut = recipe
-        .look_lut
-        .as_ref()
-        .map(|lut_ref| store.load_lut(&lut_ref.sha256))
-        .transpose()
-        .map_err(store_error)?;
-    render_photo_analysis(decoded, recipe, lut.as_ref(), false)
+    let assets = store.render_assets(recipe).map_err(store_error)?;
+    render_photo_analysis(decoded, recipe, Some(&assets), false)
         .map(|(analysis, _)| analysis)
         .map_err(imaging_error)
 }

@@ -1,0 +1,172 @@
+//! Read-only local preset learning. A saved plan is always separate from project history.
+
+use crate::CliErr;
+use clap::{Args, ValueEnum};
+use lumasway_ai::tutorial::{MAX_TUTORIAL_BYTES, parse_tutorial};
+use lumasway_contract::{EditPlan, ErrorCode, SCHEMA_VERSION, canonical_plan_hash, validate_plan};
+use lumasway_imaging::learn_look::learn_look;
+use lumasway_store::{ProjectStore, StoreError};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Copy, Default, Deserialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+enum Language {
+    #[default]
+    En,
+    Zh,
+}
+
+#[derive(Args, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LearnPreset {
+    /// Project whose input type and current revision will be used for the plan.
+    #[arg(long)]
+    project: PathBuf,
+    /// Unedited raster export, aligned with --after.
+    #[arg(long)]
+    before: Option<PathBuf>,
+    /// Edited raster export of the same photograph and framing.
+    #[arg(long)]
+    after: Option<PathBuf>,
+    /// Written instructions in Chinese or English.
+    #[arg(long)]
+    text: Option<String>,
+    /// UTF-8 instructions from a file or '-' for stdin.
+    #[arg(long)]
+    text_file: Option<PathBuf>,
+    /// Language for the explanation and warnings.
+    #[arg(long, value_enum, default_value_t = Language::En)]
+    #[serde(default)]
+    lang: Language,
+}
+
+fn invalid(message: impl Into<String>) -> CliErr {
+    CliErr::new(ErrorCode::ErrInvalidInput, message)
+}
+
+fn io_error(error: io::Error) -> CliErr {
+    CliErr::new(ErrorCode::ErrIoOrRender, error.to_string())
+}
+
+fn store_error(error: StoreError) -> CliErr {
+    CliErr::new(error.error_code(), error.to_string())
+}
+
+fn read_tutorial(source: impl Read) -> Result<String, CliErr> {
+    let mut bytes = Vec::new();
+    source
+        .take(MAX_TUTORIAL_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes.len() > MAX_TUTORIAL_BYTES {
+        return Err(invalid(format!(
+            "Tutorial exceeds {MAX_TUTORIAL_BYTES} bytes"
+        )));
+    }
+    String::from_utf8(bytes).map_err(|_| invalid("Expected UTF-8 tutorial text"))
+}
+
+fn read_tutorial_path(path: &Path) -> Result<String, CliErr> {
+    if path == Path::new("-") {
+        return read_tutorial(io::stdin().lock());
+    }
+    if !path.metadata().map_err(io_error)?.is_file() {
+        return Err(invalid("Expected a regular tutorial file"));
+    }
+    read_tutorial(File::open(path).map_err(io_error)?)
+}
+
+fn save_plan(path: &Path, project: &Path, plan: &EditPlan) -> Result<(), CliErr> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let parent = parent.canonicalize().map_err(io_error)?;
+    if parent.starts_with(project.canonicalize().map_err(io_error)?) {
+        return Err(CliErr::new(
+            ErrorCode::ErrPolicyRefused,
+            "Save the plan outside the project bundle",
+        ));
+    }
+    let target = parent.join(
+        path.file_name()
+            .ok_or_else(|| invalid("Expected a plan filename"))?,
+    );
+    let data = serde_json::to_vec_pretty(plan).map_err(|e| invalid(e.to_string()))?;
+    let mut file = File::create_new(&target).map_err(|e| match e.kind() {
+        io::ErrorKind::AlreadyExists => {
+            invalid("Plan output already exists. Choose a new filename.")
+        }
+        _ => io_error(e),
+    })?;
+    if let Err(error) = file.write_all(&data).and_then(|_| file.sync_all()) {
+        let _ = fs::remove_file(target);
+        return Err(io_error(error));
+    }
+    Ok(())
+}
+
+pub(crate) fn via_mcp(args: LearnPreset) -> Result<Value, CliErr> {
+    // stdin belongs to the JSON-RPC transport.
+    if args.text_file.as_deref() == Some(Path::new("-")) {
+        return Err(invalid("Provide text or a local file path, not stdin"));
+    }
+    learn_preset(args, None)
+}
+
+pub(crate) fn learn_preset(args: LearnPreset, out: Option<PathBuf>) -> Result<Value, CliErr> {
+    let store = ProjectStore::open(&args.project).map_err(store_error)?;
+    let info = store.inspect().map_err(store_error)?;
+    let zh = matches!(args.lang, Language::Zh);
+    let (mut report, summary, operations) =
+        match (args.before, args.after, args.text, args.text_file) {
+            (Some(before), Some(after), None, None) => {
+                let result =
+                    learn_look(&before, &after, info.classification, zh).map_err(invalid)?;
+                (json!(result), result.summary, result.operations)
+            }
+            (None, None, text, path) if text.is_some() != path.is_some() => {
+                let text = match path {
+                    Some(path) => read_tutorial_path(&path)?,
+                    None => text.unwrap_or_default(),
+                };
+                let result =
+                    parse_tutorial(text.trim_start_matches('\u{feff}'), info.classification, zh)
+                        .map_err(invalid)?;
+                (json!(result), result.summary, result.operations)
+            }
+            _ => {
+                return Err(invalid(if zh {
+                    "请选择一组修前与修后照片，或提供一份文字教程。"
+                } else {
+                    "Choose a before/after pair, text, or a text file."
+                }));
+            }
+        };
+    if operations.is_empty() {
+        return Err(invalid("No compatible adjustments were found"));
+    }
+    let mut plan = EditPlan {
+        schema_version: SCHEMA_VERSION,
+        asset_id: info.asset_id.clone(),
+        base_revision: info.current_revision,
+        request_id: String::new(),
+        summary: Some(summary),
+        intent_understanding: None,
+        operations,
+    };
+    plan.request_id = format!("learn-{}", canonical_plan_hash(&plan, 1.0));
+    validate_plan(&plan, info.classification, &info.known_assets())
+        .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+    if let Some(path) = out {
+        save_plan(&path, store.root(), &plan)?;
+    }
+    report["plan"] = json!(plan);
+    Ok(report)
+}

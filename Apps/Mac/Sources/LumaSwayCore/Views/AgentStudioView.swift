@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// Dedicated full-height left AI Colorist Studio panel.
+/// Full-height AI Colorist panel in the right inspector.
 /// Displays transparent reasoning for every turn:
 /// 1) Intent Understanding & Photo Diagnosis
 /// 2) Referenced Photography Knowledge Base Sources
 /// 3) Per-Action List with Rationale and Individual Checkbox Toggles
-/// 4) Interactive 0..100% Strength Dial + Apply / Discard.
+/// Strength and commit controls remain next to the active preview on the canvas.
 public struct AgentStudioView: View {
     @Bindable var vm: EditorViewModel
+
+    @State private var lesson: LessonMode?
 
     public init(vm: EditorViewModel) {
         self.vm = vm
@@ -16,6 +18,28 @@ public struct AgentStudioView: View {
     public var body: some View {
         VStack(spacing: 0) {
             studioHeader
+            #if LUMASWAY_LOCAL_ADVISOR_ONLY
+            Text(vm.strings.privacyNotice)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.bottom, 10)
+                .accessibilityIdentifier("advisor.offline")
+            #else
+            AgentConnectionNotice(vm: vm)
+            #endif
+            HStack(spacing: 10) {
+                ForEach(LessonMode.allCases) { mode in
+                    Button { lesson = mode } label: {
+                        Label(mode.title(vm.language == .zhCN), systemImage: mode.symbol)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .controlSize(.regular)
+            .disabled(!vm.canAdjust || vm.isGeneratingAI || vm.readingLook)
+            .padding(.horizontal, 14).padding(.bottom, 12)
+            .sheet(item: $lesson) { LearnLookSheet(vm: vm, mode: $0) }
             Divider().overlay(Color.white.opacity(0.08))
 
             ScrollViewReader { proxy in
@@ -45,15 +69,18 @@ public struct AgentStudioView: View {
             Divider().overlay(Color.white.opacity(0.08))
             composerArea
         }
-        .background(StudioSurface())
+        .background(StudioStyle.panel)
     }
 
     private var studioHeader: some View {
         HStack(spacing: 9) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(StudioStyle.tint)
+            AgentRobotIcon(size: 19)
             Text(vm.strings.agentStudioTitle).font(StudioStyle.heading)
             Spacer()
+            Button(vm.strings.close, systemImage: "xmark") { vm.showAgentStudio = false }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help(vm.strings.close)
             if !vm.agentTurns.isEmpty {
                 Button(vm.strings.clearThread, systemImage: "trash") { vm.clearAgentThread() }
                     .labelStyle(.iconOnly)
@@ -67,7 +94,7 @@ public struct AgentStudioView: View {
 
     private var emptyPromptGuide: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(vm.strings.agentEmptyTitle).font(.headline)
+            Label(vm.strings.agentEmptyTitle, systemImage: "camera.filters").font(.headline)
             Text(vm.strings.agentEmptySubtitle)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -98,6 +125,7 @@ public struct AgentStudioView: View {
 
     private var composerArea: some View {
         VStack(alignment: .leading, spacing: 9) {
+            #if !LUMASWAY_LOCAL_ADVISOR_ONLY
             Button {
                 vm.showSettingsSheet = true
             } label: {
@@ -123,6 +151,7 @@ public struct AgentStudioView: View {
                     .toggleStyle(.checkbox)
                     .font(.caption)
             }
+            #endif
 
             TextField(vm.strings.aiPromptPlaceholder, text: $vm.aiPrompt, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -136,7 +165,7 @@ public struct AgentStudioView: View {
                 }
 
             HStack {
-                Button(vm.strings.oneClickAutoFix, systemImage: "sparkle") {
+                Button(vm.strings.oneClickAutoFix, systemImage: "wand.and.stars") {
                     vm.runOneClickAutoEnhance()
                 }
                 .font(.system(size: 11.5, weight: .medium))
@@ -153,26 +182,28 @@ public struct AgentStudioView: View {
                         if vm.isGeneratingAI {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up.circle.fill")
+                            Image(systemName: "arrow.up.circle")
                         }
                         Text(vm.strings.aiGenerate)
                     }
                     .font(.system(size: 12, weight: .semibold))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(StudioStyle.tint)
+                .buttonStyle(StudioActionStyle())
                 .controlSize(.small)
                 .disabled(!vm.hasProject || vm.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.isGeneratingAI)
             }
 
+            #if !LUMASWAY_LOCAL_ADVISOR_ONLY
             AgentStatusLine(vm: vm)
+            #endif
         }
         .padding(14)
-        .background(.thinMaterial)
+        .background(StudioStyle.panel)
     }
 
 }
 
+#if !LUMASWAY_LOCAL_ADVISOR_ONLY
 // Keep token-driven updates local to this row while the transcript and canvas stay still.
 struct AgentStatusLine: View {
     @Bindable var vm: EditorViewModel
@@ -202,19 +233,20 @@ struct AgentStatusLine: View {
                 Button {
                     showUsage.toggle()
                 } label: {
-                    Text("\(vm.strings.tokenSessionLabel) \(vm.sessionTotalTokens.formatted()) tok")
+                    Label("\(vm.strings.tokenSessionLabel) \(vm.sessionTotalTokens.formatted()) tok",
+                          systemImage: "chart.bar")
                 }
                 .fixedSize()
                 .buttonStyle(.borderless)
                 .help(vm.strings.tokenUsageTitle)
                 .popover(isPresented: $showUsage) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(vm.strings.tokenUsageTitle).font(.headline)
+                        Label(vm.strings.tokenUsageTitle, systemImage: "chart.bar").font(.headline)
                         if let last = vm.lastTokenUsage {
                             Text("\(vm.strings.tokenLastLabel) · \(vm.strings.tokenInputShort) \(last.inputTokens) · \(vm.strings.tokenOutputShort) \(last.outputTokens)")
                         }
                         Text("\(vm.strings.tokenSessionLabel) · \(vm.strings.tokenInputShort) \(vm.sessionInputTokens) · \(vm.strings.tokenOutputShort) \(vm.sessionOutputTokens)")
-                        Button(vm.strings.resetTokenUsageHelp) {
+                        Button(vm.strings.resetTokenUsageHelp, systemImage: "arrow.counterclockwise") {
                             showUsage = false
                             vm.resetTokenUsageStats()
                         }
@@ -230,17 +262,22 @@ struct AgentStatusLine: View {
     }
 }
 
+#endif
+
 private struct AgentTurnCard: View {
     @Bindable var vm: EditorViewModel
     let turn: AgentTurn
-    @State private var strengthDraft: Double = 1.0
+    private var preset: SmartPreset? {
+        guard turn.id.hasPrefix("preset-"), let id = turn.citations.first?.styleId else { return nil }
+        return vm.galleryPresets.first { $0.id == id }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             // User Prompt Bubble
             HStack {
                 Spacer(minLength: 28)
-                Text(turn.userPrompt)
+                Text(preset?.name.text(for: vm.language) ?? turn.userPrompt)
                     .font(.system(size: 12.5))
                     .foregroundStyle(Color.primary)
                     .padding(.horizontal, 12)
@@ -251,7 +288,7 @@ private struct AgentTurnCard: View {
             // Agent Structured Reasoning Card
             VStack(alignment: .leading, spacing: 11) {
                 HStack {
-                    Text(turn.providerLabel)
+                    Text(preset == nil ? turn.providerLabel : vm.strings.presetsMode)
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.primary.opacity(0.55))
                     Spacer()
@@ -271,10 +308,12 @@ private struct AgentTurnCard: View {
 
                 // 1. Intent Understanding & Diagnosis
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(vm.strings.intentHeader, systemImage: "brain.head.profile")
+                    Label(preset?.category == "imported"
+                          ? (vm.language == .zhCN ? "预设转换" : "Preset conversion") : vm.strings.intentHeader,
+                          systemImage: preset?.category == "imported" ? "camera.filters" : "brain.head.profile")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(StudioStyle.tint)
-                    Text(turn.intentUnderstanding)
+                    Text(preset?.description.text(for: vm.language) ?? turn.intentUnderstanding)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.primary.opacity(0.88))
                         .lineSpacing(3)
@@ -284,7 +323,7 @@ private struct AgentTurnCard: View {
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
 
                 // 2. Style Knowledge Base Citations
-                if !turn.citations.isEmpty {
+                if turn.citations.contains(where: { !$0.sources.isEmpty }) {
                     VStack(alignment: .leading, spacing: 5) {
                         Label(vm.strings.sourcesHeader, systemImage: "book.closed")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -297,8 +336,9 @@ private struct AgentTurnCard: View {
                                 ForEach(cite.sources) { src in
                                     Text("· \(src.author) — \(src.title) (\(src.url))")
                                         .font(.system(size: 10))
-                                        .foregroundStyle(Color.primary.opacity(0.48))
+                                        .foregroundStyle(.secondary)
                                         .lineLimit(2)
+                                        .help("\(src.author) · \(src.title)\n\(src.url)")
                                 }
                             }
                         }
@@ -322,43 +362,22 @@ private struct AgentTurnCard: View {
                     }
                 }
 
-                // 4. Interactive Strength & Apply/Discard when Staged
-                if turn.status == .staged {
-                    Divider().overlay(Color.white.opacity(0.08))
-
-                    PrecisionSliderRow(
-                        title: vm.strings.strengthLabel,
-                        value: $strengthDraft,
-                        range: 0...1,
-                        defaultValue: 1.0,
-                        format: "%.0f%%",
-                        trackStyle: .fillFromStart,
-                        onLiveChange: { vm.updateTurnStrength(turnId: turn.id, strength: strengthDraft) },
-                        onCommit: { vm.updateTurnStrength(turnId: turn.id, strength: $0) },
-                        onReset: {
-                            strengthDraft = 1.0
-                            vm.updateTurnStrength(turnId: turn.id, strength: 1.0)
+                if turn.status != .discarded {
+                    HStack {
+                        SaveLookButton(vm: vm, turn: turn)
+                        #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+                        if turn.id.hasPrefix("pair-") || turn.id.hasPrefix("tutorial-") {
+                            Button(vm.language == .zhCN ? "AI 细化…" : "Refine with AI…", systemImage: "text.bubble") {
+                                vm.prepareAIRefinement(turn)
+                            }
+                            .disabled(vm.isGeneratingAI || turn.enabledOperationIds.isEmpty)
+                            .help(vm.language == .zhCN ? "将已选参数放入 Agent 输入框" : "Draft an Agent prompt with the selected values")
                         }
-                    )
-
-                    HStack(spacing: 8) {
-                        Button(vm.strings.discardChanges, role: .cancel) {
-                            vm.discardTurn(id: turn.id)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Spacer()
-
-                        Button(vm.strings.applyChanges, systemImage: "checkmark") {
-                            vm.applyTurn(id: turn.id)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(StudioStyle.tint)
-                        .controlSize(.small)
-                        .disabled(turn.enabledOperationIds.isEmpty)
+                        #endif
                     }
+                    .controlSize(.small)
                 }
+
             }
             .padding(13)
             .background(
@@ -376,32 +395,29 @@ private struct AgentTurnCard: View {
                 )
             )
         }
-        .onAppear {
-            strengthDraft = turn.strength
-        }
     }
 
     @ViewBuilder
     private var statusPill: some View {
         switch turn.status {
         case .staged:
-            Text(vm.language == .zhCN ? "实时预览中" : "Live Preview")
+            Label(vm.language == .zhCN ? "实时预览中" : "Live Preview", systemImage: "eye")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(StudioStyle.tint)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(StudioStyle.tint.opacity(0.14), in: Capsule())
         case .applied(let rev):
-            Text("\(vm.strings.appliedBadge) · Rev \(rev)")
+            Label("\(vm.strings.appliedBadge) · Rev \(rev)", systemImage: "checkmark")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.green)
+                .foregroundStyle(.primary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(Color.green.opacity(0.14), in: Capsule())
+                .background(Color.primary.opacity(0.10), in: Capsule())
         case .discarded:
-            Text(vm.strings.discardedBadge)
+            Label(vm.strings.discardedBadge, systemImage: "xmark")
                 .font(.system(size: 10))
-                .foregroundStyle(Color.primary.opacity(0.4))
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(Color.primary.opacity(0.06), in: Capsule())
@@ -412,17 +428,28 @@ private struct AgentTurnCard: View {
         let isEnabled = turn.enabledOperationIds.contains(op.controlId)
         let spec = vm.controlSpec(for: op.controlId)
         let label = spec?.plainLabel.text(for: vm.language) ?? op.controlId
-        let valText = op.op == "reset" ? "Reset" : (op.value?.shortDisplay ?? "")
+        let recipe = turn.appliedRecipe ?? vm.draftRecipe
+        let live = ManualAdjustment.binding(for: op.controlId, recipe: .constant(recipe))?.wrappedValue
+        let valText: String
+        if turn.status != .discarded, isEnabled, turn.strength < 1, let live {
+            valText = JSONValue.number(live).shortDisplay
+        } else {
+            valText = op.op == "reset" ? (vm.language == .zhCN ? "复原" : "Reset") : (op.value?.shortDisplay ?? "")
+        }
 
         return HStack(alignment: .top, spacing: 8) {
             Button {
                 vm.toggleOperation(turnId: turn.id, controlId: op.controlId)
             } label: {
                 Image(systemName: isEnabled ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 13))
+                    .font(.system(size: 14))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
                     .foregroundStyle(isEnabled ? StudioStyle.tint : Color.primary.opacity(0.3))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(isEnabled ? .isSelected : [])
             .disabled(turn.status != .staged)
             .padding(.top, 1)
 
@@ -438,12 +465,21 @@ private struct AgentTurnCard: View {
                         .padding(.vertical, 1)
                         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
                 }
-                if let reason = op.reason, !reason.isEmpty {
+                if let reason = preset == nil ? op.reason : spec?.hint.text(for: vm.language), !reason.isEmpty {
                     Text(reason)
                         .font(.system(size: 11))
                         .foregroundStyle(Color.primary.opacity(isEnabled ? 0.62 : 0.32))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if turn.appliedRecipe != nil, isEnabled, ManualAdjustment.target(for: op.controlId) != nil {
+                Spacer(minLength: 0)
+                Button(vm.language == .zhCN ? "手动微调" : "Fine-tune", systemImage: "slider.horizontal.3") {
+                    vm.openManualControl(op.controlId)
+                }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                .help(vm.language == .zhCN ? "手动微调" : "Fine-tune")
+                .disabled(!vm.canAdjust)
             }
         }
         .padding(.vertical, 3)

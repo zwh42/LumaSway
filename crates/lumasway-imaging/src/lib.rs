@@ -4,16 +4,34 @@
 //! - Multi-format raster decoding (JPEG, PNG, 8/16-bit TIFF, WebP, BMP, QOI) with EXIF orientation
 //! - Pluggable `RawDecoder` seam for pure-Rust `lightcraft-raw` and optional platform decoders
 //! - 32-bin RGB + Luma histograms and bilingual plain-language photo diagnosis
-//! - Fast, parallel, zero-cost-bypass Linear Rec.2020 CPU develop pipeline supporting all 58
+//! - Fast, parallel, zero-cost-bypass Linear Rec.2020 CPU develop pipeline supporting
 //!   Basic & Pro controls (Light, Dehaze, WB, 8-Band HSL, 3-Way Grading, 4-Channel Curves,
-//!   Clarity, Texture, Sharpness, Denoise, Vignette, Grain, Fade, 3D LUT, Straighten, Flip, Crop).
+//!   Clarity, Texture, Sharpness, Denoise, Vignette, Grain, Fade, LUT, Mask, Straighten, Flip, Crop).
 
 mod exif;
 mod grading_scope;
 mod icc;
+pub mod ingest;
+pub mod maker_note;
+pub mod mask;
+pub mod learn_look;
 pub mod photo_analysis;
+mod photo_metadata;
+
+pub use photo_metadata::read_photo_metadata;
 
 pub use grading_scope::{GradingScope, render_grading_scope, render_grading_scope_with_samples};
+pub use ingest::{
+    BatchCopyReport, BatchCopyRequest, ColorLabel, CopiedItemRecord, CullDecision, CullFlag,
+    GroupKind, GroupingOptions, GroupingPreset, ImportLayout, ImportScope, IngestCatalog,
+    IngestPhotoItem, IngestPhotoMetadata, IngestProgress, IngestSummary, IssueSeverity, PhotoGroup, QualityIssue,
+    QualityIssueKind, QualityTriage, ScanOptions, VisualFingerprint, analyze_items_visual_batch,
+    compute_quality_triage, compute_visual_fingerprint, execute_batch_copy,
+    execute_batch_copy_with_progress, group_analyzed_items,
+    is_supported_photo_path, refresh_catalog_review, regroup_catalog, scan_and_group_directory,
+    scan_and_group_directory_with_progress, visual_similarity,
+};
+pub use maker_note::{CameraMakerNoteInfo, CameraReleaseMode};
 pub use photo_analysis::{
     BroadcastScopes, ColorHarmony, ColorRole, CompositionAnalysis, HarmonyKind, PaletteSwatch,
     PhotoAnalysis, PhotoAnalysisAiSummary, PhotoAnalysisDiff, RadarAxis, RadarDelta,
@@ -41,7 +59,15 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufWriter, Cursor, Seek, Write};
 use std::path::Path;
+use std::sync::Arc;
 use thiserror::Error;
+
+/// Decoded, immutable project assets shared by preview, analysis and export.
+#[derive(Clone, Default)]
+pub struct RenderAssets {
+    pub lut: Option<Arc<Lut3d>>,
+    pub mask: Option<Arc<mask::Mask>>,
+}
 
 #[derive(Debug, Error)]
 pub enum ImagingError {
@@ -59,6 +85,8 @@ pub enum ImagingError {
     Encode(String),
     #[error("invalid crop or output dimensions")]
     InvalidDimensions,
+    #[error("missing render asset for {0}")]
+    MissingRenderAsset(&'static str),
     #[error("image export cancelled")]
     Cancelled,
 }
@@ -522,17 +550,17 @@ fn grain_hash(x: u32, y: u32) -> f32 {
 pub fn render_cpu(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
-    lut: Option<&Lut3d>,
+    assets: Option<&RenderAssets>,
     options: RenderOptions,
 ) -> Result<RenderedImage, ImagingError> {
-    render_cpu_with_cancel(decoded, recipe, lut, options, &|| false)
+    render_cpu_with_cancel(decoded, recipe, assets, options, &|| false)
 }
 
 /// Checks cancellation on the caller's thread between render stages.
 pub fn render_cpu_with_cancel(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
-    lut: Option<&Lut3d>,
+    assets: Option<&RenderAssets>,
     options: RenderOptions,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<RenderedImage, ImagingError> {
@@ -763,7 +791,12 @@ pub fn render_cpu_with_cancel(
     let curve_g = compile_curve(&recipe.curve_green);
     let curve_b = compile_curve(&recipe.curve_blue);
 
-    let lut_active = match (&recipe.look_lut, lut) {
+    let mask = recipe.look_mask.as_ref().map(|reference| {
+        assets.and_then(|a| a.mask.as_deref()).map(|m| (m, reference.inverted))
+            .ok_or(ImagingError::MissingRenderAsset("look.mask"))
+    }).transpose()?;
+    let lut_active = match (&recipe.look_lut, assets.and_then(|a| a.lut.as_deref())) {
+        (Some(r), None) if r.strength > 0.0 => return Err(ImagingError::MissingRenderAsset("look.lut")),
         (Some(lut_ref), Some(table)) if lut_ref.strength > 0.0 => {
             Some((table, lut_ref.strength as f32))
         }
@@ -835,11 +868,20 @@ pub fn render_cpu_with_cancel(
             }
         }
 
-        [
-            c[0].clamp(0.0, 1.0),
-            c[1].clamp(0.0, 1.0),
-            c[2].clamp(0.0, 1.0),
-        ]
+        let graded = c.map(|v| v.clamp(0.0, 1.0));
+        // Coverage is anchored to the oriented original, before any shared geometry.
+        // Sample at pixel centers even when rendering a lower resolution proxy.
+        if let Some((map, inverted)) = mask {
+            let sample = map.sample_pixel(idx, decoded.width, decoded.height);
+            let coverage = if inverted { 1.0 - sample } else { sample };
+            if coverage < 1.0 {
+                let original = linear_rec2020_to_display(
+                    decoded.pixels[idx], decoded.scene_referred, options.target_color_space,
+                ).map(|v| v.clamp(0.0, 1.0));
+                return std::array::from_fn(|i| original[i] + (graded[i] - original[i]) * coverage);
+            }
+        }
+        graded
     };
     let display_pixels = if let Some(mut pixels) = spatial_pixels {
         pixels.par_iter_mut().enumerate().for_each(|(idx, pixel)| {
@@ -1235,13 +1277,13 @@ pub fn export_image_with_metadata(
 pub fn encode_scrubbed_preview_jpeg(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
-    lut: Option<&Lut3d>,
+    assets: Option<&RenderAssets>,
     max_edge: u32,
 ) -> Result<(Vec<u8>, u32, u32), ImagingError> {
     let rendered = render_cpu(
         decoded,
         recipe,
-        lut,
+        assets,
         RenderOptions {
             target_color_space: TargetColorSpace::Srgb,
             max_edge: Some(max_edge.clamp(64, 1024)),
@@ -1324,6 +1366,44 @@ mod tests {
         assert!(matches!(stopped_export, Err(ImagingError::Cancelled)));
         assert_eq!(std::fs::metadata(&output).unwrap().len(), 0);
         assert!(export_image(&rendered, &output, options).unwrap().bytes_written > 0);
+    }
+
+    #[test]
+    fn adjustment_mask_interpolates_before_geometry_and_requires_the_asset() {
+        let img = synthetic_gradient_image(3, 1);
+        let mut recipe = EditRecipe {
+            light_exposure: -1.0,
+            effects_fade: 12.0,
+            geometry_rotate90: 90,
+            ..Default::default()
+        };
+        let render = |r: &EditRecipe, assets: Option<&RenderAssets>| {
+            render_cpu(&img, r, assets, RenderOptions::default())
+        };
+        let base = render(&EditRecipe::default(), None).unwrap();
+        let graded = render(&recipe, None).unwrap();
+        let mut bytes = Vec::new();
+        PngEncoder::new(&mut bytes).write_image(&[0, 128, 255], 3, 1, ExtendedColorType::L8).unwrap();
+        let assets = RenderAssets {
+            mask: Some(Arc::new(mask::Mask::decode(&bytes).unwrap())),
+            lut: None,
+        };
+        recipe.look_mask = Some(lumasway_contract::MaskRef {
+            sha256: "0".repeat(64), inverted: false,
+        });
+        assert!(matches!(render(&recipe, None), Err(ImagingError::MissingRenderAsset("look.mask"))));
+        let masked = render(&recipe, Some(&assets)).unwrap();
+        assert_eq!((masked.width, masked.height), (1, 3));
+        assert_eq!(masked.pixels[0], base.pixels[0]);
+        assert_eq!(masked.pixels[2], graded.pixels[2]);
+        for i in 0..3 {
+            let expected = (base.pixels[1][i] * 127.0 + graded.pixels[1][i] * 128.0) / 255.0;
+            assert!((masked.pixels[1][i] - expected).abs() < 1e-6);
+        }
+        recipe.look_mask.as_mut().unwrap().inverted = true;
+        let inverse = render(&recipe, Some(&assets)).unwrap();
+        assert_eq!(inverse.pixels[0], graded.pixels[0]);
+        assert_eq!(inverse.pixels[2], base.pixels[2]);
     }
 
     #[test]

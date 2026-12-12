@@ -2,13 +2,17 @@
 
 [固定版本清单](UPSTREAM.lock.json)登记上游仓库、提交、文件路径、Git blob、用途、归档路径及维护角色。已归档原文另记 SHA-256。初始提交中的第三方材料皆为授权或归属文档。拟移植的代码与设计参考只记录标识。项目的 [M0 交接](../docs/planning/m0-handoff.md) 和[第三方声明](../THIRD_PARTY_NOTICES)给出当前状态。
 
-## 三个上游项目
+## 上游项目
 
 | 项目与基线 | 对弄影的用途 | 授权证据 |
 | :--- | :--- | :--- |
 | [LightCraft v0.22.0](https://github.com/storytold/lightcraft/tree/84fad67b66816941bd8b35adf86f60ec5155413c) · `84fad67b66816941bd8b35adf86f60ec5155413c` | 拟移植 `crates/color/src/spline.rs` 的单调曲线和相关数值用例。控件目录、MCP 和样本索引用于设计及核对。 | [MIT](../LICENSES/lightcraft/LICENSE-MIT)、[Apache-2.0](../LICENSES/lightcraft/LICENSE-APACHE)、[NOTICE](../LICENSES/lightcraft/NOTICE)、[素材归属](../LICENSES/lightcraft/ATTRIBUTION.md)、[品牌条款](../LICENSES/lightcraft/LICENSE-brand.txt) |
 | [craft-libs](https://github.com/storytold/craft-libs/tree/b2d2a1e948c43d95aa769d4f0a06fe6b869edc39) · `b2d2a1e948c43d95aa769d4f0a06fe6b869edc39` | LightCraft 工作区固定的依赖。`crates/develop/src/lut.rs` 是计划复用的 3D LUT 解析和三线性参考采样实现。 | [MIT](../LICENSES/craft-libs/LICENSE-MIT)、[Apache-2.0](../LICENSES/craft-libs/LICENSE-APACHE)、[NOTICE](../LICENSES/craft-libs/NOTICE)、[第三方归属](../LICENSES/craft-libs/ATTRIBUTION.md) |
 | [HKUDS/CLI-Anything](https://github.com/HKUDS/CLI-Anything/tree/34f519533bc175d2fe287ab8316b0dd99bb9cc43) · `34f519533bc175d2fe287ab8316b0dd99bb9cc43` | 参考其命令发现、结构化输出和真实后端端到端验证方法。未采用其生成器、运行时或工具代码。 | [上游许可证](../LICENSES/CLI-Anything/LICENSE)、[固定版本的设计指南](https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/HARNESS.md) |
+| [Anicrop Studio](https://github.com/R4ksh4/AnicropStudio/tree/66d9f8e3f70cb7daf02d2c9f3035a273605cba80) | 设计参考。逐帧眼部特写与相机对焦框。 | [Apache-2.0](https://github.com/R4ksh4/AnicropStudio/blob/66d9f8e3f70cb7daf02d2c9f3035a273605cba80/LICENSE) |
+| [Sift](https://github.com/kinyokun/sift/tree/b9c8477b68aebd5bf312f867c5140e6701c1851f) | 设计参考。同组多窗格对比与快速切换预览。 | [上游许可说明](https://github.com/kinyokun/sift/blob/b9c8477b68aebd5bf312f867c5140e6701c1851f/README.en.md#license) |
+| [Flipic Lens](https://github.com/xmasdong/flipic/tree/4ee1dd4b6a09412926860afcb22e73f73d6d4522) | 设计参考。从一张照片进入目录浏览、方向键翻片、切换缩略图带。 | [MIT](https://github.com/xmasdong/flipic/blob/4ee1dd4b6a09412926860afcb22e73f73d6d4522/LICENSE) |
+| [Awesome DESIGN.md](https://github.com/VoltAgent/awesome-design-md/tree/7bbe41f49bf73c902d5825b4374976c3be3f3f62) | [弄影设计规范](../DESIGN.md)的文档结构参考。[Apple 网站分析](https://github.com/VoltAgent/awesome-design-md/blob/7bbe41f49bf73c902d5825b4374976c3be3f3f62/design-md/apple/DESIGN.md)用于参考照片与控件的视觉层级。 | [MIT](https://github.com/VoltAgent/awesome-design-md/blob/7bbe41f49bf73c902d5825b4374976c3be3f3f62/LICENSE) |
 
 LightCraft 的 [LUT 入口](https://github.com/storytold/lightcraft/blob/84fad67b66816941bd8b35adf86f60ec5155413c/crates/pipeline/src/lut.rs)重新导出 craft-libs 的实现。后续引入解析代码时直接登记 [craft-libs 的源文件](https://github.com/storytold/craft-libs/blob/b2d2a1e948c43d95aa769d4f0a06fe6b869edc39/crates/develop/src/lut.rs)。移植 [LightCraft 曲线](https://github.com/storytold/lightcraft/blob/84fad67b66816941bd8b35adf86f60ec5155413c/crates/color/src/spline.rs)时，单独追踪它引用的 `craft_color_transform::curve` 类型，并按实际引入范围登记。
 

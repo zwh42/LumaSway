@@ -16,10 +16,30 @@ public struct AppStrings: Sendable {
     public var appTitle: String { t("弄影 · LumaSway", "LumaSway · 弄影") }
     public var openPhoto: String { t("打开照片", "Open Photo") }
     public var openProject: String { t("打开项目", "Open Project") }
+    public var batchImport: String { t("存储卡与文件夹导入", "Card & Folder Import") }
+    public var reviewPhotos: String { t("选片", "Review") }
+    public var pickedPhotos: String { t("已选照片", "Picks") }
+    public var pickPhoto: String { t("加入已选", "Add to Picks") }
+    public var unpickPhoto: String { t("移出已选", "Remove from Picks") }
+    public var importPhotos: String { t("导入照片…", "Import Photos…") }
+    public var addToLibrary: String { t("加入图库", "Add to Library") }
+    public var photoLibrary: String { t("照片图库", "Photo Library") }
+    public var importedPhotos: String { t("已导入照片", "Imported Photos") }
+    public var viewImports: String { t("查看已导入照片", "View Imported Photos") }
+    public var enterDarkroom: String { t("进入暗房", "Enter Darkroom") }
+    public var batchImportFromCard: String { t("从 SD 卡批量导入", "Import from SD Card") }
+    public var backToDarkroom: String { t("返回暗房", "Back to Darkroom") }
+    public var backToHome: String { t("返回图库", "Back to Library") }
     public var loadDemo: String { t("打开示例照片", "Open Sample Photo") }
     public var undo: String { t("撤销", "Undo") }
     public var redo: String { t("重做", "Redo") }
+    #if os(macOS) && LUMASWAY_LOCAL_ADVISOR_ONLY
+    public var agentPanelToggle: String { agentStudioTitle }
+    public var privacyPolicy: String { t("隐私政策", "Privacy Policy") }
+    public var thirdPartyNotices: String { t("第三方声明", "Third-Party Notices") }
+    #else
     public var agentPanelToggle: String { t("AI 调色师", "AI Studio") }
+    #endif
     public var basicMode: String { t("基础", "Basic") }
     public var proMode: String { t("专业", "Pro") }
     public var presetsMode: String { t("预设", "Presets") }
@@ -33,14 +53,26 @@ public struct AppStrings: Sendable {
 
     // Empty state
     public var welcomeHeadline: String { t("光影随心，原片无损", "Quiet darkroom. Precision control.") }
-    public var darkroomTitle: String { t("弄影 · 照片暗房", "Photo darkroom") }
+    public var darkroomTitle: String { t("照片暗房", "Photo Darkroom") }
     public var demoTitle: String { t("雨后街角", "After the Rain") }
     public var welcomeSubtitle: String {
         t("拖入照片开始调色，或打开 .photoproj 项目继续编辑。", "Drop a photo to start editing, or open a .photoproj project to pick up where you left off.")
     }
 
     // Dedicated Agent Studio
+    #if os(macOS) && LUMASWAY_LOCAL_ADVISOR_ONLY
+    public var agentStudioTitle: String { t("照片顾问", "Photo Advisor") }
+    public var aiPromptPlaceholder: String { t("例如，稍微提亮，保留天空层次", "Try brightening the photo while protecting the sky") }
+    public var askAgentToAdapt: String { t("让照片顾问微调", "Adapt with Photo Advisor") }
+    public var aiQuickChips: [String] {
+        lang == .zhCN
+            ? ["高反差黑白", "暖色胶片", "低饱和柔和色调", "保住天空层次，画面冷一点"]
+            : ["High-contrast black and white", "Warm film", "Soft, muted colors", "Protect the sky and cool the scene"]
+    }
+    public var diagnosisHealthy: String { t("曝光与色彩均衡。可以试试预设，或打开照片顾问。", "Exposure and color look balanced. Try a preset or open Photo Advisor.") }
+    #else
     public var agentStudioTitle: String { t("AI 调色师", "AI Colorist") }
+    #endif
     public var agentEmptyTitle: String { t("选择一种起始风格", "Choose a starting look") }
     public var agentEmptySubtitle: String {
         t(
@@ -51,8 +83,10 @@ public struct AppStrings: Sendable {
     public var intentHeader: String { t("意图理解与画面判断", "Intent & Photo Diagnosis") }
     public var sourcesHeader: String { t("参考调色知识库", "Style Knowledge Sources") }
     public var actionsHeader: String { t("拟执行动作与原因", "Planned Actions & Why") }
+    #if !(os(macOS) && LUMASWAY_LOCAL_ADVISOR_ONLY)
     public var aiPromptPlaceholder: String { t("描述想要的风格或问题，例如：调成王家卫港风霓虹，或保住天空层次让肤色通透…", "Describe a style or fix, e.g. Kodak Portra 400 look, or recover sky highlights…") }
-    public var aiSendPreviewToggle: String { t("发送 1024px 去隐私图", "Send 1024px scrubbed preview") }
+    #endif
+    public var aiSendPreviewToggle: String { t("附上本次预览图（去除 EXIF）", "Send 1024px scrubbed preview") }
     public var aiGenerate: String { t("生成方案", "Propose") }
     public var modelOutputStreamTitle: String { t("模型输出 Token", "Model Token Output") }
     public var streamingWaitingFirstToken: String { t("正在连接模型，等待首个 token…", "Connecting, waiting for first token…") }
@@ -70,18 +104,21 @@ public struct AppStrings: Sendable {
     public var appliedBadge: String { t("已应用", "Applied") }
     public var discardedBadge: String { t("已放弃", "Discarded") }
     public var clearThread: String { t("清空对话", "Clear") }
-    public var askAgentToAdapt: String { t("让 AI 按此图微调", "Adapt with AI") }
     public var previewStyle: String { t("预览套用", "Preview") }
 
+    #if !(os(macOS) && LUMASWAY_LOCAL_ADVISOR_ONLY)
+    public var askAgentToAdapt: String { t("让 AI 按此图微调", "Adapt with AI") }
     public var aiQuickChips: [String] {
         lang == .zhCN
             ? ["王家卫港风复古霓虹", "柯达 Portra 400 暖胶片", "黑金赛博城市夜景", "日系空气感滨田英明风", "好莱坞青橙电影感", "保住天空层次，画面冷一点"]
             : ["Kodak Portra 400 warm film", "CineStill 800T tungsten night", "Cinematic Teal & Orange", "Japanese Airy Daylight", "Morandi muted minimal", "Recover sky & cool shadows"]
     }
 
+    public var diagnosisHealthy: String { t("曝光与色彩均衡。可以试试预设，或打开 AI 调色师。", "Exposure and color look balanced. Try a curated style or ask the AI Studio.") }
+    #endif
+
     // Basic panel
     public var diagnosisTitle: String { t("智能画面诊断", "Smart Diagnosis") }
-    public var diagnosisHealthy: String { t("曝光与色彩基础均衡，可以直接挑选风格预设或让左侧 AI 调色师出谋划策。", "Exposure and color look balanced. Try a curated style or ask the AI Studio.") }
     public var oneClickAutoFix: String { t("一键智能优化", "Auto Enhance") }
     public var basicSlidersTitle: String { t("调整", "Adjustments") }
     public var resetControlHint: String { t("双击标签复原", "Double-click label to reset") }
@@ -97,10 +134,10 @@ public struct AppStrings: Sendable {
     public var sectionGrading: String { t("颜色分级", "Color Grading") }
     public var sectionCurve: String { t("色调曲线", "Tone Curve") }
     public var sectionEffects: String { t("效果", "Effects") }
-    public var sectionDetailLut: String { t("细节与 3D LUT", "Detail & 3D LUT") }
+    public var sectionDetailLut: String { t("细节与 LUT", "Detail & LUT") }
     public var sectionGeometry: String { t("裁剪与旋转", "Crop & Rotate") }
     public var sectionHistory: String { t("修订历史", "Revision History") }
-    public var importLut: String { t("导入 .cube", "Import .cube") }
+    public var importLut: String { t("导入 LUT", "Import LUT") }
     public var noLutSelected: String { t("无 LUT", "None") }
     public var lutStrength: String { t("LUT 强度", "LUT Strength") }
     public var resetCurve: String { t("重置此通道", "Reset Channel") }
@@ -117,15 +154,27 @@ public struct AppStrings: Sendable {
     public func categoryLabel(_ cat: String) -> String {
         switch (cat, lang) {
         case ("all", .zhCN): "全部"
+        case ("imported", .zhCN): "我的预设"
+        case ("imported", .en): "My Presets"
         case ("film", .zhCN): "胶片"
         case ("cinematic", .zhCN): "电影"
-        case ("japanese", .zhCN): "日系人像"
-        case ("landscape", .zhCN): "风光夜景"
-        case ("monochrome", .zhCN): "黑白"
+        case ("japanese", .zhCN): "日系"
+        case ("landscape", .zhCN): "风光"
+        case ("portrait", .zhCN): "人像"
+        case ("travel", .zhCN): "旅行"
+        case ("street", .zhCN): "街头建筑"
+        case ("still-life", .zhCN): "美食静物"
+        case ("night", .zhCN): "夜景"
+        case ("portrait", .en): "Portrait"
+        case ("travel", .en): "Travel"
+        case ("street", .en): "Street & Architecture"
+        case ("still-life", .en): "Food & Still Life"
+        case ("night", .en): "Night"
+        case ("monochrome", .zhCN): "单色"
         case ("all", .en): "All"
         case ("film", .en): "Film"
         case ("cinematic", .en): "Cinema"
-        case ("japanese", .en): "Portrait"
+        case ("japanese", .en): "Japanese"
         case ("landscape", .en): "Landscape"
         case ("monochrome", .en): "Mono"
         default: cat
@@ -144,8 +193,8 @@ public struct AppStrings: Sendable {
     public var removeKeyButton: String { t("删除", "Remove") }
     public var apiKeyLocalOnlyNote: String {
         t(
-            "仅加密保存在本机系统钥匙串（不同步 iCloud、不写入工程文件、绝不上传至弄影或第三方服务器，仅在调用该厂商接口时直连使用）。",
-            "Encrypted in local macOS Keychain only (no iCloud sync, never written to projects, never uploaded to LumaSway or third parties; sent directly to the selected provider)."
+            "密钥保存在本机钥匙串。连接测试、模型列表和推理会向所选端点发送凭据。只填入该端点专用的密钥。",
+            "Stored in local Keychain. Connection tests, model lists and inference send credentials to the selected endpoint. Use a key issued for that endpoint."
         )
     }
     public var missingApiKeyPrompt: String {
@@ -185,10 +234,15 @@ public struct AppStrings: Sendable {
         }
     }
     public var privacyNotice: String {
+        #if os(macOS) && LUMASWAY_LOCAL_ADVISOR_ONLY
+        t("照片顾问根据画面统计和调色规则在本机生成方案，无需联网或接入大模型。",
+          "Photo Advisor uses local image analysis and editing rules. It works offline without a language model.")
+        #else
         t(
-            "手动修图与离线风格顾问 100% 离线零外发。使用外部 AI 或网页订阅登录时默认仅发直方图摘要；开启发图后仅发送剥离 EXIF/GPS/路径的 1024px 缩略图。密钥与 OAuth 会话仅存于本机钥匙串与 0600 权限凭据文件。",
-            "Manual grading and Offline Style Advisor make zero network requests. External AI and subscription sign-ins send histogram summaries by default; preview mode sends only an EXIF/GPS-stripped 1024px thumbnail. Keys and OAuth sessions stay local."
+            "手动修图和离线顾问在本机运行。连接模型后，生成方案会发送提示词、调色参数和图像分析摘要。勾选发图后还会发送去除 EXIF 的最长边 1024 像素预览。图像内容仍可能包含个人信息。",
+            "Manual edits and the offline advisor stay on this device. Model requests send your prompt, settings and photo analysis. An optional preview strips EXIF and fits within 1024 pixels. Visible content can still be personal."
         )
+        #endif
     }
     public var exportFormat: String { t("导出格式", "Format") }
     public var exportColorSpace: String { t("色彩空间", "Color Space") }

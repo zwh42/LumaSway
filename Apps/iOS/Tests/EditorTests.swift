@@ -29,6 +29,76 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         return (root, ProjectLibrary(root: root))
     }
 
+    func testParameterScalePreservesFineStepsAndSignalsOnlyOnCrossingOrArrival() throws {
+        let exposure = ParameterScale(range: -5...5, step: 0.05, reference: 0, tickInterval: 1)
+        XCTAssertEqual(exposure.bounded(0.052), 0.05, accuracy: 1e-15)
+        XCTAssertEqual(exposure.bounded(-0.0).bitPattern, Double(0.0).bitPattern)
+        XCTAssertEqual(exposure.bounded(.nan), 0)
+        XCTAssertEqual(exposure.ticks, (-5...5).map(Double.init))
+        XCTAssertEqual(exposure.detent(from: -0.05, to: 0.05), .reference)
+        XCTAssertNil(exposure.detent(from: 0, to: 0.05))
+        XCTAssertEqual(exposure.detent(from: 4.95, to: 5), .limit)
+        XCTAssertNil(exposure.detent(from: 5, to: 5))
+
+        let kelvin = ParameterScale(range: 2000...12000, step: 50, reference: 5500, tickInterval: 1000)
+        XCTAssertTrue(kelvin.ticks.contains(5500))
+        XCTAssertEqual(kelvin.bounded(12060), 12000)
+        XCTAssertEqual(kelvin.detent(from: 5600, to: 5450), .reference)
+
+        let zeroInterval = ParameterScale(range: 0...1, step: 0, tickInterval: 0)
+        XCTAssertEqual(zeroInterval.ticks, [0, 1])
+        XCTAssertEqual(zeroInterval.bounded(0.37), 0.37, accuracy: 1e-12)
+
+        let fpTicks = ParameterScale(range: 0.1...0.9, tickInterval: 0.2).ticks
+        XCTAssertEqual(fpTicks.count, 5)
+
+        let schema = try RustSession.loadSchema()
+        let exposureSpec = try XCTUnwrap(schema.controls.first { $0.id == "light.exposure" })
+        XCTAssertEqual(exposureSpec.formattedNumber(-0.0), "0.00 EV")
+        XCTAssertEqual(exposureSpec.formattedNumber(-0.001), "0.00 EV")
+        XCTAssertEqual(exposureSpec.formattedNumber(0.05), "+0.05 EV")
+    }
+
+    func testSelectingCurvesAfterSpecialtyClearsDiscardedDraftAndRestoresBasicGroup() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let tools = StudioTool.available(in: model, language: .en)
+        let curves = try XCTUnwrap(tools.first { $0.id == CurveChannel.master.controlId })
+        let grading = try XCTUnwrap(tools.first { $0.id == "grading" })
+        let whites = try XCTUnwrap(tools.first { $0.id == "light.whites" })
+        let exposure = try XCTUnwrap(tools.first { $0.id == "light.exposure" })
+
+        // Leaving Curves -> Color wheels with a staged grading draft -> discarding to Curves must clear the draft.
+        model.selectTool(curves)
+        XCTAssertEqual(model.selectedControl, CurveChannel.master.controlId)
+        model.selectTool(grading)
+        model.stageGrade([.init(op: "set", id: "grading.shadows.hue", value: .number(215)),
+                          .init(op: "set", id: "grading.shadows.sat", value: .number(18))], language: .en)
+        XCTAssertNotNil(model.manualDraft)
+        model.selectTool(curves)
+        XCTAssertNil(model.specialty)
+        XCTAssertNil(model.manualDraft, "Discarding a specialty draft to Curves must not retain specialty edits.")
+
+        // Closing a Pro Light tool and freshly opening Exposure must restore the cross-group Basic canvasControls list.
+        model.selectTool(whites)
+        XCTAssertTrue(model.showAdvanced)
+        XCTAssertFalse(model.canvasControls.contains { $0.id == "color.warmth" })
+        model.showsAdjustmentControls = false
+        model.manualDraft = nil
+        model.selectTool(exposure)
+        XCTAssertFalse(model.showAdvanced)
+        XCTAssertTrue(model.canvasControls.contains { $0.id == "color.warmth" })
+
+        // Tool search trims whitespace and matches both technical and plain labels.
+        let basicTools = StudioTool.available(in: model, language: .zhCN, basicLabels: true)
+        let basicExposure = try XCTUnwrap(basicTools.first { $0.id == "light.exposure" })
+        XCTAssertTrue(basicExposure.matches("曝光"))
+        XCTAssertTrue(basicExposure.matches("画面明暗"))
+    }
+
     func testCancelledImportLeavesLibraryReadyToRetry() async throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -215,6 +285,209 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(try library.list().count, 2)
     }
 
+    func testBuiltInLooksAreAttributedAndExposeManualControls() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let editor = EditorModel(try library.create(from: source), schema: try RustSession.loadSchema(), library: library)
+        let tools = Set(StudioTool.available(in: editor, language: .zhCN).map(\.id))
+        let categories = Set(editor.schema.presets.map(\.category))
+        XCTAssertGreaterThanOrEqual(editor.schema.presets.count, 48)
+        XCTAssertTrue(categories.isSuperset(of: ["film", "cinematic", "japanese", "landscape", "monochrome",
+                                                  "street", "travel", "portrait", "night", "still-life"]))
+        editor.mode = .looks
+        for preset in editor.schema.presets {
+            XCTAssertFalse(preset.sources.isEmpty, preset.id)
+            XCTAssertNotEqual(AppStrings(.zhCN).categoryLabel(preset.category), preset.category)
+            editor.selectPreset(preset, name: preset.name.en)
+            let plan = try XCTUnwrap(editor.presetDraft)
+            let changes = try await editor.lookChanges(plan, strength: 1)
+            XCTAssertFalse(changes.isEmpty, preset.id)
+            for change in changes {
+                let tool = change.id.hasPrefix("curve.") ? "curve.master" : change.id
+                XCTAssertTrue(tools.contains(tool), "\(preset.id) → \(change.id)")
+            }
+        }
+        XCTAssertEqual(editor.info.currentRevision, 0)
+    }
+
+    func testTutorialSavesOnlySelectedAdjustmentsAtPreviewStrengthForManualEditing() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: source)
+        let editor = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let exposure = try XCTUnwrap(editor.schema.controls.first { $0.id == "light.exposure" })
+        let tutorial = "曝光 +0.3 EV\n高光 -25\n阴影 +18\n自然饱和度 +10"
+        try await editor.learnTutorial(tutorial, language: .zhCN)
+        XCTAssertEqual(editor.mode, .chat)
+        let proposal = try XCTUnwrap(editor.currentCandidate)
+        XCTAssertEqual(proposal.learningSource, .tutorial)
+        XCTAssertFalse(proposal.prompt.contains(tutorial))
+        let skip = try XCTUnwrap(proposal.plan.operations.first { $0.controlId == "light.highlights" })
+        editor.toggleOperation(skip)
+        editor.updateStrength(0.5)
+        XCTAssertFalse(editor.canSaveProposal)
+        await editor.render(editor.previewRequest)
+        XCTAssertTrue(editor.saveProposal(named: "半强度", language: .zhCN), editor.errorMessage ?? "")
+        XCTAssertEqual(editor.info.currentRevision, 0)
+        await editor.commitPreview()
+        XCTAssertEqual(editor.info.currentRevision, 1)
+        XCTAssertTrue(editor.canSaveProposal)
+        let applied = editor.info.recipe
+        XCTAssertEqual(applied.lightExposure, 0.15, accuracy: 0.0001)
+        XCTAssertEqual(applied.lightHighlights, 0)
+        XCTAssertEqual(applied.lightShadows, 9)
+        XCTAssertEqual(applied.colorVibrance, 5)
+        editor.mode = .adjust
+        editor.selectControl(exposure.id)
+        XCTAssertEqual(editor.number(exposure), applied.lightExposure, accuracy: 0.0001)
+        let edited = StudioTool.available(in: editor, language: .zhCN).filter { $0.isEdited(in: editor) }
+        XCTAssertEqual(Set(edited.map(\.id)), ["light.exposure", "light.shadows", "color.vibrance"])
+        editor.setNumber(0.25, for: exposure, language: .zhCN)
+        await editor.render(editor.previewRequest)
+        await editor.commitPreview()
+        XCTAssertEqual(editor.info.recipe.lightExposure, 0.25)
+        XCTAssertEqual(editor.info.recipe.lightShadows, applied.lightShadows)
+
+        let next = EditorModel(try library.create(from: source), schema: editor.schema, library: library)
+        let saved = try XCTUnwrap(next.galleryPresets.first { $0.name.zhCn == "半强度" })
+        XCTAssertEqual(saved.category, "imported")
+        XCTAssertFalse(saved.operations.contains { $0.controlId == skip.controlId })
+        next.mode = .looks
+        next.selectPreset(saved, name: saved.name.zhCn)
+        await next.render(next.previewRequest)
+        await next.commitPreview()
+        XCTAssertEqual(next.info.recipe, applied)
+        XCTAssertEqual(next.number(exposure), applied.lightExposure, accuracy: 0.0001)
+    }
+
+    func testBeforeAfterProposalFitsRenderedPhotoAndSavesAfterApplying() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: source)
+        let editor = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let before = root.appending(path: "before.png")
+        let after = root.appending(path: "after.png")
+        _ = try project.session.export(to: before, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 960)
+        editor.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(0.65)), label: "Exposure")
+        await editor.render(editor.previewRequest)
+        await editor.commitPreview()
+        _ = try project.session.export(to: after, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 960)
+        await editor.undo()
+        let base = editor.info.currentRevision
+        let beforeInput = try await LearnLookInput.load(before)
+        let afterInput = try await LearnLookInput.load(after)
+        try await LearnLookInput.withPair(beforeInput, afterInput) { first, second in
+            try await editor.learnPair(before: first, after: second, language: .en)
+        }
+        let proposal = try XCTUnwrap(editor.currentCandidate)
+        XCTAssertEqual(proposal.learningSource, .pair)
+        XCTAssertEqual(proposal.plan.baseRevision, base)
+        XCTAssertFalse(proposal.plan.operations.isEmpty)
+        await editor.render(editor.previewRequest)
+        let preview = editor.displayFrame.recipe
+        XCTAssertGreaterThan(preview.lightExposure, 0)
+        XCTAssertEqual(editor.info.currentRevision, base)
+        await editor.commitPreview()
+        XCTAssertEqual(editor.info.recipe, preview)
+        XCTAssertTrue(editor.saveProposal(named: "Brighter", language: .en), editor.errorMessage ?? "")
+        let item = try XCTUnwrap(editor.galleryPresets.first { $0.name.en == "Brighter" })
+        XCTAssertEqual(item.tags, ["PAIR"])
+        let savedOriginal = project.project.directory.appending(path: editor.info.originalPath)
+        XCTAssertEqual(try Data(contentsOf: savedOriginal), try Data(contentsOf: source))
+    }
+
+    func testImportedPresetMaskAndCSPRoundTrip() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let opener = ProjectOpener(library: library)
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try await opener.importFile(source, scoped: false)
+        let editor = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let original = try XCTUnwrap(project.frame.dataProvider?.data) as Data
+
+        let xmp = root.appending(path: "Exposure.xmp")
+        try """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+1.0">
+              <crs:MaskGroupBasedCorrections><rdf:Seq><rdf:li crs:Exposure2012="+4"/></rdf:Seq></crs:MaskGroupBasedCorrections>
+            </rdf:Description></rdf:RDF>
+            """.write(to: xmp, atomically: true, encoding: .utf8)
+        editor.mode = .looks
+        await editor.importPreset(xmp)
+        XCTAssertEqual(editor.importedPreset?.skipped, ["MaskGroupBasedCorrections"])
+        XCTAssertEqual(editor.info.currentRevision, 0)
+        editor.presetStrength = 0.5
+        await editor.render(editor.previewRequest)
+        XCTAssertEqual(editor.displayFrame.recipe.lightExposure, 0.5)
+        await editor.commitPreview()
+        XCTAssertNil(editor.importedPreset)
+
+        editor.mode = .adjust
+        let csp = root.appending(path: "Inverse.csp")
+        let pre = String(repeating: "2\n0 1\n0 1\n", count: 3)
+        try "CSPLUTV100\n1D\n\(pre)2\n1 1 1\n0 0 0\n".write(to: csp, atomically: true, encoding: .utf8)
+        await editor.importLUT(csp)
+        let lut = try XCTUnwrap(editor.info.luts.first)
+        XCTAssertEqual(editor.previewLUT?.strength, 0.85)
+        XCTAssertEqual(lut.relativePath, "assets/luts/\(lut.sha256).csp")
+        editor.chooseLUT(lut, strength: 0.65, language: .en)
+        await editor.render(editor.previewRequest)
+        await editor.commitPreview()
+        XCTAssertEqual(editor.info.recipe.lookLut?.strength, 0.65)
+        let graded = try XCTUnwrap(editor.displayFrame.image.dataProvider?.data) as Data
+        XCTAssertNotEqual(original, graded)
+
+        // Black protects the entire original. Inverting restores both adjustments.
+        let file = root.appending(path: "Protect.png")
+        let pixels = try XCTUnwrap(CGDataProvider(data: Data(repeating: 0, count: 20) as CFData))
+        let gray = try XCTUnwrap(CGImage(width: 4, height: 5, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 4,
+                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [], provider: pixels,
+                                       decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let output = try XCTUnwrap(CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, gray, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(output))
+        await editor.importMask(file, language: .en)
+        let mask = try XCTUnwrap(editor.info.masks.first)
+        XCTAssertEqual(editor.previewMask?.sha256, mask.sha256)
+        XCTAssertEqual(editor.info.currentRevision, 2)
+        await editor.render(editor.previewRequest)
+        XCTAssertEqual(try XCTUnwrap(editor.displayFrame.image.dataProvider?.data) as Data, original)
+        editor.chooseMask(mask, inverted: true, language: .en)
+        await editor.render(editor.previewRequest)
+        XCTAssertEqual(try XCTUnwrap(editor.displayFrame.image.dataProvider?.data) as Data, graded)
+        await editor.commitPreview()
+        await editor.undo()
+        await editor.finishThumbnailUpdate()
+        let backup = try await opener.prepareProjectCopy(project.project)
+        defer { try? FileManager.default.removeItem(at: backup.deletingLastPathComponent()) }
+        let (restored, _) = try await opener.restoreProject(backup)
+        let reopened = try await opener.resume(restored)
+        let copy = EditorModel(reopened, schema: editor.schema, library: library)
+        let importedLook = try XCTUnwrap(copy.galleryPresets.first(where: { $0.category == "imported" }))
+        XCTAssertEqual(importedLook.name.en, "Exposure")
+        copy.removeImportedPreset(importedLook)
+        XCTAssertFalse(copy.galleryPresets.contains(where: { $0.category == "imported" }))
+        await copy.redo()
+        XCTAssertEqual(copy.info.recipe.lookMask, MaskRef(sha256: mask.sha256, inverted: true))
+        XCTAssertEqual(copy.info.recipe.lookLut?.sha256, lut.sha256)
+        XCTAssertEqual(copy.info.originalSha256, editor.info.originalSha256)
+        XCTAssertEqual(copy.info.formatVersion, 2)
+        await copy.render(copy.previewRequest)
+        XCTAssertEqual(try XCTUnwrap(copy.displayFrame.image.dataProvider?.data) as Data, graded)
+        await copy.finishThumbnailUpdate()
+
+        try FileManager.default.removeItem(at: restored.directory.appending(path: mask.relativePath))
+        await copy.render(copy.previewRequest)
+        XCTAssertNil(copy.lastRenderedRequest, "A missing mask must invalidate the preview cache.")
+        try Data([1]).write(to: backup.appending(path: mask.relativePath))
+        XCTAssertThrowsError(try PortableProject.copy(from: backup, to: root.appending(path: "broken.photoproj"))) { error in
+            guard case ProjectTransferError.checksumMismatch = error else { return XCTFail("Unexpected error \(error)") }
+        }
+    }
+
     func testCancellingAProjectRestoreWhileTheFileProviderWaits() async throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -323,6 +596,48 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertTrue(PortableProject.isProjectURL(URL(filePath: "/tmp/Photo.PHOTOPROJ", directoryHint: .isDirectory)))
         XCTAssertFalse(PortableProject.isProjectURL(URL(filePath: "/tmp/Photo.photoproj.zip")))
         XCTAssertFalse(PortableProject.isProjectURL(try XCTUnwrap(URL(string: "https://example.invalid/Photo.photoproj"))))
+    }
+
+    func testCanvasNumericDraftResetCancelAndGroupedUndo() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let exposure = try XCTUnwrap(model.activeControl)
+        model.setNumber(0.35, for: exposure, language: .en)
+        model.selectCanvasControl("wb.kelvin")
+        XCTAssertEqual(model.selectedControl, exposure.id, "RAW-only temperature is unavailable on JPEG.")
+        model.selectCanvasControl("light.contrast")
+        let contrast = try XCTUnwrap(model.activeControl)
+        model.setNumber(12, for: contrast, language: .en)
+        model.setNumber(nil, for: contrast, language: .en)
+        XCTAssertEqual(model.number(contrast), 0)
+        XCTAssertEqual(model.number(exposure), 0.35)
+        model.manualDraft = nil
+        XCTAssertEqual(model.number(exposure), 0)
+        XCTAssertEqual(model.info.currentRevision, 0)
+
+        model.setNumber(12, for: contrast, language: .en)
+        model.selectCanvasControl(exposure.id)
+        model.setNumber(0.35, for: exposure, language: .en)
+        XCTAssertEqual(model.manualDraft?.operations.count, 2)
+        await model.render(model.previewRequest)
+        await model.commitPreview()
+        let applied = model.info.recipe
+        XCTAssertEqual(model.info.currentRevision, 1)
+        XCTAssertEqual(applied.lightExposure, 0.35, accuracy: 0.0001)
+        XCTAssertEqual(applied.lightContrast, 12)
+        var options = ExportOptions()
+        options.format = .png
+        options.longestEdge = 640
+        let file = try await model.export(options)
+        let hash = SHA256.hash(data: try Data(contentsOf: file.file)).map { String(format: "%02x", $0) }.joined()
+        print("Canvas tuning PNG SHA-256 \(hash)")
+        await model.undo()
+        XCTAssertEqual(model.info.recipe, project.inspection.project.recipe)
+        await model.redo()
+        XCTAssertEqual(model.info.recipe, applied)
     }
 
     func testMomentaryOriginalRestoresManualPreviewAndHistogram() async throws {
@@ -569,8 +884,13 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         model.mode = .chat
         model.updateStrength(0.5)
         await model.render(model.previewRequest)
+        XCTAssertTrue(model.saveProposal(named: "Half-strength Agent", language: .en))
+        let saved = try XCTUnwrap(model.galleryPresets.first { $0.name.en == "Half-strength Agent" })
+        XCTAssertEqual(saved.tags, ["AGENT"])
+        XCTAssertEqual(saved.operations.first?.value, .number(0.3))
         model.comparison = .before
         await model.render(model.previewRequest)
+        XCTAssertFalse(model.canSaveProposal)
         if case .number(let value)? = model.proposalChanges.first?.after {
             XCTAssertEqual(value, 0.3, accuracy: 1e-9)
         } else {
@@ -832,6 +1152,38 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(current.originalSha256, project.inspection.project.originalSha256)
     }
 
+    func testLookThumbnailRendersThePresetOnTheCurrentRevision() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let look = try XCTUnwrap(model.schema.presets.first)
+        let first = try await model.lookThumbnail(look)
+        let cachedFirst = try await model.lookThumbnail(look)
+        XCTAssertTrue(first === cachedFirst, "Look thumbnail should reuse the cached frame on the same revision.")
+
+        model.specialty = .grading
+        model.stageGrade([.init(op: "set", id: "grading.shadows.hue", value: .number(215)),
+                          .init(op: "set", id: "grading.shadows.sat", value: .number(18))], language: .en)
+        model.stageGrade([.init(op: "set", id: "grading.highlights.hue", value: .number(38)),
+                          .init(op: "set", id: "grading.highlights.sat", value: .number(12))], language: .en)
+        XCTAssertEqual(model.manualDraft?.operations.count, 4)
+        await model.render(model.previewRequest)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 1)
+        let second = try await model.lookThumbnail(look)
+        XCTAssertNil(model.presetDraft)
+        model.selectPreset(look, name: look.name.en)
+        let draft = try XCTUnwrap(model.presetDraft)
+        let recipe = try project.session.previewPlan(draft, strength: 1).recipe
+        let reference = try project.session.renderFrame(recipe: recipe, maxEdge: 216).image
+        let actual = try XCTUnwrap(second.dataProvider?.data) as Data
+        XCTAssertEqual(actual, try XCTUnwrap(reference.dataProvider?.data) as Data)
+        XCTAssertNotEqual(actual, try XCTUnwrap(first.dataProvider?.data) as Data)
+        XCTAssertEqual(try project.session.inspect().project.currentRevision, 1)
+    }
+
     func testAppExportsMatchCLIReferenceBytes() async throws {
         struct Parity: Decodable {
             struct Case: Decodable { let format, colorSpace, sha256: String }
@@ -883,11 +1235,13 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let keys = ProviderKeyStore()
         defer { try? keys.delete(for: settings) }
         try keys.save("synthetic-test-key", for: settings)
+        XCTAssertEqual(settings.modelSetup(hasKey: keys.contains), .configured)
         XCTAssertTrue(keys.contains(for: settings))
         XCTAssertEqual(try keys.load(for: settings), "synthetic-test-key")
         var other = settings
         other.endpoint += "/other"
         XCTAssertFalse(keys.contains(for: other))
+        XCTAssertEqual(other.modelSetup(hasKey: keys.contains), .missingKey)
         XCTAssertNil(try keys.load(for: other))
         var sameTarget = settings
         sameTarget.endpoint += "/"
@@ -895,22 +1249,22 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(settings), as: UTF8.self).contains("synthetic-test-key"))
         try keys.delete(for: settings)
         XCTAssertNil(try keys.load(for: settings))
+        XCTAssertEqual(settings.modelSetup(hasKey: keys.contains), .missingKey)
     }
 
     func testProviderCatalogSeparatesCodingPlansAndUnsupportedLogins() throws {
         let catalog = try ProviderConfiguration.catalog.get()
-        let coding = try XCTUnwrap(catalog.providers.first { $0.id == "glm-coding" })
+        XCTAssertFalse(catalog.providers.contains { $0.category == "codingPlan" || $0.policyStatus == "communityOAuth" })
         let byUsage = try XCTUnwrap(catalog.providers.first { $0.id == "glm" })
-        XCTAssertEqual(coding.mobileGroup, .coding)
         XCTAssertEqual(byUsage.mobileGroup, .openAPI)
-        let configuration = ProviderConfiguration(profile: coding.id, endpoint: coding.baseUrl, model: coding.defaultModel)
+        let configuration = ProviderConfiguration(profile: byUsage.id, endpoint: byUsage.baseUrl, model: byUsage.defaultModel)
         XCTAssertNoThrow(try configuration.validate())
         XCTAssertTrue(configuration.requiresKey)
         var wrongTarget = configuration
-        wrongTarget.endpoint = byUsage.baseUrl
+        wrongTarget.endpoint = "https://open.bigmodel.cn/api/coding/paas/v4"
         XCTAssertThrowsError(try wrongTarget.validate())
         XCTAssertNotEqual(configuration.keyAccount, wrongTarget.keyAccount)
-        XCTAssertThrowsError(try ProviderConfiguration(profile: "glm", endpoint: coding.baseUrl).validate())
+        XCTAssertThrowsError(try ProviderConfiguration(profile: "glm-coding", endpoint: wrongTarget.endpoint).validate())
         XCTAssertThrowsError(try ProviderConfiguration(profile: "chatgpt-codex", endpoint: "https://chatgpt.com").validate())
 
         let lmStudio = try XCTUnwrap(catalog.providers.first { $0.id == "lmstudio" })
@@ -918,6 +1272,22 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertFalse(ProviderConfiguration(profile: lmStudio.id, endpoint: lmStudio.baseUrl).requiresKey)
         XCTAssertFalse(ProviderConfiguration(profile: "deepseek").canAttachPhoto)
         XCTAssertTrue(ProviderConfiguration(profile: "custom-anthropic").canAttachPhoto)
+    }
+
+    func testAgentSetupUsesOnlyTheConfiguredProviderAndNeverReadsKeysForLocalOrInvalidProfiles() {
+        func unexpected(_ configuration: ProviderConfiguration) -> Bool {
+            XCTFail("No credential lookup expected for \(configuration.profile)")
+            return false
+        }
+        XCTAssertEqual(ProviderConfiguration().modelSetup(hasKey: unexpected), .offlineAdvisor)
+        let local = ProviderConfiguration(profile: "ollama", endpoint: "http://127.0.0.1:11434/v1")
+        XCTAssertEqual(local.modelSetup(hasKey: unexpected), .configured)
+        let restricted = ProviderConfiguration(profile: "glm-coding", endpoint: "https://open.bigmodel.cn/api/coding/paas/v4")
+        XCTAssertEqual(restricted.modelSetup(hasKey: unexpected), .needsSetup)
+        let invalid = ProviderConfiguration(profile: "ollama", endpoint: "https://example.invalid/v1")
+        XCTAssertEqual(invalid.modelSetup(hasKey: unexpected), .needsSetup)
+        let missingModel = ProviderConfiguration(profile: "custom", endpoint: "https://example.invalid/v1")
+        XCTAssertEqual(missingModel.modelSetup { _ in true }, .needsSetup)
     }
 
     func testOpenRouterBrowserAuthorizationUsesOnlyTheCatalogEndpoint() throws {

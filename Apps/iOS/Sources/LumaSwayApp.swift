@@ -5,12 +5,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-extension Color {
-    static let filmCanvas = Color(red: 20 / 255, green: 20 / 255, blue: 19 / 255)
-    static let filmPanel = Color(red: 29 / 255, green: 29 / 255, blue: 27 / 255)
-    static let filmAccent = Color(red: 234 / 255, green: 200 / 255, blue: 139 / 255)
-}
-
 extension Image.Orientation {
     init(_ orientation: CGImagePropertyOrientation) {
         self = switch orientation {
@@ -152,7 +146,7 @@ struct LibraryView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
-                                .background(Color.filmPanel)
+                                .background(Color.studioSurface)
                                 .accessibilityIdentifier("editor.incoming-project")
                         }
                     }
@@ -162,9 +156,9 @@ struct LibraryView: View {
                 projectList
             }
         }
-        .background(Color.filmCanvas.ignoresSafeArea())
-        .preferredColorScheme(.dark)
-        .tint(.filmAccent)
+        .background(Color.white.ignoresSafeArea())
+        .preferredColorScheme(.light)
+        .tint(.studioInk)
         .task { await loadMetadata() }
         .onOpenURL { url in
             guard PortableProject.isProjectURL(url), !incomingProjectCopies.contains(url) else { return }
@@ -214,7 +208,7 @@ struct LibraryView: View {
                 }
             }
         }
-        .sheet(isPresented: $showSettings) {
+        .sheet(isPresented: $showSettings, onDismiss: { editor?.settingsRevision &+= 1 }) {
             AgentSettingsView(
                 language: language, preferredLanguage: $preferredLanguage, configuration: configuration,
                 presets: providers
@@ -304,6 +298,7 @@ struct LibraryView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
+        .background { PhotoBackdrop(image: image, orientation: orientation) }
     }
 
     private var errorBinding: Binding<Bool> {
@@ -330,72 +325,7 @@ struct LibraryView: View {
             : AnyLayout(HStackLayout())
         let columns = accessibility ? [GridItem(.flexible())]
             : [GridItem(.adaptive(minimum: 144), spacing: 12)]
-        return VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top) {
-                Text(language.text("LumaSway", "弄影"))
-                    .font(.largeTitle.weight(.semibold)).tracking(-1.6)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { showSettings = true } label: {
-                    Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(language.text("Settings", "设置"))
-                .accessibilityIdentifier("library.settings")
-            }
-            imports {
-                PhotosPicker(selection: $pickerItems, selectionBehavior: .ordered, matching: .images,
-                             preferredItemEncoding: .current) {
-                    Label(language.text("Photos", "照片"), systemImage: "photo.on.rectangle.angled")
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                }
-                .buttonStyle(.borderedProminent)
-                .foregroundStyle(Color.filmCanvas)
-                .accessibilityIdentifier("library.photos")
-                Button {
-                    selectingProjectFile = false
-                    showFiles = true
-                } label: {
-                    Label(language.text("Files", "文件"), systemImage: "folder")
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("library.files")
-                Menu {
-                    Button { showRawPicker = true } label: {
-                        Label(language.text("RAW original from Photos…", "相册 RAW 原片…"), systemImage: "camera.aperture")
-                    }
-                    .accessibilityIdentifier("library.raw-original")
-                    Button {
-                        selectingProjectFile = true
-                        showFiles = true
-                    } label: {
-                        Label(language.text("Restore Project…", "恢复项目…"), systemImage: "folder.badge.plus")
-                    }
-                    .accessibilityIdentifier("library.restore-project")
-                    Button { showCamera = true } label: {
-                        Label(language.text("From camera", "从相机导入"), systemImage: "camera")
-                    }
-                    .accessibilityIdentifier("library.camera-import")
-                } label: {
-                    if accessibility {
-                        Label(language.text("More", "更多导入"), systemImage: "ellipsis")
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                    } else {
-                        Image(systemName: "ellipsis")
-                            .frame(minHeight: 32)
-                            .frame(width: 28)
-                    }
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel(language.text("More import options", "更多导入方式"))
-                .accessibilityIdentifier("library.more-import")
-            }
-            .font(.subheadline.weight(.semibold))
-            .disabled(loading || schema == nil)
+        return VStack(alignment: .leading, spacing: 12) {
             if loading {
                 HStack {
                     ProgressView(openingMessage)
@@ -458,6 +388,17 @@ struct LibraryView: View {
                 .padding(.bottom, 15)
             }
             .scrollIndicators(.hidden)
+            HStack(alignment: .bottom, spacing: 8) {
+                importControls(layout: imports)
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .photoGlass(in: Circle(), interactive: true)
+                .padding(.bottom, 4)
+                .accessibilityLabel(language.text("Settings", "设置"))
+                .accessibilityIdentifier("library.settings")
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
@@ -485,22 +426,76 @@ struct LibraryView: View {
         }
     }
 
+    private func importControls(layout: AnyLayout) -> some View {
+        let language = self.language
+        return layout {
+            PhotosPicker(selection: $pickerItems, selectionBehavior: .ordered, matching: .images,
+                         preferredItemEncoding: .current) {
+                Label(language.text("Photos", "照片"), systemImage: "photo.on.rectangle.angled")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .libraryGlassButton(prominent: true)
+            .foregroundStyle(Color.white)
+            .accessibilityIdentifier("library.photos")
+            Button {
+                selectingProjectFile = false
+                showFiles = true
+            } label: {
+                Label(language.text("Files", "文件"), systemImage: "folder")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .libraryGlassButton()
+            .accessibilityIdentifier("library.files")
+            Menu {
+                Button { showRawPicker = true } label: {
+                    Label(language.text("RAW original from Photos…", "相册 RAW 原片…"), systemImage: "camera.aperture")
+                }
+                .accessibilityIdentifier("library.raw-original")
+                Button {
+                    selectingProjectFile = true
+                    showFiles = true
+                } label: {
+                    Label(language.text("Restore Project…", "恢复项目…"), systemImage: "folder.badge.plus")
+                }
+                .accessibilityIdentifier("library.restore-project")
+                Button { showCamera = true } label: {
+                    Label(language.text("From camera", "从相机导入"), systemImage: "camera")
+                }
+                .accessibilityIdentifier("library.camera-import")
+            } label: {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Label(language.text("More", "更多导入"), systemImage: "ellipsis")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                } else {
+                    Image(systemName: "ellipsis")
+                        .frame(minHeight: 32)
+                        .frame(width: 28)
+                }
+            }
+            .libraryGlassButton()
+            .accessibilityLabel(language.text("More import options", "更多导入方式"))
+            .accessibilityIdentifier("library.more-import")
+        }
+        .font(.subheadline.weight(.semibold))
+        .disabled(loading || schema == nil)
+        .padding(.bottom, 4)
+    }
+
     private var sampleTile: some View {
         Button(action: openSample) {
             VStack(alignment: .leading, spacing: 11) {
-                Image(uiImage: UIImage(named: "rainy-street.jpg") ?? UIImage())
-                    .resizable().scaledToFill()
-                    .frame(height: 318)
-                    .frame(maxWidth: .infinity)
+                Rectangle().fill(Color.studioSurface)
+                    .aspectRatio(4.0 / 5.0, contentMode: .fit)
+                    .overlay {
+                        Image(uiImage: UIImage(named: "rainy-street.jpg") ?? UIImage())
+                            .resizable().scaledToFill()
+                    }
                     .clipShape(.rect(cornerRadius: 14))
                     .accessibilityHidden(true)
                 HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(language.text("After the rain", "雨后街角")).font(.headline)
-                        Text(language.text("Edit sample photo", "编辑演示照片")).font(.footnote).foregroundStyle(.secondary)
-                    }
+                    Text(language.text("Try sample", "试用样片")).font(.subheadline.weight(.medium))
                     Spacer()
-                    Image(systemName: "arrow.up.right").font(.subheadline).foregroundStyle(Color.filmAccent)
+                    Image(systemName: "arrow.up.right").font(.subheadline).foregroundStyle(Color.studioInk)
                 }
             }
             .contentShape(Rectangle())
@@ -950,7 +945,7 @@ private struct RecentProjectButton: View {
     }
 
     private var thumbnailTile: some View {
-        Rectangle().fill(Color.filmPanel)
+        Rectangle().fill(Color.studioSurface)
             .frame(height: 132)
             .overlay {
                 if let thumbnail {
@@ -970,7 +965,8 @@ private struct RecentProjectButton: View {
                         .font(.caption)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
-                        .background(.black.opacity(0.8), in: .rect(cornerRadius: 4))
+                        .foregroundStyle(.primary)
+                        .background(.regularMaterial, in: Capsule())
                         .padding(6)
                 }
             }

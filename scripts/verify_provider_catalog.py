@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify LumaSway's single-source AI provider, Coding Plan, and OAuth catalog.
+"""Verify LumaSway's supported AI connections and external-host policy advisories.
 
 Checks structural schema invariants, HTTPS security rules, bilingual metadata, OAuth
 configuration completeness, and review freshness for `knowledge/provider-catalog.json`.
@@ -15,52 +15,28 @@ import json
 import pathlib
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATALOG_PATH = ROOT / "knowledge" / "provider-catalog.json"
 
-ALLOWED_CATEGORIES = {
-    "offline",
-    "openPlatformApi",
-    "codingPlan",
-    "webSubscriptionOAuth",
-    "local",
+ALLOWED_CATEGORIES = {"offline", "openPlatformApi", "local"}
+ALLOWED_PROTOCOLS = {"offlineMock", "openAiChatCompletions", "anthropicMessages"}
+ALLOWED_AUTH_METHODS = {"none", "apiKey", "apiKeyOrPkceBrowser"}
+REVIEWED_IDS = {
+    "mock", "openrouter", "glm", "deepseek", "minimax", "kimi", "kimi-global",
+    "openai", "anthropic", "gemini", "siliconflow", "groq", "xai", "ollama",
+    "lmstudio", "custom", "custom-anthropic",
 }
-ALLOWED_PROTOCOLS = {
-    "offlineMock",
-    "openAiChatCompletions",
-    "openAiCodexResponses",
-    "anthropicMessages",
+RETIRED_IDS = {
+    "chatgpt-codex", "github-copilot", "kimi-code", "kimi-code-global", "qwen-oauth",
+    "glm-coding", "zai-coding", "minimax-coding", "minimax-coding-global",
+    "bailian-coding", "bailian-coding-global", "volcengine-coding",
 }
-ALLOWED_AUTH_METHODS = {
-    "none",
-    "apiKey",
-    "oauthPkceBrowser",
-    "oauthDeviceCode",
-    "apiKeyOrDeviceCode",
-    "apiKeyOrPkceBrowser",
-}
-ALLOWED_EXCHANGE_KINDS = {
-    "standardOAuth",
-    "openRouterPkceKey",
-    "githubCopilotSession",
-}
-ALLOWED_POLICY_STATUSES = {
-    "official",
-    "communityOAuth",
-    "externalAgentOnly",
-}
-REQUIRED_LEGACY_IDS = {
-    "mock",
-    "glm",
-    "deepseek",
-    "minimax",
-    "kimi",
-    "openai",
-    "openrouter",
-    "ollama",
-    "custom",
+ADVISORY_FIELDS = {
+    "id", "vendor", "title", "policyStatus", "reason", "recommendedProfile",
+    "recommendedMode", "lastVerified",
 }
 
 
@@ -68,20 +44,27 @@ def is_valid_iso_date(raw: str) -> bool:
     try:
         dt.date.fromisoformat(raw)
         return True
-    except ValueError:
+    except (TypeError, ValueError):
         return False
 
 
 def is_safe_url(url: str, allow_local: bool = False) -> bool:
-    if url.startswith("https://"):
+    if not isinstance(url, str):
+        return False
+    if allow_local and url == "offline://mock":
         return True
-    if allow_local and (
-        url.startswith("http://127.0.0.1")
-        or url.startswith("http://localhost")
-        or url.startswith("offline://")
-    ):
-        return True
-    return False
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            return False
+        if parsed.query or parsed.fragment:
+            return False
+        return parsed.scheme == "https" or (
+            allow_local and parsed.scheme == "http"
+            and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+        )
+    except ValueError:
+        return False
 
 
 def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
@@ -114,6 +97,15 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
     if not isinstance(providers, list) or not providers:
         errors.append("providers must be a non-empty array")
         return errors, warnings
+
+    restricted = data.get("restrictedBaseUrls")
+    if (
+        not isinstance(restricted, list)
+        or not all(is_safe_url(url) for url in restricted)
+        or len(set(restricted)) < len(RETIRED_IDS)
+    ):
+        errors.append("restrictedBaseUrls must cover the retired HTTPS endpoints")
+        restricted = []
 
     seen_ids: set[str] = set()
     for p in providers:
@@ -149,10 +141,14 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
             errors.append(f"provider `{pid}` has invalid authMethod: {auth_method!r}")
 
         pstatus = p.get("policyStatus")
-        if pstatus not in ALLOWED_POLICY_STATUSES:
+        if pstatus != "official":
             errors.append(f"provider `{pid}` has invalid policyStatus: {pstatus!r}")
 
         base_url = p.get("baseUrl", "")
+        if base_url in restricted:
+            errors.append(f"provider `{pid}` points to a retired endpoint")
+        if pid not in {"custom", "custom-anthropic"} and not base_url:
+            errors.append(f"provider `{pid}` lacks its reviewed base URL")
         if base_url and not is_safe_url(base_url, allow_local=bool(p.get("offline"))):
             errors.append(f"provider `{pid}` uses non-HTTPS remote baseUrl: {base_url!r}")
 
@@ -167,50 +163,62 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
                 )
 
         oauth = p.get("oauth")
-        needs_browser = auth_method in {"oauthPkceBrowser", "apiKeyOrPkceBrowser"}
-        needs_device = auth_method in {"oauthDeviceCode", "apiKeyOrDeviceCode"}
-        if needs_browser or needs_device:
-            if not isinstance(oauth, dict):
-                errors.append(f"provider `{pid}` requires oauth object for authMethod={auth_method}")
-            else:
-                if not oauth.get("clientId"):
-                    errors.append(f"provider `{pid}` oauth.clientId is empty")
-                tok_url = oauth.get("tokenUrl", "")
-                if not is_safe_url(tok_url):
-                    errors.append(f"provider `{pid}` oauth.tokenUrl must be HTTPS: {tok_url!r}")
-                if needs_browser and not is_safe_url(oauth.get("authorizeUrl", "")):
-                    errors.append(f"provider `{pid}` oauth.authorizeUrl must be HTTPS")
-                if needs_device and not is_safe_url(oauth.get("deviceCodeUrl", "")):
-                    errors.append(f"provider `{pid}` oauth.deviceCodeUrl must be HTTPS")
-                if oauth.get("tokenExchangeKind") not in ALLOWED_EXCHANGE_KINDS:
-                    errors.append(
-                        f"provider `{pid}` invalid tokenExchangeKind: {oauth.get('tokenExchangeKind')!r}"
-                    )
+        if pid == "openrouter":
+            if auth_method != "apiKeyOrPkceBrowser" or not isinstance(oauth, dict):
+                errors.append("OpenRouter requires the reviewed browser PKCE configuration")
+            elif (
+                oauth.get("authorizeUrl") != "https://openrouter.ai/auth"
+                or oauth.get("tokenUrl") != "https://openrouter.ai/api/v1/auth/keys"
+                or oauth.get("tokenExchangeKind") != "openRouterPkceKey"
+                or oauth.get("clientId") != "lumasway-pkce"
+                or set(oauth) - {"authorizeUrl", "tokenUrl", "tokenExchangeKind", "clientId", "scopes"}
+                or oauth.get("scopes")
+            ):
+                errors.append("unexpected OpenRouter OAuth configuration")
+        elif oauth is not None or auth_method == "apiKeyOrPkceBrowser":
+            errors.append(f"provider `{pid}` lacks approval for OAuth")
+        if p.get("visionHeaders") or (p.get("extraHeaders") and (
+            pid != "openrouter" or set(p["extraHeaders"]) - {"HTTP-Referer", "X-Title"}
+        )):
+            errors.append(f"provider `{pid}` uses unreviewed client headers")
 
         docs_url = p.get("docsUrl", "")
         if docs_url and not docs_url.startswith(("http://", "https://")):
             if not (ROOT / docs_url).exists():
                 errors.append(f"provider `{pid}` docsUrl relative path missing: {docs_url!r}")
 
-    missing_legacy = sorted(REQUIRED_LEGACY_IDS - seen_ids)
-    if missing_legacy:
-        errors.append(f"missing backwards-compatible legacy provider IDs: {missing_legacy}")
+    if seen_ids != REVIEWED_IDS:
+        errors.append(f"review required for changed provider IDs: {sorted(seen_ids ^ REVIEWED_IDS)}")
 
     advisories = data.get("advisories", [])
     if not isinstance(advisories, list) or not advisories:
         errors.append("advisories must document external-agent-only subscription policies")
     else:
+        advisory_ids: set[str] = set()
         for adv in advisories:
             aid = adv.get("id", "")
+            if not aid or aid.lower() in seen_ids | advisory_ids:
+                errors.append(f"missing, duplicate or selectable advisory ID: {aid!r}")
+            advisory_ids.add(aid.lower())
+            if adv.get("policyStatus") != "externalAgentOnly" or adv.get("recommendedMode") != "mcp":
+                errors.append(f"advisory `{aid}` must be external-agent guidance only")
+            if set(adv) - ADVISORY_FIELDS:
+                errors.append(f"advisory `{aid}` must contain only non-connection metadata")
             for field in ("title", "reason"):
                 loc = adv.get(field)
                 if not isinstance(loc, dict) or not loc.get("en") or not loc.get("zhCn"):
                     errors.append(f"advisory `{aid}` missing bilingual {field}")
             rec = adv.get("recommendedProfile", "")
-            if rec and rec not in seen_ids:
+            if rec not in seen_ids:
                 errors.append(f"advisory `{aid}` references unknown recommendedProfile `{rec}`")
             if not is_valid_iso_date(adv.get("lastVerified", "")):
                 errors.append(f"advisory `{aid}` has invalid lastVerified")
+
+        if missing := RETIRED_IDS - advisory_ids:
+            errors.append(f"missing advisories for retired connections: {sorted(missing)}")
+
+    if errors:
+        return errors, warnings
 
     if check_live:
         for p in providers:

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-12-06",
+  "updatedOn": "2026-12-12",
   "attributionPolicy": "Original parametric recipes synthesized by LumaSway from documented color-grading principles. Every source citation credits the original community creator, guide, or textbook without reproducing copyrighted text or proprietary LUT files.",
   "methodologyReferences": [
     {
@@ -99,13 +99,13 @@
       "sources": [
         {
           "author": "Ritchie Roesch (Fuji X Weekly)",
-          "title": "Kodak Portra 400 Film Simulation Recipe",
-          "url": "https://fujixweekly.com/"
+          "title": "Fujifilm X100V Film Simulation: Kodak Portra 400",
+          "url": "https://fujixweekly.com/2020/06/10/fujifilm-x100v-film-simulation-kodak-portra-400/"
         },
         {
-          "author": "ShutterGroove",
-          "title": "Portra 400 Emulation via HSL, Tone Curves and Split Toning",
-          "url": "https://shuttergroove.com/"
+          "author": "Ritchie Roesch (Fuji X Weekly)",
+          "title": "Fujifilm X-Trans IV Film Simulation Recipe: Reggie’s Portra",
+          "url": "https://fujixweekly.com/2022/06/11/fujifilm-x-trans-iv-film-simulation-recipe-reggies-portra/"
         }
       ],
       "operations": [
@@ -227,9 +227,14 @@
       "pitfalls": "Do not crush shadows completely; keep enough shadow detail so the cool teal ambience reads clearly.",
       "sources": [
         {
-          "author": "FujiPic & FilmSimRecipes Community",
-          "title": "CineStill 800T Tungsten Night Emulation Guide",
-          "url": "https://filmsimrecipes.com/"
+          "author": "CineStill Film",
+          "title": "What type of light is CineStill 800Tungsten made for?",
+          "url": "https://help.cinestillfilm.com/hc/en-us/articles/360028874452-What-type-of-light-is-CineStill-800Tungsten-made-for"
+        },
+        {
+          "author": "CineStill Film",
+          "title": "CineStill 800T In Your Toolbox",
+          "url": "https://cinestillfilm.com/blogs/news/cinestill-800t-in-your-toolbox"
         }
       ],
       "operations": [
@@ -363,9 +368,9 @@
       "pitfalls": "Classic Chrome relies on tonal separation rather than vivid color; avoid boosting saturation.",
       "sources": [
         {
-          "author": "Fujifilm Color Science / Fuji X Weekly",
-          "title": "Classic Chrome Documentary Characteristics",
-          "url": "https://fujixweekly.com/"
+          "author": "FUJIFILM",
+          "title": "Film Simulation: CLASSIC CHROME",
+          "url": "https://www.fujifilm-x.com/global/products/film-simulation/classic-chrome/"
         }
       ],
       "operations": [
@@ -462,9 +467,9 @@
       "pitfalls": "Keep shadow green subtle so portraits do not look sickly.",
       "sources": [
         {
-          "author": "Fuji X Weekly & Bilibili Photography Tutorials",
-          "title": "Classic Negative (NC) Color Separation Study",
-          "url": "https://fujixweekly.com/"
+          "author": "FUJIFILM",
+          "title": "Film Simulation: CLASSIC Neg.",
+          "url": "https://www.fujifilm-x.com/global/products/film-simulation/classic-neg/"
         }
       ],
       "operations": [
@@ -573,9 +578,9 @@
       "pitfalls": "Avoid clipping yellow highlights on sunlit walls or sand.",
       "sources": [
         {
-          "author": "Fuji X Weekly",
-          "title": "Kodak Gold 200 Warm Consumer Film Recipe",
-          "url": "https://fujixweekly.com/"
+          "author": "Ritchie Roesch (Fuji X Weekly)",
+          "title": "Kodak Gold 200 — Fujifilm X-T5 (X-Trans V) Film Simulation Recipe",
+          "url": "https://fujixweekly.com/2023/10/24/kodak-gold-200-fujifilm-x-t5-x-trans-v-film-simulation-recipe/"
         }
       ],
       "operations": [
@@ -672,14 +677,9 @@
       "pitfalls": "Per Darktable Color Balance RGB guides, keep midtones near neutral so human skin never turns cyan/grey.",
       "sources": [
         {
-          "author": "darktable Documentation & PIXLS.US",
-          "title": "Color Balance RGB 4-Ways & Skin Tone Protection",
-          "url": "https://docs.darktable.org/"
-        },
-        {
-          "author": "TourBox Color Grading Guide",
-          "title": "Cinematic Teal & Orange Complementary Color Theory",
-          "url": "https://www.tourboxtech.com/"
+          "author": "Christian Möhrle (The Phlog Photography)",
+          "title": "Beautiful ORANGE & TEAL Color Grading with Lightroom | QE #355",
+          "url": "https://www.youtube.com/watch?v=7s49LmVB6Gs"
         }
       ],
       "operations": [
@@ -797,9 +797,9 @@
       "pitfalls": "Balance the green shadow cast with warm red-amber highlights so the image feels nostalgic rather than merely tinted green.",
       "sources": [
         {
-          "author": "Bilibili & Zhihu Color Grading Community",
-          "title": "Wong Kar-wai Hong Kong Cinema Green-Red Color Separation Study",
-          "url": "https://www.bilibili.com/"
+          "author": "-大Q- (Bilibili)",
+          "title": "【LR后期教程】只需两个步骤，快速调出王家卫港风色调|复古胶片|Lightroom|调色思路及案例|预设",
+          "url": "https://www.bilibili.com/video/BV12i4y1j7Ph/"
         }
       ],
       "operations": [
@@ -898,7 +898,7 @@
     },
     {
       "id": "black-gold-night",
-      "category": "landscape",
+      "category": "night",
       "name": {
         "en": "Black & Gold City Night",
         "zhCn": "黑金赛博城市夜景"
@@ -934,9 +934,9 @@
       "pitfalls": "Avoid raising highlights; keep building lights crisp and golden rather than blown white.",
       "sources": [
         {
-          "author": "Bilibili Night Photography Tutorials",
-          "title": "Three-Step Black & Gold Urban Night Grading Method",
-          "url": "https://www.bilibili.com/"
+          "author": "莱恩摄影 (Bilibili)",
+          "title": "第五课 LR调色：城市黑金风格快速调色",
+          "url": "https://www.bilibili.com/video/BV1Wb411q7tN/"
         }
       ],
       "operations": [
@@ -1059,9 +1059,9 @@
       "pitfalls": "Over-lifting exposure without pulling highlights causes chalky blown skies.",
       "sources": [
         {
-          "author": "Bilibili & Zhihu Japanese Film Grading Studies",
-          "title": "Hideaki Hamada Airy Daylight Color Analysis",
-          "url": "https://www.bilibili.com/"
+          "author": "阿里不是老外 (Bilibili)",
+          "title": "【阿里】ins上滨田英明的日系调色，思路+实战，认真研究出来的最简易教程~",
+          "url": "https://www.bilibili.com/video/BV1o7411T7Bp/"
         }
       ],
       "operations": [
@@ -1135,7 +1135,7 @@
     },
     {
       "id": "soft-portrait",
-      "category": "japanese",
+      "category": "portrait",
       "name": {
         "en": "Luminous Skin Portrait",
         "zhCn": "通透自然人像"
@@ -1169,9 +1169,14 @@
       "pitfalls": "Avoid high positive clarity or sharpness on portraits, which exaggerates pores and blemishes.",
       "sources": [
         {
-          "author": "Adobe & darktable Portrait Retouching Principles",
-          "title": "Skin Tone Line and Clarity Moderation for Portraits",
-          "url": "https://docs.darktable.org/"
+          "author": "Payam Jirsa (Adobe Lightroom)",
+          "title": "Correcting Backlit Portraits",
+          "url": "https://lightroom.adobe.com/learn/tutorial/ba43a0d0-705d-4a25-9683-5f8f7b540173"
+        },
+        {
+          "author": "Adobe Learn",
+          "title": "Improve a portrait",
+          "url": "https://www.adobe.com/learn/lightroom-cc/web/portrait-retouching"
         }
       ],
       "operations": [
@@ -1263,9 +1268,14 @@
       "pitfalls": "Must keep midtone brightness clean; low saturation plus dark exposure looks muddy instead of Morandi.",
       "sources": [
         {
-          "author": "Zhihu Color Theory & Fine Art Grading Guides",
-          "title": "Giorgio Morandi Low-Chroma Palette Translation in Digital Grading",
-          "url": "https://www.zhihu.com/"
+          "author": "The Metropolitan Museum of Art",
+          "title": "Giorgio Morandi — Still Life",
+          "url": "https://www.metmuseum.org/art/collection/search/761049"
+        },
+        {
+          "author": "Tobias_Daniel (Bilibili)",
+          "title": "【Lightroom调色思路】莫兰迪灰暗调青橙风，提升照片的电影感",
+          "url": "https://www.bilibili.com/video/BV14y4y1q77J/"
         }
       ],
       "operations": [
@@ -1351,9 +1361,9 @@
       "pitfalls": "Avoid oversaturating shadows; rely on vibrance and selective blue/green HSL.",
       "sources": [
         {
-          "author": "Bilibili Landscape Grading Community",
-          "title": "Anime-Inspired Summer Sky & Cloud Grading Guide",
-          "url": "https://www.bilibili.com/"
+          "author": "Lune鹿恩 (Bilibili)",
+          "title": "3分钟！教你调出宫崎骏的夏天｜动漫感调色｜调色教程",
+          "url": "https://www.bilibili.com/video/BV1xrpoeQENK/"
         }
       ],
       "operations": [
@@ -1445,9 +1455,14 @@
       "pitfalls": "Keep fog/mist highlights soft rather than harshly clipped.",
       "sources": [
         {
-          "author": "Peter McKinnon & Moody Landscape Grading Conventions",
-          "title": "Dark Emerald Moody Forest HSL & Tone Curve Workflow",
-          "url": "https://www.youtube.com/"
+          "author": "Signature Edits",
+          "title": "Moody Lightroom Editing Tutorial – FREE PRESET – Dark Forest Greens Lightroom Tutorial",
+          "url": "https://www.signatureedits.com/moody-lightroom-editing-tutorial/"
+        },
+        {
+          "author": "Haron Haghuis (Adobe Lightroom)",
+          "title": "Masking to Create Dramatic Forest Light",
+          "url": "https://lightroom.adobe.com/learn/tutorial/4ff3d5cc-8f57-4afe-b758-acd02d6c1cd9"
         }
       ],
       "operations": [
@@ -1557,9 +1572,9 @@
       "pitfalls": "Watch red channel clipping in intense sunsets.",
       "sources": [
         {
-          "author": "Landscape Photography Post-Processing Fundamentals",
-          "title": "Dynamic Range Recovery & Golden Hour Grading",
-          "url": "https://pixls.us/"
+          "author": "Christian Möhrle (Adobe Lightroom)",
+          "title": "Enhance Golden Hour Light",
+          "url": "https://lightroom.adobe.com/learn/tutorial/4f18e1d9-c6ad-4b5c-942b-385002175a44"
         }
       ],
       "operations": [
@@ -1651,9 +1666,14 @@
       "pitfalls": "Best suited for high-energy street, neon shadows, and geometric architecture.",
       "sources": [
         {
-          "author": "Street Photography B&W Darkroom Tradition",
-          "title": "Are-Bure-Boke High-Contrast Monochrome Emulation",
-          "url": "https://pixls.us/"
+          "author": "SFMOMA",
+          "title": "Daido Moriyama: Stray Dog",
+          "url": "https://www.sfmoma.org/exhibition/daido-moriyama/"
+        },
+        {
+          "author": "Tate",
+          "title": "Daido Moriyama",
+          "url": "https://shop.tate.org.uk/daido-moriyama/12880.html"
         }
       ],
       "operations": [
@@ -1739,9 +1759,9 @@
       "pitfalls": "Preserve smooth highlight-to-shadow gradation rather than clipping blacks.",
       "sources": [
         {
-          "author": "Zone System & Classic Monochrome Darkroom Guides",
-          "title": "Balanced Tonal Range in Silver Gelatin Monochrome",
-          "url": "https://pixls.us/"
+          "author": "Leica Camera",
+          "title": "Leica Looks — Leica Monochrom Natural (BW+NAT)",
+          "url": "https://leica-camera.com/en-US/photography/leica-looks"
         }
       ],
       "operations": [
@@ -1786,6 +1806,3518 @@
           "id": "effects.grain",
           "value": 12.0,
           "reason": "极轻微银盐颗粒提升耐看度"
+        }
+      ]
+    },
+    {
+      "id": "daylight-slide",
+      "category": "travel",
+      "name": {
+        "en": "Daylight Slide",
+        "zhCn": "日光反转片"
+      },
+      "description": {
+        "en": "Clear daylight, rich blues and fine grain for a travel scene with strong blocks of color. Check the texture in white clouds.",
+        "zhCn": "适合晴天旅行照。蓝色更深，彩色墙面更鲜明，细颗粒轻微可见。留意白云的纹理。"
+      },
+      "tags": [
+        "slide film",
+        "color reversal",
+        "colour reversal",
+        "daylight",
+        "travel",
+        "反转片",
+        "正片",
+        "胶片",
+        "旅行",
+        "日光"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "vivid",
+        "dominant": "clean daylight neutrals",
+        "focal": "saturated signs and facades",
+        "supporting": "deep blue sky"
+      },
+      "guidance": "Keep gray surfaces neutral. Use a shallow S curve for separation, vibrance for quieter colors and a small grain texture.",
+      "pitfalls": "Check sunlit signs and clouds for clipping. Reduce contrast first on already punchy JPEGs.",
+      "sources": [
+        {
+          "author": "Kodak",
+          "title": "KODAK EKTACHROME E100 Color Reversal Film",
+          "url": "https://www.kodak.com/en/still-film/product/professional/ektachrome-e100-film/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -24,
+          "reason": "保留云层和向阳墙面的明暗变化"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 10,
+          "reason": "留住檐下的轮廓"
+        },
+        {
+          "op": "set",
+          "id": "color.vibrance",
+          "value": 22,
+          "reason": "加强街景中较淡的色块"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": 6,
+          "reason": "让日光下的色彩更饱满"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -12,
+          "reason": "压深蓝天，衬托亮色建筑"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 9,
+          "reason": "显出石面与屋瓦的细节"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0.008
+            ],
+            [
+              0.23,
+              0.205
+            ],
+            [
+              0.52,
+              0.53
+            ],
+            [
+              0.8,
+              0.834
+            ],
+            [
+              1,
+              0.984
+            ]
+          ],
+          "reason": "用轻微的 S 曲线拉开中间调，收住最亮一段"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 6,
+          "reason": "加入细小而均匀的颗粒"
+        }
+      ]
+    },
+    {
+      "id": "instant-diary",
+      "category": "film",
+      "name": {
+        "en": "Instant Diary",
+        "zhCn": "拍立得日记"
+      },
+      "description": {
+        "en": "A soft instant-print look with mint shadows, warm highlights and faded corners. Try it on casual snapshots.",
+        "zhCn": "适合日常抓拍。暗部透出浅薄荷绿，高光略暖，四角轻轻收暗，像一张放久了的即显照片。"
+      },
+      "tags": [
+        "instant print",
+        "instant film",
+        "snapshot",
+        "faded print",
+        "mint",
+        "拍立得",
+        "即显",
+        "快照",
+        "复古胶片",
+        "薄荷绿"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm-cool",
+        "chroma": "muted",
+        "dominant": "pale mint in the shadows",
+        "focal": "warm sunlit faces",
+        "supporting": "faded denim blue"
+      },
+      "guidance": "Compress the endpoints and bring a little green and blue into the dark print base. Keep most warmth in the highlights.",
+      "pitfalls": "A mix of green light and this print base can discolour skin. Reduce the green channel lift first.",
+      "sources": [
+        {
+          "author": "Polaroid",
+          "title": "Color i-Type Film",
+          "url": "https://www.polaroid.com/en_us/products/color-itype-instant-film"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -20,
+          "reason": "避免闪光灯照亮的脸失去层次"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -8,
+          "reason": "让硬光下的明暗交界柔和一些"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -15,
+          "reason": "减弱鲜艳衣物的色彩"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 6,
+          "reason": "在褪色后保留面部亮度"
+        },
+        {
+          "op": "set",
+          "id": "curve.red",
+          "value": [
+            [
+              0,
+              0.035
+            ],
+            [
+              0.45,
+              0.46
+            ],
+            [
+              1,
+              0.978
+            ]
+          ],
+          "reason": "让受光面略带暖色"
+        },
+        {
+          "op": "set",
+          "id": "curve.green",
+          "value": [
+            [
+              0,
+              0.092
+            ],
+            [
+              0.4,
+              0.425
+            ],
+            [
+              1,
+              0.95
+            ]
+          ],
+          "reason": "抬高绿色暗部，给相纸留下薄荷色底"
+        },
+        {
+          "op": "set",
+          "id": "curve.blue",
+          "value": [
+            [
+              0,
+              0.079
+            ],
+            [
+              0.5,
+              0.475
+            ],
+            [
+              1,
+              0.9
+            ]
+          ],
+          "reason": "保留阴影里的蓝，减弱亮部冷色"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 23,
+          "reason": "添加快照的颗粒质感"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -17,
+          "reason": "轻压四角，让视线落回画面中央"
+        }
+      ]
+    },
+    {
+      "id": "steel-bleach",
+      "category": "cinematic",
+      "name": {
+        "en": "Bleach Bypass",
+        "zhCn": "冷钢留银"
+      },
+      "description": {
+        "en": "Dense blacks, silvery highlights and a trace of color for stations, bridges and industrial streets.",
+        "zhCn": "适合车站、桥梁与工业街景。黑位深，亮面泛出银灰，铁锈和招牌仍能看出颜色。"
+      },
+      "tags": [
+        "bleach bypass",
+        "silver retention",
+        "industrial",
+        "steel",
+        "留银",
+        "漂白旁路",
+        "工业",
+        "钢铁",
+        "电影感"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "muted",
+        "dominant": "cool metallic gray",
+        "focal": "bright steel reflections",
+        "supporting": "faint rust and brick"
+      },
+      "guidance": "Separate light and shade using a steep middle curve. Reduce chroma while retaining a small amount of recognizable color.",
+      "pitfalls": "Inspect dark coats and girders. Ease the curve if their outlines merge.",
+      "sources": [
+        {
+          "author": "FUJIFILM",
+          "title": "ETERNA BLEACH BYPASS",
+          "url": "https://www.fujifilm-x.com/global/products/film-simulation/eterna-bleach-bypass/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 19,
+          "reason": "拉开混凝土受光面与背光面"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -32,
+          "reason": "保住金属表面的高光过渡"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -35,
+          "reason": "将色彩收向银灰，仍保留环境色"
+        },
+        {
+          "op": "set",
+          "id": "color.vibrance",
+          "value": -23,
+          "reason": "让低饱和度的杂色进一步退后"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 15,
+          "reason": "加强桥梁与钢架的明暗边界"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 217,
+          "reason": "让深色钢材偏向冷蓝"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 13,
+          "reason": "保持阴影接近中性灰"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0.01
+            ],
+            [
+              0.27,
+              0.196
+            ],
+            [
+              0.55,
+              0.56
+            ],
+            [
+              0.8,
+              0.87
+            ],
+            [
+              1,
+              0.987
+            ]
+          ],
+          "reason": "压暗中低调并提亮反光面，突出留银的反差"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 16,
+          "reason": "在平滑的灰面保留轻微颗粒"
+        }
+      ]
+    },
+    {
+      "id": "stage-violet",
+      "category": "night",
+      "name": {
+        "en": "Violet Stage",
+        "zhCn": "蓝紫舞台"
+      },
+      "description": {
+        "en": "Shapes blue and magenta stage light around a dark audience. Check detail in faces under the brightest spotlights.",
+        "zhCn": "适合演出现场。让蓝光与玫红色灯束更分明，观众席保持暗调。注意追光下的人脸细节。"
+      },
+      "tags": [
+        "live music",
+        "concert",
+        "stage lights",
+        "spotlights",
+        "violet",
+        "舞台",
+        "演唱会",
+        "音乐节",
+        "蓝紫",
+        "追光"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "vivid",
+        "dominant": "indigo stage wash",
+        "focal": "magenta light beams",
+        "supporting": "dark silhouettes"
+      },
+      "guidance": "Hold down bright lights and separate existing magenta and blue hues. Leave a little detail in the audience.",
+      "pitfalls": "Check the individual color channels. Clipped LED highlights cannot be reconstructed by lowering highlights.",
+      "sources": [
+        {
+          "author": "Todd Owyoung / Nikon",
+          "title": "Photographing Live Music with the Z5II: Fast Action, Low Light and High ISO",
+          "url": "https://www.nikonusa.com/learn-and-explore/c/nikon-creators/photographing-live-music-with-the-z5ii-fast-action-low-light-and-high-iso"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -45,
+          "reason": "减弱聚光灯和屏幕的眩亮"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 13,
+          "reason": "让灯束区别于背景幕布"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 10,
+          "reason": "保留台下轮廓"
+        },
+        {
+          "op": "set",
+          "id": "detail.denoise",
+          "value": 12,
+          "reason": "减轻高感光度带来的颗粒"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": 12,
+          "reason": "将蓝色灯光推向靛蓝"
+        },
+        {
+          "op": "set",
+          "id": "hsl.magenta.hue",
+          "value": 10,
+          "reason": "让品红灯光略偏玫红，拉开与紫色的距离"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": -12,
+          "reason": "避免红色灯光下的皮肤过艳"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -24,
+          "reason": "弱化场边的绿色杂光"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 264,
+          "reason": "在中间调加一点紫色气氛"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 16,
+          "reason": "让紫色停留在舞台环境里"
+        }
+      ]
+    },
+    {
+      "id": "street-red",
+      "category": "street",
+      "name": {
+        "en": "Red in the Crowd",
+        "zhCn": "街头一点红"
+      },
+      "description": {
+        "en": "A red umbrella or sign stands out against subdued city colors. Other red objects and skin can change too.",
+        "zhCn": "压低街道杂色，让红伞或红色招牌跳出来。人物肤色和画面里其他红色物体也会受影响。"
+      },
+      "tags": [
+        "red accent",
+        "selective color",
+        "selective colour",
+        "red umbrella",
+        "street red",
+        "一点红",
+        "红伞",
+        "局部留色",
+        "红色街拍",
+        "选择性色彩"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "slate city surfaces",
+        "focal": "a small vivid red object",
+        "supporting": "dim blue and green reflections"
+      },
+      "guidance": "Start with a street scene containing a small red accent. Mute competing hues by band, then check every red area.",
+      "pitfalls": "HSL selects color across the entire frame. A red jacket or warm face may compete with the chosen accent.",
+      "sources": [
+        {
+          "author": "Adobe",
+          "title": "Colour Contrast Guide",
+          "url": "https://www.adobe.com/uk/creativecloud/design/discover/color-contrast.html"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 12,
+          "reason": "维持灰色街道的明暗结构"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -14,
+          "reason": "保住雨后路面的反射"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": 12,
+          "reason": "让原本的红色焦点更鲜明"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.lum",
+          "value": 5,
+          "reason": "稍微提亮红色主体"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -18,
+          "reason": "收住红色周边的橙色干扰"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -58,
+          "reason": "压低路灯和反光标记的黄色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -78,
+          "reason": "让路旁树木接近灰色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": -71,
+          "reason": "减弱玻璃上的青色反光"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -68,
+          "reason": "降低天空与蓝招牌的存在感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.purple.sat",
+          "value": -70,
+          "reason": "弱化街边紫色灯光"
+        },
+        {
+          "op": "set",
+          "id": "hsl.magenta.sat",
+          "value": -35,
+          "reason": "保留红伞向玫红过渡的细节"
+        }
+      ]
+    },
+    {
+      "id": "sakura-light",
+      "category": "japanese",
+      "name": {
+        "en": "Petal Light",
+        "zhCn": "樱花薄粉"
+      },
+      "description": {
+        "en": "Soft pink blossoms in bright spring light. Pale greens recede while the veins of backlit petals stay visible.",
+        "zhCn": "适合春日花卉和花下人像。浅绿退到背景，粉色花瓣更明亮，逆光处仍能看清花脉。"
+      },
+      "tags": [
+        "cherry blossoms",
+        "sakura",
+        "petals",
+        "pink blossom",
+        "spring flowers",
+        "樱花",
+        "花瓣",
+        "花卉",
+        "春日",
+        "粉色"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "pale spring green",
+        "focal": "rose petals",
+        "supporting": "sunlit cream"
+      },
+      "guidance": "Open shade gently, soften contrast, hold the brightest petals and lift pinks. Check facial color next to the blossoms.",
+      "pitfalls": "Reducing green saturation also affects clothing. Watch red objects and lips for an unwanted pink shift.",
+      "sources": [
+        {
+          "author": "Nikon",
+          "title": "Tips for Taking Great Photos of Cherry Blossoms",
+          "url": "https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/tips-for-taking-great-photos-of-cherry-blossoms"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.2,
+          "reason": "让淡粉花瓣更透亮"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -29,
+          "reason": "留住最亮的花脉"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 20,
+          "reason": "打开枝条下的阴影"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -7,
+          "reason": "柔化春日侧光的过渡"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.hue",
+          "value": -10,
+          "reason": "把偏红的花苞调向玫粉色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.magenta.lum",
+          "value": 16,
+          "reason": "让粉紫色花瓣透光"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 6,
+          "reason": "照顾树下人物的肤色亮度"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -28,
+          "reason": "让鲜绿背景退后"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -21,
+          "reason": "避免蓝天抢过浅色花朵"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 335,
+          "reason": "给中间调带入淡淡粉色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 9,
+          "reason": "保留花瓣与白衣的区别"
+        }
+      ]
+    },
+    {
+      "id": "window-table",
+      "category": "still-life",
+      "name": {
+        "en": "Window Table",
+        "zhCn": "窗边食光"
+      },
+      "description": {
+        "en": "Warm wood, textured bread and quiet ceramic whites. Best for food and still life in sideways window light.",
+        "zhCn": "适合侧窗光下的食物和静物。木纹与面包表皮更清楚，暖色集中在中间调，白瓷保持清爽。"
+      },
+      "tags": [
+        "food",
+        "bread",
+        "coffee",
+        "window light",
+        "still life",
+        "tabletop",
+        "静物",
+        "窗光",
+        "面包",
+        "美食",
+        "咖啡",
+        "餐桌"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "warm wood",
+        "focal": "golden crust",
+        "supporting": "a pale ceramic rim"
+      },
+      "guidance": "Use side lighting to show texture. Separate yellow from orange in food and keep the brightest whites clean.",
+      "pitfalls": "Check for orange shifts on wooden tables and skin. Reduce texture if crumbs become distracting.",
+      "sources": [
+        {
+          "author": "Lightroom Education Team / Adobe",
+          "title": "Working with Window Light",
+          "url": "https://lightroom.adobe.com/academy/genres/food/window-light"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -21,
+          "reason": "留出白瓷杯口的亮暗过渡"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 12,
+          "reason": "显出背光一侧的木纹"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 7,
+          "reason": "让侧光下的物体更立体"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 18,
+          "reason": "显出面包表皮和织物细节"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": 10,
+          "reason": "加强烘烤食物的金棕色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": -11,
+          "reason": "让偏绿的黄色食物稍微转暖"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -20,
+          "reason": "减少餐具上的冷色反光"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 37,
+          "reason": "用琥珀色衬托木桌"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 12,
+          "reason": "把暖意集中在中间调"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -10,
+          "reason": "轻压桌角的零碎反光"
+        }
+      ]
+    },
+    {
+      "id": "blue-hour",
+      "category": "night",
+      "name": {
+        "en": "Blue Hour",
+        "zhCn": "蓝调时刻"
+      },
+      "description": {
+        "en": "Deepens twilight skies and keeps the amber glow of lit windows distinct. Check the edges of lamps and their reflections.",
+        "zhCn": "适合日落后的城市与港口。暮色更深，亮起的窗灯仍带暖意。留意灯光边缘和水中倒影。"
+      },
+      "tags": [
+        "blue hour",
+        "twilight",
+        "dusk",
+        "city lights",
+        "harbor",
+        "蓝调时刻",
+        "暮色",
+        "华灯初上",
+        "港湾",
+        "傍晚"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm-cool",
+        "chroma": "balanced",
+        "dominant": "deep twilight blue",
+        "focal": "amber windows",
+        "supporting": "gray facades"
+      },
+      "guidance": "Preserve the last light on buildings and separate the existing blue sky from warm lamps. Use little or no extra shadow tint.",
+      "pitfalls": "Inspect blue roofs and water as well as the sky. Lift blue luminance if dark water loses texture.",
+      "sources": [
+        {
+          "author": "Adobe Lightroom Academy",
+          "title": "Top Night Photography Subjects",
+          "url": "https://lightroom.adobe.com/academy/genres/night/top-subjects"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -35,
+          "reason": "减弱灯牌和窗灯的过亮边缘"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 15,
+          "reason": "保留街道或码头的背光细节"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 8,
+          "reason": "让暮色中的建筑轮廓清楚"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -16,
+          "reason": "压深尚有天光的蓝色天空"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": 7,
+          "reason": "让暮色蓝稍偏靛蓝"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 10,
+          "reason": "提亮窗灯和水面暖色倒影"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": -12,
+          "reason": "让灯光颜色接近琥珀色"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 223,
+          "reason": "给暗部加入暮蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 12,
+          "reason": "保持暗部建筑的灰色层次"
+        }
+      ]
+    },
+    {
+      "id": "mist-layers",
+      "category": "landscape",
+      "name": {
+        "en": "Mist over Water",
+        "zhCn": "晨雾层峦"
+      },
+      "description": {
+        "en": "Soft gray air separates near trees from distant ridges. Start with a scene where mist is already visible.",
+        "zhCn": "适合已有薄雾的山林和水岸。远处层峦保留浅灰雾气，近处枝叶仍有轮廓。"
+      },
+      "tags": [
+        "morning mist",
+        "foggy lake",
+        "misty peaks",
+        "hazy mountains",
+        "晨雾",
+        "薄雾山林",
+        "云海",
+        "层峦",
+        "雾气"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "muted",
+        "dominant": "silver mist",
+        "focal": "dark foreground forms",
+        "supporting": "faint blue-green ridges"
+      },
+      "guidance": "Preserve the short tonal range of distant layers. Lift the floor slightly, temper distant color and keep a readable near silhouette.",
+      "pitfalls": "Global adjustments cannot place fog at a particular distance. Ease the fade if the near shore loses definition.",
+      "sources": [
+        {
+          "author": "Rod Planck / Nikon",
+          "title": "10 Tips for Shooting Autumn Foliage",
+          "url": "https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/10-tips-for-shooting-autumn-foliage"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.15,
+          "reason": "保持晨雾本身的亮灰色"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -15,
+          "reason": "让雾层在亮处仍能分开"
+        },
+        {
+          "op": "set",
+          "id": "light.dehaze",
+          "value": -6,
+          "reason": "保留湿润空气的柔和感"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -10,
+          "reason": "缩小明暗跨度，衬托远山"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -22,
+          "reason": "让远景里的杂色更安静"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.hue",
+          "value": 10,
+          "reason": "将山林绿色略微调冷"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": -5,
+          "reason": "柔化雾气中突出的边缘"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0.03
+            ],
+            [
+              0.24,
+              0.235
+            ],
+            [
+              0.58,
+              0.61
+            ],
+            [
+              1,
+              0.965
+            ]
+          ],
+          "reason": "在柔和高光下保留近景剪影与山雾的反差"
+        }
+      ]
+    },
+    {
+      "id": "snow-detail",
+      "category": "landscape",
+      "name": {
+        "en": "Snow Detail",
+        "zhCn": "雪地微光"
+      },
+      "description": {
+        "en": "Brightens gray snow and reins in blue shade. Check that footprints and the sunlit ridges of a drift still have texture.",
+        "zhCn": "适合雪景。提亮发灰的积雪，减轻背阴处的蓝色，检查脚印和向阳雪脊是否仍有纹理。"
+      },
+      "tags": [
+        "snowfield",
+        "snow detail",
+        "winter light",
+        "fresh snow",
+        "snowy",
+        "雪地",
+        "雪景",
+        "积雪",
+        "冬日",
+        "冰雪"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "bright snow",
+        "focal": "shadow relief in the snow",
+        "supporting": "muted blue shade"
+      },
+      "guidance": "Start with underexposed snow. Raise midtones while rolling off highlights and tempering the blue of open shade.",
+      "pitfalls": "Check sunlit ridges. Reduce exposure if white areas have already reached the display ceiling.",
+      "sources": [
+        {
+          "author": "Nikon",
+          "title": "Tips for Shooting in Cold Weather",
+          "url": "https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/tips-for-shooting-in-cold-weather"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.3,
+          "reason": "把偏灰的雪面提亮"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -43,
+          "reason": "压住直射阳光下的积雪"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 8,
+          "reason": "让脚印与雪坑内部可辨"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 14,
+          "reason": "显出细碎雪纹"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -30,
+          "reason": "减弱雪面阴影的蓝色偏色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": -22,
+          "reason": "柔化冰面的青色反光"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0
+            ],
+            [
+              0.36,
+              0.37
+            ],
+            [
+              0.69,
+              0.744
+            ],
+            [
+              0.89,
+              0.915
+            ],
+            [
+              1,
+              0.992
+            ]
+          ],
+          "reason": "提起中高调，在最亮雪面留出渐变"
+        }
+      ]
+    },
+    {
+      "id": "maple-canopy",
+      "category": "landscape",
+      "name": {
+        "en": "Maple Canopy",
+        "zhCn": "枫林秋色"
+      },
+      "description": {
+        "en": "Separates scarlet maples and golden leaves from evergreen trees. Use it when the foliage has already turned.",
+        "zhCn": "适合已有秋色的树林。分开枫红与杏黄，让常绿树稍微退后。注意逆光红叶的叶脉。"
+      },
+      "tags": [
+        "fall foliage",
+        "autumn",
+        "maple",
+        "golden leaves",
+        "ginkgo",
+        "秋色",
+        "枫叶",
+        "红叶",
+        "银杏",
+        "秋天"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "vivid",
+        "dominant": "golden foliage",
+        "focal": "scarlet maple leaves",
+        "supporting": "deep evergreen"
+      },
+      "guidance": "Preserve the distinction between yellow and red leaves. Lower green luminance to let warm leaves stand forward.",
+      "pitfalls": "Check the red channel and leaf veins. The recipe needs existing autumn color in the scene.",
+      "sources": [
+        {
+          "author": "Tom Bol / Nikon",
+          "title": "Autumn Impressions: Tips for Photographing Fall Color",
+          "url": "https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/autumn-impressions-tips-for-photographing-fall-color"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -26,
+          "reason": "保留逆光叶片的脉络"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 10,
+          "reason": "显出树干暗侧的细节"
+        },
+        {
+          "op": "set",
+          "id": "color.vibrance",
+          "value": 14,
+          "reason": "让偏淡的红黄叶色更鲜明"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": 9,
+          "reason": "提起枫叶中的红色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": -8,
+          "reason": "把偏绿的黄叶稍向金色移动"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.lum",
+          "value": 9,
+          "reason": "突出透光的银杏叶"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.lum",
+          "value": -14,
+          "reason": "让常绿树成为较暗的背景"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -18,
+          "reason": "减弱杂绿对秋色的干扰"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 11,
+          "reason": "保留叶缘和树皮细节"
+        }
+      ]
+    },
+    {
+      "id": "milky-way",
+      "category": "night",
+      "name": {
+        "en": "Milky Way",
+        "zhCn": "银河暗夜"
+      },
+      "description": {
+        "en": "Separates visible star clouds from a dark sky and softens grain. Inspect faint stars at 100% zoom.",
+        "zhCn": "适合已拍到银河的夜空。增强星云和暗带的层次，轻度降噪。放大到 100% 检查微弱星点。"
+      },
+      "tags": [
+        "milky way",
+        "star field",
+        "astrophotography",
+        "night sky",
+        "starscape",
+        "银河",
+        "星空",
+        "星野",
+        "天文",
+        "星点"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "dark blue sky",
+        "focal": "milky star clouds",
+        "supporting": "low warm horizon"
+      },
+      "guidance": "Lift faint midtones with a controlled curve. Keep the black endpoint stable and inspect detail at native resolution.",
+      "pitfalls": "Small stars can disappear with denoising. Avoid applying this to an empty sky or expecting stars to appear in clipped data.",
+      "sources": [
+        {
+          "author": "Mike Shaw / Adobe Lightroom",
+          "title": "Make Milky Way Images POP!",
+          "url": "https://lightroom.adobe.com/learn/tutorial/999d6695-d2bb-4e61-8928-5b0eb1641df0"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.2,
+          "reason": "提起已有的微弱星光"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -18,
+          "reason": "减轻地平线附近的亮光"
+        },
+        {
+          "op": "set",
+          "id": "detail.denoise",
+          "value": 9,
+          "reason": "轻度处理高感噪点，兼顾微弱星点"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 8,
+          "reason": "让银河暗带的层次更分明"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -26,
+          "reason": "收敛地平线附近的黄色杂光"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -15,
+          "reason": "减弱城市上空的橙色光晕"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 227,
+          "reason": "让夜空里的中间调略偏蓝"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 10,
+          "reason": "保留不同星体的色彩差异"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0
+            ],
+            [
+              0.08,
+              0.077
+            ],
+            [
+              0.25,
+              0.297
+            ],
+            [
+              0.57,
+              0.61
+            ],
+            [
+              1,
+              0.986
+            ]
+          ],
+          "reason": "固定黑场，拉开暗带和星云之间的亮度差"
+        }
+      ]
+    },
+    {
+      "id": "noon-facades",
+      "category": "street",
+      "name": {
+        "en": "Noon Facades",
+        "zhCn": "正午建筑"
+      },
+      "description": {
+        "en": "Keeps sunlit walls bright and shadow edges crisp. Reduces reflected color on concrete and glass.",
+        "zhCn": "适合晴天建筑。保留向阳墙面的亮度与投影的边界，收住混凝土和玻璃上的杂色反光。"
+      },
+      "tags": [
+        "architecture",
+        "facades",
+        "hard sunlight",
+        "concrete",
+        "geometry",
+        "建筑",
+        "正午",
+        "光影几何",
+        "混凝土",
+        "立面"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "bright stone",
+        "focal": "graphic shadow edges",
+        "supporting": "quiet blue glass"
+      },
+      "guidance": "Use the shadows already cast across a facade. Protect bright walls and dark window recesses while adding definition to lines.",
+      "pitfalls": "Strong clarity can create halos on roof edges. Check the boundary between the roof and the sky.",
+      "sources": [
+        {
+          "author": "Adobe",
+          "title": "Tips for interior & exterior architecture photography",
+          "url": "https://www.adobe.com/creativecloud/photography/type/architecture-photography.html"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -33,
+          "reason": "保住日晒墙面的纹理"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 15,
+          "reason": "保留窗洞内的细节"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 16,
+          "reason": "让受光立面和投影之间的反差更鲜明"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -18,
+          "reason": "减少建筑立面的杂色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": -20,
+          "reason": "抑制幕墙玻璃的青色反射"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -9,
+          "reason": "压低天空明度，突出屋檐线条"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 14,
+          "reason": "突出墙面折角和投影的边缘"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 12,
+          "reason": "显出石材表面的细小纹理"
+        }
+      ]
+    },
+    {
+      "id": "platinum-print",
+      "category": "monochrome",
+      "name": {
+        "en": "Platinum Print",
+        "zhCn": "铂金柔调"
+      },
+      "description": {
+        "en": "Neutral monochrome for soft window light and fine gradients. At full strength this clears existing color grading, channel curves and LUT.",
+        "zhCn": "适合柔和窗光与细腻灰阶。满强度时转成中性黑白，重置分级染色、RGB 通道曲线与 LUT。"
+      },
+      "tags": [
+        "platinum print",
+        "platinotype",
+        "soft black and white",
+        "soft monochrome",
+        "铂金印相",
+        "铂金",
+        "柔调黑白",
+        "细腻灰阶"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "monochrome",
+        "chroma": "muted",
+        "dominant": "continuous neutral grays",
+        "focal": "subtle highlights",
+        "supporting": "open dark tones"
+      },
+      "guidance": "Remove chroma and downstream colorizers. Separate the middle grays gently and roll off bright areas with the master curve.",
+      "pitfalls": "At partial strength some original color remains. Check the lightest part of the face and the outline of dark hair.",
+      "sources": [
+        {
+          "author": "National Gallery of Art",
+          "title": "A Subtle Beauty: Platinum Photographs from the Collection",
+          "url": "https://www.nga.gov/exhibitions/subtle-beauty-platinum-photographs-collection"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -19,
+          "reason": "收住偏亮的白衣和窗帘"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 17,
+          "reason": "让深色织物仍有层次"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -100,
+          "reason": "去除原有色彩，用明暗表现形状"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": -5,
+          "reason": "柔化高反差边缘"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0.027
+            ],
+            [
+              0.2,
+              0.207
+            ],
+            [
+              0.52,
+              0.542
+            ],
+            [
+              0.8,
+              0.802
+            ],
+            [
+              1,
+              0.958
+            ]
+          ],
+          "reason": "轻抬黑位并缓缓收住最亮的一段灰阶"
+        },
+        {
+          "op": "reset",
+          "id": "curve.red",
+          "reason": "重置红通道，保持中性灰"
+        },
+        {
+          "op": "reset",
+          "id": "curve.green",
+          "reason": "重置绿通道，保持中性灰"
+        },
+        {
+          "op": "reset",
+          "id": "curve.blue",
+          "reason": "重置蓝通道，保持中性灰"
+        },
+        {
+          "op": "reset",
+          "id": "grading.shadows.sat",
+          "reason": "清除原有的阴影染色"
+        },
+        {
+          "op": "reset",
+          "id": "grading.midtones.sat",
+          "reason": "清除原有的中间调染色"
+        },
+        {
+          "op": "reset",
+          "id": "grading.highlights.sat",
+          "reason": "清除原有的亮部染色"
+        },
+        {
+          "op": "reset",
+          "id": "look.lut",
+          "reason": "暂停原有 LUT，避免印相色调再次改变"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 5,
+          "reason": "为平滑灰面增加少量细颗粒"
+        }
+      ]
+    },
+    {
+      "id": "cyanotype",
+      "category": "monochrome",
+      "name": {
+        "en": "Cyanotype",
+        "zhCn": "蓝晒印相"
+      },
+      "description": {
+        "en": "Prussian blue shadows and pale paper whites for leaves or graphic shapes. Replaces channel curves and clears grading tints and LUT at full strength.",
+        "zhCn": "适合枝叶和剪影。普鲁士蓝从暗部过渡到纸白，保留少许原色。满强度时替换通道曲线，清除分级染色与 LUT。"
+      },
+      "tags": [
+        "cyanotype",
+        "sun print",
+        "blueprint",
+        "prussian blue",
+        "botanical print",
+        "蓝晒",
+        "蓝印",
+        "普鲁士蓝",
+        "植物印相"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "muted",
+        "dominant": "Prussian blue",
+        "focal": "near-white forms",
+        "supporting": "translucent blue midtones"
+      },
+      "guidance": "Retain a trace of the source colors. Raise the blue channel floor and let the three channel curves converge near white.",
+      "pitfalls": "Midtones carry the deepest blue. Check the separation between pale leaves and the brightest paper tones.",
+      "sources": [
+        {
+          "author": "Bertha Evelyn Jaques / National Gallery of Art",
+          "title": "Untitled, c. 1900 (cyanotype)",
+          "url": "https://www.nga.gov/artworks/136408-untitled"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 9,
+          "reason": "让植物轮廓与明亮背景分开"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -14,
+          "reason": "留住透光叶片上的细节"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -97,
+          "reason": "只保留少量原色，给蓝色印相留出空间"
+        },
+        {
+          "op": "reset",
+          "id": "grading.shadows.sat",
+          "reason": "清除原有的阴影染色"
+        },
+        {
+          "op": "reset",
+          "id": "grading.midtones.sat",
+          "reason": "清除原有的中间调染色"
+        },
+        {
+          "op": "reset",
+          "id": "grading.highlights.sat",
+          "reason": "清除原有的亮部染色"
+        },
+        {
+          "op": "reset",
+          "id": "look.lut",
+          "reason": "暂停原有 LUT，避免印相色调再次改变"
+        },
+        {
+          "op": "set",
+          "id": "curve.red",
+          "value": [
+            [
+              0,
+              0.027
+            ],
+            [
+              0.28,
+              0.088
+            ],
+            [
+              0.55,
+              0.32
+            ],
+            [
+              0.8,
+              0.706
+            ],
+            [
+              1,
+              0.966
+            ]
+          ],
+          "reason": "减弱中低调的红色，形成深蓝底色"
+        },
+        {
+          "op": "set",
+          "id": "curve.green",
+          "value": [
+            [
+              0,
+              0.095
+            ],
+            [
+              0.28,
+              0.246
+            ],
+            [
+              0.55,
+              0.513
+            ],
+            [
+              0.8,
+              0.787
+            ],
+            [
+              1,
+              0.976
+            ]
+          ],
+          "reason": "控制中间调从深蓝到浅青的过渡"
+        },
+        {
+          "op": "set",
+          "id": "curve.blue",
+          "value": [
+            [
+              0,
+              0.214
+            ],
+            [
+              0.28,
+              0.431
+            ],
+            [
+              0.55,
+              0.672
+            ],
+            [
+              0.8,
+              0.867
+            ],
+            [
+              1,
+              0.976
+            ]
+          ],
+          "reason": "抬高蓝色暗部，在亮部收回接近纸白"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 8,
+          "reason": "让平滑色块带一点纸面质感"
+        }
+      ]
+    },
+    {
+      "id": "salted-paper",
+      "category": "monochrome",
+      "name": {
+        "en": "Salted Paper",
+        "zhCn": "暖褐盐纸"
+      },
+      "description": {
+        "en": "A soft reddish-brown print with warm paper whites and faint traces of the original color. Replaces channel curves and clears grading tints and LUT at full strength.",
+        "zhCn": "柔和的红褐色中间调过渡到微暖纸白，保留少许原色。满强度时替换通道曲线，清除分级染色与 LUT。"
+      },
+      "tags": [
+        "salted paper",
+        "salt print",
+        "sepia",
+        "brown print",
+        "antique print",
+        "盐纸",
+        "暖褐",
+        "棕褐色",
+        "老照片",
+        "复古印相"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "muted",
+        "dominant": "matte reddish brown",
+        "focal": "warm paper whites",
+        "supporting": "open umber shadows"
+      },
+      "guidance": "Reduce the original color to a trace. Raise red in the middle grays and taper the warmth toward paper white.",
+      "pitfalls": "Check whether fine dark details remain visible. Prior edits to the master curve affect the density of the print.",
+      "sources": [
+        {
+          "author": "Victoria and Albert Museum",
+          "title": "Collection Selection Boxes – Photography: Processes and Techniques",
+          "url": "https://www.vam.ac.uk/info/collection-selection-boxes-photography-processes-and-techniques"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -6,
+          "reason": "柔和深色区域的反差"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -21,
+          "reason": "保留最亮处的印相细节"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -95,
+          "reason": "压低原色，只保留少许冷暖差异"
+        },
+        {
+          "op": "reset",
+          "id": "grading.shadows.sat",
+          "reason": "清除原有的阴影染色"
+        },
+        {
+          "op": "reset",
+          "id": "grading.midtones.sat",
+          "reason": "清除原有的中间调染色"
+        },
+        {
+          "op": "reset",
+          "id": "grading.highlights.sat",
+          "reason": "清除原有的亮部染色"
+        },
+        {
+          "op": "reset",
+          "id": "look.lut",
+          "reason": "暂停原有 LUT，避免印相色调再次改变"
+        },
+        {
+          "op": "set",
+          "id": "curve.red",
+          "value": [
+            [
+              0,
+              0.102
+            ],
+            [
+              0.34,
+              0.426
+            ],
+            [
+              0.7,
+              0.772
+            ],
+            [
+              1,
+              0.976
+            ]
+          ],
+          "reason": "提高红色中间调，让印相渐入红褐色"
+        },
+        {
+          "op": "set",
+          "id": "curve.green",
+          "value": [
+            [
+              0,
+              0.068
+            ],
+            [
+              0.34,
+              0.338
+            ],
+            [
+              0.7,
+              0.682
+            ],
+            [
+              1,
+              0.947
+            ]
+          ],
+          "reason": "让绿色通道衔接深褐色和亮部"
+        },
+        {
+          "op": "set",
+          "id": "curve.blue",
+          "value": [
+            [
+              0,
+              0.051
+            ],
+            [
+              0.34,
+              0.273
+            ],
+            [
+              0.7,
+              0.586
+            ],
+            [
+              1,
+              0.884
+            ]
+          ],
+          "reason": "减弱中高调的蓝，模拟微暖纸白"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 14,
+          "reason": "用细颗粒增加纸面质感"
+        }
+      ]
+    },
+    {
+      "id": "flash-diary",
+      "category": "portrait",
+      "name": {
+        "en": "Flash Diary",
+        "zhCn": "千禧直闪"
+      },
+      "description": {
+        "en": "For compact-camera portraits, hold the flash highlights and keep deep, cool shadows. Start with direct flash already in the shot.",
+        "zhCn": "给已有机顶直闪的合照压住面部高光，保留偏冷的硬阴影和轻颗粒。柔光照无法靠调色产生闪光投影。"
+      },
+      "tags": [
+        "ccd",
+        "digicam",
+        "direct flash",
+        "y2k",
+        "千禧",
+        "直闪",
+        "数码复古",
+        "合照"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "cool flash shadows",
+        "focal": "front-lit face",
+        "supporting": "bright clothing"
+      },
+      "guidance": "For compact-camera portraits, hold the flash highlights and keep deep, cool shadows.",
+      "pitfalls": "Start with direct flash already in the shot.",
+      "sources": [
+        {
+          "author": "小张同学turbo / Bilibili",
+          "title": "微单仿CCD复古相机调色思路",
+          "url": "https://www.bilibili.com/video/BV1oX4y1o75i/"
+        },
+        {
+          "author": "超级小马_Superyma / Bilibili",
+          "title": "如何拍好闪光灯人像？三种「直闪」人像拍摄思路。",
+          "url": "https://www.bilibili.com/video/BV1AfJCzhEsb/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -37,
+          "reason": "压住额头的直闪反光"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -7,
+          "reason": "保留闪光投下的深色轮廓"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 16,
+          "reason": "拉开主体和背景"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -8,
+          "reason": "收住闪光下的偏橙肤色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 7,
+          "reason": "维持面颊亮度"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 228,
+          "reason": "让阴影略偏蓝"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 15,
+          "reason": "限制暗部蓝色浓度"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 17,
+          "reason": "增加老式快照的颗粒"
+        }
+      ]
+    },
+    {
+      "id": "neon-circuit",
+      "category": "night",
+      "name": {
+        "en": "Neon Circuit",
+        "zhCn": "赛博霓虹"
+      },
+      "description": {
+        "en": "Separate magenta signs from cyan reflections on a wet street at night. Check legibility in neon lettering.",
+        "zhCn": "适合已有彩色灯牌的夜街。让青蓝路面与品红霓虹分开。灯字已经过曝时无法恢复笔画。"
+      },
+      "tags": [
+        "cyberpunk",
+        "synthwave",
+        "neon city",
+        "赛博朋克",
+        "霓虹街区",
+        "青紫"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "vivid",
+        "dominant": "cyan pavement",
+        "focal": "pink signs",
+        "supporting": "indigo sky"
+      },
+      "guidance": "Separate magenta signs from cyan reflections on a wet street at night.",
+      "pitfalls": "Check legibility in neon lettering.",
+      "sources": [
+        {
+          "author": "摄影师聿铭 / Bilibili",
+          "title": "【LR教程】城市夜景怎么调色？科技感十足的赛博朋克色调来帮你！",
+          "url": "https://www.bilibili.com/video/BV1JT4y1M7WA/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -42,
+          "reason": "保留发光字边缘"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 17,
+          "reason": "拉开夜色与灯牌"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -30,
+          "reason": "让路面蓝色偏青"
+        },
+        {
+          "op": "set",
+          "id": "hsl.purple.hue",
+          "value": 27,
+          "reason": "把紫色灯光推向品红"
+        },
+        {
+          "op": "set",
+          "id": "hsl.magenta.sat",
+          "value": 17,
+          "reason": "突出品红色反射"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -35,
+          "reason": "压住多余路灯暖黄"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 189,
+          "reason": "阴影偏青"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 23,
+          "reason": "保持暗街的颜色层次"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 316,
+          "reason": "给高光一点玫紫色"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 18,
+          "reason": "让白色灯牌依旧可辨"
+        }
+      ]
+    },
+    {
+      "id": "grove-portrait",
+      "category": "portrait",
+      "name": {
+        "en": "Under the Trees",
+        "zhCn": "林间人像"
+      },
+      "description": {
+        "en": "For a portrait under leaves, soften yellow-green foliage and brighten warm skin tones. Check green clothing and any reflected color on the face.",
+        "zhCn": "适合树荫下的人像。压低黄绿叶片的饱和度，微提暖色肤色。绿衣也会改变，脸上局部偏绿需单独处理。"
+      },
+      "tags": [
+        "woodland portrait",
+        "outdoor portrait",
+        "森系人像",
+        "林间人像",
+        "树荫"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "muted foliage",
+        "focal": "warm skin",
+        "supporting": "pale sky"
+      },
+      "guidance": "For a portrait under leaves, soften yellow-green foliage and brighten warm skin tones.",
+      "pitfalls": "Check green clothing and any reflected color on the face.",
+      "sources": [
+        {
+          "author": "绳探长 / Bilibili",
+          "title": "人像调色案例，莫兰迪，森系人像后期调色",
+          "url": "https://www.bilibili.com/video/BV1jK411879r/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 23,
+          "reason": "提起叶影中的脸部暗面"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -30,
+          "reason": "收住树叶间的亮斑"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -32,
+          "reason": "压低环境杂绿"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.lum",
+          "value": -12,
+          "reason": "让背景暗于人物"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -15,
+          "reason": "柔化黄绿色新叶"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 9,
+          "reason": "微提暖色面部"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": -6,
+          "reason": "缓和斑驳光线"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 6,
+          "reason": "轻抬最深处的黑位"
+        }
+      ]
+    },
+    {
+      "id": "island-water",
+      "category": "travel",
+      "name": {
+        "en": "Island Water",
+        "zhCn": "海岛浅湾"
+      },
+      "description": {
+        "en": "Lift aqua shallows and separate them from deeper blue water under clear light. The sky can shift along with the sea.",
+        "zhCn": "适合已有青蓝海水的晴天浅湾。提亮浅滩，压深远海，保留浪花。天空也会一起偏青。"
+      },
+      "tags": [
+        "island",
+        "lagoon",
+        "seascape",
+        "turquoise",
+        "海岛",
+        "浅湾",
+        "海水",
+        "沙滩",
+        "旅拍"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "vivid",
+        "dominant": "turquoise shallows",
+        "focal": "white foam",
+        "supporting": "deep blue water"
+      },
+      "guidance": "Lift aqua shallows and separate them from deeper blue water under clear light.",
+      "pitfalls": "The sky can shift along with the sea.",
+      "sources": [
+        {
+          "author": "冯墨风 / Bilibili",
+          "title": "只需两步就能获得蓝色海水 | 让水面具有质感 | 摄影后期调色教程",
+          "url": "https://www.bilibili.com/video/BV1ku4y1G7qW/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -31,
+          "reason": "保留白色浪花的纹理"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 14,
+          "reason": "提亮礁石阴影"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.lum",
+          "value": 16,
+          "reason": "提亮浅滩"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": 14,
+          "reason": "突出清浅水色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -21,
+          "reason": "让远海蓝略偏青"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -9,
+          "reason": "加深远海与浅滩的反差"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 11,
+          "reason": "显出水面细纹"
+        }
+      ]
+    },
+    {
+      "id": "crossed-slide",
+      "category": "film",
+      "name": {
+        "en": "Cross Process",
+        "zhCn": "反转负冲"
+      },
+      "description": {
+        "en": "Use hard daylight and bold blocks of color for green shadows and amber highlights. Color shifts can look unnatural on faces.",
+        "zhCn": "适合日光下的大色块。绿影、琥珀色高光和粗颗粒模拟反转负冲。人物肤色会明显偏移。"
+      },
+      "tags": [
+        "cross process",
+        "xpro",
+        "lomo",
+        "反转负冲",
+        "交叉冲洗",
+        "偏色胶片"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm-cool",
+        "chroma": "vivid",
+        "dominant": "green shadows",
+        "focal": "amber reflections",
+        "supporting": "bold primaries"
+      },
+      "guidance": "Use hard daylight and bold blocks of color for green shadows and amber highlights.",
+      "pitfalls": "Color shifts can look unnatural on faces.",
+      "sources": [
+        {
+          "author": "Ritchie Roesch / Fuji X Weekly",
+          "title": "My Fujifilm X100F Cross Process Film Simulation Recipe",
+          "url": "https://fujixweekly.com/2018/10/15/my-fujifilm-x100f-cross-process-film-simulation-recipe/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 21,
+          "reason": "加强反转片明暗反差"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -26,
+          "reason": "缓和最亮的反射"
+        },
+        {
+          "op": "set",
+          "id": "curve.red",
+          "value": [
+            [
+              0,
+              0
+            ],
+            [
+              0.35,
+              0.3
+            ],
+            [
+              0.72,
+              0.8
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "reason": "暗部减红，亮部增红"
+        },
+        {
+          "op": "set",
+          "id": "curve.green",
+          "value": [
+            [
+              0,
+              0.055
+            ],
+            [
+              0.4,
+              0.46
+            ],
+            [
+              1,
+              0.95
+            ]
+          ],
+          "reason": "让暗部透绿"
+        },
+        {
+          "op": "set",
+          "id": "curve.blue",
+          "value": [
+            [
+              0,
+              0.03
+            ],
+            [
+              0.5,
+              0.48
+            ],
+            [
+              1,
+              0.85
+            ]
+          ],
+          "reason": "减弱亮部蓝色，衬出琥珀色"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 29,
+          "reason": "增加粗颗粒"
+        }
+      ]
+    },
+    {
+      "id": "pastel-postcard",
+      "category": "travel",
+      "name": {
+        "en": "Summer Postcard",
+        "zhCn": "夏日明信片"
+      },
+      "description": {
+        "en": "For sunny storefronts, pair warm pavement with pale turquoise sky and soft peach walls. Check bright walls for lost texture.",
+        "zhCn": "适合晴天小镇。浅青天空和杏色外墙互相映衬，路面略暖。白墙过亮时先回调曝光。"
+      },
+      "tags": [
+        "pastel travel",
+        "postcard",
+        "california summer",
+        "明信片",
+        "奶油色",
+        "夏日小镇",
+        "旅拍"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "muted",
+        "dominant": "pale apricot walls",
+        "focal": "turquoise sky",
+        "supporting": "warm concrete"
+      },
+      "guidance": "For sunny storefronts, pair warm pavement with pale turquoise sky and soft peach walls.",
+      "pitfalls": "Check bright walls for lost texture.",
+      "sources": [
+        {
+          "author": "Ritchie Roesch / Fuji X Weekly",
+          "title": "California Summer — Fujifilm X100VI (X-Trans V) Film Simulation Recipe",
+          "url": "https://fujixweekly.com/2024/06/04/california-summer-fujifilm-x100vi-x-trans-v-film-simulation-recipe/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.25,
+          "reason": "提亮晴天街景"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -35,
+          "reason": "留住白墙质感"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 24,
+          "reason": "减轻屋檐暗影"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -25,
+          "reason": "天空转向浅青"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": 17,
+          "reason": "提亮天空"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 13,
+          "reason": "提亮杏色外墙"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 41,
+          "reason": "让路面略带暖黄"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 16,
+          "reason": "控制中间调暖意"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 14,
+          "reason": "模拟旧明信片纸面"
+        }
+      ]
+    },
+    {
+      "id": "dune-lines",
+      "category": "travel",
+      "name": {
+        "en": "Dune Lines",
+        "zhCn": "敦煌沙脊"
+      },
+      "description": {
+        "en": "For low sunlight on dunes, deepen the folds and keep the thin rim of light along each ridge. Flat light cannot supply missing shadows.",
+        "zhCn": "适合有侧逆光的沙丘。压深沙坡背面，留住沙脊细细的亮边。平光下无法生成山脊投影。"
+      },
+      "tags": [
+        "dune",
+        "desert",
+        "sandstorm",
+        "dunhuang",
+        "沙漠",
+        "敦煌",
+        "沙丘",
+        "沙脊"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "ochre sand",
+        "focal": "bright ridges",
+        "supporting": "cool dune shadows"
+      },
+      "guidance": "For low sunlight on dunes, deepen the folds and keep the thin rim of light along each ridge.",
+      "pitfalls": "Flat light cannot supply missing shadows.",
+      "sources": [
+        {
+          "author": "Thomas Chu / 储卫民",
+          "title": "敦煌沙漠怎么拍？现场教学竟遇到沙尘暴雷暴！",
+          "url": "https://chuweimin.com/tutorials/a/dunhuang-desert-sandstorm/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 17,
+          "reason": "加强沙丘迎光与背光面的层次"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -25,
+          "reason": "保留细窄亮边"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 15,
+          "reason": "显出沙纹"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": -18,
+          "reason": "让黄色沙土接近赭石"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": 8,
+          "reason": "增加受光沙坡暖意"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 231,
+          "reason": "让背光面略带蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 9,
+          "reason": "保留沙地本身的暖色"
+        }
+      ]
+    },
+    {
+      "id": "rich-portrait",
+      "category": "portrait",
+      "name": {
+        "en": "Deep Skin in Daylight",
+        "zhCn": "日光深肤人像"
+      },
+      "description": {
+        "en": "Keep natural depth in darker skin under soft daylight and let colorful clothing stand out. Check the cheek and forehead at full size.",
+        "zhCn": "适合柔和日光下的深肤色人像。保留面部深浅变化，衬出鲜明衣色。避免额头反光失去层次。"
+      },
+      "tags": [
+        "brown skin",
+        "dark skin",
+        "natural light portrait",
+        "深肤色",
+        "深色皮肤",
+        "日光人像"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "natural brown",
+        "focal": "lit cheek",
+        "supporting": "colorful fabric"
+      },
+      "guidance": "Keep natural depth in darker skin under soft daylight and let colorful clothing stand out.",
+      "pitfalls": "Check the cheek and forehead at full size.",
+      "sources": [
+        {
+          "author": "Tara Pixley / Adobe Lightroom",
+          "title": "Working With Brown Skin Tones",
+          "url": "https://lightroom.adobe.com/learn/tutorial/f5bb3d83-04bc-460b-8470-6e83111eb253"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -26,
+          "reason": "降低额头反光亮度"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 12,
+          "reason": "保留脸部背光面的纹理"
+        },
+        {
+          "op": "set",
+          "id": "color.vibrance",
+          "value": 9,
+          "reason": "提起衣物已有的颜色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 5,
+          "reason": "微提面颊亮度"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": -6,
+          "reason": "避免嘴唇和脸颊过红"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 4,
+          "reason": "保留自然细节"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0.01
+            ],
+            [
+              0.24,
+              0.25
+            ],
+            [
+              0.52,
+              0.54
+            ],
+            [
+              1,
+              0.985
+            ]
+          ],
+          "reason": "缓和暗部同时保留原本的肤色深度"
+        }
+      ]
+    },
+    {
+      "id": "rim-portrait",
+      "category": "portrait",
+      "name": {
+        "en": "Backlit Portrait",
+        "zhCn": "逆光发丝"
+      },
+      "description": {
+        "en": "Use on a shaded face against a bright sky. Lift dark hair and protect rim light. The shadow lift also reaches the background.",
+        "zhCn": "适合人物背对亮天的照片。提起暗处的脸和发丝，压住轮廓光。背景阴影也会变亮。"
+      },
+      "tags": [
+        "backlit portrait",
+        "rim light",
+        "逆光人像",
+        "轮廓光",
+        "发丝光"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "bright background",
+        "focal": "face in shade",
+        "supporting": "golden hair edges"
+      },
+      "guidance": "Use on a shaded face against a bright sky. Lift dark hair and protect rim light.",
+      "pitfalls": "The shadow lift also reaches the background.",
+      "sources": [
+        {
+          "author": "Payam Jirsa / Adobe Lightroom",
+          "title": "Correcting Backlit Portraits",
+          "url": "https://lightroom.adobe.com/learn/tutorial/ba43a0d0-705d-4a25-9683-5f8f7b540173"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -44,
+          "reason": "避免天空和发丝粘连"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 44,
+          "reason": "打开逆光面部的阴影"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": 4,
+          "reason": "微提深色头发的暗面"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 12,
+          "reason": "补足肤色亮度"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -5,
+          "reason": "避免面颊偏橙"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 43,
+          "reason": "让轮廓光偏暖"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 11,
+          "reason": "控制头发边缘染色"
+        }
+      ]
+    },
+    {
+      "id": "traffic-ribbons",
+      "category": "night",
+      "name": {
+        "en": "Traffic Ribbons",
+        "zhCn": "长曝光车轨"
+      },
+      "description": {
+        "en": "Keep bright trails distinct from deep asphalt in an existing long exposure. This grade does not draw trails or add motion blur.",
+        "zhCn": "适合长曝光拍到的车轨。保留灯带边缘，路面更深，红色尾灯更亮。无法给静止车辆添加轨迹。"
+      },
+      "tags": [
+        "traffic trails",
+        "light trails",
+        "long exposure",
+        "车轨",
+        "灯轨",
+        "长曝光"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "vivid",
+        "dominant": "dark asphalt",
+        "focal": "red tail lights",
+        "supporting": "white light trails"
+      },
+      "guidance": "Keep bright trails distinct from deep asphalt in an existing long exposure.",
+      "pitfalls": "This grade does not draw trails or add motion blur.",
+      "sources": [
+        {
+          "author": "Tobi Shinobi / Adobe Lightroom",
+          "title": "Make Light Trails Pop!",
+          "url": "https://lightroom.adobe.com/learn/tutorial/8bed2c6e-3daa-47cb-bcf0-ab4f7028772f"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -39,
+          "reason": "压住连续灯带的白色中心"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 18,
+          "reason": "拉开灯带与道路的反差"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -5,
+          "reason": "略压路面暗部"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": 16,
+          "reason": "加深尾灯红色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.lum",
+          "value": 10,
+          "reason": "提亮红色灯轨"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -19,
+          "reason": "减少路灯黄光的干扰"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 13,
+          "reason": "改善并行灯带之间的边缘"
+        },
+        {
+          "op": "set",
+          "id": "detail.denoise",
+          "value": 8,
+          "reason": "轻减夜空噪点"
+        }
+      ]
+    },
+    {
+      "id": "rain-glass",
+      "category": "street",
+      "name": {
+        "en": "Rain on Glass",
+        "zhCn": "雨窗街景"
+      },
+      "description": {
+        "en": "For rainy streets seen through glass, soften the colors behind the drops and keep bright reflections. Fine texture affects every edge in the frame.",
+        "zhCn": "适合隔着雨窗拍的街景。背景偏冷，反光柔和，雨滴轮廓清楚。纹理增强也会影响远处边缘。"
+      },
+      "tags": [
+        "rainy day",
+        "wet pavement",
+        "rain on glass",
+        "雨窗",
+        "雨天",
+        "雨后街景",
+        "雨滴"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "muted",
+        "dominant": "cool glass",
+        "focal": "bright raindrops",
+        "supporting": "faded street colors"
+      },
+      "guidance": "For rainy streets seen through glass, soften the colors behind the drops and keep bright reflections.",
+      "pitfalls": "Fine texture affects every edge in the frame.",
+      "sources": [
+        {
+          "author": "500px",
+          "title": "10 rainy day photo tricks",
+          "url": "https://iso.500px.com/10-rainy-day-photo-tricks/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -26,
+          "reason": "收住雨滴和车窗高光"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -9,
+          "reason": "保留湿润空气的低反差"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -16,
+          "reason": "降低窗外杂色"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 17,
+          "reason": "强调玻璃表面的水滴轮廓"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 211,
+          "reason": "中灰偏向雨天冷蓝"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 14,
+          "reason": "给玻璃适度冷色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.lum",
+          "value": 9,
+          "reason": "保留路灯反射的明亮感"
+        }
+      ]
+    },
+    {
+      "id": "street-blocks",
+      "category": "street",
+      "name": {
+        "en": "Blocks of Color",
+        "zhCn": "街头撞色"
+      },
+      "description": {
+        "en": "Use on graphic streets with bold primary colors and hard boundaries. Watch red clothing and signs for clipping.",
+        "zhCn": "适合红黄蓝色块鲜明的街头。加强色块对比，暗部保持利落。注意红衣和招牌是否失去纹理。"
+      },
+      "tags": [
+        "color blocking",
+        "street color",
+        "graphic street",
+        "街头色彩",
+        "撞色",
+        "色块",
+        "彩色街拍"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "vivid",
+        "dominant": "blue facades",
+        "focal": "red signs",
+        "supporting": "yellow stripes"
+      },
+      "guidance": "Use on graphic streets with bold primary colors and hard boundaries.",
+      "pitfalls": "Watch red clothing and signs for clipping.",
+      "sources": [
+        {
+          "author": "Flickr Blog",
+          "title": "In Frame with Flickr: Chasing Color",
+          "url": "https://blog.flickr.net/all/2026/11/18/in-frame-with-flickr-chasing-color/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 14,
+          "reason": "拉开图形轮廓"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -19,
+          "reason": "减缓亮色反光"
+        },
+        {
+          "op": "set",
+          "id": "color.vibrance",
+          "value": 17,
+          "reason": "提高较淡色块的存在感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": 9,
+          "reason": "衬出红色标识"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": 12,
+          "reason": "强调黄色条纹"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -14,
+          "reason": "压蓝衬托暖色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -24,
+          "reason": "减少杂绿干扰"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 8,
+          "reason": "让几何边界更清楚"
+        }
+      ]
+    },
+    {
+      "id": "dark-cocoa",
+      "category": "still-life",
+      "name": {
+        "en": "Dark Cocoa",
+        "zhCn": "暗调可可"
+      },
+      "description": {
+        "en": "For side-lit desserts on dark ceramics, deepen browns while retaining a soft glaze. Inspect the darkest edge of the plate.",
+        "zhCn": "适合暗盘侧光的甜品。加深可可色，保留淋酱的微亮反光。检查盘沿是否融入背景。"
+      },
+      "tags": [
+        "moody food",
+        "chocolate",
+        "dessert",
+        "low key food",
+        "暗调美食",
+        "甜品",
+        "巧克力",
+        "烘焙"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "balanced",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "dark stoneware",
+        "focal": "glossy cocoa",
+        "supporting": "warm crumbs"
+      },
+      "guidance": "For side-lit desserts on dark ceramics, deepen browns while retaining a soft glaze.",
+      "pitfalls": "Inspect the darkest edge of the plate.",
+      "sources": [
+        {
+          "author": "Rachel Korinek / Two Loves Studio",
+          "title": "The Best 6 Soft Light Modifiers For Food Photography",
+          "url": "https://twolovesstudio.com/blog/modifiers-for-food-photographers/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.15,
+          "reason": "收暗背景"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -16,
+          "reason": "留住釉面和酱汁反光"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 12,
+          "reason": "保留可可粉暗部质感"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": -10,
+          "reason": "让浅棕接近深可可色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -26,
+          "reason": "减弱餐具上偏冷的杂光"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 14,
+          "reason": "突出可可粉和糕点表面"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -21,
+          "reason": "轻压画面边缘，突出中央食物"
+        }
+      ]
+    },
+    {
+      "id": "white-studio",
+      "category": "still-life",
+      "name": {
+        "en": "White Studio",
+        "zhCn": "白底商品"
+      },
+      "description": {
+        "en": "For products shot on even white backgrounds, brighten the paper and retain small lettering. Uneven backgrounds need separate correction.",
+        "zhCn": "适合均匀白底的产品照。提亮背景，保留商标细字。背景亮度不均、脏点或投影仍需单独处理。"
+      },
+      "tags": [
+        "white background",
+        "product photo",
+        "high key product",
+        "白底",
+        "商品",
+        "电商",
+        "产品静物"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "light paper",
+        "focal": "product outline",
+        "supporting": "printed labels"
+      },
+      "guidance": "For products shot on even white backgrounds, brighten the paper and retain small lettering.",
+      "pitfalls": "Uneven backgrounds need separate correction.",
+      "sources": [
+        {
+          "author": "Cory Rice / B&H",
+          "title": "Tips for Clean Backgrounds",
+          "url": "https://www.bhphotovideo.com/explora/photography/tips-and-solutions/tips-for-clean-backgrounds"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.15,
+          "reason": "提亮纸面和商品"
+        },
+        {
+          "op": "set",
+          "id": "light.whites",
+          "value": 14,
+          "reason": "帮助白底接近纯白"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -20,
+          "reason": "保留商品受光面过渡"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 13,
+          "reason": "显出包装背面的深色文字"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 10,
+          "reason": "突出印刷纹理"
+        },
+        {
+          "op": "set",
+          "id": "detail.sharpness",
+          "value": 12,
+          "reason": "强化细小字形"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0
+            ],
+            [
+              0.5,
+              0.5
+            ],
+            [
+              0.84,
+              0.89
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "reason": "主要提亮白色背景，保持中灰亮度"
+        }
+      ]
+    },
+    {
+      "id": "shallow-reef",
+      "category": "travel",
+      "name": {
+        "en": "Shallow Reef",
+        "zhCn": "浅海珊瑚"
+      },
+      "description": {
+        "en": "For slightly blue-green daylight shots underwater, warm the middle tones and check a neutral object. Missing red information cannot be recovered.",
+        "zhCn": "适合浅水自然光下略偏蓝绿的水下照片。微暖中间调，对照中性物体检查。无法还原完全丢失的红色。"
+      },
+      "tags": [
+        "underwater",
+        "reef",
+        "snorkel",
+        "水下",
+        "浮潜",
+        "珊瑚",
+        "潜水"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "blue-green water",
+        "focal": "warm reef",
+        "supporting": "sunlit sand"
+      },
+      "guidance": "For slightly blue-green daylight shots underwater, warm the middle tones and check a neutral object.",
+      "pitfalls": "Missing red information cannot be recovered.",
+      "sources": [
+        {
+          "author": "Logan Wood / Divers Alert Network",
+          "title": "Recovering Color in Underwater Photography",
+          "url": "https://dan.org/alert-diver/article/recovering-color-in-underwater-photography/"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.dehaze",
+          "value": 7,
+          "reason": "轻减水中浮尘造成的灰雾感"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 13,
+          "reason": "保留礁石背光面"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": -12,
+          "reason": "让青色水体稍微退后"
+        },
+        {
+          "op": "set",
+          "id": "curve.red",
+          "value": [
+            [
+              0,
+              0
+            ],
+            [
+              0.24,
+              0.295
+            ],
+            [
+              0.6,
+              0.68
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "reason": "补足中低调的暖色"
+        },
+        {
+          "op": "set",
+          "id": "curve.green",
+          "value": [
+            [
+              0,
+              0
+            ],
+            [
+              0.5,
+              0.48
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "reason": "略收水下偏绿"
+        },
+        {
+          "op": "set",
+          "id": "curve.blue",
+          "value": [
+            [
+              0,
+              0
+            ],
+            [
+              0.5,
+              0.448
+            ],
+            [
+              1,
+              0.985
+            ]
+          ],
+          "reason": "减轻偏蓝，防止暗部染黄"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 8,
+          "reason": "显出珊瑚表面细节"
+        }
+      ]
+    },
+    {
+      "id": "cut-paper",
+      "category": "monochrome",
+      "name": {
+        "en": "Paper Silhouette",
+        "zhCn": "剪纸黑白"
+      },
+      "description": {
+        "en": "Use a clear backlit outline against a textured sky. At full strength this clears grading tints, channel curves and LUT. Check for overlapping outlines.",
+        "zhCn": "适合轮廓清晰的逆光剪影。以亮天衬托黑色轮廓，注意主体是否重叠。满强度重置分级染色、通道曲线和 LUT。"
+      },
+      "tags": [
+        "black silhouette",
+        "paper cut",
+        "backlit silhouette",
+        "黑白剪影",
+        "剪纸",
+        "逆光剪影"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "monochrome",
+        "chroma": "muted",
+        "dominant": "dark silhouette",
+        "focal": "bright sky",
+        "supporting": "graded clouds"
+      },
+      "guidance": "Use a clear backlit outline against a textured sky. At full strength this clears grading tints, channel curves and LUT.",
+      "pitfalls": "Check for overlapping outlines.",
+      "sources": [
+        {
+          "author": "Nikon",
+          "title": "How to Shoot a Silhouette",
+          "url": "https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/how-to-shoot-a-silhouette"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -100,
+          "reason": "让视线集中在剪影外形"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": -35,
+          "reason": "压低轮廓内部的纹理"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -17,
+          "reason": "让主体接近黑色"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -32,
+          "reason": "留住天空层次"
+        },
+        {
+          "op": "set",
+          "id": "curve.master",
+          "value": [
+            [
+              0,
+              0
+            ],
+            [
+              0.22,
+              0.063
+            ],
+            [
+              0.62,
+              0.68
+            ],
+            [
+              1,
+              0.988
+            ]
+          ],
+          "reason": "压低中暗调，分离主体和天空"
+        },
+        {
+          "op": "reset",
+          "id": "grading.shadows.sat",
+          "reason": "清除旧配方的染色，保持中性黑白"
+        },
+        {
+          "op": "reset",
+          "id": "grading.midtones.sat",
+          "reason": "清除旧配方的染色，保持中性黑白"
+        },
+        {
+          "op": "reset",
+          "id": "grading.highlights.sat",
+          "reason": "清除旧配方的染色，保持中性黑白"
+        },
+        {
+          "op": "reset",
+          "id": "curve.red",
+          "reason": "清除旧配方的染色，保持中性黑白"
+        },
+        {
+          "op": "reset",
+          "id": "curve.green",
+          "reason": "清除旧配方的染色，保持中性黑白"
+        },
+        {
+          "op": "reset",
+          "id": "curve.blue",
+          "reason": "清除旧配方的染色，保持中性黑白"
+        },
+        {
+          "op": "reset",
+          "id": "look.lut",
+          "reason": "清除旧配方的染色，保持中性黑白"
         }
       ]
     }

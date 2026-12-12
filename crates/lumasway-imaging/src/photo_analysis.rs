@@ -7,7 +7,7 @@
 
 use super::{DecodedImage, ImagingError, RenderOptions, RenderedImage, display_luma, render_cpu};
 use lumasway_color::{
-    Lut3d, TargetColorSpace, approx_cct_from_xyz, ciede2000_lab, oklab_chroma, oklab_to_srgb,
+    TargetColorSpace, approx_cct_from_xyz, ciede2000_lab, oklab_chroma, oklab_to_srgb,
     rgb_to_hsl, srgb_to_lab_d65, srgb_to_oklab, srgb_to_xyz_d65, xyz_d65_to_lab,
 };
 use lumasway_contract::{EditRecipe, InputClassification, LocalizedText};
@@ -312,13 +312,13 @@ impl PhotoAnalysis {
 pub fn render_photo_analysis(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
-    lut: Option<&Lut3d>,
+    assets: Option<&crate::RenderAssets>,
     include_scopes: bool,
 ) -> Result<(PhotoAnalysis, Option<BroadcastScopes>), ImagingError> {
     let rendered = render_cpu(
         decoded,
         recipe,
-        lut,
+        assets,
         RenderOptions {
             target_color_space: TargetColorSpace::Srgb,
             max_edge: Some(ANALYSIS_MAX_EDGE),

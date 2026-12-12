@@ -1,6 +1,11 @@
 import SwiftUI
 
-/// Enthusiast-friendly Basic Mode tab with Zen elevated Smart Diagnosis and 7 tactile plain-language sliders.
+extension Binding where Value == Double? {
+    func withFallback(_ fallback: Double) -> Binding<Double> {
+        Binding<Double>(get: { wrappedValue ?? fallback }, set: { wrappedValue = $0 })
+    }
+}
+
 public struct BasicPanelView: View {
     @Bindable var vm: EditorViewModel
 
@@ -17,25 +22,14 @@ public struct BasicPanelView: View {
 
     private var diagnosisCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(vm.strings.diagnosisTitle, systemImage: "sparkles.rectangle.stack")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                Spacer()
-                Button(vm.strings.oneClickAutoFix, systemImage: "wand.and.stars") {
-                    vm.runOneClickAutoEnhance()
-                }
-                .font(.system(size: 11.5, weight: .semibold))
-                .buttonStyle(.borderedProminent)
-                .tint(StudioStyle.tint)
-                .controlSize(.small)
-            }
+            Label(vm.language == .zhCN ? "原片诊断" : "Original diagnosis", systemImage: "stethoscope")
+                .font(.headline)
 
             if let stats = vm.stats, !stats.diagnoses.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(stats.diagnoses) { item in
                         HStack(alignment: .top, spacing: 7) {
-                            Image(systemName: item.severity == "high" ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                            Image(systemName: item.severity == "high" ? "exclamationmark.triangle" : "info.circle")
                                 .font(.system(size: 11))
                                 .foregroundStyle(item.severity == "high" ? StudioStyle.tint : Color.primary.opacity(0.5))
                                 .padding(.top, 2)
@@ -59,47 +53,18 @@ public struct BasicPanelView: View {
     }
 
     private var essentialSlidersCard: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             Label(vm.strings.sectionLight, systemImage: "sun.max")
                 .font(.headline)
-            basicSlider("light.exposure", value: $vm.draftRecipe.lightExposure, range: -5...5, fmt: "%+.2f EV", style: .centeredNeutral)
-            basicSlider("light.contrast", value: $vm.draftRecipe.lightContrast, range: -100...100, fmt: "%+.0f", style: .centeredNeutral)
-            basicSlider("light.highlights", value: $vm.draftRecipe.lightHighlights, range: -100...100, fmt: "%+.0f", style: .centeredNeutral)
-            basicSlider("light.shadows", value: $vm.draftRecipe.lightShadows, range: -100...100, fmt: "%+.0f", style: .centeredNeutral)
-            basicSlider("light.dehaze", value: $vm.draftRecipe.lightDehaze, range: -100...100, fmt: "%+.0f", style: .centeredNeutral)
-
-            Divider()
-            Label(vm.strings.sectionColor, systemImage: "drop")
-                .font(.headline)
-            if vm.inspect?.isRaw != true {
-                basicSlider("color.warmth", value: $vm.draftRecipe.colorWarmth, range: -100...100, fmt: "%+.0f", style: .warmth)
+            ForEach(ManualAdjustment.light.prefix(4), id: \.self) { id in
+                ManualSlider(vm: vm, id: id)
             }
 
-            basicSlider("color.vibrance", value: $vm.draftRecipe.colorVibrance, range: -100...100, fmt: "%+.0f", style: .centeredNeutral)
+            Divider().padding(.vertical, 6)
+            Label(vm.strings.sectionColor, systemImage: "drop")
+                .font(.headline)
+            ManualSlider(vm: vm, id: vm.inspect?.isRaw == true ? "wb.kelvin" : "color.warmth")
+            ManualSlider(vm: vm, id: "color.vibrance")
         }
-        .padding(.horizontal, 4)
-    }
-
-    private func basicSlider(
-        _ id: String,
-        value: Binding<Double>,
-        range: ClosedRange<Double>,
-        fmt: String,
-        style: SliderTrackStyle
-    ) -> some View {
-        let spec = vm.controlSpec(for: id)
-        return PrecisionSliderRow(
-            title: spec?.label.text(for: vm.language) ?? id,
-            hint: [spec?.hint.text(for: vm.language), vm.strings.resetControlHint].compactMap { $0 }.joined(separator: " "),
-            step: spec?.step,
-            value: value,
-            range: range,
-            defaultValue: 0,
-            format: fmt,
-            trackStyle: style,
-            onLiveChange: { vm.requestInteractiveRender() },
-            onCommit: { vm.commitScalarChange(id: id, value: $0) },
-            onReset: { vm.resetControl(id: id) }
-        )
     }
 }

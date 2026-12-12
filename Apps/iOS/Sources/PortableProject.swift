@@ -20,8 +20,8 @@ enum ProjectTransferError: Error {
             language.text("The project package is incomplete or uses an unsupported format.",
                           "项目包不完整或使用了不受支持的格式。")
         case .checksumMismatch:
-            language.text("A photo or LUT in the project failed its integrity check.",
-                          "项目中的原片或 LUT 未通过完整性校验。")
+            language.text("A photo, LUT, or mask in the project failed its integrity check.",
+                          "项目中的原片、LUT 或蒙版未通过完整性校验。")
         case .rawDecoderUnavailable:
             language.text("This iOS version can’t decode the project’s RAW original. Open the project on a device that supports this RAW format.",
                           "当前 iOS 版本无法解码这个项目的 RAW 原片。请在支持该 RAW 格式的设备上打开项目。")
@@ -32,6 +32,7 @@ enum ProjectTransferError: Error {
 }
 
 enum PortableProject {
+    static let supportedVersions: ClosedRange<UInt32> = 1...2
     static let contentType = UTType(exportedAs: "com.lumasway.photoproj", conformingTo: .package)
     static let stagingRoot: URL = {
         let root = URL.temporaryDirectory.appending(path: "LumaSway Project Copies", directoryHint: .isDirectory)
@@ -53,6 +54,30 @@ enum PortableProject {
         let undoStack: [UInt64]
         let redoStack: [EditRecipe]
         let luts: [LutRecord]
+        let masks: [MaskRecord]?
+    }
+
+    private struct Inventory {
+        let luts: Set<String>
+        let masks: Set<String>
+
+        init(_ manifest: Manifest) throws {
+            let maskRecords = manifest.masks ?? []
+            luts = Set(manifest.luts.map(\.sha256))
+            masks = Set(maskRecords.map(\.sha256))
+            guard luts.count == manifest.luts.count, masks.count == maskRecords.count else {
+                throw ProjectTransferError.invalidPackage
+            }
+        }
+
+        func validate(_ recipe: EditRecipe) throws {
+            if let lut = recipe.lookLut, !luts.contains(lut.sha256) {
+                throw ProjectTransferError.invalidPackage
+            }
+            if let mask = recipe.lookMask, !masks.contains(mask.sha256) {
+                throw ProjectTransferError.invalidPackage
+            }
+        }
     }
 
     static func copy(from source: URL, to destination: URL) throws {
@@ -63,38 +88,45 @@ enum PortableProject {
         let manifestBytes = try Data(contentsOf: manifestURL)
         let manifest = try JSONDecoder().decode(Manifest.self, from: manifestBytes)
         guard manifest.portable else { throw ProjectTransferError.needsPortableCopy }
-        guard manifest.formatVersion == 1, manifest.undoStack.allSatisfy({ $0 < manifest.currentRevision }) else {
+        guard supportedVersions.contains(manifest.formatVersion), manifest.undoStack.allSatisfy({ $0 < manifest.currentRevision }) else {
             throw ProjectTransferError.invalidPackage
         }
         let assets = source.appending(path: "assets")
         let original = try originalFile(in: source, relativePath: manifest.originalPath)
-        let luts = Set(manifest.luts.map(\.sha256))
-        guard luts.count == manifest.luts.count else { throw ProjectTransferError.invalidPackage }
-        try checkLUT(manifest.recipe, known: luts)
-        for recipe in manifest.redoStack { try checkLUT(recipe, known: luts) }
+        let inventory = try Inventory(manifest)
+        try inventory.validate(manifest.recipe)
+        for recipe in manifest.redoStack { try inventory.validate(recipe) }
 
         try files.createDirectory(at: destination, withIntermediateDirectories: true)
         let destinationAssets = destination.appending(path: "assets")
         let destinationOriginals = destinationAssets.appending(path: "original")
-        let destinationLuts = destinationAssets.appending(path: "luts")
         try files.createDirectory(at: destinationOriginals, withIntermediateDirectories: true)
-        try files.createDirectory(at: destinationLuts, withIntermediateDirectories: true)
         try copyVerifiedFile(from: original, to: destinationOriginals.appending(path: original.lastPathComponent),
                              digest: manifest.originalSha256)
-        let sourceLuts = assets.appending(path: "luts")
-        if !luts.isEmpty { try requireDirectory(sourceLuts) }
-        for lut in manifest.luts {
-            guard isDigest(lut.sha256), lut.relativePath == "assets/luts/\(lut.sha256).cube" else {
-                throw ProjectTransferError.invalidPackage
-            }
-            let name = "\(lut.sha256).cube"
-            try copyVerifiedFile(from: sourceLuts.appending(path: name), to: destinationLuts.appending(path: name),
-                                 digest: lut.sha256)
-        }
+        try copyAssets(manifest.luts.map { ($0.sha256, $0.relativePath) }, folder: "luts",
+                       extensions: LookFile.lut.extensions, from: assets, to: destinationAssets)
+        try copyAssets((manifest.masks ?? []).map { ($0.sha256, $0.relativePath) }, folder: "masks",
+                       extensions: ["png"], from: assets, to: destinationAssets)
         try copyHistory(from: source.appending(path: "history"), to: destination.appending(path: "history"),
-                        manifest: manifest, luts: luts)
+                        manifest: manifest, inventory: inventory)
         try Task.checkCancellation()
         try manifestBytes.write(to: destination.appending(path: "manifest.json"))
+    }
+
+    private static func copyAssets(_ records: [(String, String)], folder: String, extensions: [String],
+                                   from source: URL, to destination: URL) throws {
+        let input = source.appending(path: folder)
+        let output = destination.appending(path: folder)
+        if !records.isEmpty { try requireDirectory(input) }
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        for (digest, path) in records {
+            guard isDigest(digest),
+                  let suffix = extensions.first(where: { path == "assets/\(folder)/\(digest).\($0)" }) else {
+                throw ProjectTransferError.invalidPackage
+            }
+            let name = "\(digest).\(suffix)"
+            try copyVerifiedFile(from: input.appending(path: name), to: output.appending(path: name), digest: digest)
+        }
     }
 
     static func copyOriginal(from project: URL, relativePath: String, digest: String, into directory: URL) throws -> URL {
@@ -120,7 +152,7 @@ enum PortableProject {
     }
 
     private static func copyHistory(from source: URL, to destination: URL, manifest: Manifest,
-                                    luts: Set<String>) throws {
+                                    inventory: Inventory) throws {
         try requireDirectory(source)
         let files = FileManager.default
         try files.createDirectory(at: destination, withIntermediateDirectories: true)
@@ -138,7 +170,7 @@ enum PortableProject {
                   revision < manifest.currentRevision || record.recipe == manifest.recipe else {
                 throw ProjectTransferError.invalidPackage
             }
-            try checkLUT(record.recipe, known: luts)
+            try inventory.validate(record.recipe)
             try bytes.write(to: destination.appending(path: name))
         }
     }
@@ -158,13 +190,7 @@ enum PortableProject {
         guard actual == digest else { throw ProjectTransferError.checksumMismatch }
     }
 
-    private static func checkLUT(_ recipe: EditRecipe, known: Set<String>) throws {
-        if let reference = recipe.lookLut, !known.contains(reference.sha256) {
-            throw ProjectTransferError.invalidPackage
-        }
-    }
-
-    private static func isDigest(_ value: String) -> Bool {
+    static func isDigest(_ value: String) -> Bool {
         value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 

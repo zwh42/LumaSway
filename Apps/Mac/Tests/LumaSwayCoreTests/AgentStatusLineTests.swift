@@ -2,6 +2,7 @@ import SwiftUI
 import Testing
 @testable import LumaSwayCore
 
+#if !LUMASWAY_LOCAL_ADVISOR_ONLY
 @Test @MainActor func streamingLineKeepsItsHeightAtCompactSidebarWidth() {
     let vm = EditorViewModel()
     vm.isGeneratingAI = true
@@ -17,3 +18,4 @@ import Testing
         #expect(waiting.height <= 24)
     }
 }
+#endif

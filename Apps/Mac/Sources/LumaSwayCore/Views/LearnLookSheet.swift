@@ -1,0 +1,214 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import ImageIO
+
+enum LessonMode: CaseIterable, Identifiable {
+    case pair, tutorial
+    var id: Self { self }
+    var symbol: String { self == .pair ? "rectangle.on.rectangle" : "text.alignleft" }
+    func title(_ zh: Bool) -> String {
+        switch self {
+        case .pair: zh ? "修前修后" : "Before & After"
+        case .tutorial: zh ? "文字教程" : "Tutorial"
+        }
+    }
+}
+
+struct LearnLookSheet: View {
+    @Bindable var vm: EditorViewModel
+    @State var mode: LessonMode
+    @State private var before: URL?
+    @State private var after: URL?
+    @State private var text = ""
+    @State private var problem: String?
+    @Environment(\.dismiss) private var dismiss
+    private var zh: Bool { vm.language == .zhCN }
+    private var cleanText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                AgentRobotIcon(size: 22)
+                Text(zh ? "拆解调色" : "Learn a look").font(.title3.weight(.semibold))
+                Spacer()
+                Picker(zh ? "来源" : "Source", selection: $mode) {
+                    ForEach(LessonMode.allCases) { kind in Text(kind.title(zh)).tag(kind) }
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+            if mode == .pair {
+                Text(zh ? "选择同一构图的两张照片，估算全局调色。裁剪、修饰或局部蒙版可能影响结果。"
+                        : "Use two aligned versions of one photo. Cropping, retouching and local masks can affect the estimated global adjustments.")
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    ReferenceSlot(title: zh ? "修前" : "Before", url: $before, zh: zh)
+                    Button(zh ? "交换照片" : "Swap photos", systemImage: "arrow.left.arrow.right") {
+                        (before, after) = (after, before)
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                    .help(zh ? "交换照片" : "Swap photos")
+                    ReferenceSlot(title: zh ? "修后" : "After", url: $after, zh: zh)
+                }
+                #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+                Text(zh ? "仅在本机处理参考图。可将估算出的参数交给 AI 进一步调整。"
+                        : "Both photos stay on this Mac. You can share the estimated settings with AI for refinement.")
+                    .font(.callout).foregroundStyle(.secondary)
+                #endif
+            } else {
+                Text(zh ? "粘贴教程，每项用逗号或换行分隔。本机可识别数值和常用调色用语。"
+                        : "Paste a tutorial with commas or line breaks between edits. Local parsing supports values and common editing terms.")
+                    .fixedSize(horizontal: false, vertical: true)
+                TextEditor(text: $text)
+                    .font(.body).scrollContentBackground(.hidden)
+                    .padding(8).frame(height: 144)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.22)))
+                    .accessibilityLabel(mode.title(zh))
+                HStack {
+                    Button(zh ? "填入示例" : "Try example") {
+                        text = zh ? "曝光 +0.35，高光 -30，提亮阴影，整体偏暖，橙色饱和度 -10，清晰度 +8"
+                                  : "Exposure +0.35, Highlights -30, lift shadows, warmer, Orange Saturation -10, Clarity +8"
+                    }.buttonStyle(.borderless).foregroundStyle(.primary).disabled(!cleanText.isEmpty)
+                    Spacer()
+                    #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+                    Text(zh ? "复杂描述可放入 Agent 输入框，确认后发送。" : "Review complex instructions in Agent before sending.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    #endif
+                }
+            }
+            if let problem {
+                Text(problem).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            Divider()
+            HStack(spacing: 10) {
+                if vm.readingLook { ProgressView().controlSize(.small) }
+                #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+                if mode == .tutorial {
+                    Button(zh ? "交给 AI 解读…" : "Interpret with AI…") {
+                        let instruction = zh
+                            ? "从以下教程中提取调色动作，保留明确给出的数值，为其余描述估算可手调的参数。请说明未能还原的步骤。"
+                            : "Extract editable adjustments from this tutorial. Keep explicit values and estimate the rest. Explain any unsupported steps."
+                        vm.prepareAIDraft(instruction + "\n" + cleanText)
+                        dismiss()
+                    }
+                    .disabled(cleanText.isEmpty || cleanText.utf8.count > 16384 || cleanText.utf8.contains(0))
+                }
+                #endif
+                Spacer()
+                Button(zh ? "取消" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(zh ? "本机拆解并预览" : "Preview on Mac") { preview() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(mode == .pair ? before == nil || after == nil : cleanText.isEmpty)
+            }
+        }
+        .padding(22).frame(width: 544, alignment: .leading)
+        .disabled(vm.readingLook)
+        .interactiveDismissDisabled(vm.readingLook)
+        .onChange(of: mode) { problem = nil }
+        .onChange(of: before) { problem = nil }
+        .onChange(of: after) { problem = nil }
+        .onChange(of: text) { problem = nil }
+    }
+
+    private func preview() {
+        let input: EditorViewModel.Lesson
+        if mode == .pair {
+            guard let before, let after else { return }
+            input = .pair(before: before, after: after)
+        } else { input = .tutorial(cleanText) }
+        problem = nil
+        Task {
+            do {
+                try await vm.learnPreset(input)
+                dismiss()
+            } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
+private struct ReferenceSlot: View {
+    let title: String
+    @Binding var url: URL?
+    let zh: Bool
+    @State private var image: CGImage?
+    @State private var targeted = false
+    private let formats = ["jpg", "jpeg", "png", "tif", "tiff", "webp", "bmp", "qoi"]
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(title).font(.headline)
+            Button {
+                let picker = NSOpenPanel()
+                picker.title = title
+                picker.allowedContentTypes = formats.compactMap { UTType(filenameExtension: $0) }
+                if picker.runModal() == .OK { url = picker.url }
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.045))
+                    if let image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    } else {
+                        VStack(spacing: 7) {
+                            Image(systemName: "photo.badge.plus").font(.title2)
+                            Text(zh ? "选择或拖放照片" : "Choose or drop a photo").font(.callout)
+                        }.foregroundStyle(.secondary)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(targeted ? StudioStyle.tint : Color.secondary.opacity(0.24)))
+                .contentShape(Rectangle())
+            }
+            .frame(maxWidth: .infinity).frame(height: 150)
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(url?.lastPathComponent ?? "")
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let file = urls.first, file.isFileURL, formats.contains(file.pathExtension.lowercased()) else { return false }
+                url = file
+                return true
+            } isTargeted: { targeted = $0 }
+            Text(url?.lastPathComponent ?? "JPEG · PNG · TIFF · WebP · BMP · QOI")
+                .lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .task(id: url) {
+            image = nil
+            guard let url else { return }
+            let result = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+                return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 500,
+                    kCGImageSourceCreateThumbnailWithTransform: true
+                ] as CFDictionary)
+            }.value
+            if !Task.isCancelled { image = result }
+        }
+    }
+}
+
+struct SaveLookButton: View {
+    @Bindable var vm: EditorViewModel
+    let turn: AgentTurn
+    @State private var naming = false
+    @State private var name = ""
+    private var zh: Bool { vm.language == .zhCN }
+    private var title: String { zh ? "存为预设" : "Save Preset" }
+
+    var body: some View {
+        Button(title, systemImage: "bookmark") { name = ""; naming = true }
+            .disabled(turn.enabledOperationIds.isEmpty)
+            .help(title)
+            .alert(title, isPresented: $naming) {
+                TextField(zh ? "预设名称" : "Preset name", text: $name)
+                Button(zh ? "取消" : "Cancel", role: .cancel) {}
+                Button(zh ? "保存" : "Save") {
+                    do { try vm.savePreset(turnID: turn.id, name: name) }
+                    catch { vm.errorMessage = error.localizedDescription }
+                }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 80)
+            } message: {
+                Text(zh ? "按当前强度保存已勾选的调色参数。照片、教程、构图、LUT 和蒙版均不会存入预设。"
+                        : "Save selected color settings at this strength. Photos, tutorial text, geometry, LUTs and masks are excluded.")
+            }
+    }
+}

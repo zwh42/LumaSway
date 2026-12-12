@@ -11,12 +11,16 @@ description = "LumaSway imaging engine: multi-format decode, hybrid RAW seam, au
 workspace = true
 
 [dependencies]
+hex = { workspace = true }
 image = { workspace = true }
+kamadak-exif = "0.6.2"
 lumasway-color = { workspace = true }
 lumasway-contract = { workspace = true }
 moxcms = { version = "0.8.1", features = ["extended_range"] }
 rayon = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 tiff = { version = "0.11.3", default-features = false }
 

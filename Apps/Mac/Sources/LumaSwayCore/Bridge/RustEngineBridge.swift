@@ -485,6 +485,58 @@ public final class RustSession: @unchecked Sendable {
         return try JSONDecoder().decode(ReferenceCompareEnvelope.self, from: data)
     }
 
+    private static func readFileJSON<Result: Decodable>(
+        _ url: URL,
+        using read: (UnsafePointer<CChar>, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> UnsafeMutablePointer<CChar>?
+    ) throws -> Result {
+        var error: UnsafeMutablePointer<CChar>?
+        let pointer = url.path.withCString { read($0, &error) }
+        guard let json = takeString(pointer) else { throw BridgeError.rustError(takeError(error)) }
+        return try JSONDecoder().decode(Result.self, from: Data(json.utf8))
+    }
+
+    public static func photoMetadata(at url: URL) throws -> IngestPhotoMetadata {
+        try readFileJSON(url) { lumasway_photo_metadata_json($0, $1) }
+    }
+
+    public func learnLook(before: URL, after: URL, language: AppLanguage) throws -> LearnedLook {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        return try Self.readFileJSON(before) { path, error in
+            after.path.withCString { lumasway_session_learn_look_json(handle, path, $0, language == .zhCN, error) }
+        }
+    }
+
+    public func parseTutorial(_ text: String, language: AppLanguage) throws -> LearnedLook {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        guard !text.utf8.contains(0) else { throw BridgeError.rustError(language == .zhCN ? "文字含无效字符" : "Invalid text") }
+        var error: UnsafeMutablePointer<CChar>?
+        let pointer = text.withCString { lumasway_session_parse_tutorial_json(handle, $0, language == .zhCN, &error) }
+        guard let json = Self.takeString(pointer) else { throw BridgeError.rustError(Self.takeError(error)) }
+        return try JSONDecoder().decode(LearnedLook.self, from: Data(json.utf8))
+    }
+
+    static func presetOperations(recipe: EditRecipe, operations: [EditOperationPayload]) throws -> [EditOperationPayload] {
+        let encoder = JSONEncoder()
+        let values = String(decoding: try encoder.encode(recipe), as: UTF8.self)
+        let edits = String(decoding: try encoder.encode(operations), as: UTF8.self)
+        var error: UnsafeMutablePointer<CChar>?
+        let pointer = values.withCString { input in
+            edits.withCString { lumasway_preset_operations_json(input, $0, &error) }
+        }
+        guard let json = takeString(pointer) else { throw BridgeError.rustError(takeError(error)) }
+        return try JSONDecoder().decode([EditOperationPayload].self, from: Data(json.utf8))
+    }
+
+    public func importPreset(at url: URL) throws -> ImportedPreset {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        return try Self.readFileJSON(url) { lumasway_session_import_preset_json(handle, $0, $1) }
+    }
+
+    public func importMask(at url: URL) throws -> MaskRecord {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        return try Self.readFileJSON(url) { lumasway_session_import_mask_json(handle, $0, $1) }
+    }
+
     public func importLut(cubeURL: URL, name: String? = nil) throws -> LutRecord {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         var errPtr: UnsafeMutablePointer<CChar>?
@@ -706,6 +758,120 @@ public final class RustSession: @unchecked Sendable {
             throw BridgeError.imageConversionFailed
         }
         return image
+    }
+
+    // MARK: - Batch Ingest & Non-LLM Grouping
+
+    // Rust serializes callbacks, even when a parallel scan reports from different workers.
+    private final class IngestProgressBox {
+        let callback: @Sendable (Int, Int) -> Void
+        private var lastUpdate: ContinuousClock.Instant?
+
+        init(_ callback: @escaping @Sendable (Int, Int) -> Void) {
+            self.callback = callback
+        }
+
+        func report(_ processed: Int, _ total: Int) {
+            let now = ContinuousClock.now
+            // Coalesce large, fast scans without dropping either endpoint.
+            if total > 100, processed > 0, processed < total,
+               let lastUpdate, now - lastUpdate < .milliseconds(40) { return }
+            lastUpdate = now
+            callback(processed, total)
+        }
+    }
+
+    private static func withIngestProgress<T>(
+        _ progress: (@Sendable (Int, Int) -> Void)?,
+        _ invoke: (UnsafeMutableRawPointer?, LumaSwayIngestProgress?) -> T
+    ) -> T {
+        guard let progress else { return invoke(nil, nil) }
+        let box = Unmanaged.passRetained(IngestProgressBox(progress))
+        defer { box.release() }
+        return invoke(box.toOpaque()) { context, processed, total in
+            guard let context else { return }
+            Unmanaged<IngestProgressBox>.fromOpaque(context).takeUnretainedValue().report(processed, total)
+        }
+    }
+
+    public static func ingestScan(
+        sourceDir: URL, options: ScanOptions = ScanOptions(),
+        selectedFiles: [URL]? = nil,
+        progress: (@Sendable (Int, Int) -> Void)? = nil
+    ) throws -> IngestCatalog {
+        struct Req: Encodable {
+            let sourceDir: String
+            let options: ScanOptions
+            let selectedFiles: [String]?
+        }
+        let encoded = try JSONEncoder().encode(Req(
+            sourceDir: sourceDir.path, options: options, selectedFiles: selectedFiles?.map(\.path)
+        ))
+        let jsonStr = String(decoding: encoded, as: UTF8.self)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = jsonStr.withCString { cReq in
+            withIngestProgress(progress) { context, callback in
+                lumasway_ingest_scan_json_with_progress(cReq, context, callback, &errPtr)
+            }
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(IngestCatalog.self, from: data)
+    }
+
+    public static func ingestRegroup(
+        catalog: IngestCatalog, grouping: GroupingOptions, preserveGroups: Bool = false
+    ) throws -> IngestCatalog {
+        struct Req: Encodable {
+            let catalog: IngestCatalog
+            let grouping: GroupingOptions
+            let preserveGroups: Bool
+        }
+        let encoded = try JSONEncoder().encode(Req(catalog: catalog, grouping: grouping, preserveGroups: preserveGroups))
+        let jsonStr = String(decoding: encoded, as: UTF8.self)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = jsonStr.withCString { cReq in
+            lumasway_ingest_regroup_json(cReq, &errPtr)
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(IngestCatalog.self, from: data)
+    }
+
+    public static func ingestAnalyzeItems(items: [IngestPhotoItem]) throws -> [IngestPhotoItem] {
+        struct Req: Encodable {
+            let items: [IngestPhotoItem]
+        }
+        let encoded = try JSONEncoder().encode(Req(items: items))
+        let jsonStr = String(decoding: encoded, as: UTF8.self)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = jsonStr.withCString { cReq in
+            lumasway_ingest_analyze_items_json(cReq, &errPtr)
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode([IngestPhotoItem].self, from: data)
+    }
+
+    public static func ingestCopy(
+        request: BatchCopyRequest,
+        progress: (@Sendable (Int, Int) -> Void)? = nil
+    ) throws -> BatchCopyReport {
+        let encoded = try JSONEncoder().encode(request)
+        let jsonStr = String(decoding: encoded, as: UTF8.self)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let rawPtr = jsonStr.withCString { cReq in
+            withIngestProgress(progress) { context, callback in
+                lumasway_ingest_copy_json_with_progress(cReq, context, callback, &errPtr)
+            }
+        }
+        guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            throw BridgeError.rustError(takeError(errPtr))
+        }
+        return try JSONDecoder().decode(BatchCopyReport.self, from: data)
     }
 }
 

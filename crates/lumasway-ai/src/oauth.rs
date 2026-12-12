@@ -1,6 +1,8 @@
 //! OAuth 2.0 PKCE Browser Login, RFC 8628 Device Authorization Grant, and automatic token refresh.
 //!
-//! Unified across:
+//! OpenRouter PKCE is the only active browser flow. Legacy data formats are
+//! retained for existing stores. Authorization requires an active catalog entry.
+//! Historical formats:
 //! - OpenAI ChatGPT Plus/Pro (Codex PKCE web login -> `chatgpt.com/backend-api/codex/responses`)
 //! - OpenRouter PKCE web login (`openrouter.ai/auth` -> `openrouter.ai/api/v1/auth/keys`)
 //! - GitHub Copilot Device Flow (`github.com/login/device/code` -> `copilot_internal/v2/token`)
@@ -21,14 +23,14 @@ use url::Url;
 
 const REFRESH_MARGIN_SECS: u64 = 60;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PkcePair {
     pub verifier: String,
     pub challenge: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserLoginChallenge {
     pub provider: String,
@@ -38,7 +40,7 @@ pub struct BrowserLoginChallenge {
     pub code_verifier: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceLoginSession {
     pub provider: String,
@@ -68,7 +70,7 @@ pub enum DevicePollOutcome {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ResolvedAuth {
     pub bearer_token: String,
     pub base_url: String,
@@ -195,6 +197,7 @@ pub fn build_browser_login_challenge(
     preset: &ProviderPreset,
     redirect_uri_override: Option<&str>,
 ) -> Result<BrowserLoginChallenge, AiError> {
+    crate::security::require_supported(preset)?;
     let oauth = preset.oauth.as_ref().ok_or_else(|| {
         AiError::OAuth(format!(
             "provider `{}` does not support browser OAuth login",
@@ -275,8 +278,8 @@ pub fn parse_callback_input(raw: &str) -> Result<(String, Option<String>), AiErr
                 _ => {}
             }
         }
-        if let Some(e) = err {
-            return Err(AiError::OAuth(format!("provider returned OAuth error: {e}")));
+        if err.is_some() {
+            return Err(AiError::OAuth("provider returned an OAuth error".into()));
         }
         let code = code.ok_or_else(|| {
             AiError::OAuth("callback URL is missing the `code` query parameter".into())
@@ -299,9 +302,13 @@ pub fn complete_browser_login_manual(
     callback_input: &str,
     store: &mut AuthStore,
 ) -> Result<ProviderAuthStatus, AiError> {
+    crate::security::require_supported(preset)?;
     let (code, returned_state) = parse_callback_input(callback_input)?;
-    if let Some(ref st) = returned_state
-        && st != &challenge.state
+    let full_callback = Url::parse(callback_input.trim()).is_ok()
+        || callback_input.contains("code=");
+    if challenge.provider != preset.id
+        || (full_callback && returned_state.is_none())
+        || returned_state.as_ref().is_some_and(|st| st != &challenge.state)
     {
         return Err(AiError::OAuth(
             "OAuth state mismatch; possible CSRF or stale login session".into(),
@@ -332,6 +339,7 @@ pub fn run_loopback_browser_login<F>(
 where
     F: FnOnce(&BrowserLoginChallenge),
 {
+    crate::security::require_supported(preset)?;
     let oauth = preset.oauth.as_ref().ok_or_else(|| {
         AiError::OAuth(format!(
             "provider `{}` does not support browser OAuth login",
@@ -396,9 +404,16 @@ where
                 let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
                 continue;
             }
+            let callback = format!("http://localhost:{actual_port}{target}");
+            if !first_line.starts_with("GET /auth/callback?")
+                || !matches!(parse_callback_input(&callback), Ok((_, Some(state))) if state == challenge.state)
+            {
+                let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+                continue;
+            }
             let html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>LumaSway Sign-In</title></head><body style=\"font-family:-apple-system,sans-serif;background:#111113;color:#f5f5f7;display:grid;place-items:center;height:100vh;margin:0\"><div style=\"text-align:center\"><h2>LumaSway · 弄影</h2><p>Authentication received. You may close this tab and return to LumaSway.</p><p>授权已完成，可关闭此标签页返回弄影。</p></div></body></html>";
             let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 html.len(),
                 html
             );
@@ -425,6 +440,10 @@ pub fn exchange_authorization_code(
     code_verifier: &str,
     redirect_uri: &str,
 ) -> Result<StoredCredential, AiError> {
+    let mut preset = crate::find_provider("openrouter")
+        .ok_or_else(|| AiError::OAuth("OpenRouter authorization unavailable".into()))?;
+    preset.oauth = Some(oauth.clone());
+    crate::security::require_supported(&preset)?;
     let agent = oauth_agent(&oauth.token_url);
     let now = now_unix_secs();
 
@@ -473,6 +492,10 @@ pub fn start_device_login(
     preset: &ProviderPreset,
     store: &mut AuthStore,
 ) -> Result<DeviceLoginSession, AiError> {
+    crate::security::require_supported(preset)?;
+    if !preset.supports_device_oauth() {
+        return Err(AiError::OAuth("device authorization unavailable".into()));
+    }
     let oauth = preset.oauth.as_ref().ok_or_else(|| {
         AiError::OAuth(format!(
             "provider `{}` does not support device-code OAuth login",
@@ -561,6 +584,10 @@ pub fn poll_device_login_once(
     session: &DeviceLoginSession,
     store: &mut AuthStore,
 ) -> Result<DevicePollOutcome, AiError> {
+    crate::security::require_supported(preset)?;
+    if !preset.supports_device_oauth() {
+        return Err(AiError::OAuth("device authorization unavailable".into()));
+    }
     if now_unix_secs() >= session.expires_at {
         return Ok(DevicePollOutcome::Expired);
     }
@@ -587,20 +614,19 @@ pub fn poll_device_login_once(
     }
 
     let json = match req.send_form(&form) {
+        Ok(resp) if !(200..300).contains(&resp.status()) => {
+            return Err(AiError::OAuth("unexpected device authorization status".into()));
+        }
         Ok(resp) => resp
             .into_json::<serde_json::Value>()
-            .map_err(|e| AiError::OAuth(format!("invalid token response JSON: {e}")))?,
+            .map_err(|_| AiError::OAuth("invalid token response JSON".into()))?,
         Err(ureq::Error::Status(400 | 428 | 429, resp)) => resp
             .into_json::<serde_json::Value>()
             .unwrap_or_else(|_| serde_json::json!({"error": "authorization_pending"})),
-        Err(ureq::Error::Status(code, resp)) => {
-            let text = resp.into_string().unwrap_or_default();
-            return Err(AiError::OAuth(format!(
-                "device token polling failed (HTTP {code}): {}",
-                text.chars().take(200).collect::<String>()
-            )));
+        Err(ureq::Error::Status(code, _)) => {
+            return Err(AiError::OAuth(format!("device token polling failed (HTTP {code})")));
         }
-        Err(ureq::Error::Transport(t)) => return Err(AiError::Transport(t.to_string())),
+        Err(ureq::Error::Transport(t)) => return Err(crate::security::transport_error(t)),
     };
 
     if let Some(err_code) = json.get("error").and_then(|v| v.as_str()) {
@@ -613,18 +639,9 @@ pub fn poll_device_login_once(
             }),
             "expired_token" => Ok(DevicePollOutcome::Expired),
             "access_denied" => Ok(DevicePollOutcome::Denied {
-                detail: json
-                    .get("error_description")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("user denied authorization")
-                    .to_string(),
+                detail: "user denied authorization".into(),
             }),
-            other => Err(AiError::OAuth(format!(
-                "OAuth device flow error `{other}`: {}",
-                json.get("error_description")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-            ))),
+            _ => Err(AiError::OAuth("device authorization failed".into())),
         };
     }
 
@@ -656,6 +673,10 @@ pub fn refresh_oauth_token(
     refresh_token: &str,
     store: &mut AuthStore,
 ) -> Result<StoredCredential, AiError> {
+    crate::security::require_supported(preset)?;
+    if preset.oauth.as_ref() != Some(oauth) || oauth.token_exchange_kind != TokenExchangeKind::StandardOAuth {
+        return Err(AiError::OAuth("token exchange unavailable".into()));
+    }
     let agent = oauth_agent(&oauth.token_url);
     let mut req = agent
         .post(&oauth.token_url)
@@ -679,6 +700,10 @@ pub fn exchange_github_copilot_session(
     oauth: &OAuthConfig,
     github_token: &str,
 ) -> Result<StoredCredential, AiError> {
+    crate::security::require_supported(preset)?;
+    if preset.oauth.as_ref() != Some(oauth) || oauth.token_exchange_kind != TokenExchangeKind::GithubCopilotSession {
+        return Err(AiError::OAuth("token exchange unavailable".into()));
+    }
     let exchange_url = oauth
         .session_exchange_url
         .as_deref()
@@ -732,10 +757,19 @@ pub fn resolve_runtime_auth_for_slot(
     base_url_override: Option<&str>,
     store: &mut AuthStore,
 ) -> Result<ResolvedAuth, AiError> {
+    crate::security::require_supported(preset)?;
     let named_profile = if credential_slot.eq_ignore_ascii_case(&preset.id) {
         None
     } else {
-        store.get_profile(credential_slot)
+        let saved = store.get_profile(credential_slot)
+            .ok_or_else(|| AiError::UnknownProvider(credential_slot.into()))?;
+        let saved_base = saved.base_url.as_deref().unwrap_or(&preset.base_url);
+        if saved.provider_id != preset.id || base_url_override.is_some_and(|url| {
+            !same_endpoint(preset, saved_base, url)
+        }) {
+            return Err(AiError::EndpointMismatch(credential_slot.into()));
+        }
+        Some(saved)
     };
     let is_named = named_profile.is_some();
     let custom = preset.base_url.is_empty();
@@ -748,6 +782,7 @@ pub fn resolve_runtime_auth_for_slot(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
+        .or_else(|| named_profile.and_then(|profile| profile.base_url.clone()))
         .or_else(|| legacy_custom_endpoint.clone());
     let endpoint = effective_override.as_deref().unwrap_or(&preset.base_url);
     validate_provider_endpoint(preset, endpoint)?;
@@ -787,6 +822,11 @@ pub fn resolve_runtime_auth_for_slot(
     // A built-in custom slot has no saved endpoint. Only named slots can persist its key.
     let existing_cred = if custom && !is_named { None } else { store.get(credential_slot).cloned() };
     if let Some(existing) = existing_cred {
+        // OpenRouter's PKCE flow returns a scoped API key. Retired OAuth
+        // credentials must never be rebound to a current API or custom slot.
+        if !matches!(existing, StoredCredential::ApiKey { .. }) && !preset.supports_device_oauth() {
+            return Err(AiError::OAuth("inactive credential type for this provider".into()));
+        }
         let now = now_unix_secs();
         match existing {
             StoredCredential::ApiKey { key, .. } => {
@@ -1035,14 +1075,15 @@ fn parse_oauth_json_response(
     resp: Result<ureq::Response, ureq::Error>,
 ) -> Result<serde_json::Value, AiError> {
     match resp {
+        Ok(r) if !(200..300).contains(&r.status()) => Err(AiError::OAuth("unexpected OAuth status".into())),
         Ok(r) => r
             .into_json()
-            .map_err(|e| AiError::OAuth(format!("invalid JSON from OAuth endpoint: {e}"))),
+            .map_err(|_| AiError::OAuth("invalid JSON from OAuth endpoint".into())),
         Err(ureq::Error::Status(401 | 403, response)) => Err(AiError::AuthFailed(response.status())),
         Err(ureq::Error::Status(code, _)) => Err(AiError::OAuth(format!(
             "OAuth request rejected (HTTP {code})"
         ))),
-        Err(ureq::Error::Transport(t)) => Err(AiError::Transport(t.to_string())),
+        Err(ureq::Error::Transport(t)) => Err(crate::security::transport_error(t)),
     }
 }
 
@@ -1075,40 +1116,46 @@ fn attach_kimi_device_headers(
     req
 }
 
-/// Best-effort open a URL in the user's default web browser (never fails the login flow if unavailable).
+/// Launch the system browser without passing any API key environment
+/// variables or a shell command line to an external process.
 pub fn open_in_default_browser(url: &str) -> bool {
+    let Ok(destination) = Url::parse(url) else { return false };
+    if destination.scheme() != "https" || destination.host().is_none()
+        || !destination.username().is_empty() || destination.password().is_some()
+    {
+        return false;
+    }
+
     #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(url)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    }
+    let mut command = std::process::Command::new("/usr/bin/open");
     #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(url)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    }
+    let mut command = std::process::Command::new("/usr/bin/xdg-open");
     #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("rundll32.exe");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    };
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
+        command.env_clear();
+        for key in [
+            "HOME", "USER", "LANG", "TMPDIR", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+            "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SYSTEMROOT", "WINDIR", "LOCALAPPDATA",
+        ] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+        command.arg(url)
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-    {
-        let _ = url;
-        false
-    }
+    false
 }
 
 #[cfg(test)]

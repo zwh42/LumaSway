@@ -1,0 +1,70 @@
+name: LumaSwayStore
+options:
+  deploymentTarget:
+    macOS: '15.0'
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    ARCHS: arm64
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY LUMASWAY_MAC_APP_STORE"
+    SWIFT_INCLUDE_PATHS: "$(SRCROOT)/../../crates/lumasway-ffi/include"
+    DEAD_CODE_STRIPPING: YES
+    CODE_SIGN_STYLE: Automatic
+targets:
+  LumaSwayCore:
+    type: library.static
+    platform: macOS
+    sources:
+      - ../../Apps/Mac/Sources/LumaSwayCore
+    settings:
+      base:
+        SKIP_INSTALL: YES
+        DEFINES_MODULE: YES
+  LumaSway:
+    type: application
+    platform: macOS
+    sources:
+      - ../../Apps/Mac/Sources/LumaSwayApp
+      - path: ../../Apps/Mac/Resources/AppIcon.icns
+        buildPhase: resources
+      - path: ../../docs/planning/ios-prototype/rainy-street.jpg
+        buildPhase: resources
+      - path: ../../THIRD_PARTY_NOTICES
+        buildPhase: resources
+      - path: ../../LICENSE
+        buildPhase: resources
+      - path: ../../LICENSES
+        type: folder
+        buildPhase: resources
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: PrivacyPolicy-en.txt
+        buildPhase: resources
+      - path: PrivacyPolicy-zh-Hans.txt
+        buildPhase: resources
+      - path: Resources
+        buildPhase: resources
+    dependencies:
+      - target: LumaSwayCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lumasway.ios
+        CODE_SIGN_ENTITLEMENTS: LumaSway.entitlements
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SELECTED_FILES: readwrite
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: LumaSway
+        INFOPLIST_FILE: Info.plist
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.photography
+        INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 Wenhao Zhao"
+        LIBRARY_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../../target/mac-store/engine/release"
+        OTHER_LDFLAGS: ['$(inherited)', '-llumasway_ffi', '-framework', Security]
+schemes:
+  LumaSway:
+    build:
+      targets:
+        LumaSway: all
+    archive:
+      config: Release

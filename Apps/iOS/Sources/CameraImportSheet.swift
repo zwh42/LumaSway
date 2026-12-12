@@ -93,7 +93,7 @@ struct CameraImportSheet: View {
                 }
             }
         }
-        .tint(.filmAccent)
+        .tint(.studioInk)
         .sheet(item: $previewPhoto) { photo in
             CameraPreviewSheet(photo: photo, language: language, selection: $selection)
         }
@@ -154,7 +154,7 @@ struct CameraImportSheet: View {
                 Label(connected ? language.text("Camera connected", "相机已连接")
                       : language.text("Waiting for camera", "等待相机连接"),
                       systemImage: connected ? "checkmark.circle" : "wifi")
-                    .foregroundStyle(connected ? Color.filmAccent : .secondary)
+                    .foregroundStyle(connected ? Color.studioInk : .secondary)
                 if signInRejected {
                     Text(language.text("Check the username and password in the camera’s FTP settings.",
                                        "请检查相机 FTP 设置里的用户名和密码。"))
@@ -343,7 +343,7 @@ struct CameraImportSheet: View {
                                 Image(decorative: thumbnail.image, scale: 1, orientation: Image.Orientation(thumbnail.orientation))
                                     .resizable().scaledToFill()
                             } else {
-                                Color.filmPanel.overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                                Color.studioSurface.overlay(Image(systemName: "photo").foregroundStyle(.secondary))
                             }
                         }
                         .frame(width: 54, height: 44)
@@ -367,7 +367,7 @@ struct CameraImportSheet: View {
                             }
                             Spacer()
                             Image(systemName: selection.contains(photo.id) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selection.contains(photo.id) ? Color.filmAccent : .secondary)
+                                .foregroundStyle(selection.contains(photo.id) ? Color.studioInk : .secondary)
                                 .accessibilityHidden(true)
                         }
                         .frame(minHeight: 44)
@@ -416,7 +416,7 @@ struct CameraImportSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 32)
         }
         .buttonStyle(.borderedProminent)
-        .foregroundStyle(Color.filmCanvas)
+        .foregroundStyle(Color.white)
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
         .background(.bar)
@@ -603,8 +603,8 @@ private struct CameraPreviewSheet: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color.filmAccent)
-                    .foregroundStyle(Color.filmCanvas)
+                    .tint(Color.studioInk)
+                    .foregroundStyle(Color.white)
                     .accessibilityIdentifier("camera.preview.select")
                 }
             }

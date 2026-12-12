@@ -54,7 +54,7 @@ struct CropEditorSheet: View {
                 ForEach(CropAspect.primary, id: \.self) { choice in
                     Button(choice.label(vm.language)) { select(choice) }
                         .buttonStyle(.bordered)
-                        .tint(aspect == choice ? StudioStyle.tint : nil)
+                        .tint(aspect == choice ? StudioStyle.tint : .secondary)
                         .overlay {
                             if aspect == choice {
                                 RoundedRectangle(cornerRadius: 5).strokeBorder(StudioStyle.tint, lineWidth: 1.5)
@@ -79,22 +79,28 @@ struct CropEditorSheet: View {
                 Button(vm.strings.rotateLeft, systemImage: "rotate.left") { rotate(clockwise: false) }
                 Button(vm.strings.rotateRight, systemImage: "rotate.right") { rotate(clockwise: true) }
                 Spacer()
-                Picker(zh ? "构图辅助" : "Guide", selection: $guide) {
-                    ForEach(CompositionGuide.allCases, id: \.self) { Text($0.label(vm.language)).tag($0) }
-                }.fixedSize()
+                Picker(selection: $guide) {
+                    ForEach(CompositionGuide.allCases, id: \.self) { option in
+                        Label(option.label(vm.language), systemImage: option.symbol).tag(option)
+                    }
+                } label: {
+                    Label(zh ? "构图辅助" : "Guide", systemImage: "grid")
+                }
+                .fixedSize()
             }
-            Text(failure ?? guide.tip(aspect: ratio, language: vm.language))
-                .font(.callout).foregroundStyle(failure == nil ? Color.secondary : .red)
+            Label(failure ?? guide.tip(aspect: ratio, language: vm.language),
+                  systemImage: failure == nil ? "info.circle" : "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(failure == nil ? Color.secondary : .primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Divider()
             HStack {
-                Button(zh ? "重置裁框" : "Reset crop") {
+                Button(zh ? "重置裁框" : "Reset crop", systemImage: "arrow.counterclockwise") {
                     recipe.geometryCrop = .identity
                     aspect = .free
                 }
                 Spacer()
-                Button(zh ? "取消" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(zh ? "完成" : "Done") {
+                Button(zh ? "取消" : "Cancel", systemImage: "xmark") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(zh ? "完成" : "Done", systemImage: "checkmark") {
                     do {
                         try vm.commitCrop(recipe, editor: editor)
                         dismiss()
@@ -105,6 +111,7 @@ struct CropEditorSheet: View {
             }
         }
         .padding(18)
+        .tint(StudioStyle.tint)
         .frame(width: 730, height: min(640, (NSScreen.main?.visibleFrame.height ?? 800) - 80))
         .task(id: recipe.geometryRotate90) {
             let current = recipe

@@ -18,7 +18,11 @@ public enum InspectorTab: String, CaseIterable, Sendable, Identifiable {
     case basic
     case pro
     case presets
+    case color
+    case curves
+    case geometry
     case analysis
+    case history
 
     public var id: String { rawValue }
 }
@@ -376,6 +380,43 @@ public struct CropRect: Codable, Equatable, Sendable {
     public static let identity = CropRect(x: 0, y: 0, width: 1, height: 1)
 }
 
+public struct MaskRef: Codable, Equatable, Sendable {
+    public var sha256: String
+    public var inverted: Bool
+}
+
+public struct MaskRecord: Codable, Identifiable, Equatable, Sendable {
+    public var id: String { sha256 }
+    public let sha256: String
+    public let name: String
+    public let relativePath: String
+    public let width: Int
+    public let height: Int
+}
+
+public struct LearnedLook: Codable, Equatable, Sendable {
+    public let operations: [EditOperationPayload]
+    public let summary: String
+    public let warnings: [String]
+    public let errorBefore: Double?
+    public let errorAfter: Double?
+}
+
+public struct ImportedPreset: Codable, Equatable, Sendable {
+    // The Camera Raw absolute and incremental WB controls apply to different input types.
+    public struct Alternate: Codable, Equatable, Sendable {
+        public let raw: Bool
+        public let operations: [EditOperationPayload]
+        public let skipped: [String]
+        public let warnings: [String]
+    }
+    public let alternate: Alternate?
+    public let format: String
+    public let operations: [EditOperationPayload]
+    public let skipped: [String]
+    public let warnings: [String]
+}
+
 public struct LutRef: Codable, Equatable, Sendable {
     public var sha256: String
     public var strength: Double
@@ -488,6 +529,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var effectsGrain: Double
     public var effectsFade: Double
     public var lookLut: LutRef?
+    public var lookMask: MaskRef? = nil
     public var geometryRotate90: UInt16
     public var geometryStraighten: Double
     public var geometryFlipH: Bool
@@ -579,6 +621,7 @@ public struct ProjectInspect: Codable, Equatable, Sendable {
     public let canRedo: Bool
     public let recipe: EditRecipe
     public let luts: [LutRecord]
+    public let masks: [MaskRecord]
 
     public var isRaw: Bool {
         classification == "mosaicRaw" || classification == "linearRaw"
@@ -707,6 +750,7 @@ public struct AgentTurn: Identifiable, Equatable, Sendable {
     public var enabledOperationIds: Set<String>
     public var strength: Double
     public var status: ProposalStatus
+    public var appliedRecipe: EditRecipe?
     public let usage: TokenUsage?
     public let streamedOutput: String
 

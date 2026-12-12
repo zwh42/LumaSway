@@ -203,6 +203,80 @@
           "localPath": null
         }
       ]
+    },
+    {
+      "project": "Anicrop Studio",
+      "repository": "https://github.com/R4ksh4/AnicropStudio",
+      "revision": "66d9f8e3f70cb7daf02d2c9f3035a273605cba80",
+      "use": "Culling workflow design reference",
+      "licenseAtRoot": "Apache-2.0",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "imaging maintainer",
+      "files": [
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "88c065f2092b39793811e7fe6e2c1dade1fc2a55",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "Sift",
+      "repository": "https://github.com/kinyokun/sift",
+      "revision": "b9c8477b68aebd5bf312f867c5140e6701c1851f",
+      "use": "Culling workflow design reference",
+      "licenseAtRoot": "GPL-3.0-or-later",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "imaging maintainer",
+      "files": [
+        {
+          "upstreamPath": "README.en.md",
+          "gitBlob": "36ed180ffa4e11f3b9e8d122733629629dc94d82",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "Flipic Lens",
+      "repository": "https://github.com/xmasdong/flipic",
+      "revision": "4ee1dd4b6a09412926860afcb22e73f73d6d4522",
+      "use": "Culling workflow design reference",
+      "licenseAtRoot": "MIT",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "imaging maintainer",
+      "files": [
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "7468b94c1ccdc34615c2a5a7d484f73b114385b4",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "Awesome DESIGN.md",
+      "repository": "https://github.com/VoltAgent/awesome-design-md",
+      "revision": "7bbe41f49bf73c902d5825b4374976c3be3f3f62",
+      "use": "Design documentation and photo-first visual hierarchy reference",
+      "licenseAtRoot": "MIT",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "UI maintainer",
+      "files": [
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "85fa9a0803c267e658660cf1c0ff2f326e0b177f",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "design-md/apple/DESIGN.md",
+          "gitBlob": "0d37e1e5f6b621ccbdc666f6d9c82f2ada26208b",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
     }
   ]
 }

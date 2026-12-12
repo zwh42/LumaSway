@@ -400,6 +400,50 @@ MCP `compare_grading` 接收相同结构的 `samples` 数组。候选默认沿�
 
 把目标再写成一句可核对的话，例如「背景比初稿冷，雨衣仍是全图最清楚的暖色，灰路和脸保持自然」。保留 50% 和 100% 强度两张预览，用这句话加上输出尺寸下的观感决定是否提交配方。
 
+<a id="scene-presets"></a>
+
+### 8.7 按拍摄条件选预设
+
+先找现场已有的光线和颜色。以暮色街道为例，想留下深蓝天空和暖色窗灯，先试「蓝调时刻」。如果视线应该落在一把红伞上，再从原来的版本单独试「街头一点红」。把两版都降到 50%，对照伞面、肤色和路面反光。后者按色相调节全图，红衣路人也会一起变化。
+
+| 题材 | 可以先试 | 放大后检查 |
+| :--- | :--- | :--- |
+| 旅行与日常 | 日光反转片、拍立得日记 | 白云的明暗过渡、阴影里的肤色 |
+| 城市与现场演出 | 正午建筑、冷钢留银、街头一点红、蓝紫舞台 | 屋檐的光晕、钢架暗部、其他红色物件、灯下人脸 |
+| 花卉与静物 | 樱花薄粉、窗边食光 | 花脉、白瓷边缘、木纹 |
+| 季节与光线 | 晨雾层峦、雪地微光、枫林秋色、蓝调时刻、银河暗夜 | 近景剪影、脚印、红叶与星点 |
+| 印相 | 铂金柔调、蓝晒印相、暖褐盐纸 | 纸白、暗部纹理与中间调的颜色 |
+
+三套印相预设在满强度下都会清除三段染色和当前 LUT 的应用，项目仍保留已导入的 LUT。铂金柔调把饱和度降到 `-100` 并重置 RGB 通道曲线。蓝晒印相和暖褐盐纸分别用 `-97` 和 `-95` 保留少量原色，再用 RGB 通道曲线着色。已有调整会影响最终效果，先看变更清单。
+
+在 Mac 预设库搜索名称，点信息按钮查看参考出处。命令行用 `preset list` 查看同一份目录。以下示例对已有项目试算 50% 强度的蓝调时刻，返回参数变化，项目版本保持不变。
+
+```sh
+lumasway preset list --json
+lumasway preset apply --project study.photoproj --preset blue-hour --strength 0.5 --dry-run --json
+```
+
+新增 32 套配方由弄影独立设计。公开资料用于研究色彩和光线，例如 [Kodak 的日光反转片说明](https://www.kodak.com/en/still-film/product/professional/ektachrome-e100-film/)、[Adobe 的窗光静物练习](https://lightroom.adobe.com/academy/genres/food/window-light)、[Tom Bol 的秋色摄影](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/autumn-impressions-tips-for-photographing-fall-color)和[美国国家美术馆收藏的蓝晒作品](https://www.nga.gov/artworks/136408-untitled)。这些配方提供相近的视觉方向，未引入第三方预设文件或 LUT。
+
+<a id="preset-study"></a>
+
+### 8.8 从社区照片与摄影教程学会手调
+
+把参考照片拆成三个问题。哪些条件必须在拍摄时具备？哪些颜色和明暗可以在后期分开？哪个细节一旦消失就应该降低强度？下表中的数字都是弄影的参数，按 100% 强度、默认配方列出重点。教程提供题材和思路，创作者未提供或背书这些参数。视频条目只参考公开标题和简介。
+
+| 类别与预设 | 观察与手调练习 | 限制与复核 |
+| :--- | :--- | :--- |
+| 人像 · 千禧直闪、林间人像 | [复古 CCD](https://www.bilibili.com/video/BV1oX4y1o75i/)适合已有直闪的合照。先调高光 `-37`，再加对比 `+16`。[树荫人像](https://www.bilibili.com/video/BV1jK411879r/)从绿色饱和度 `-32`、明度 `-12` 和橙色明度 `+9` 开始。 | 看额头反光、绿色衣物和面部反射光。 |
+| 人像 · 日光深肤人像、逆光发丝 | [Tara Pixley](https://lightroom.adobe.com/learn/tutorial/f5bb3d83-04bc-460b-8470-6e83111eb253)的自然光人像适合练习保留肤色深浅。阴影 `+12` 后检查面颊。[逆光](https://lightroom.adobe.com/learn/tutorial/ba43a0d0-705d-4a25-9683-5f8f7b540173)可试阴影 `+44`、高光 `-44`。 | 同时看头发和背景，避免全图暗部提得太平。 |
+| 夜景 · 赛博霓虹、长曝光车轨 | [霓虹](https://www.bilibili.com/video/BV1JT4y1M7WA/)用蓝色色相 `-30` 和紫色色相 `+27` 分开冷暖灯牌。[车轨](https://lightroom.adobe.com/learn/tutorial/8bed2c6e-3daa-47cb-bcf0-ab4f7028772f)先压高光 `-39`，再提红色明度 `+10`。 | 需要现场已有彩灯或长曝光光迹。检查灯字、车轨边缘。 |
+| 街头建筑 · 雨窗街景、街头撞色 | [500px 雨天练习](https://iso.500px.com/10-rainy-day-photo-tricks/)用对比 `-9` 和纹理 `+17` 分别处理雾气与水滴。[Flickr 彩色街拍](https://blog.flickr.net/all/2026/11/18/in-frame-with-flickr-chasing-color/)可试蓝色明度 `-14`、黄色饱和度 `+12`。 | 水滴要有焦点，色块需要原图有明确边界。 |
+| 旅行 · 海岛浅湾、浅海珊瑚 | [海面](https://www.bilibili.com/video/BV1ku4y1G7qW/)用青色明度 `+16`、蓝色明度 `-9` 分出水深。[水下](https://dan.org/alert-diver/article/recovering-color-in-underwater-photography/)则试抬红通道中段、降蓝通道中段。 | 海面调色也影响天空。水下校色依赖原图尚存的红色信息。 |
+| 旅行 · 敦煌沙脊、夏日明信片 | [储卫民的沙漠实拍](https://chuweimin.com/tutorials/a/dunhuang-desert-sandstorm/)适合从对比 `+17`、纹理 `+15` 读沙纹。[夏日街景](https://fujixweekly.com/2024/06/04/california-summer-fujifilm-x100vi-x-trans-v-film-simulation-recipe/)用曝光 `+0.25 EV` 和高光 `-35` 提亮建筑。 | 平光缺少的沙丘投影无法补出。检查白墙的纹理。 |
+| 美食静物 · 暗调可可、白底商品 | [暗调甜品](https://twolovesstudio.com/blog/modifiers-for-food-photographers/)试橙色明度 `-10` 和纹理 `+14`。[白底产品](https://www.bhphotovideo.com/explora/photography/tips-and-solutions/tips-for-clean-backgrounds)试白色 `+14`、高光 `-20`。 | 暗盘边缘仍要可辨。背景布光不均需要局部修正。 |
+| 胶片 · 反转负冲、单色 · 剪纸黑白 | [反转负冲](https://fujixweekly.com/2018/10/15/my-fujifilm-x100f-cross-process-film-simulation-recipe/)用 RGB 曲线给暗部加绿、亮部减蓝。[剪影](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/how-to-shoot-a-silhouette)用饱和度 `-100`、阴影 `-35` 和主曲线压暗形体。 | 前者会影响肤色。后者需要清晰的逆光轮廓，满强度重置已有染色、RGB 通道曲线和 LUT。 |
+
+复现完整步骤时，用 `lumasway preset list --json` 在 `result.presets` 中找到预设 ID。按 `operations` 里的控件和值逐项调整，`reset` 表示恢复默认值。曲线点使用 0–1 输入与输出坐标，三段分级色相使用角度，曝光使用 EV。以同一版本为起点，对照预设预览和手动结果。
+
 ## 九、参考文献与版权溯源声明
 
 本指南的方法论由 LumaSway 团队基于光学与色彩科学第一性原理独立编写，并综合参考了以下摄影师、教育者、开源社区与行业经典著作的核心思想。所有参考来源均保留明确归属；如需深入学习原文或完整视频，请直接访问原作者主页支持原创：
@@ -410,4 +454,4 @@ MCP `compare_grading` 接收相同结构的 `samples` 数组。候选默认沿�
 4. **Alexis Van Hurkman**, *Color Correction Handbook: Professional Techniques for Video and Cinema* (Peachpit Press)（一级影调先于一级校色、一级与二级调色分离、示波器/直方图优先的影视调色标准范式）
 5. **Ansel Adams**, *The Negative* (Little, Brown and Company)（Zone 0–X 分区曝光体系与明度锚点理论）
 6. **darktable Project**, *Scene-Referred Workflow & Color Balance RGB Documentation*: <https://docs.darktable.org/>（线性光域与显示域分离处理的开源影像管线实践）
-7. **LumaSway 16 套摄影风格与调色知识库**：每套预设的独立参考来源（摄影师、影片、胶片数据手册、YouTube/Bilibili 教学链接）完整记录于 [knowledge/grading-styles.json](../../knowledge/grading-styles.json)。
+7. [弄影调色知识库](../../knowledge/grading-styles.json)记录了 48 套内置预设的参数、用途、注意事项与参考来源。

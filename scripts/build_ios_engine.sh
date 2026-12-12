@@ -11,7 +11,7 @@ case "${PLATFORM_NAME:-iphonesimulator}" in
 esac
 
 export PATH="${LUMASWAY_RUST_BIN:-$HOME/.cargo/bin}:/opt/homebrew/bin:$PATH"
-export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-18.0}"
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-27.0}"
 export CARGO_PROFILE_RELEASE_DEBUG=0
 # Cargo uses the target SDK selected by its linker. Xcode supplies a different
 # SDKROOT for host-side Rust build scripts and proc-macros.

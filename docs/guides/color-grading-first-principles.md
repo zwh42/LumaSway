@@ -283,6 +283,50 @@ MCP `compare_grading` accepts the same array in `samples`. The candidate uses th
 
 Rewrite the goal as a visible check. “The background is cooler, the raincoat is the clearest warm accent, and the gray road and face still look natural.” Keep previews at 50% and 100% strength and use this check at the intended output size before committing the recipe.
 
+<a id="scene-presets"></a>
+
+### 8.7 Choose a preset for the light in the scene
+
+Start with the light and colors already in the photograph. For a street at dusk, try Blue Hour to keep the deep sky and warm windows. To draw attention to a red umbrella, try Red in the Crowd from the same starting revision. Compare both at 50% strength. Check the umbrella, skin and wet pavement. The second look adjusts hues across the frame, including a passerby’s red coat.
+
+| Subject | Looks to try | What to check at full size |
+| :--- | :--- | :--- |
+| Travel and snapshots | Daylight Slide, Instant Diary | Cloud detail and skin in shade |
+| Streets and live music | Noon Facades, Bleach Bypass, Red in the Crowd, Violet Stage | Halos along roofs, dark girders, other red objects and faces under spotlights |
+| Flowers and still life | Petal Light, Window Table | Petal veins, white ceramic rims and wood grain |
+| Seasons and changing light | Mist over Water, Snow Detail, Maple Canopy, Blue Hour, Milky Way | Foreground silhouettes, footprints, red leaves and faint stars |
+| Prints | Platinum Print, Cyanotype, Salted Paper | Paper whites, dark textures and midtone color |
+
+At full strength all three print presets clear the three grading tints and the active LUT. The imported LUT remains in the project. Platinum Print sets saturation to `-100` and resets the RGB channel curves. Cyanotype and Salted Paper use `-97` and `-95` respectively to retain traces of the original color, then use RGB channel curves to tint the print. Review the changes in the context of any earlier edits.
+
+On Mac, search the gallery by name and use the information button to open the references. The CLI lists the same catalog. These commands show how Blue Hour would change an existing project at half strength without saving a revision.
+
+```sh
+lumasway preset list --json
+lumasway preset apply --project study.photoproj --preset blue-hour --strength 0.5 --dry-run --json
+```
+
+LumaSway designed the 32 additional recipes independently. Visual references include [Kodak’s daylight reversal film](https://www.kodak.com/en/still-film/product/professional/ektachrome-e100-film/), [Adobe’s window light exercise](https://lightroom.adobe.com/academy/genres/food/window-light), [Tom Bol’s autumn photography](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/autumn-impressions-tips-for-photographing-fall-color) and [a cyanotype in the National Gallery of Art](https://www.nga.gov/artworks/136408-untitled). The recipes approximate visual qualities without bundling third-party presets or LUTs.
+
+<a id="preset-study"></a>
+
+### 8.8 Practice with community photographs and tutorials
+
+Identify what the photographer captured on location, what the editor can separate in tone and color, and which detail should prompt you to lower the strength. These are selected LumaSway settings at full strength from a default recipe. The creators provided visual references and teaching material. They did not supply or endorse these numbers. Video references use public titles and descriptions.
+
+| Category and looks | Experiment in the manual controls | What to check |
+| :--- | :--- | :--- |
+| Portrait · Flash Diary, Under the Trees | Try highlights `-37` and contrast `+16` on a [compact-camera flash portrait](https://www.bilibili.com/video/BV1oX4y1o75i/). For [foliage in shade](https://www.bilibili.com/video/BV1jK411879r/) try green saturation `-32`, green luminance `-12` and orange luminance `+9`. | Watch forehead reflections, green clothing and reflected light on skin. |
+| Portrait · Deep Skin in Daylight, Backlit Portrait | Study [Tara Pixley’s portrait in natural light](https://lightroom.adobe.com/learn/tutorial/f5bb3d83-04bc-460b-8470-6e83111eb253). Check the cheek after raising shadows to `+12`. For [backlighting](https://lightroom.adobe.com/learn/tutorial/ba43a0d0-705d-4a25-9683-5f8f7b540173), try shadows `+44` and highlights `-44`. | Watch for detail in hair and overly flat background shadows. |
+| Night · Neon Circuit, Traffic Ribbons | For [neon](https://www.bilibili.com/video/BV1JT4y1M7WA/) separate signs with blue hue `-30` and purple hue `+27`. For [traffic trails](https://lightroom.adobe.com/learn/tutorial/8bed2c6e-3daa-47cb-bcf0-ab4f7028772f) lower highlights to `-39` and try red luminance `+10`. | The lights and trails must already be present. Inspect lettering and bright edges. |
+| Streets and architecture · Rain on Glass, Blocks of Color | Try contrast `-9` and texture `+17` for mist and droplets in [rainy streets](https://iso.500px.com/10-rainy-day-photo-tricks/). Try blue luminance `-14` and yellow saturation `+12` for [graphic street colors](https://blog.flickr.net/all/2026/11/18/in-frame-with-flickr-chasing-color/). | Look for droplets in focus or distinct patches of color. |
+| Travel · Island Water, Shallow Reef | For the [sea surface](https://www.bilibili.com/video/BV1ku4y1G7qW/) try aqua luminance `+16` and blue luminance `-9` to separate depths. For [underwater scenes](https://dan.org/alert-diver/article/recovering-color-in-underwater-photography/) raise the middle of the red curve and lower the blue. | Check the sky above water. Underwater correction depends on remaining red information. |
+| Travel · Dune Lines, Summer Postcard | Study [Thomas Chu’s desert light](https://chuweimin.com/en/tutorials/a/dunhuang-desert-sandstorm/) with contrast `+17` and texture `+15`. Try exposure `+0.25 EV` and highlights `-35` on [sunny streets](https://fujixweekly.com/2024/06/04/california-summer-fujifilm-x100vi-x-trans-v-film-simulation-recipe/). | Look for existing dune shadows and inspect texture on white walls. |
+| Food and still life · Dark Cocoa, White Studio | For [low-key desserts](https://twolovesstudio.com/blog/modifiers-for-food-photographers/) try orange luminance `-10` and texture `+14`. For [products on white](https://www.bhphotovideo.com/explora/photography/tips-and-solutions/tips-for-clean-backgrounds) try whites `+14` and highlights `-20`. | Preserve dark plate edges. Uneven backgrounds need separate correction. |
+| Film · Cross Process, Monochrome · Paper Silhouette | For [cross processing](https://fujixweekly.com/2018/10/15/my-fujifilm-x100f-cross-process-film-simulation-recipe/) lift green in the shadows and lower blue in highlights with RGB curves. For [silhouettes](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/how-to-shoot-a-silhouette) try saturation `-100`, shadows `-35` and a dark toe on the master curve. | Cross processing alters skin. Silhouettes need clear outlines. At full strength Paper Silhouette resets existing tints, channel curves and LUT. |
+
+For the full recipe, find its ID in `result.presets` from `lumasway preset list --json`. Follow the controls and values in `operations`. A `reset` returns a control to its default. Curves use 0–1 input and output coordinates, grading hues use degrees and exposure uses EV. Compare the preset preview with the manual result from the same starting revision.
+
 ## 9. References & Copyright Attribution
 
 This handbook is an original technical synthesis by LumaSway built on optical/colorimetric first principles, drawing conceptual inspiration from the following educators, authors, and open-source projects. All rights belong to their respective creators:
@@ -293,4 +337,4 @@ This handbook is an original technical synthesis by LumaSway built on optical/co
 4. **Alexis Van Hurkman**, *Color Correction Handbook: Professional Techniques for Video and Cinema* (Peachpit Press) (Primary Contrast before Primary Color Balance, Primary vs. Secondary grading separation, scope-first grading)
 5. **Ansel Adams**, *The Negative* (Zone 0–X tonal mapping framework)
 6. **darktable Project**, *Scene-Referred Workflow Documentation*: <https://docs.darktable.org/> (Linear scene-referred vs. perceptual display-referred pipeline architecture)
-7. **LumaSway 16-Style Knowledge Base:** Individual style attributions and references are tracked in [knowledge/grading-styles.json](../../knowledge/grading-styles.json).
+7. The [LumaSway grading knowledge base](../../knowledge/grading-styles.json) records the settings, use cases, pitfalls and references for all 48 built-in presets.

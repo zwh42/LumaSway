@@ -23,7 +23,7 @@ pub fn now_unix_secs() -> u64 {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum StoredCredential {
     ApiKey {
@@ -152,7 +152,7 @@ pub struct ProviderAuthStatus {
     pub account_hint: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct AuthStore {
     path: PathBuf,
     payload: AuthFilePayload,
@@ -212,7 +212,7 @@ impl AuthStore {
         let raw = fs::read_to_string(&path)
             .map_err(|e| format!("failed to read auth store `{}`: {e}", path.display()))?;
         let payload: AuthFilePayload = serde_json::from_str(&raw)
-            .map_err(|e| format!("failed to parse auth store `{}`: {e}", path.display()))?;
+            .map_err(|e| format!("invalid auth store at line {} column {}", e.line(), e.column()))?;
         Ok(Self { path, payload })
     }
 
@@ -244,11 +244,19 @@ impl AuthStore {
     }
 
     pub fn list_profiles(&self) -> Vec<ConnectionProfile> {
-        self.payload.profiles.values().cloned().collect()
+        self.payload.profiles.values().filter(|entry| {
+            self.get_profile(&entry.name).is_some()
+        }).cloned().collect()
     }
 
     pub fn get_profile(&self, name: &str) -> Option<&ConnectionProfile> {
-        self.payload.profiles.get(&name.to_ascii_lowercase())
+        let entry = self.payload.profiles.get(&name.to_ascii_lowercase())?;
+        if crate::security::reserved_slot(name) || !entry.name.eq_ignore_ascii_case(name) {
+            return None;
+        }
+        let preset = find_provider(&entry.provider_id)?;
+        crate::validate_provider_endpoint(&preset, entry.base_url.as_deref().unwrap_or(&preset.base_url)).ok()?;
+        Some(entry)
     }
 
     pub fn save_profile(
@@ -257,7 +265,7 @@ impl AuthStore {
         api_key: Option<String>,
     ) -> Result<ConnectionProfile, String> {
         let key = profile.name.trim().to_ascii_lowercase();
-        if key.is_empty() || find_provider(&key).is_some() {
+        if key.is_empty() || find_provider(&key).is_some() || crate::security::reserved_slot(&key) {
             return Err("choose a nonempty connection name distinct from built-in providers".into());
         }
         let preset = find_provider(&profile.provider_id).ok_or("unknown provider")?;
@@ -275,6 +283,18 @@ impl AuthStore {
         }
         if (api_key.is_some() || profile.credential_env.is_some()) && !preset.accepts_api_key() {
             return Err("this provider does not accept API keys".into());
+        }
+        if let Some(secret) = api_key.as_deref()
+            && (secret.is_empty() || !secret.bytes().all(|b| b.is_ascii_graphic())
+                || profile.name.contains(secret) || endpoint.contains(secret)
+                || profile.model.as_deref().is_some_and(|id| id.contains(secret)))
+        {
+            return Err("keep credentials in the designated key field".into());
+        }
+        if self.get_profile(&key).is_none() && self.get(&key).is_some()
+            && api_key.is_none() && profile.credential_env.is_none()
+        {
+            return Err("cannot reuse a credential from an unbound or retired connection".into());
         }
         if let Some(old) = self.get_profile(&key) {
             let old_endpoint = old.base_url.as_deref().unwrap_or(&preset.base_url);

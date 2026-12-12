@@ -19,6 +19,10 @@ def generate(cli, output):
     operations = [
         {"op": "set", "id": "light.exposure", "value": 0.35},
         {"op": "set", "id": "light.contrast", "value": 12},
+        {"op": "set", "id": "grading.shadows.hue", "value": 215},
+        {"op": "set", "id": "grading.shadows.sat", "value": 18},
+        {"op": "set", "id": "grading.highlights.hue", "value": 38},
+        {"op": "set", "id": "grading.highlights.sat", "value": 12},
         {"op": "set", "id": "geometry.crop", "value": {"x": 0.15, "y": 0.1, "width": 0.7, "height": 0.8}},
     ]
     maximum_edge = 640

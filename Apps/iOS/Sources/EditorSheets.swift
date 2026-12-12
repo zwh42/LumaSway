@@ -51,12 +51,37 @@ struct AgentSettingsView: View {
                             .accessibilityIdentifier("provider.openrouter.authorize")
                     }
                     if !draft.isLocalAdvisor {
-                        if let preset = draft.preset, let group = preset.mobileGroup {
-                            providerFields(group: group)
+                        if draft.preset?.mobileGroup != nil {
+                            providerFields
                         } else {
                             Text(ProviderIssue.from(ProviderConfigurationError.profile, language: language).message)
                                 .foregroundStyle(.secondary)
                         }
+                    }
+                }
+                if draft.isLocalAdvisor {
+                    Section {
+                        NavigationLink {
+                            ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile,
+                                           groups: [.local], showOfflineAdvisor: false)
+                        } label: {
+                            Label(language.text("Model on this device", "本机模型"), systemImage: "iphone")
+                        }
+                        .accessibilityIdentifier("provider.local-models")
+                        NavigationLink {
+                            ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile,
+                                           groups: [.openAPI])
+                        } label: {
+                            Label(language.text("API providers", "开放 API"), systemImage: "network")
+                        }
+                        .accessibilityIdentifier("provider.services")
+                    } header: {
+                        Text(language.text("No language model configured", "尚未接入大模型"))
+                    } footer: {
+                        Text(language.text(
+                            "The advisor, Before & after and Text tutorial work offline. Local models require a service already running on this device. For another service, choose it and enter its own API key. You’ll review each request before sending.",
+                            "离线顾问、修前修后和文字教程均可直接使用。本机模型需要在这台设备上已有运行中的服务。使用其他服务时，请选择对应服务并填入专用 API 密钥。每次发送前均需你确认。"
+                        ))
                     }
                 }
                 #endif
@@ -99,7 +124,7 @@ struct AgentSettingsView: View {
             }
             #if !LUMASWAY_LOCAL_ADVISOR_ONLY
             .task(id: draft.keyAccount) {
-                hasKey = draft.requiresKey && keys.contains(for: draft)
+                hasKey = draft.requiresKey && draft.preset?.mobileGroup != nil && keys.contains(for: draft)
             }
             .task(id: modelSearch) {
                 if let modelSearch { await discoverModels(modelSearch) }
@@ -143,11 +168,8 @@ struct AgentSettingsView: View {
         return draft.preset?.displayName.text(for: language) ?? language.text("Previous provider", "原服务商")
     }
 
-    @ViewBuilder private func providerFields(group: MobileProviderGroup) -> some View {
-        if group == .coding {
-            LabeledContent(language.text("Plan endpoint", "套餐端点"), value: draft.endpoint)
-                .accessibilityIdentifier("provider.plan-endpoint")
-        } else if draft.hasFixedEndpoint {
+    @ViewBuilder private var providerFields: some View {
+        if draft.hasFixedEndpoint {
             LabeledContent(language.text("API endpoint", "API 端点"), value: draft.endpoint)
                 .accessibilityIdentifier("provider.fixed-endpoint")
         } else {
@@ -188,6 +210,11 @@ struct AgentSettingsView: View {
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .accessibilityIdentifier("provider.key")
             .onChange(of: key) { _, _ in clearModelSearch() }
+            Text(language.text(
+                "Only use an API key you’re authorized to use. Keep it out of chat and tutorial text.",
+                "只使用你有权使用的 API 密钥。请勿将密钥粘贴到对话或教程中。"
+            ))
+            .font(.footnote).foregroundStyle(.secondary)
             if authorizedKeyReady {
                 Text(language.text("Tap Save to keep this authorized key.", "点按「保存」以保留已授权的密钥。"))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -408,17 +435,19 @@ private struct ProviderPicker: View {
     let presets: [ProviderPreset]
     let selected: String
     let onSelect: (String) -> Void
+    var groups = MobileProviderGroup.allCases
+    var showOfflineAdvisor = true
 
     private var localAdvisorName: String { language.text("Local photo advisor", "本地画面顾问") }
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         List {
-            ForEach(MobileProviderGroup.allCases, id: \.self) { group in
+            ForEach(groups, id: \.self) { group in
                 let matches = presets.filter { preset in
                     preset.mobileGroup == group && matchesSearch(preset.displayName.text(for: language), id: preset.id)
                 }
-                let showAdvisor = group == .local && matchesSearch(localAdvisorName, id: "mock")
+                let showAdvisor = showOfflineAdvisor && group == .local && matchesSearch(localAdvisorName, id: "mock")
                 if !matches.isEmpty || showAdvisor {
                     Section(group.title(language)) {
                         if showAdvisor { row(localAdvisorName, id: "mock") }
@@ -497,8 +526,14 @@ struct ExportView: View {
                             ForEach([UInt32(4096), 2048, 1600], id: \.self) { Text("\($0) px").tag($0) }
                         }
                         if options.format == .jpeg {
-                            Slider(value: $options.quality, in: 10...100, step: 1) {
-                                Text(language.text("Quality", "画质"))
+                            let quality = language.text("Quality", "画质")
+                            let percentage = (options.quality / 100).formatted(.percent.precision(.fractionLength(0)))
+                            VStack(alignment: .leading, spacing: 3) {
+                                LabeledContent(quality) { Text(percentage).monospacedDigit() }
+                                ParameterSlider(value: $options.quality,
+                                                scale: ParameterScale(range: 10...100, step: 1, tickInterval: 10),
+                                                label: quality, readout: percentage)
+                                    .accessibilityIdentifier("export.quality")
                             }
                         }
                     }
@@ -520,6 +555,8 @@ struct ExportView: View {
                     .background(.bar)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { PhotoBackdrop(image: model.displayFrame.image) }
             .navigationTitle(language.text("Export", "导出"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -626,6 +663,8 @@ struct HistoryView: View {
                     .accessibilityIdentifier("history.load-earlier")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { PhotoBackdrop(image: model.displayFrame.image) }
             .navigationTitle(language.text("Edit history", "编辑历史"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

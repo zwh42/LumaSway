@@ -9,6 +9,7 @@ Read the [M0 handoff](docs/planning/m0-handoff.md) for the current stage, then u
 3. 涉及上游材料时，先读[来源说明](ThirdParty/README.md)、[固定版本清单](ThirdParty/UPSTREAM.lock.json)和[第三方声明](THIRD_PARTY_NOTICES)。导入时做独立的原样快照提交，再在后续提交中修改。区分实际引入的文件与仅供设计参考的文件。
 4. 涉及调色算法、预设、AI 提示词或文档更新时，先读[调色第一性原理指南（中文）](docs/guides/color-grading-first-principles.zh-CN.md) / [English](docs/guides/color-grading-first-principles.md)与[调色知识库](knowledge/grading-styles.json)，确保人类学习教材与 Agent 决策规则、参数护栏、版权溯源保持单一真相源。
 5. **重点持续维护项**：涉及大模型服务商、Coding Plan、网页 OAuth / 设备码登录或凭据存储时，先读[AI 订阅与 Coding Plan 接入指南（中文）](docs/guides/ai-providers-and-subscriptions.zh-CN.md) / [English](docs/guides/ai-providers-and-subscriptions.md)与单一真相源[服务商目录](knowledge/provider-catalog.json)。变更后必须运行 `python3 scripts/verify_provider_catalog.py` 与 `python3 scripts/verify_repo.py`，并同步更新中英文指南与验收记录。
+6. 涉及原生 UI 时，先读 [DESIGN.md](DESIGN.md) 中的配色、布局和组件约定。修改 Mac 界面时，按 [macOS 界面设计规范](docs/planning/macos-studio-plan.zh-CN.md#mac-ui-rules) 区分操作状态和图像数据，复用单色图标，按[界面复核步骤](docs/planning/macos-ui-verification.md#mac-style-checks)验收。需要查阅 Awesome DESIGN.md 示例时，从[上游来源说明](ThirdParty/README.md)进入固定版本。
 
 ## 跨入口约定
 

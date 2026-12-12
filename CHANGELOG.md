@@ -1,5 +1,61 @@
 # Changelog · 更新记录
 
+## Unreleased · 未发布
+
+- The [Mac App Store configuration](distribution/mac-app-store/README.md) adds sandboxed file access, an on-device photo advisor and bilingual privacy and license windows. Direct downloads retain the CLI and external model connections.
+- [Mac 商店版配置](distribution/mac-app-store/README.md#zh)新增沙盒文件授权、本机照片顾问、双语隐私政策与许可窗口。直接下载版保留 CLI 和外部模型接入。
+
+- On Mac, [review imported photos](docs/guides/mac-darkroom.md#review) with ⇧⌘I. Compare suggested frames, focus markers, histograms and camera settings. Press P to collect photos in Picks for editing and 1–5 to rate them. Scroll with Command or Control to zoom. Delete or X toggles a mark. In Marked for Deletion, ⌘Delete opens the list of all marked files. Permanent deletion requires a second confirmation.
+- Mac 上按 ⇧⌘I [从已导入照片选片](docs/guides/mac-darkroom.zh-CN.md#review)，大图默认显示焦点、直方图和拍摄信息，可查看同组推荐及理由。按 P 加入「已选照片」准备精修，按 1–5 评星。按住 ⌘ 或 Control 滚动缩放。Delete 或 X 切换待删除，在「待删除」按 ⌘Delete 核对全部文件。永久删除还需二次确认。
+
+- [Connect Agent](docs/guides/ai-providers-and-subscriptions.md) now offers a model chooser, key-free CC Switch and MCP configuration, limited offline ACP text sessions and validation of pasted adjustments. Twelve former subscription or coding profiles moved to policy notices. Existing credentials remain available for local removal. Provider requests reject retired routes and block credential echoes in tested responses.
+- [接入 Agent](docs/guides/ai-providers-and-subscriptions.zh-CN.md)新增模型选择、无密钥 CC Switch 与 MCP 配置、受限离线 ACP 文字会话和外部方案校验。原 12 个订阅及编程套餐入口改为政策提示，已有凭据可在本机清除。增加停用端点检查和响应密钥回显拦截。
+
+- The preset gallery adds 32 original recipes for a total of 48 in ten categories. Each includes references and guidance. On Mac, click the Agent robot (⌘L) to estimate editable adjustments from aligned before/after photos or a written tutorial. Save the selected settings in My Presets and open the manual controls after applying.
+- 预设库新增 32 套原创配方，共 48 套，按十类整理，附使用建议与参考出处。在 Mac 点机器人图标（⌘L），从同一构图的修前修后照片或文字教程估算可编辑参数。勾选后存入「我的预设」，应用后可继续手动微调。
+
+- Import compatible XMP, ACV and PP3 settings, 1D or 3D CUBE, 3DL, CSP or Hald CLUT PNG tables, and grayscale PNG/TIFF masks. Embedded adaptive masks and profile-dependent looks cannot be reproduced. Extended LUTs and masks upgrade the project to format 2. Copy projects first if older readers are needed.
+- 支持导入 XMP、ACV、PP3 中的兼容参数，1D 或 3D CUBE、3DL、CSP、Hald CLUT PNG 查找表，以及灰度 PNG/TIFF 蒙版。内嵌自适应蒙版和依赖配置文件的外观无法还原。导入扩展 LUT 或蒙版会将项目升级为格式 2，需要兼容旧版时请先复制项目。
+
+- **Photo Info** shows metering and other shooting details. Readable Sony, Nikon or Fujifilm camera AF records appear as a square, separate from detected eyes and subjects. Use `photo-info`, `preset learn`, `preset import`, `lut import` or `mask import` from the CLI. [Photo Info, presets and MCP examples](docs/guides/portable-looks.md)
+- **拍摄信息**展示测光及其他拍摄参数。部分索尼、尼康和富士照片可显示相机记录的对焦点，方框与眼睛、主体检测标记分开。CLI 提供 `photo-info`、`preset learn`、`preset import`、`lut import` 和 `mask import`。[拍摄信息、预设及 MCP 示例](docs/guides/portable-looks.zh-CN.md)
+
+- Mac now opens in the photo library. Browse imports, folders and photo types in the sidebar, check import progress and press ⇧⌘L to revisit imports. Double-click a photo or select it and click **Enter Darkroom**. Switch photos in the left filmstrip and open Agent from the right tool rail with a click or ⌘L.
+- Mac 启动后进入图库，左栏可按导入状态、文件夹和照片类型浏览。导入时显示进度，按 ⇧⌘L 可查看已导入照片。双击照片或选中后点「进入暗房」开始编辑。左侧缩略图带可切图，右侧工具栏新增 Agent 按钮，也可按 ⌘L 打开。
+- Choose **Import Photos…** or drop photos into the Mac library to group them by subject with on-device Apple Vision. Originals stay in place. Open a single photo to edit it first, then choose **Add to Library** to classify it. The packaged macOS CLI and MCP support the same labels through `ingest scan --classify` and `ingest_scan_and_group` with `classify: true`.
+- 在 Mac 上点「导入照片…」或把照片拖入图库，弄影会记录原片位置，用 Apple Vision 在本机按题材自动分类。也可以先打开单张照片修图，稍后点「加入图库」再分类。macOS 发行包中的 CLI 和 MCP 可通过 `ingest scan --classify` 和 `ingest_scan_and_group` 的 `classify: true` 获取同样的题材标签。
+- Use repeated `--file` flags with `lumasway ingest scan` or pass `selectedFiles` to MCP `ingest_scan_and_group` to restrict RAW and JPEG pairing to the selected files.
+- `lumasway ingest scan` 支持重复指定 `--file`，MCP 的 `ingest_scan_and_group` 支持 `selectedFiles`，只在所选文件中配对 RAW 和 JPEG。
+
+- Mac menus, editing, review and export now use monochrome labels and SF Symbols. The active tool inverts with the appearance. Panel backgrounds, slider tracks and highlights use neutral tones. Image data, channel swatches and photo labels retain their colors.
+- Mac 菜单、编辑、选片和导出统一使用黑白文字与单色系统图标，选中工具随明暗外观反色显示。面板背景、滑轨和选中提示统一使用黑白灰，图像数据、通道色样和照片色标保留颜色。
+
+- The Mac library provides access to a sample and recent projects. The inspector has a collapsible preview histogram, direct numeric entry, color wheels and searchable looks rendered on the photo. Pan, compare, preview past revisions and resolve proposals before export. Fractional strengths survive project reloads exactly. MCP export now accepts `colorSpace` for sRGB or Display P3. [Mac guide](docs/guides/mac-darkroom.md)
+- Mac 新增最近项目、可折叠的预览直方图、精确输入、色轮数值控制和可搜索的实图预设。画布能定点缩放、平移、对比，历史版本可只读预览。导出前明确处理候选，部分强度的配方重开后保持原精度。MCP 导出支持用 `colorSpace` 指定 sRGB 或 Display P3。[Mac 操作指南](docs/guides/mac-darkroom.zh-CN.md)
+
+- On iPhone, tap a shortcut below the photo, or open the searchable tool grid while keeping the entire composition in view. Starred tools appear first. Export is in the bottom bar.
+- iPhone 打开照片后，可从底部直选常用工具。展开工具网格时仍能看见整张照片，可按类别或名称查找。收藏的工具排在快捷栏前面，导出在底栏右侧。
+
+- On iPhone, the white library opens directly to photos. Exposure, white balance and straightening have graduated scales, fine steps and haptic feedback. Requires iOS 27 or later. [iOS guide](Apps/iOS/README.md)
+- iPhone 白色首页直接显示照片。曝光、白平衡和水平校正提供带刻度的滑块、逐步微调和触感反馈。最低支持 iOS 27。[iOS 使用说明](Apps/iOS/README.zh-CN.md)
+
+- On Mac, open **Card & Folder Import** from the File menu to detect mounted SD cards (`DCIM`), pair RAW+JPEG shots, and group photos locally by shooting order and classical visual similarity (zero LLM) with instant slider regrouping, sharpness cover recommendations, collapsed stack strips, manual merge/split, Loupe filmstrip, synchronized 2× side-by-side compare, keyboard culling, collision-safe copy, and `.xmp` sidecars. Synced with `lumasway ingest scan|regroup|copy` and MCP tools `ingest_scan_and_group`, `ingest_regroup_catalog`, and `ingest_copy_batch`. [Design & Research](docs/planning/batch-import-culling-design.md)
+- Mac 端通过「文件」菜单打开「存储卡与文件夹导入」，可自动监听 SD 卡热插拔与 `DCIM` 目录、RAW+JPEG 自动配对、纯本地按拍摄顺序与多维经典视觉指纹毫秒级实时分组（连拍/包围曝光/相似场景/单张）、512px 清晰度封面推荐、堆叠折叠条、手动合并/拆分、大图与同组同步 2× 对比、纯键盘标旗评星、防覆盖只读拷贝与 `.xmp` 侧车导出；CLI (`lumasway ingest scan|regroup|copy`) 与 MCP 同源同步。[调研与设计](docs/planning/batch-import-culling-design.zh-CN.md)
+
+- Mac culling now centers the detected eye as you step through a burst and lets you pin a reference frame in group comparison. The workflow draws on Anicrop Studio and Sift. [Anicrop Studio](https://github.com/R4ksh4/AnicropStudio) · [Sift](https://github.com/kinyokun/sift)
+- Mac 连拍选片新增逐帧眼部居中查焦和同组对比参考帧固定，交互参考 Anicrop Studio 与 Sift。 [Anicrop Studio](https://github.com/R4ksh4/AnicropStudio) · [Sift](https://github.com/kinyokun/sift)
+
+- Culling shows local highlight and shadow readings and separate eye sharpness. Possible closed eyes in single-person bursts and local exposure warnings are available as review filters. macOS, CLI and MCP share cover ranking. [Research and thresholds](docs/planning/batch-import-culling-design.md#objective-culling)
+- 选片新增对焦区高光与暗部读数、独立眼部锐度，并支持筛选单人连拍疑似闭眼和曝光异常。macOS、CLI 与 MCP 共用推荐逻辑。 [调研与阈值](docs/planning/batch-import-culling-design.zh-CN.md#objective-culling)
+- The Mac home and workspace show task titles. In Card & Folder Import, open one photo to review its folder, toggle the filmstrip with `T`, and show favorites only with `⇧P`. [Flipic Lens](https://github.com/xmasdong/flipic)
+- Mac 首页与工作台改用功能标题。「存储卡与文件夹导入」可从单张照片进入目录，`T` 切换缩略图带，`⇧P` 切换仅看保留。 [Flipic Lens](https://github.com/xmasdong/flipic)
+
+- iPhone editors can star frequently used tools, inspect a look on their own photo at different strengths, and grade shadows, midtones and highlights in one revision. The expand button hides the controls for a closer look. [iOS guide](Apps/iOS/README.md)
+- iPhone 编辑器支持收藏工具、用当前照片预览风格并查看强度对应的配方。阴影、中间调和高光可用色轮一起调整，一次撤销。点展开箭头可收起工具查看照片。[iOS 使用说明](Apps/iOS/README.zh-CN.md)
+
+- On iPhone, swipe vertically on the photo to select a parameter and horizontally to adjust it. Save several adjustments as one revision, or scrub the strength of a look. Pinch and double-tap zoom around the chosen detail.
+- 在 iPhone 的照片上纵滑选参数、横拖改值，多项调整可以一起保存和撤销。风格预览也支持横拖调强度，双指或双击可围绕所选细节放大。
+
 ## v0.2.3
 
 ### English

@@ -1,224 +1,145 @@
-# AI Subscriptions, Coding Plans, and Web Sign-In Guide
+# Models, subscriptions and external agents in LumaSway
 
-[简体中文](ai-providers-and-subscriptions.zh-CN.md) · [Back to README](../../README.md) · [Catalog Source of Truth](../../knowledge/provider-catalog.json) · [Verifier Script](../../scripts/verify_provider_catalog.py)
+[简体中文](ai-providers-and-subscriptions.zh-CN.md) · [Back to README](../../README.md) · [Provider catalog](../../knowledge/provider-catalog.json) · [Integration and authorization research](../research/agent-integrations.md)
 
-**Catalog Version** `2026.12.07` · **Review Cadence** Every 30 days · **Scope** `lumasway` CLI, macOS App, `lumasway-ai` Rust core, and cross-platform FFI
+**Catalog `2026.12.12`** covers Mac, iOS, the `lumasway` CLI and the shared Rust engine. Choose which app should hold the account, then decide whether to share a photo with a model.
 
-This guide explains how LumaSway connects to vendor web subscriptions (OAuth PKCE and RFC 8628 Device Flow), official Coding Plan subscriptions, Open Platform APIs, local Ollama models, and external agents via MCP. Provider and subscription compatibility is a continuously maintained core pillar of LumaSway. Every endpoint, OAuth parameter, header, and policy status lives in a single file: [knowledge/provider-catalog.json](../../knowledge/provider-catalog.json).
+## Choose a connection
 
----
+In the [Mac App Store edition](../../distribution/mac-app-store/README.md), open the sample, press ⌘L and try “lift the shadows”. The advisor uses local rules and image statistics. It does not request an API key or connect to a server. External model and CLI instructions below apply to the direct-download Mac build.
 
-## 1. Cross-Ecosystem Research (OpenCode, Kimi Code, ZCode, pi, oh-my-pi, omo)
+| Goal | Option | Where the data goes |
+| --- | --- | --- |
+| Try adjustments, compare two exports or follow written steps offline | Built-in advisor `mock`, Before & After, Tutorial | LumaSway works on device without sign-in or a model download. |
+| Use a model installed on this computer | Ollama or LM Studio | LumaSway contacts a loopback service. Check whether the runtime or model forwards requests to a cloud service. |
+| Ask a model directly from LumaSway | A separate platform API key, OpenRouter authorization or a compatible endpoint you can use | The default request includes text, settings and a photo summary. Choose whether to attach a preview for each request. |
+| Stay in an existing agent | Have the host launch restricted MCP or ACP, then paste a proposal on Mac | The host manages its account and decides what context to send to its model. LumaSway supplies local tools. |
 
-LumaSway's provider architecture draws directly from a comparative study of six leading open-source coding agent ecosystems:
+**Existing subscriptions and Coding Plans.** The catalog has 17 active profiles and 15 `externalAgentOnly` advisories. Five community OAuth entries and seven Coding Plan entries have been retired. LumaSway no longer signs in under another client’s identity, exchanges subscription credentials or uses those subscriptions as general inference services. Platform APIs require separate authorization and may be billed separately. Only use tools in a host when the account, product, region and task allow it. Installing CC Switch or speaking a compatible protocol does not grant subscription rights. [Provider-specific research and official sources](../research/agent-integrations.md)
 
-| Reference Project | Auth and Credential Model | Subscription and Plan Patterns | What LumaSway Adopted |
-| :--- | :--- | :--- | :--- |
-| **OpenCode** | Centralized `auth.json` with `opencode auth login/list/logout` and dynamic model discovery | ChatGPT Codex OAuth, GitHub Copilot Device Flow, Z.AI Coding Plan, OpenRouter; removed consumer Claude OAuth under Anthropic enforcement | Isolated `auth.json` store, `lumasway auth login/status/logout`, and strict respect for Anthropic's ban on third-party consumer OAuth |
-| **Kimi Code** (`@moonshot-ai/kimi-code`) | RFC 8628 Device Flow (`auth.kimi.com/api/oauth/device_authorization`), persistent `X-Msh-Device-Id`, coding-agent `User-Agent` | Kimi Code China (`api.kimi.com/coding/v1`) and Global (`api.kimi.ai/coding/v1`) via OAuth or plan API key | Full Device Flow polling, auto-refresh, `X-Msh-*` headers, dual key/OAuth entry, and transparent policy disclosure |
-| **ZCode** (Zhipu / Z.AI) | First-party browser sign-in in ZCode app; dedicated Coding Plan keys for third-party tools | BigModel China (`/api/coding/paas/v4`) and Z.AI Global (`/api/coding/paas/v4`, `/api/anthropic`), isolated from pay-as-you-go keys | Distinct `glm-coding` and `zai-coding` profiles separated from standard `glm` so subscriptions never drain metered balance |
-| **pi** (`badlogic/pi-mono` / `pi-ai`) | `packages/ai/src/utils/oauth` unifying PKCE, Device Flow, and headless manual callback paste in `auth.json` | OpenAI Codex, GitHub Copilot, Anthropic Console API, OpenRouter, multi-protocol routing | Clean split between `OAuthPkceBrowser` and `OAuthDeviceCode`, plus `--manual` callback paste for SSH and headless shells |
-| **oh-my-pi** (`omp`) | `/login` and `/logout` across 60+ providers, paired with `oh-my-subscriptions` quota tracking | ChatGPT Plus/Pro, GitHub Copilot, Kimi Code, Qwen OAuth, MiniMax/Bailian Coding Plans, local Ollama | Declarative single-source catalog encoding protocol, auth flow, defaults, and zero-photo `provider test` verification |
-| **oh-my-opencode** (`omo`) | Subscription-aware provider routing and fallback ordering across native seats, Copilot, and Coding Plans | ChatGPT Codex, GitHub Copilot, Z.AI Coding Plan, Antigravity/Gemini extensions | Clear routing of policy-restricted consumer subscriptions to external Agent mode (`lumasway mcp` + `skills/lumasway/SKILL.md`) |
+Upgrading preserves existing local credentials. Retired profiles cannot start new requests. To remove an old CLI credential, run `lumasway auth logout --profile OLD_ID --json` with the former profile ID. This clears the corresponding local store entry only. Manage system Keychain items, environment variables and server-side authorizations separately.
 
-LumaSway takes its separation of provider configuration, authentication, and wire adapters from oh-my-pi as a design reference. The desktop app, mobile app, and CLI all call LumaSway's Rust engine directly. [oh-my-pi provider configuration](https://upd.dev/can1357/oh-my-pi/src/branch/main/docs/providers.md)
+## Start on Mac
 
-### Three Orthogonal Axes in `lumasway-ai`
+1. In the darkroom, press **⌘L** to open the Agent robot. Under **No model connected** or **Local server not verified**, choose **Connect**. You can also press **⌘,** for **Connect AI Model**, then choose **Connection options**.
+2. For local inference, start the compatible server in [Ollama](https://docs.ollama.com/api/openai-compatibility) or [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) and load a model. Check its ID. For a remote model, confirm the provider, region and request address before entering an API key. Use the dedicated key field and omit the `Bearer` prefix.
+3. **Test Connection** and model discovery contact the selected endpoint without a photo. Some services lack a models endpoint. A connection test can fall back to a short text request that may count toward usage. Enter a model ID manually if needed. Vision labels come from provider data or model name inference. Confirm the selected model’s actual capabilities.
+4. Describe the adjustment, check the recipient and attachment setting, then send. Review individual edits, adjust strength and preview the proposal. Click **Save Preset** to reuse it, or click **Apply** and continue with the corresponding manual controls. [Presets, masks and learning exercises](portable-looks.md)
 
-Instead of per-vendor `if/else` chains scattered across crates, `crates/lumasway-ai` models all providers with three orthogonal enums:
+**OpenRouter** supports an API key or browser authorization. Its [PKCE flow](https://openrouter.ai/docs/guides/overview/auth/oauth) issues a user-scoped API key. Mac browser sign-in and the CLI use local callbacks. The CLI also accepts a manually pasted callback result. Check the account, model and upstream routing providers. To revoke access after deleting a local key, also manage it at the provider.
 
-1. **Wire Protocol (`WireProtocol`):**
-   - `openAiChatCompletions`: `POST {baseUrl}/chat/completions` for OpenAI, Copilot, Kimi Code, GLM/Z.AI Coding Plans, Bailian Coding Plans, Volcengine Ark Coding Plan, Qwen OAuth, OpenRouter, Gemini, DeepSeek, and Ollama. Automatically omits custom `temperature` for reasoning/fixed-sampling models (GPT-5/o3/o4, Kimi K3, DeepSeek-R1, etc.), and falls back to a zero-photo text ping during `provider test` when `/models` returns 404/405.
-   - `openAiCodexResponses`: `POST {baseUrl}/responses` with `instructions`, `input`, `store: false`, `stream: true`, client version header, `chatgpt-account-id` extracted from the OAuth JWT, and an SSE stream parser (`response.output_text.delta` / `response.completed` / `response.incomplete`).
-   - `anthropicMessages`: `POST {baseUrl}/v1/messages` with `anthropic-version: 2023-06-01` and `max_tokens: 4096`. Uses `x-api-key` for Anthropic Console API and `Authorization: Bearer` for MiniMax Coding Plan Anthropic-compatible endpoints (`anthropicBearerAuth: true`), omitting unsupported `temperature` on Claude 5 and MiniMax-M4 reasoning models.
-2. **Authentication Flow (`AuthMethod` and `TokenExchangeKind`):**
-   - `oauthPkceBrowser`: Local dual-stack IPv4 (`127.0.0.1`) + IPv6 (`::1`) loopback HTTP callback server with PKCE S256 and CSRF `state` validation, plus `--manual` URL/code paste fallback (ChatGPT Codex, OpenRouter PKCE).
-   - `oauthDeviceCode`: RFC 8628 Device Authorization Grant with secondary session token exchange (GitHub Copilot `/copilot_internal/v2/token` + `x-github-api-version`), full Kimi Code device telemetry headers (`X-Msh-Platform: kimi_cli`, `X-Msh-Version`, `X-Msh-Device-*`), and Device Flow PKCE plus dynamic `resource_url` routing (Qwen OAuth).
-   - `apiKey`, `apiKeyOrDeviceCode`, and `apiKeyOrPkceBrowser`: Supports Keychain, environment variables, and `auth.json`. Remote HTTPS requests honor `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` and macOS system proxy settings, while loopback runtimes always connect directly.
-3. **Compliance and Policy Tier (`PolicyStatus`):**
-   - `official`: Vendor-documented Open Platform APIs, dedicated Coding Plan endpoints, and official third-party PKCE login (OpenRouter).
-   - `communityOAuth`: OAuth and Device Flow subscription adapters matching OpenCode, Kimi Code, pi-mono, and oh-my-pi, continuously tracked against vendor changes.
-   - `externalAgentOnly`: Consumer subscriptions whose Terms of Service forbid third-party OAuth reuse (Anthropic Claude Pro/Max, Google Gemini CLI / Antigravity). Documented in `advisories` with direct `lumasway mcp` guidance.
+## iPhone build configurations
 
----
+- `AppStore` uses the on-device photo advisor and omits external model setup, sign-in and preview attachments. Photo editing, [built-in presets](../../knowledge/grading-styles.json) and local analysis work without a key.
+- `Debug` and `Release` support development and verification. If no service is configured, follow the prompt to settings or use the on-device advisor. In **Settings → Provider**, select an API, local service or compatible endpoint and choose **Find models** or enter a model ID. On an iPhone, `127.0.0.1` refers to the phone itself. For OpenRouter, authorize in the browser, verify the one-time code in the app and save the resulting key to the device Keychain. Confirm retries and reattach the preview if desired. [iOS guide](../../Apps/iOS/README.md)
+- Check the actual submission build and regional requirements separately from development capabilities. LumaSway sells no provider credits and keeps checkout prompts out of credential entry. [Apple’s China mainland compliance information](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/)
 
-## 2. Built-In Provider, Coding Plan, and Web Sign-In Matrix
+## Connect an existing agent via CC Switch, MCP or ACP
 
-All rows mirror [knowledge/provider-catalog.json](../../knowledge/provider-catalog.json):
-
-| Profile ID | Category | Auth Method | Protocol | Endpoint | Policy Status |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `mock` | Offline | None | `offlineMock` | `offline://mock` | `official` |
-| `chatgpt-codex` | Web OAuth | Browser PKCE (`localhost:1455` or manual) | `openAiCodexResponses` | `https://chatgpt.com/backend-api/codex` | `communityOAuth` |
-| `github-copilot` | Web OAuth | GitHub Device Flow + Copilot token exchange | `openAiChatCompletions` | `https://api.githubcopilot.com` | `communityOAuth` |
-| `kimi-code` | Web OAuth / Plan | Device Flow or `KIMI_CODE_API_KEY` | `openAiChatCompletions` | `https://api.kimi.com/coding/v1` | `communityOAuth` |
-| `kimi-code-global` | Web OAuth / Plan | Device Flow or `KIMI_CODE_GLOBAL_API_KEY` | `openAiChatCompletions` | `https://api.kimi.ai/coding/v1` | `communityOAuth` |
-| `qwen-oauth` | Web OAuth | Device Flow + PKCE (`resource_url` aware) | `openAiChatCompletions` | `https://portal.qwen.ai/v1` | `communityOAuth` |
-| `openrouter` | Open API / Web | Official PKCE web login or API key | `openAiChatCompletions` | `https://openrouter.ai/api/v1` | `official` |
-| `glm-coding` | Coding Plan | `GLM_CODING_API_KEY` (China) | `openAiChatCompletions` | `https://open.bigmodel.cn/api/coding/paas/v4` | `official` |
-| `zai-coding` | Coding Plan | `ZAI_CODING_API_KEY` (Global) | `openAiChatCompletions` | `https://api.z.ai/api/coding/paas/v4` | `official` |
-| `minimax-coding` | Coding Plan | `MINIMAX_CODING_API_KEY` (China, `Bearer`) | `anthropicMessages` | `https://api.minimaxi.com/anthropic` | `official` |
-| `minimax-coding-global` | Coding Plan | `MINIMAX_CODING_GLOBAL_API_KEY` (Global, `Bearer`) | `anthropicMessages` | `https://api.minimax.io/anthropic` | `official` |
-| `bailian-coding` | Coding Plan | `BAILIAN_CODING_API_KEY` (`sk-sp-...`, default `qwen3.5-plus`) | `openAiChatCompletions` | `https://coding.dashscope.aliyuncs.com/v1` | `official` |
-| `bailian-coding-global` | Coding Plan | `BAILIAN_CODING_GLOBAL_API_KEY` (Singapore, default `qwen3.5-plus`) | `openAiChatCompletions` | `https://coding-intl.dashscope.aliyuncs.com/v1` | `official` |
-| `volcengine-coding` | Coding Plan | `ARK_CODING_API_KEY` / `VOLCENGINE_API_KEY` (default `ark-code-latest`) | `openAiChatCompletions` | `https://ark.cn-beijing.volces.com/api/coding/v3` | `official` |
-| `anthropic` | Open API | `ANTHROPIC_API_KEY` | `anthropicMessages` | `https://api.anthropic.com` | `official` |
-| `gemini` | Open API | `GEMINI_API_KEY` | `openAiChatCompletions` | `https://generativelanguage.googleapis.com/v1beta/openai` | `official` |
-| `siliconflow` | Open Aggregator | `SILICONFLOW_API_KEY` | `openAiChatCompletions` | `https://api.siliconflow.cn/v1` | `official` |
-| `groq`, `xai` | Open API | `GROQ_API_KEY` / `XAI_API_KEY` | `openAiChatCompletions` | `api.groq.com/openai/v1`, `api.x.ai/v1` | `official` |
-| `glm`, `deepseek`, `minimax`, `kimi`, `kimi-global`, `openai` | Open API | Vendor Open Platform API keys (MiniMax CN `api.minimaxi.com/v1`; Moonshot Global `api.moonshot.ai/v1`) | `openAiChatCompletions` | Standard vendor endpoints | `official` |
-| `ollama`, `lmstudio` | Local | None (loopback auto-detect) | `openAiChatCompletions` | `127.0.0.1:11434/v1`, `127.0.0.1:1234/v1` | `official` |
-| `custom`, `custom-anthropic` | Custom | Connection-specific key or environment reference | OpenAI / Anthropic | User HTTPS or localhost HTTP (append `#` for verbatim URL) | `official` |
-
-### Policy-Restricted Consumer Subscriptions (External Agent Path)
-
-- **Anthropic Claude Pro/Max consumer OAuth:** Prohibited by Anthropic's consumer Terms of Service for third-party clients (removed by OpenCode). Drive LumaSway from the official Claude Code CLI via `lumasway mcp` and [skills/lumasway/SKILL.md](../../skills/lumasway/SKILL.md), or use a Console API key with the `anthropic` profile.
-- **Google Gemini CLI / Antigravity OAuth:** Bound to official Google clients. Drive LumaSway from Gemini CLI or Antigravity via `lumasway mcp`, or use a Google AI Studio API key with the `gemini` profile.
-
----
-
-## 3. Quick Start (CLI, macOS and iOS)
-
-### 3.1 Browser PKCE or Device-Code Sign-In
+**Start with catalog-only mode.** On Mac, choose **Connection options → CC Switch / MCP → Copy config**, or run the command below. The bundled absolute path works even if the host has a different PATH.
 
 ```sh
-# ChatGPT Plus/Pro via browser PKCE (binds http://127.0.0.1:1455/auth/callback)
-lumasway auth login --profile chatgpt-codex
-
-# Headless / SSH / port-conflict fallback: paste the final redirect URL or code
-lumasway auth login --profile chatgpt-codex --manual --no-browser
-
-# GitHub Copilot subscription (Device Flow + automatic session token exchange)
-lumasway auth login --profile github-copilot
-
-# Kimi Code subscription (Device Flow)
-lumasway auth login --profile kimi-code
-
-# OpenRouter official PKCE web sign-in (mints and stores a user-scoped API key)
-lumasway auth login --profile openrouter
+/Applications/LumaSway.app/Contents/Helpers/lumasway mcp --print-config
 ```
 
-### 3.2 Coding Plan API Keys (Never Pass Keys as CLI Flags)
+The `mcpServers.lumasway` entry contains only the absolute path of the running executable and `["mcp","--catalog-only"]` arguments. Alternatively, run `lumasway mcp --print-config`. Leave out credentials and the shell environment. In [CC Switch](https://github.com/farion1231/cc-switch), add a custom server in the MCP panel, enter the command and arguments as required by the form and enable sync only for the intended host. You make that change on the host side. LumaSway does not read the CC Switch credential database, edit its configuration or launch other agents.
+
+The host launches the [MCP stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports) process. `--catalog-only` exposes just `list_controls`, `list_presets` and `parse_tutorial` using embedded data and inline Chinese or English text. It has no tools for reading photos, projects or credentials. Tutorials accept up to 16 KiB of UTF-8 text. The optional `raw` flag defaults to `false`. Set it to `true` for RAW targets. Test discovery and text parsing locally.
 
 ```sh
-# Pipe a Coding Plan key safely on stdin into the 0600 local auth store
-printf '%s' "$GLM_CODING_API_KEY" | lumasway auth login --profile glm-coding --api-key-stdin --json
-printf '%s' "$MINIMAX_CODING_API_KEY" | lumasway auth login --profile minimax-coding --api-key-stdin --json
-printf '%s' "$BAILIAN_CODING_API_KEY" | lumasway auth login --profile bailian-coding --api-key-stdin --json
+lumasway mcp --catalog-only <<'MCP'
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"parse_tutorial","arguments":{"text":"Exposure +0.3, Highlights -25","lang":"en","raw":false}}}
+MCP
+```
 
-# Run a zero-photo connectivity and credential check
-lumasway provider test --profile glm-coding --json
+**Reserve full MCP for trusted environments.** Plain `lumasway mcp` can access files, inspect photos, modify projects, copy files and export. Restrict access to approved directories and operations. Check the host’s tool approval and data sharing settings. Pass `dryRun:true` to `apply_plan` to review changes before committing. The app’s preview setting cannot protect files exposed to an external host. That host may send paths, arguments or results to a model. [Full commands and tools](../../skills/lumasway/SKILL.md)
 
-# Inspect redacted auth status (never prints raw keys or tokens)
+**ACP handles written steps only.** Copy the configuration under **Connection options → ACP** and merge it as required by the host. In a host supporting [ACP v1 stdio](https://agentclientprotocol.com/protocol/v1/transports), set the executable to the local `lumasway` and arguments to `["acp"]`. Send `initialize`, `session/new` (an absolute `cwd` and an empty `mcpServers` array) and `session/prompt`, in order. This subset handles inline English or Chinese tutorials up to 16 KiB and targets rendered RGB photos. It does not access the session directory or model credentials, call external tools or accept pictures, resource links or files. Read the text content in `session/update`.
+
+**Bring the result into LumaSway.** Open the target photo on Mac and resolve any current preview. Under **Connection options → Import proposal**, paste plain JSON containing an `operations` array. Remove Markdown fences, protocol envelopes and commentary. The 64 KiB limit applies to the entire input. Use `set` only, once per control, with numbers or point curves. Files, LUTs, masks, geometry and metadata are excluded. This example sets exposure to +0.3 EV.
+
+```json
+{"operations":[{"op":"set","id":"light.exposure","value":0.3}]}
+```
+
+Click **Validate and preview**, review the adjustments and choose Apply or Discard. Pasting a proposal does not automatically send a photo to an external agent or commit an edit.
+
+## Available profiles
+
+In `lumasway provider list --json`, `providers` contains this build’s available profiles, `savedProfiles` contains saved connections and `advisories` contains guidance only. Consult the [catalog](../../knowledge/provider-catalog.json) for endpoints and model defaults. A profile entry does not establish account access to a model.
+
+| Profile ID | Method or CLI environment variable |
+| --- | --- |
+| `mock` | Built-in offline advisor |
+| `ollama`, `lmstudio` | Loopback, default ports 11434 and 1234 respectively |
+| `openrouter` | PKCE or `OPENROUTER_API_KEY` |
+| `openai`, `anthropic`, `gemini` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` |
+| `glm`, `deepseek`, `minimax` | `GLM_API_KEY`, `DEEPSEEK_API_KEY`, `MINIMAX_API_KEY` |
+| `kimi`, `kimi-global` | `KIMI_API_KEY`, `MOONSHOT_GLOBAL_API_KEY` |
+| `siliconflow`, `groq`, `xai` | `SILICONFLOW_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY` |
+| `custom`, `custom-anthropic` | Connection-specific key or named environment variable |
+
+Check the requirements for your chosen service, such as [OpenAI API supported regions](https://developers.openai.com/api/docs/supported-countries) or [Anthropic’s commercial terms](https://www.anthropic.com/legal/commercial-terms). Before sharing client photos, review the data use and retention policies of the processors involved. See [Groq’s data guide](https://console.groq.com/docs/your-data) and [OpenRouter’s routing and data collection guide](https://openrouter.ai/docs/guides/privacy/data-collection).
+
+Review the [Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms) before using that provider. Check the minimum age of 18, available regions, professional or business developer use and limits on access by minors. Only paid services may be used to provide API clients to users in the EEA, Switzerland or the UK. Keep personal, sensitive and confidential information out of unpaid services.
+
+## CLI workflows
+
+Try the offline advisor on an existing `scene.photoproj`. The commands below inspect local state, probe local servers and generate a proposal and preview. Use new output filenames.
+
+```sh
+lumasway provider list --json
 lumasway auth status --json
-
-# Clear locally stored credentials
-lumasway auth logout --profile glm-coding --json
-
-# Discover models and inferred vision capabilities from a provider
-lumasway provider models --profile siliconflow --json
-
-# Detect running local loopback runtimes (Ollama on 11434, LM Studio on 1234)
 lumasway provider local --json
+lumasway ai plan --project scene.photoproj --profile mock \
+  --prompt "Recover the highlights" --out candidate.json --json
+lumasway preview --project scene.photoproj --plan candidate.json --strength 0.7 --out trial.png --json
+```
 
-# Save a named connection with only the environment variable name
-lumasway provider profile save \
-  --name work-gateway \
-  --provider custom \
-  --base-url https://gateway.example.com/v1 \
-  --model qwen2.5-vl-72b \
+With a provider-specific environment variable configured, you can select its profile directly. To store the key locally as well, use stdin in a shell with command tracing disabled. Keep literal keys out of shell history. The second and subsequent commands contact the provider, require separate API access and may incur charges.
+
+```sh
+printf '%s' "$OPENAI_API_KEY" | lumasway auth login --profile openai --api-key-stdin --json
+lumasway provider models --profile openai --json
+lumasway provider test --profile openai --json
+lumasway ai plan --project scene.photoproj --profile openai \
+  --input-mode summary --prompt "Recover the highlights" --json
+```
+
+To authorize with OpenRouter, run `lumasway auth login --profile openrouter`. If a local callback is unavailable, add `--manual --no-browser` and paste the authorization result only into the terminal that initiated the request. Use `lumasway auth logout --profile openrouter --json` to remove its local record.
+
+**Custom connections.** Select `custom` for OpenAI Chat Completions or `custom-anthropic` for Anthropic Messages. Check the resolved `/chat/completions` or `/v1/messages` request path. Append `#` to retain an exact request URL. Remote endpoints require HTTPS. HTTP is limited to loopback. Omit credentials, query strings and fragments. Built-in services use fixed endpoints and retired subscription routes cannot be restored as custom connections.
+
+Replace the example address and model below with authorized values. `--credential-env` saves just the variable name. Assign a separate variable to each connection. Alternatively, use `--api-key-stdin` for a connection-specific stored key.
+
+```sh
+lumasway provider profile save --name work-gateway --provider custom \
+  --base-url https://gateway.example.com/v1 --model example-model \
   --credential-env MY_GW_KEY --json
 lumasway provider profile list --json
-lumasway ai plan --project scene.photoproj --profile work-gateway --prompt "Recover sky highlights" --json
 ```
 
-A named connection uses its saved endpoint. To connect to another gateway, save a separate connection and associate its key with that endpoint.
+Select it using `--profile work-gateway`. For a new endpoint, create a separate connection and assign its key. Legacy unnamed custom connections pair `LUMASWAY_BASE_URL` with `LUMASWAY_API_KEY`. Use `lumasway provider profile delete --name work-gateway --json` to remove the saved connection and its dedicated key.
 
----
+## Data sent and credential handling
 
-## 3.5 BYOK App Reference Survey and Implemented Upgrades
+- **Summary mode** includes your request, grading parameters, histogram, luminance percentiles, highlight and shadow clipping ratios and available color analysis. Models may also receive control definitions, style information and LUT names, titles and hashes. Requests omit the recipe’s export EXIF fields, mask references and internal LUT paths. Prompts, tutorials and LUT names can still contain private information.
+- **Images** require a separate choice for each request. The CLI requires `--input-mode preview --allow-media-to PROFILE` with the name used in `--profile`. Explicit consent is also required for `--reference`. The JPEG preview has a maximum long edge of 1024 pixels and omits EXIF/GPS. Faces and locations may still be recognizable. The photo pair used for on-device fitting stays out of the refinement draft.
+- **Requests and logs.** Requests go to the selected service. System proxies, gateways, aggregators and upstream model providers may also handle data. Built-in local runtimes connect directly to loopback without authentication headers. The CLI’s `--stream` writes model output to stderr, `--json` returns the final result on stdout and `--out` can save the validated plan. Consider the sensitivity of terminal logs, streamed text and saved plans.
+- **Keychain.** Manually entered Mac keys are scoped by provider and endpoint. Tests, discovery and requests can reuse a session copy. Locking the screen, sleeping, switching users or quitting clears that copy. After updating an ad hoc signed build, macOS may ask for the login password again. Set `LUMASWAY_CODESIGN_IDENTITY` for a stable [signing identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/). The iOS Keychain entries disable iCloud sync.
+- **Local credential file.** CLI credentials and Mac browser sign-in use the Rust credential store at `~/.config/lumasway/auth.json` by default. Override the location with `LUMASWAY_AUTH_FILE` or `XDG_CONFIG_HOME`. Unix files are created with `0600` permissions and replaced atomically. These permissions cannot isolate other programs running as the same user. Keep credentials out of photo projects, diagnostic archives, MCP configuration and chats.
 
-Beyond coding agent tools, we surveyed eight widely used BYOK applications and Apple App Store review practices, adopting their proven engineering patterns directly into LumaSway:
+## Maintenance and verification
 
-| Reference BYOK App | Key Integration Pattern | LumaSway Implementation |
-| :--- | :--- | :--- |
-| **Cherry Studio** | Live request-path preview under Base URL, trailing `#` verbatim stop marker, one-click `/models` sync, vision tags, SiliconFlow support | `resolve_request_url` (`#` verbatim + anti-duplicate `/v1`), macOS live request-path preview, Sync Models picker with `[Vision]` / `[Text]` labels, `siliconflow` preset |
-| **Chatbox** | Clean local Ollama / LM Studio separation, 404 URL normalization | `lmstudio` (`127.0.0.1:1234/v1`) preset and 800 ms loopback `discover_local_runtimes()` probe |
-| **BoltAI / TypingMind / Zed** | OS Keychain storage, named multi-account profiles, per-turn token visibility to eliminate blind-billing anxiety, key-prefix sanity checks | Named `ConnectionProfile` (`provider profile list/save/delete`), `TokenUsage` parsed across all 3 wire protocols and shown per turn, `inspect_api_key_mismatch_hint` catching `Bearer `, newlines, and mismatched prefixes (`sk-ant-`, `sk-or-v1-`, `sk-sp-`, `gsk_`) |
-| **Cline / Continue** | Two-tier model capability detection (provider metadata + conservative name heuristics) | `extract_discovered_models` reads explicit `capabilities.vision` / `architecture.modality` first and falls back to `infer_model_supports_vision` |
-| **Raycast BYOK** | Server-mediated BYOK proxy (deliberate counter-example) | LumaSway remains **100% direct-to-provider (Zero-Proxy)**; no LumaSway server ever touches user keys or photos |
+Rust embeds the [catalog](../../knowledge/provider-catalog.json) at build time. Provider settings, authentication and request protocols have separate implementations. The interface supports endpoint previews, named connections, key checks, model capability inference and usage information. Token usage reported by models is indicative only.
 
-### Apple App Store Review (Guideline 3.1.1) BYOK Checklist
+Every 30 days and whenever provider policies change, review official documentation, model IDs, authorization methods, endpoints and allowed uses. Update `catalogVersion`, `lastReviewed` and each verified entry’s `lastVerified` date. Keep services with unconfirmed authorization as advisories. Update both language versions of this guide and the verification records.
 
-For macOS and iOS App Store distribution, LumaSway follows strict neutral-client rules:
-1. **Complete offline core:** RAW/raster editing, 58 controls, 16 styles, photo analysis, and the offline `mock` advisor work with zero API keys.
-2. **Neutral settings copy:** Provider settings use utility terminology ("AI Settings", "Base URL", "API Key") with zero "Subscribe", "Upgrade", or "Unlock" prompts near credential fields.
-3. **Zero bundled billing:** LumaSway sells no tokens or subscriptions and includes no external checkout links; App Review notes explicitly explain the neutral BYOK client model.
+```sh
+python3 scripts/verify_provider_catalog.py
+python3 scripts/verify_repo.py
+cargo test --workspace
+```
 
-### 3.3 macOS App Settings
-
-1. Choose **Connect AI Model** (the chip icon) in the macOS toolbar, or press **⌘,**. While editing a photo, you can also click the provider name above the AI Colorist prompt.
-2. Pick a provider tagged with **[Web OAuth]**, **[Coding Plan]**, or **[Open API]**.
-3. Click **Sign in with Browser** (for PKCE providers) or **Sign in with Device Code** (copies the verification code, opens the vendor approval page, and polls in the background).
-4. Click **Test Connection** to verify credentials and latency without uploading any image data.
-5. Expand **Subscription Policies & MCP Advice** to inspect vendor policy advisories.
-
-After you save an API key, connection tests, model discovery and successive proposals reuse it in memory for the same provider and endpoint. Opening settings checks only whether a Keychain item exists. Locking the screen, sleeping the Mac, switching macOS users or quitting LumaSway clears the session copy. The next request reads from Keychain again. Replacing or deleting a key takes effect immediately in the app.
-
-After an update to a locally ad hoc signed build, macOS may request the login password again to access an existing item. To keep a consistent signing identity across local builds, set `LUMASWAY_CODESIGN_IDENTITY` to the same signing certificate when building. [Apple’s code signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)
-
-Add `--stream` to `lumasway ai plan` to follow provider output on stderr. With `--json`, the completed proposal remains one JSON envelope on stdout and `--out` writes the validated plan file.
-
-### iOS Agent Settings
-
-The iOS `AppStore` configuration uses the on-device photo advisor for the first release, including Mainland China. It omits provider setup, sign-in and preview attachments. The `Debug` and `Release` configurations retain provider support for development and verification. Apple reviews one build per iOS version, and Mainland China requires separate AIGC declarations and filing information for applicable third-party model services. [Apple build selection](https://developer.apple.com/help/app-store-connect/manage-builds/choose-a-build-to-submit/) · [Apple China mainland compliance](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information)
-
-Open **Settings → Provider** to search the same catalog for API providers, Coding Plans and local services. Select the specific plan when it has its own endpoint and key. The app keeps each key in the device Keychain under its profile and endpoint and disables iCloud synchronization for these items. **Find models** makes an authenticated request without sending photo data. Where the service has no model list, enter the model ID. [iOS guide](../../Apps/iOS/README.md)
-
-At the catalog's OpenRouter endpoint, **Authorize with OpenRouter** uses its browser-based PKCE flow without a callback URL. Copy the one-time code back into the app and verify it. Tap **Save** to keep the API key in Keychain. The CLI and macOS flows described above handle device-code sign-in. [OpenRouter PKCE documentation](https://openrouter.ai/docs/guides/overview/auth/oauth)
-
----
-
-## 4. Security and Privacy Boundaries
-
-- **Local Auth Store:** Defaults to `~/.config/lumasway/auth.json` (overridable via `XDG_CONFIG_HOME` or `LUMASWAY_AUTH_FILE`), created with `0600` Unix permissions and updated via temp-file atomic rename.
-- **Built-in services** use their catalog endpoints. An explicitly supplied key takes priority, followed by stored credentials for that provider and then its dedicated environment variables. Regional Coding Plans and pay-as-you-go APIs use distinct variables. Provider-issued dynamic inference endpoints require HTTPS.
-- **Custom connections** require an explicit endpoint. A named connection uses its own stored key or the variable it names with `--credential-env`. LumaSway persists the name and reads the value at request time. The legacy `LUMASWAY_API_KEY` can be paired with `LUMASWAY_BASE_URL` for unnamed custom connections. Error messages summarize provider failures and omit raw upstream error text.
-- **Local runtimes** accept loopback addresses and send no authentication header for discovery, probes, or inference. macOS and iOS store keys by provider and endpoint. The Mac app first checks the current session when sending or probing. For a macOS key saved under a provider alone in an older version, re-enter it once for the intended endpoint.
-- **Zero Secret Leakage:** `lumasway auth status`, `lumasway provider list`, `lumasway provider test`, `lumasway doctor`, and `.photoproj` bundles never emit or persist plaintext keys or tokens.
-- **Media Consent Gate:** All subscriptions and Coding Plans enforce the same privacy contract. Summary telemetry is the default; sending a scrubbed 1024px sRGB preview requires `--input-mode preview --allow-media-to <profile>`.
-- The model request includes a compact control catalog, luminance percentiles and a 16-bin luminance histogram, clipping ratios, and the available color analysis. Imported LUT entries carry a name and content hash. Style citations are attached locally to the result, and the model request omits internal LUT paths and the export EXIF fields saved in the recipe.
-
----
-
-## 5. Continuous Maintenance Runbook
-
-Vendor Coding Plan URLs, default models, OAuth client parameters, headers, and Terms of Service evolve rapidly. Maintain this subsystem on a fixed schedule:
-
-### 5.1 Single-Source Rule
-
-- Edit [knowledge/provider-catalog.json](../../knowledge/provider-catalog.json) for any endpoint, model, OAuth config, header, or policy change.
-- `crates/lumasway-ai` embeds the catalog at compile time, keeping CLI, FFI, macOS, and iOS aligned automatically.
-
-### 5.2 Maintenance Checklist (Every 30 Days or on Vendor Change)
-
-1. **Validate schema, HTTPS rules, and freshness:**
-   ```sh
-   python3 scripts/verify_provider_catalog.py
-   ```
-   Any entry whose `lastVerified` date exceeds 30 days triggers a warning.
-2. **Probe public endpoint reachability (TLS/HTTP handshake only, zero credentials sent):**
-   ```sh
-   python3 scripts/verify_provider_catalog.py --check-live
-   ```
-3. **Audit upstream reference projects:** Check OpenCode, Kimi Code CLI, ZCode, pi-mono, oh-my-pi, and oh-my-opencode for updated OAuth parameters, required headers, or new Coding Plans.
-4. **Bump timestamps:** Update `catalogVersion`, `lastReviewed`, and touched `lastVerified` fields in [knowledge/provider-catalog.json](../../knowledge/provider-catalog.json).
-5. **Handle policy tightening:** If a vendor blocks third-party consumer OAuth, move that subscription into `advisories` with `policyStatus: "externalAgentOnly"`, remove the blocked OAuth flow, and keep official API key + `lumasway mcp` paths working.
-6. **Verify full suite:**
-   ```sh
-   cargo test --workspace
-   python3 scripts/verify_repo.py
-   ```
-   Update both language versions of this guide and the verification log in [project-plan.zh-CN.md](../planning/project-plan.zh-CN.md).
-
-The macOS loopback credential test puts accepted connections into blocking mode with a read timeout before parsing request headers. It checks that the named connection sends only its assigned credential and that local discovery sends no authorization header. [Verification record](../planning/ios-verification.md#loopback-credential-fixture)
+Optionally run `python3 scripts/verify_provider_catalog.py --check-live` to probe public endpoints without provider credentials. Record static checks, loopback fixtures, simulator results, real-account tests and preview transfers separately. Connectivity or a passing loopback test cannot establish account authorization. [Loopback verification](../planning/ios-verification.md#loopback-credential-fixture) · [Mac verification](../planning/macos-ui-verification.md)

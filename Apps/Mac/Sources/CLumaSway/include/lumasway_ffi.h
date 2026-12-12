@@ -183,7 +183,21 @@ char *lumasway_session_compare_reference_json(
     char **err_out
 );
 
-/* Import a 3D .cube LUT into the open project; returns LutRecord JSON. */
+/* Local camera metadata. No edit session or full image render required. */
+char *lumasway_photo_metadata_json(const char *path, char **err_out);
+
+/* Local estimates. Read-only, no provider call or project mutation. */
+char *lumasway_session_learn_look_json(const LumaSwaySession *session, const char *before, const char *after, bool zh, char **err_out);
+char *lumasway_session_parse_tutorial_json(const LumaSwaySession *session, const char *text, bool zh, char **err_out);
+char *lumasway_preset_operations_json(const char *recipe, const char *operations, char **err_out);
+
+/* Translate a preset into proposed edits and a compatibility report without applying it. */
+char *lumasway_session_import_preset_json(const LumaSwaySession *session, const char *path, char **err_out);
+
+/* Register a grayscale coverage map and return MaskRecord JSON. */
+char *lumasway_session_import_mask_json(const LumaSwaySession *session, const char *path, char **err_out);
+
+/* Import a display LUT into the open project and return LutRecord JSON. */
 char *lumasway_session_import_lut(
     LumaSwaySession *session,
     const char *cube_path,
@@ -268,6 +282,40 @@ char *lumasway_session_export_json_cancellable(
     uint32_t max_edge,
     void *context,
     LumaSwayExportCancelled cancelled,
+    char **err_out
+);
+
+/* Batch SD card / folder ingest, deterministic non-LLM visual grouping, and batch copy. */
+/* Progress counts processed photos, including skips and failures. Each RAW+JPEG pair
+ * counts once. The callback may run on worker threads. Calls are serialized and the
+ * context must stay valid until the function returns. Check the result for success. */
+typedef void (*LumaSwayIngestProgress)(void *context, size_t processed, size_t total);
+char *lumasway_ingest_scan_json(
+    const char *request_json,
+    char **err_out
+);
+char *lumasway_ingest_scan_json_with_progress(
+    const char *request_json,
+    void *context,
+    LumaSwayIngestProgress progress,
+    char **err_out
+);
+char *lumasway_ingest_regroup_json(
+    const char *request_json,
+    char **err_out
+);
+char *lumasway_ingest_analyze_items_json(
+    const char *request_json,
+    char **err_out
+);
+char *lumasway_ingest_copy_json(
+    const char *request_json,
+    char **err_out
+);
+char *lumasway_ingest_copy_json_with_progress(
+    const char *request_json,
+    void *context,
+    LumaSwayIngestProgress progress,
     char **err_out
 );
 

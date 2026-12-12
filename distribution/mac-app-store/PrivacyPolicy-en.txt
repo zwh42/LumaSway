@@ -1,0 +1,17 @@
+LumaSway for Mac
+This policy applies to the Mac App Store edition, effective December 12, 2026. LumaSway works offline. It requires no account, uses no advertising or analytics SDKs, and does not send photos, editing instructions or usage data to the developer or external models.
+
+Files and library
+You choose the files and folders LumaSway can read and write. The app can show connected drives and their available space for import. Import Photos indexes originals where they are. Card & Folder Import can copy selected files to a destination you choose. LumaSway stores file paths, ratings, picks, recent projects and preferences on your Mac. It can save macOS security bookmarks to reopen items you authorized.
+
+Analysis and editing
+LumaSway reads photo metadata and analyzes images locally to help you compare scenes, exposure and sharpness. Apple Vision can detect faces and eye positions to flag possible closed eyes or missed focus. LumaSway does not identify people. Review results can be stored locally with library records. The rule-based photo advisor uses image statistics and your instructions on your Mac.
+
+Projects and exports
+Editing saves revisions separately from the original. A project can reference the source file or contain a working copy. You choose where to export. Check any photo information you add before sharing. If you choose a synced folder, its provider may transfer files according to your settings.
+
+Managing your data
+Remove from Imports and Keep Original removes the library entry. Clear Recents clears the recent list. Both leave projects and files in place. If you confirm Move to Trash or permanent deletion during review, the listed originals and paired files can be removed from disk. A linked project may then lose access to its source. Manage saved copies and exports separately in Finder. Local app data remains on your Mac until cleared or removed.
+
+Privacy questions
+Contact Wenhao Zhao at zhaowh1987@gmail.com for help managing local data or to request deletion of a support message. If you email support, the operator uses the address and details you provide to respond. Please leave private photos and file paths out of your message.

@@ -3,34 +3,61 @@
 //! Protocol messages are newline-delimited JSON on `stdout`; diagnostics go to `stderr`.
 //! Zero async runtime or C dependencies, matching LightCraft's clean-room stdio pattern.
 
+mod catalog;
+
 use crate::compare::{analyze_photo, compare_grading};
+use crate::{CliErr, imports, learn};
 use lumasway_color::TargetColorSpace;
-use lumasway_contract::{
-    EditPlan, control_catalog, find_preset, smart_presets, validate_plan,
-};
+use lumasway_contract::{EditPlan, find_preset, validate_plan};
 use lumasway_imaging::{
-    ExportFormat, ExportOptions, RenderOptions, analyze_image, decode_file,
-    render_cpu,
+    BatchCopyRequest, CullDecision, ExportFormat, ExportOptions, GroupingOptions, GroupingPreset,
+    ImportLayout, ImportScope, IngestCatalog, RenderOptions, ScanOptions, analyze_image,
+    decode_file, execute_batch_copy, refresh_catalog_review, regroup_catalog, render_cpu,
+    scan_and_group_directory,
 };
 use lumasway_store::ProjectStore;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 
 const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+// Enough for a 16 KiB inline tutorial even if every byte is JSON-escaped.
+// The full server handles larger requests such as photo collection manifests.
+const CATALOG_FRAME_LIMIT: usize = 128 * 1024;
 
-pub fn run_stdio_server() -> io::Result<()> {
+pub fn run_stdio_server(catalog_only: bool) -> io::Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = io::BufWriter::new(stdout.lock());
 
-    for line_res in stdin.lock().lines() {
-        let line = line_res?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+    let mut input = stdin.lock();
+    let mut frame = Vec::new();
+    let limit = if catalog_only { CATALOG_FRAME_LIMIT as u64 + 2 } else { u64::MAX };
+    loop {
+        frame.clear();
+        if (&mut input).take(limit).read_until(b'\n', &mut frame)? == 0 {
+            break;
+        }
+        let line = frame.strip_suffix(b"\n").unwrap_or(&frame);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if catalog_only && line.len() > CATALOG_FRAME_LIMIT {
+            // Discard the whole line so the remainder cannot start a second request.
+            if !frame.ends_with(b"\n") {
+                input.skip_until(b'\n')?;
+            }
+            let err = json!({
+                "jsonrpc": "2.0", "id": Value::Null,
+                "error": {"code": -32600, "message": "Catalog request exceeds 128 KiB"}
+            });
+            writeln!(out, "{err}")?;
+            out.flush()?;
             continue;
         }
-        let req: Value = match serde_json::from_str(trimmed) {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let req: Value = match serde_json::from_slice(line) {
             Ok(v) => v,
             Err(e) => {
                 let err = json!({
@@ -44,7 +71,7 @@ pub fn run_stdio_server() -> io::Result<()> {
             }
         };
 
-        if let Some(resp) = handle_jsonrpc_message(&req) {
+        if let Some(resp) = handle_jsonrpc_message(&req, catalog_only) {
             writeln!(out, "{resp}")?;
             out.flush()?;
         }
@@ -52,10 +79,10 @@ pub fn run_stdio_server() -> io::Result<()> {
     Ok(())
 }
 
-pub fn handle_jsonrpc_message(req: &Value) -> Option<Value> {
+fn handle_jsonrpc_message(req: &Value, catalog_only: bool) -> Option<Value> {
     let id = req.get("id").cloned();
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
-    let params = req.get("params").cloned().unwrap_or(Value::Null);
+    let params = &req["params"];
 
     // JSON-RPC notifications have no id and expect no reply.
     if id.is_none() && method.starts_with("notifications/") {
@@ -86,8 +113,14 @@ pub fn handle_jsonrpc_message(req: &Value) -> Option<Value> {
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": mcp_tool_definitions() })),
-        "tools/call" => dispatch_tool_call(&params),
+        "tools/list" => {
+            let mut tools = catalog::definitions();
+            if !catalog_only && let Value::Array(additional) = project_tool_definitions() {
+                tools.extend(additional);
+            }
+            Ok(json!({ "tools": tools }))
+        }
+        "tools/call" => dispatch_tool_call(params, catalog_only),
         _ => Err((-32601, format!("Method not found: {method}"))),
     };
 
@@ -97,23 +130,112 @@ pub fn handle_jsonrpc_message(req: &Value) -> Option<Value> {
     })
 }
 
-fn mcp_tool_definitions() -> Value {
+fn project_tool_definitions() -> Value {
     json!([
         {
-            "name": "list_controls",
-            "description": "List all editable LumaSway controls with bilingual Basic/Pro labels, ranges, units, and applicability.",
+            "name": "photo_info",
+            "description": "Read local shooting metadata including metering and available camera focus coordinates, excluding GPS and serial numbers. No project required.",
             "annotations": {"readOnlyHint": true},
-            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+            "inputSchema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {"file": {"type": "string"}},
+                "additionalProperties": false
+            }
         },
         {
-            "name": "list_presets",
-            "description": "List built-in plain-language presets (e.g. Airy Daylight, Cinematic Cool, Soft Portrait).",
+            "name": "import_lut",
+            "description": "Register a .cube, .3dl, .csp or Hald CLUT .png in the project. Set look.lut with the returned sha256 and strength (0 to 1) via apply_plan.",
+            "annotations": {"readOnlyHint": false},
+            "inputSchema": {
+                "type": "object",
+                "required": ["project", "file"],
+                "properties": {
+                    "project": {"type": "string"},
+                    "file": {"type": "string"},
+                    "name": {"type": "string"}
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "list_luts",
+            "description": "List the color tables imported into this project and their SHA-256 identifiers.",
             "annotations": {"readOnlyHint": true},
-            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+            "inputSchema": {
+                "type": "object",
+                "required": ["project"],
+                "properties": {"project": {"type": "string"}},
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "import_mask",
+            "description": "Register a grayscale PNG or TIFF mask. White applies edits and black protects the original. Set look.mask with the returned sha256 and inverted (boolean) via apply_plan.",
+            "annotations": {"readOnlyHint": false},
+            "inputSchema": {
+                "type": "object",
+                "required": ["project", "file"],
+                "properties": {"project": {"type": "string"}, "file": {"type": "string"}},
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "list_masks",
+            "description": "List imported masks in this project and their SHA-256 identifiers.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["project"],
+                "properties": {"project": {"type": "string"}},
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "learn_preset",
+            "description": "Create an unapplied EditPlan locally from aligned before and after exports of one photo, or from written instructions. Review warnings and absolute targets before calling apply_plan.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["project"],
+                "properties": {
+                    "project": {"type": "string"},
+                    "before": {"type": "string", "minLength": 1},
+                    "after": {"type": "string", "minLength": 1},
+                    "text": {"type": "string", "minLength": 1},
+                    "textFile": {"type": "string", "minLength": 1, "description": "Local UTF-8 tutorial file"},
+                    "lang": {"type": "string", "enum": ["en", "zh"], "default": "en"}
+                },
+                "oneOf": [
+                    {"required": ["before", "after"]},
+                    {"required": ["text"]},
+                    {"required": ["textFile"]}
+                ],
+                "dependentRequired": {"before": ["after"], "after": ["before"]},
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "import_preset",
+            "description": "Convert supported XMP, ACV or PP3 settings. Review the plan, skipped fields and warnings. To commit use dryRun=false with requestId and the reviewed baseRevision.",
+            "annotations": {"readOnlyHint": false},
+            "inputSchema": {
+                "type": "object",
+                "required": ["project", "file"],
+                "properties": {
+                    "project": {"type": "string"},
+                    "file": {"type": "string"},
+                    "strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+                    "baseRevision": {"type": "integer", "minimum": 0},
+                    "requestId": {"type": "string", "minLength": 1},
+                    "dryRun": {"type": "boolean", "default": true}
+                },
+                "additionalProperties": false
+            }
         },
         {
             "name": "inspect_project",
-            "description": "Inspect a .photoproj bundle: current recipe, revision, LUTs, input classification, and optional image diagnosis.",
+            "description": "Inspect a .photoproj bundle: current recipe, revision, LUTs, masks, input classification, and optional image diagnosis.",
             "annotations": {"readOnlyHint": true},
             "inputSchema": {
                 "type": "object",
@@ -259,7 +381,85 @@ fn mcp_tool_definitions() -> Value {
                     "out": {"type": "string"},
                     "format": {"type": "string", "enum": ["jpeg", "png", "tiff16", "webp"], "default": "jpeg"},
                     "quality": {"type": "integer", "minimum": 1, "maximum": 100, "default": 92},
-                    "maxEdge": {"type": "integer", "minimum": 16}
+                    "maxEdge": {"type": "integer", "minimum": 16, "maximum": 4294967295_u64},
+                    "colorSpace": {"type": "string", "enum": ["srgb", "display-p3"], "default": "srgb"}
+                }
+            }
+        },
+        {
+            "name": "ingest_scan_and_group",
+            "description": "Scan an SD card or folder and group photos by shooting order and classical non-LLM visual similarity (bursts, brackets, similar scenes, singles) with sharpness cover suggestions.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["source"],
+                "properties": {
+                    "source": {"type": "string"},
+                    "selectedFiles": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Scan only these files directly in source. Accepts absolute and source-relative paths. An empty array selects nothing."
+                    },
+                    "recursive": {"type": "boolean", "default": true},
+                    "pairRawJpeg": {"type": "boolean", "default": true},
+                    "metadataOnly": {"type": "boolean", "default": false},
+                    "classify": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Read thumbnails with local Apple Vision, even when metadataOnly is true. Adds scenes to each readable item. Requires the packaged macOS CLI."
+                    },
+                    "preset": {"type": "string", "enum": ["burst-sessions", "tight", "balanced", "broad"], "default": "balanced"},
+                    "maxTimeGapSecs": {"type": "number", "minimum": 1.0},
+                    "burstTimeGapSecs": {"type": "number", "minimum": 0.5},
+                    "similarityThreshold": {"type": "number", "minimum": 0.35, "maximum": 0.96},
+                    "adaptiveTimeGap": {"type": "boolean", "default": true},
+                    "detectBrackets": {"type": "boolean", "default": true},
+                    "preserveShootingOrder": {"type": "boolean", "default": true},
+                    "respectCameraBurstSequences": {"type": "boolean"}
+                }
+            }
+        },
+        {
+            "name": "ingest_regroup_catalog",
+            "description": "Re-group a scanned catalog in memory, or refresh quality findings and recommendations in the existing groups with preserveGroups.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["catalog"],
+                "properties": {
+                    "catalog": {"type": "object"},
+                    "preserveGroups": {"type": "boolean", "default": false, "description": "Use the catalog's existing groups and grouping options."},
+                    "preset": {"type": "string", "enum": ["burst-sessions", "tight", "balanced", "broad"], "default": "balanced"},
+                    "maxTimeGapSecs": {"type": "number", "minimum": 1.0},
+                    "burstTimeGapSecs": {"type": "number", "minimum": 0.5},
+                    "similarityThreshold": {"type": "number", "minimum": 0.35, "maximum": 0.96},
+                    "adaptiveTimeGap": {"type": "boolean", "default": true},
+                    "detectBrackets": {"type": "boolean", "default": true},
+                    "preserveShootingOrder": {"type": "boolean", "default": true},
+                    "respectCameraBurstSequences": {"type": "boolean"}
+                }
+            }
+        },
+        {
+            "name": "ingest_copy_batch",
+            "description": "Non-destructively copy photos from an SD card or folder into organized destination folders with RAW+JPEG pairing, SHA-256 duplicate skip, collision safety, and optional XMP sidecars.",
+            "annotations": {"readOnlyHint": false},
+            "inputSchema": {
+                "type": "object",
+                "required": ["source", "dest"],
+                "properties": {
+                    "source": {"type": "string"},
+                    "dest": {"type": "string"},
+                    "layout": {"type": "string", "enum": ["flat", "by-date", "by-group", "by-date-and-group"], "default": "by-date-and-group"},
+                    "scope": {"type": "string", "enum": ["all", "picked-only", "unrejected"], "default": "all"},
+                    "preset": {"type": "string", "enum": ["burst-sessions", "tight", "balanced", "broad"], "default": "balanced"},
+                    "pairRawJpeg": {"type": "boolean", "default": true},
+                    "skipExisting": {"type": "boolean", "default": true},
+                    "writeXmpSidecars": {"type": "boolean", "default": true},
+                    "writeCullManifest": {"type": "boolean", "default": true},
+                    "referenceOnly": {"type": "boolean", "default": false},
+                    "dryRun": {"type": "boolean", "default": false},
+                    "decisions": {"type": "array", "items": {"type": "object"}}
                 }
             }
         }
@@ -283,16 +483,45 @@ fn tool_err(message: impl Into<String>) -> Value {
     })
 }
 
-fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
+fn typed_tool<T: DeserializeOwned>(
+    args: Value,
+    run: impl FnOnce(T) -> Result<Value, CliErr>,
+) -> Result<Value, String> {
+    let parsed = serde_json::from_value(args).map_err(|error| error.to_string())?;
+    run(parsed).map_err(|error| error.message)
+}
+
+fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32, String)> {
     let name = params
         .get("name")
         .and_then(|v| v.as_str())
         .ok_or((-32602, "missing tool name".into()))?;
     let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
 
+    // Reach project/file handlers only when explicitly running the full server.
+    // The process startup option is immutable, regardless of client parameters.
+    if let Some(result) = catalog::call(name, &args) {
+        return Ok(result.map(tool_ok).unwrap_or_else(tool_err));
+    }
+    if catalog_only {
+        return Err((-32601, "Unknown tool".into()));
+    }
     let outcome: Result<Value, String> = match name {
-        "list_controls" => Ok(json!({"controls": control_catalog()})),
-        "list_presets" => Ok(json!({"presets": smart_presets()})),
+        "photo_info" => typed_tool(args, imports::photo_info),
+        "import_lut" => typed_tool(args, imports::import_lut),
+        "list_luts" => typed_tool(args, imports::list_luts),
+        "import_mask" => typed_tool(args, imports::import_mask),
+        "list_masks" => typed_tool(args, imports::list_masks),
+        "learn_preset" => typed_tool(args, learn::via_mcp),
+        "import_preset" => typed_tool(args, |parsed: imports::ImportPreset| {
+            if !parsed.dry_run && parsed.request_id.is_none() {
+                return Err(CliErr::new(
+                    lumasway_contract::ErrorCode::ErrInvalidInput,
+                    "requestId required to commit a preset",
+                ));
+            }
+            imports::import_preset(parsed)
+        }),
         "inspect_project" => (|| {
             let proj = args
                 .get("project")
@@ -319,12 +548,8 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
             }
             Ok(result)
         })(),
-        "analyze_photo" => serde_json::from_value(args)
-            .map_err(|error| error.to_string())
-            .and_then(|parsed| analyze_photo(parsed).map_err(|error| error.message)),
-        "compare_grading" => serde_json::from_value(args)
-            .map_err(|error| error.to_string())
-            .and_then(|parsed| compare_grading(parsed).map_err(|error| error.message)),
+        "analyze_photo" => typed_tool(args, analyze_photo),
+        "compare_grading" => typed_tool(args, compare_grading),
         "validate_plan" => (|| {
             let proj = args
                 .get("project")
@@ -336,7 +561,7 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
             .map_err(|e| e.to_string())?;
             let store = ProjectStore::open(Path::new(proj)).map_err(|e| e.to_string())?;
             let info = store.inspect().map_err(|e| e.to_string())?;
-            let hashes: Vec<String> = info.luts.iter().map(|l| l.sha256.clone()).collect();
+            let hashes = info.known_assets();
             validate_plan(&plan, info.classification, &hashes).map_err(|e| e.to_string())?;
             Ok(json!({"valid": true, "operationCount": plan.operations.len()}))
         })(),
@@ -425,8 +650,21 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
                 "webp" => ExportFormat::Webp,
                 other => return Err(format!("unsupported export format `{other}`")),
             };
-            let quality = args.get("quality").and_then(|v| v.as_u64()).unwrap_or(92) as u8;
-            let max_edge = args.get("maxEdge").and_then(|v| v.as_u64()).map(|v| v as u32);
+            let target_color_space = args
+                .get("colorSpace")
+                .map(|value| serde_json::from_value::<TargetColorSpace>(value.clone()))
+                .transpose()
+                .map_err(|_| "colorSpace must be srgb or display-p3")?
+                .unwrap_or(TargetColorSpace::Srgb);
+            let quality = match args.get("quality") {
+                None => 92,
+                Some(value) => value.as_u64().filter(|v| (1..=100).contains(v))
+                    .ok_or("quality must be an integer from 1 to 100")? as u8,
+            };
+            let max_edge = args.get("maxEdge").map(|value| {
+                value.as_u64().and_then(|v| u32::try_from(v).ok()).filter(|v| *v >= 16)
+                    .ok_or("maxEdge must be an integer from 16 to 4294967295")
+            }).transpose()?;
             let store = ProjectStore::open(Path::new(proj)).map_err(|e| e.to_string())?;
             let info = store.inspect().map_err(|e| e.to_string())?;
             let orig = store.resolve_original_path().map_err(|e| e.to_string())?;
@@ -435,16 +673,13 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
                 return Err("export destination cannot overwrite original asset or project bundle".into());
             }
             let decoded = decode_file(&orig, None).map_err(|e| e.to_string())?;
-            let lut = match &info.recipe.look_lut {
-                Some(r) => Some(store.load_lut(&r.sha256).map_err(|e| e.to_string())?),
-                None => None,
-            };
+            let assets = store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
             let rendered = render_cpu(
                 &decoded,
                 &info.recipe,
-                lut.as_ref(),
+                Some(&assets),
                 RenderOptions {
-                    target_color_space: TargetColorSpace::Srgb,
+                    target_color_space,
                     max_edge,
                 },
             )
@@ -462,6 +697,95 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
             .map_err(|e| e.to_string())?;
             serde_json::to_value(report).map_err(|e| e.to_string())
         })(),
+        "ingest_scan_and_group" => (|| {
+            let source = args
+                .get("source")
+                .and_then(|v| v.as_str())
+                .ok_or("missing source directory")?;
+            let grouping = parse_mcp_grouping(&args);
+            let opts = ScanOptions {
+                recursive: args.get("recursive").and_then(|v| v.as_bool()).unwrap_or(true),
+                pair_raw_jpeg: args.get("pairRawJpeg").and_then(|v| v.as_bool()).unwrap_or(true),
+                metadata_only: args.get("metadataOnly").and_then(|v| v.as_bool()).unwrap_or(false),
+                grouping,
+            };
+            let selected_files = args
+                .get("selectedFiles")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| format!("invalid selectedFiles array: {e}"))?;
+            let classify = match args.get("classify") {
+                Some(value) => value.as_bool().ok_or("classify must be a boolean")?,
+                None => false,
+            };
+            let catalog = crate::scan_ingest_source(Path::new(source), &opts, selected_files, classify)?;
+            serde_json::to_value(catalog).map_err(|e| e.to_string())
+        })(),
+        "ingest_regroup_catalog" => (|| {
+            let catalog_val = args.get("catalog").cloned().ok_or("missing catalog")?;
+            let mut catalog: IngestCatalog = serde_json::from_value(catalog_val)
+                .map_err(|e| format!("invalid catalog: {e}"))?;
+            if args.get("preserveGroups").and_then(Value::as_bool) == Some(true) {
+                refresh_catalog_review(&mut catalog);
+            } else {
+                catalog = regroup_catalog(&catalog, &parse_mcp_grouping(&args));
+            }
+            serde_json::to_value(catalog).map_err(|e| e.to_string())
+        })(),
+        "ingest_copy_batch" => (|| {
+            let source = args
+                .get("source")
+                .and_then(|v| v.as_str())
+                .ok_or("missing source directory")?;
+            let dest = args
+                .get("dest")
+                .and_then(|v| v.as_str())
+                .ok_or("missing dest directory")?;
+            let grouping = parse_mcp_grouping(&args);
+            let layout = match args.get("layout").and_then(|v| v.as_str()).unwrap_or("by-date-and-group") {
+                "flat" => ImportLayout::Flat,
+                "by-date" => ImportLayout::ByDate,
+                "by-group" => ImportLayout::ByGroup,
+                _ => ImportLayout::ByDateAndGroup,
+            };
+            let scope = match args.get("scope").and_then(|v| v.as_str()).unwrap_or("all") {
+                "picked-only" => ImportScope::PickedOnly,
+                "unrejected" => ImportScope::Unrejected,
+                _ => ImportScope::All,
+            };
+            let decisions: Vec<CullDecision> = args
+                .get("decisions")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| format!("invalid decisions array: {e}"))?
+                .unwrap_or_default();
+            let catalog = scan_and_group_directory(
+                Path::new(source),
+                &ScanOptions {
+                    recursive: true,
+                    pair_raw_jpeg: args.get("pairRawJpeg").and_then(|v| v.as_bool()).unwrap_or(true),
+                    metadata_only: false,
+                    grouping,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            let req = BatchCopyRequest {
+                destination_dir: dest.into(),
+                layout,
+                scope,
+                skip_existing: args.get("skipExisting").and_then(|v| v.as_bool()).unwrap_or(true),
+                write_xmp_sidecars: args.get("writeXmpSidecars").and_then(|v| v.as_bool()).unwrap_or(true),
+                write_cull_manifest: args.get("writeCullManifest").and_then(|v| v.as_bool()).unwrap_or(true),
+                reference_only: args.get("referenceOnly").and_then(|v| v.as_bool()).unwrap_or(false),
+                dry_run: args.get("dryRun").and_then(|v| v.as_bool()).unwrap_or(false),
+                catalog,
+                decisions,
+            };
+            let report = execute_batch_copy(&req).map_err(|e| e.to_string())?;
+            serde_json::to_value(report).map_err(|e| e.to_string())
+        })(),
         other => return Err((-32601, format!("unknown tool `{other}`"))),
     };
 
@@ -469,4 +793,39 @@ fn dispatch_tool_call(params: &Value) -> Result<Value, (i32, String)> {
         Ok(val) => tool_ok(val),
         Err(msg) => tool_err(msg),
     })
+}
+
+fn parse_mcp_grouping(args: &Value) -> GroupingOptions {
+    let preset = match args.get("preset").and_then(|v| v.as_str()).unwrap_or("balanced") {
+        "burst-sessions" => GroupingPreset::BurstSessions,
+        "tight" => GroupingPreset::Tight,
+        "broad" => GroupingPreset::Broad,
+        _ => GroupingPreset::Balanced,
+    };
+    let mut grouping = GroupingOptions::from_preset(preset);
+    if let Some(gap) = args.get("maxTimeGapSecs").and_then(|v| v.as_f64()) {
+        grouping.max_time_gap_secs = gap;
+        grouping.preset = GroupingPreset::Custom;
+    }
+    if let Some(bg) = args.get("burstTimeGapSecs").and_then(|v| v.as_f64()) {
+        grouping.burst_time_gap_secs = bg;
+        grouping.preset = GroupingPreset::Custom;
+    }
+    if let Some(sim) = args.get("similarityThreshold").and_then(|v| v.as_f64()) {
+        grouping.similarity_threshold = sim as f32;
+        grouping.preset = GroupingPreset::Custom;
+    }
+    if let Some(adaptive) = args.get("adaptiveTimeGap").and_then(|v| v.as_bool()) {
+        grouping.adaptive_time_gap = adaptive;
+    }
+    if let Some(brackets) = args.get("detectBrackets").and_then(|v| v.as_bool()) {
+        grouping.detect_brackets = brackets;
+    }
+    if let Some(preserve) = args.get("preserveShootingOrder").and_then(|v| v.as_bool()) {
+        grouping.preserve_shooting_order = preserve;
+    }
+    if let Some(respect) = args.get("respectCameraBurstSequences").and_then(|v| v.as_bool()) {
+        grouping.respect_camera_burst_sequences = respect;
+    }
+    grouping
 }

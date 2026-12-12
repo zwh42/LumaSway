@@ -3,7 +3,7 @@ use image::DynamicImage;
 use lumasway_color::TargetColorSpace;
 use moxcms::{
     ColorProfile, DataColorSpace, Layout, ProfileText, RenderingIntent, ToneReprCurve,
-    TransformOptions,
+    TransformOptions, Xyzd,
 };
 use rayon::prelude::*;
 use std::borrow::Cow;
@@ -85,6 +85,9 @@ pub(super) fn output_profile(space: TargetColorSpace) -> Result<Vec<u8>, Imaging
     };
     // The RGB colorants and TRCs define both spaces. Omit the optional CICP metadata.
     profile.cicp = None;
+    // ICC.1:2022 §7.2.16 specifies D50 directly in XYZ. The stock xy-derived
+    // approximation differs in fixed point, causing libpng to flag the profile.
+    profile.white_point = Xyzd::new(0.9642, 1.0, 0.8249);
     profile.media_white_point = Some(profile.white_point);
     profile.description = Some(ProfileText::PlainString(name.into()));
     profile.copyright = Some(ProfileText::PlainString("Public domain.".into()));

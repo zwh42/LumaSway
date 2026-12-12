@@ -1,8 +1,12 @@
 //! LumaSway cross-platform CLI (`lumasway`) and stdio MCP server (L3).
 
+mod acp;
 mod compare;
+mod imports;
+mod learn;
 mod mcp;
 mod photo_metadata;
+mod scene_classifier;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use lumasway_ai::{
@@ -14,13 +18,15 @@ use lumasway_ai::{
 };
 use lumasway_color::TargetColorSpace;
 use lumasway_contract::{
-    EditPlan, ErrorCode, SCHEMA_VERSION, apply_plan_with_strength, find_preset, schema_document,
+    EditPlan, ErrorCode, SCHEMA_VERSION, find_preset, schema_document,
     smart_presets, validate_plan,
 };
 use lumasway_imaging::{
-    ExportFormat, ExportOptions, RenderOptions, analyze_image, decode_file,
-    encode_scrubbed_preview_jpeg, export_image, render_cpu, render_grading_scope,
-    render_photo_analysis,
+    BatchCopyRequest, CullDecision, ExportFormat, ExportOptions, GroupingOptions, GroupingPreset,
+    ImportLayout, ImportScope, IngestCatalog, RenderOptions, ScanOptions, analyze_image,
+    decode_file, encode_scrubbed_preview_jpeg, execute_batch_copy, export_image,
+    refresh_catalog_review, regroup_catalog, render_cpu, render_grading_scope, render_photo_analysis,
+    scan_and_group_directory, scan_and_group_directory_with_progress,
 };
 use lumasway_store::ProjectStore;
 use serde_json::{Value, json};
@@ -59,7 +65,9 @@ enum Commands {
         #[command(subcommand)]
         action: ProjectCmd,
     },
-    /// Inspect project recipe, LUT inventory, and optional automated image diagnosis.
+    /// Read camera settings, metering and available focus positions without a project or GPS.
+    PhotoInfo(imports::PhotoInfo),
+    /// Inspect project recipe, LUT and mask inventory, and optional automated image diagnosis.
     Inspect {
         #[arg(long)]
         project: PathBuf,
@@ -99,12 +107,17 @@ enum Commands {
         #[arg(long)]
         samples: Option<PathBuf>,
     },
-    /// Import or list 3D .cube LUTs in a project.
+    /// Import or list color tables (.cube, .3dl, .csp or Hald CLUT .png).
     Lut {
         #[command(subcommand)]
         action: LutCmd,
     },
-    /// List or apply built-in plain-language presets.
+    /// Import or list grayscale PNG or TIFF adjustment masks.
+    Mask {
+        #[command(subcommand)]
+        action: MaskCmd,
+    },
+    /// Apply built-in presets, import editing settings, or learn a look from photos or text.
     Preset {
         #[command(subcommand)]
         action: PresetCmd,
@@ -151,23 +164,222 @@ enum Commands {
         #[arg(long)]
         overwrite: bool,
     },
-    /// List or test AI provider, Coding Plan, and subscription presets.
+    /// List available AI providers, connection profiles and policy advisories.
     Provider {
         #[command(subcommand)]
         action: ProviderCmd,
     },
-    /// Sign in to subscription/OAuth providers, save API keys via stdin, check status, or log out.
+    /// Authorize OpenRouter, save API keys via stdin, check status, or log out.
     Auth {
         #[command(subcommand)]
         action: AuthCmd,
     },
-    /// Propose an inspectable, unapplied EditPlan via BYOK API, Coding Plan, OAuth subscription, or offline mock advisor.
+    /// Propose an unapplied EditPlan via an API, a local model or the offline advisor.
     Ai {
         #[command(subcommand)]
         action: AiCmd,
     },
+    /// Batch-scan an SD card or folder, group photos by shooting order & visual content (zero-LLM), and copy selections.
+    Ingest {
+        #[command(subcommand)]
+        action: IngestCmd,
+    },
+    /// Start the offline tutorial agent over ACP stdio.
+    Acp,
     /// Start the stdio newline-delimited JSON-RPC 2.0 MCP server.
-    Mcp,
+    Mcp {
+        /// Only expose embedded controls, presets and offline parsing of inline tutorials.
+        #[arg(long)]
+        catalog_only: bool,
+        /// Print a catalog-only MCP host configuration for this executable and exit.
+        #[arg(long)]
+        print_config: bool,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliGroupingPreset {
+    BurstSessions,
+    Tight,
+    Balanced,
+    Broad,
+}
+
+impl From<CliGroupingPreset> for GroupingPreset {
+    fn from(value: CliGroupingPreset) -> Self {
+        match value {
+            CliGroupingPreset::BurstSessions => Self::BurstSessions,
+            CliGroupingPreset::Tight => Self::Tight,
+            CliGroupingPreset::Balanced => Self::Balanced,
+            CliGroupingPreset::Broad => Self::Broad,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliImportLayout {
+    Flat,
+    ByDate,
+    ByGroup,
+    ByDateAndGroup,
+}
+
+impl From<CliImportLayout> for ImportLayout {
+    fn from(value: CliImportLayout) -> Self {
+        match value {
+            CliImportLayout::Flat => Self::Flat,
+            CliImportLayout::ByDate => Self::ByDate,
+            CliImportLayout::ByGroup => Self::ByGroup,
+            CliImportLayout::ByDateAndGroup => Self::ByDateAndGroup,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliImportScope {
+    PickedOnly,
+    Unrejected,
+    All,
+}
+
+impl From<CliImportScope> for ImportScope {
+    fn from(value: CliImportScope) -> Self {
+        match value {
+            CliImportScope::PickedOnly => Self::PickedOnly,
+            CliImportScope::Unrejected => Self::Unrejected,
+            CliImportScope::All => Self::All,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum IngestCmd {
+    /// Scan an SD card or directory and group photos by shooting order and visual content (zero-LLM).
+    Scan {
+        /// Source SD card volume or photo folder.
+        #[arg(long)]
+        source: PathBuf,
+        /// Scan only this file directly in --source (absolute or source-relative). Repeat for more files.
+        #[arg(long = "file", value_name = "FILE")]
+        selected_files: Option<Vec<PathBuf>>,
+        /// Disable recursive directory traversal.
+        #[arg(long)]
+        no_recursive: bool,
+        /// Keep RAW and companion JPEG files as separate items instead of pairing them.
+        #[arg(long)]
+        no_pair_raw_jpeg: bool,
+        /// Group by metadata only, skipping the usual visual fingerprints and quality analysis.
+        #[arg(long)]
+        fast: bool,
+        /// Add local Apple Vision scene labels from thumbnails, even with --fast (packaged macOS CLI).
+        #[arg(long)]
+        classify: bool,
+        /// Grouping sensitivity preset.
+        #[arg(long, value_enum, default_value_t = CliGroupingPreset::Balanced)]
+        preset: CliGroupingPreset,
+        /// Override maximum capture-time gap in seconds.
+        #[arg(long)]
+        max_time_gap: Option<f64>,
+        /// Override tight burst time window in seconds.
+        #[arg(long)]
+        burst_gap: Option<f64>,
+        /// Override visual similarity threshold in 0.35..0.96.
+        #[arg(long)]
+        similarity: Option<f32>,
+        /// Disable Platt/Cooper adaptive log-time-gap boundary detection.
+        #[arg(long)]
+        no_adaptive_time_gap: bool,
+        /// Disable automatic exposure-bracket (AEB) detection.
+        #[arg(long)]
+        no_detect_brackets: bool,
+        /// Allow near-window A-B-A scene merging across adjacent groups.
+        #[arg(long)]
+        no_preserve_order: bool,
+        /// Honor camera MakerNote burst sequence numbers (e.g. Sony A7C II 0xB04A) as hard boundaries.
+        #[arg(long)]
+        respect_camera_bursts: Option<bool>,
+        /// Optionally write the full catalog JSON to disk.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Instantly re-group an already-scanned ingest catalog JSON in memory without re-reading photos.
+    Regroup {
+        /// Input catalog JSON written by `lumasway ingest scan --out`.
+        #[arg(long)]
+        catalog: PathBuf,
+        /// Refresh quality findings and recommendations in the catalog's existing groups.
+        #[arg(long, conflicts_with_all = ["preset", "max_time_gap", "burst_gap", "similarity", "no_adaptive_time_gap", "no_detect_brackets", "no_preserve_order", "respect_camera_bursts"])]
+        preserve_groups: bool,
+        /// Grouping sensitivity preset.
+        #[arg(long, value_enum, default_value_t = CliGroupingPreset::Balanced)]
+        preset: CliGroupingPreset,
+        /// Override maximum capture-time gap in seconds.
+        #[arg(long)]
+        max_time_gap: Option<f64>,
+        /// Override tight burst time window in seconds.
+        #[arg(long)]
+        burst_gap: Option<f64>,
+        /// Override visual similarity threshold in 0.35..0.96.
+        #[arg(long)]
+        similarity: Option<f32>,
+        /// Disable Platt/Cooper adaptive log-time-gap boundary detection.
+        #[arg(long)]
+        no_adaptive_time_gap: bool,
+        /// Disable automatic exposure-bracket (AEB) detection.
+        #[arg(long)]
+        no_detect_brackets: bool,
+        /// Allow near-window A-B-A scene merging across adjacent groups.
+        #[arg(long)]
+        no_preserve_order: bool,
+        /// Honor camera MakerNote burst sequence numbers (e.g. Sony A7C II 0xB04A) as hard boundaries.
+        #[arg(long)]
+        respect_camera_bursts: Option<bool>,
+        /// Optionally write the updated catalog JSON to disk.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Non-destructively batch-copy photos from an SD card or folder into organized destination folders.
+    Copy {
+        /// Source SD card volume or photo folder (required unless --catalog is provided).
+        #[arg(long)]
+        source: Option<PathBuf>,
+        /// Pre-scanned catalog JSON (skips rescanning --source and preserves custom grouping).
+        #[arg(long)]
+        catalog: Option<PathBuf>,
+        /// Destination folder on local disk.
+        #[arg(long)]
+        dest: PathBuf,
+        /// Destination folder organization layout.
+        #[arg(long, value_enum, default_value_t = CliImportLayout::ByDateAndGroup)]
+        layout: CliImportLayout,
+        /// Which items to import (default: all when no --decisions file is given).
+        #[arg(long, value_enum, default_value_t = CliImportScope::All)]
+        scope: CliImportScope,
+        /// Optional JSON file containing an array of CullDecision records.
+        #[arg(long)]
+        decisions: Option<PathBuf>,
+        /// Grouping preset used when scanning --source.
+        #[arg(long, value_enum, default_value_t = CliGroupingPreset::Balanced)]
+        preset: CliGroupingPreset,
+        /// Keep RAW and companion JPEG files separate when scanning --source.
+        #[arg(long)]
+        no_pair_raw_jpeg: bool,
+        /// Do not skip already-imported identical files at destination.
+        #[arg(long)]
+        no_skip_existing: bool,
+        /// Skip writing Adobe/Photo Mechanic compatible .xmp sidecars for flagged/rated items.
+        #[arg(long)]
+        no_xmp: bool,
+        /// Skip writing lumasway-cull.json manifest into destination root.
+        #[arg(long)]
+        no_manifest: bool,
+        /// Record only original file paths in lumasway-cull.json without copying photo files.
+        #[arg(long)]
+        reference_only: bool,
+        /// Preview the planned copy operations without writing files.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -190,23 +402,31 @@ enum ProjectCmd {
 
 #[derive(Subcommand)]
 enum LutCmd {
-    Import {
-        #[arg(long)]
-        project: PathBuf,
-        #[arg(long)]
-        file: PathBuf,
-        #[arg(long)]
-        name: Option<String>,
-    },
-    List {
-        #[arg(long)]
-        project: PathBuf,
-    },
+    /// Register a LUT in the project. Set look.lut with its SHA-256 and a strength of 0 to 1.
+    Import(imports::ImportLut),
+    List(imports::Project),
+}
+
+#[derive(Subcommand)]
+enum MaskCmd {
+    /// Register a mask for look.mask. White applies adjustments, black protects the original.
+    Import(imports::ImportMask),
+    List(imports::Project),
 }
 
 #[derive(Subcommand)]
 enum PresetCmd {
     List,
+    /// Learn an unapplied EditPlan locally from a before/after pair or written instructions.
+    Learn {
+        #[command(flatten)]
+        args: learn::LearnPreset,
+        /// Save only the EditPlan to a new file outside the project for preview or recipe apply.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Convert and apply XMP, ACV or PP3 settings. Use --dry-run to inspect skipped fields first.
+    Import(imports::ImportPreset),
     Apply {
         #[arg(long)]
         project: PathBuf,
@@ -259,7 +479,7 @@ enum HistoryCmd {
 
 #[derive(Subcommand)]
 enum ProviderCmd {
-    /// List all Open Platform APIs, Coding Plans, OAuth subscription providers, and policy advisories.
+    /// List available API, local and offline providers and policy advisories.
     List,
     /// Run a zero-photo connectivity and credential probe against a provider or saved connection profile.
     Test {
@@ -317,11 +537,11 @@ enum ProfileCmd {
 
 #[derive(Subcommand)]
 enum AuthCmd {
-    /// Authenticate a provider via browser OAuth PKCE, device code, or stdin API key.
+    /// Authenticate with OpenRouter in a browser or save a provider API key via stdin.
     Login {
         #[arg(long)]
         profile: String,
-        /// Read an API key or Coding Plan key from stdin (never pass secrets as CLI flags).
+        /// Read an API key from stdin (never pass secrets as CLI flags).
         #[arg(long)]
         api_key_stdin: bool,
         /// Use manual callback-URL/code paste instead of a local loopback HTTP server.
@@ -330,7 +550,7 @@ enum AuthCmd {
         /// Print the sign-in URL without launching the system browser.
         #[arg(long)]
         no_browser: bool,
-        /// Timeout in seconds for browser callback or device-code approval.
+        /// Timeout in seconds for browser authorization.
         #[arg(long, default_value_t = 300)]
         timeout_secs: u64,
     },
@@ -339,7 +559,7 @@ enum AuthCmd {
         #[arg(long)]
         profile: Option<String>,
     },
-    /// Remove locally stored credentials for a provider profile.
+    /// Remove a local credential, including one from a disabled provider.
     Logout {
         #[arg(long)]
         profile: String,
@@ -436,6 +656,31 @@ impl CliErr {
             message: msg.into(),
         }
     }
+}
+
+fn scan_ingest_source(
+    source: &Path,
+    options: &ScanOptions,
+    selected_files: Option<Vec<PathBuf>>,
+    classify: bool,
+) -> Result<IngestCatalog, String> {
+    let started = std::time::Instant::now();
+    let helper = classify.then(scene_classifier::helper_path).transpose()?;
+    let mut catalog = if let Some(files) = selected_files {
+        // Resolve both input forms against a single parent before the engine filters and pairs.
+        let source = std::path::absolute(source).map_err(|e| e.to_string())?;
+        let paths = files.into_iter().map(|file| source.join(file)).collect();
+        scan_and_group_directory_with_progress(&source, options, Some(paths), None)
+    } else {
+        scan_and_group_directory(source, options)
+    }
+    .map_err(|e| e.to_string())?;
+    if let Some(helper) = helper {
+        scene_classifier::classify(&helper, &mut catalog.items)
+            .map_err(|e| format!("on-device scene classification failed: {e}"))?;
+        catalog.elapsed_ms = started.elapsed().as_millis() as u64;
+    }
+    Ok(catalog)
 }
 
 fn read_plan_input(spec: &str) -> Result<EditPlan, CliErr> {
@@ -645,7 +890,7 @@ fn run_auth_login(
     Err(CliErr::new(
         ErrorCode::ErrInvalidInput,
         format!(
-            "provider `{}` uses an API key (or Coding Plan key). Pipe it safely with `printf '%s' \"$KEY\" | lumasway auth login --profile {} --api-key-stdin` or set `{}`.",
+            "provider `{}` uses an API key. Pipe it safely with `printf '%s' \"$KEY\" | lumasway auth login --profile {} --api-key-stdin` or set `{}`.",
             preset.id, preset.id, preset.env_var
         ),
     ))
@@ -672,10 +917,14 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 "os": std::env::consts::OS,
                 "arch": std::env::consts::ARCH,
                 "rasterFormats": ["jpeg", "png", "tiff", "webp", "bmp", "qoi"],
+                "lutFormats": ["cube", "3dl", "csp", "hald-png"],
+                "presetImportFormats": ["xmp", "acv", "pp3"],
+                "presetLearningInputs": ["before-after", "text", "text-file"],
+                "maskFormats": ["png", "tiff"],
                 "offline": true,
                 "mcp": "stdio-jsonrpc-2.0",
                 "providerCatalogVersion": catalog.catalog_version,
-                "providerCount": catalog.providers.len(),
+                "providerCount": provider_presets().len(),
                 "authenticatedProviders": auth_ready
             }))
         }
@@ -715,6 +964,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 Ok(serde_json::to_value(info).unwrap_or(Value::Null))
             }
         },
+        Commands::PhotoInfo(args) => imports::photo_info(args),
         Commands::Inspect {
             project,
             include_stats,
@@ -772,28 +1022,16 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             samples: samples.as_deref().map(compare::read_samples).transpose()?.unwrap_or_default(),
         }),
         Commands::Lut { action } => match action {
-            LutCmd::Import {
-                project,
-                file,
-                name,
-            } => {
-                let store = ProjectStore::open(&project)
-                    .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-                let rec = store
-                    .import_lut(&file, name)
-                    .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-                Ok(serde_json::to_value(rec).unwrap_or(Value::Null))
-            }
-            LutCmd::List { project } => {
-                let store = ProjectStore::open(&project)
-                    .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-                let info = store
-                    .inspect()
-                    .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-                Ok(json!({"luts": info.luts}))
-            }
+            LutCmd::Import(args) => imports::import_lut(args),
+            LutCmd::List(args) => imports::list_luts(args),
+        },
+        Commands::Mask { action } => match action {
+            MaskCmd::Import(args) => imports::import_mask(args),
+            MaskCmd::List(args) => imports::list_masks(args),
         },
         Commands::Preset { action } => match action {
+            PresetCmd::Learn { args, out } => learn::learn_preset(args, out),
+            PresetCmd::Import(args) => imports::import_preset(args),
             PresetCmd::List => Ok(json!({"presets": smart_presets()})),
             PresetCmd::Apply {
                 project,
@@ -838,7 +1076,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 let info = store
                     .inspect()
                     .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-                let hashes: Vec<String> = info.luts.iter().map(|l| l.sha256.clone()).collect();
+                let hashes = info.known_assets();
                 validate_plan(&parsed, info.classification, &hashes)
                     .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
                 Ok(json!({
@@ -909,34 +1147,20 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
 
             let effective_recipe = if let Some(plan_spec) = plan {
                 let parsed = read_plan_input(&plan_spec)?;
-                let hashes: Vec<String> = info.luts.iter().map(|l| l.sha256.clone()).collect();
-                let (rec, _) = apply_plan_with_strength(
-                    &info.recipe,
-                    &parsed,
-                    info.classification,
-                    &hashes,
-                    strength,
-                )
-                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-                rec
+                compare::candidate_recipe(&info, &parsed, strength)?
             } else {
                 info.recipe
             };
 
             let decoded = decode_file(&orig, None)
                 .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-            let lut = match &effective_recipe.look_lut {
-                Some(r) => Some(
-                    store
-                        .load_lut(&r.sha256)
-                        .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?,
-                ),
-                None => None,
-            };
+            let assets = store
+                .render_assets(&effective_recipe)
+                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
             let rendered = render_cpu(
                 &decoded,
                 &effective_recipe,
-                lut.as_ref(),
+                Some(&assets),
                 RenderOptions {
                     target_color_space: TargetColorSpace::Srgb,
                     max_edge: Some(max_edge),
@@ -980,18 +1204,13 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
 
             let decoded = decode_file(&orig, None)
                 .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-            let lut = match &info.recipe.look_lut {
-                Some(r) => Some(
-                    store
-                        .load_lut(&r.sha256)
-                        .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?,
-                ),
-                None => None,
-            };
+            let assets = store
+                .render_assets(&info.recipe)
+                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
             let rendered = render_cpu(
                 &decoded,
                 &info.recipe,
-                lut.as_ref(),
+                Some(&assets),
                 RenderOptions {
                     target_color_space: color_space.into(),
                     max_edge,
@@ -1165,19 +1384,19 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 }
             }
             AuthCmd::Logout { profile } => {
-                let known_profile = find_provider(&profile).is_some()
-                    || AuthStore::load_default()
-                        .ok()
-                        .and_then(|s| s.get_profile(&profile).cloned())
-                        .is_some();
-                if !known_profile {
+                // Previously saved credentials stay removable after their provider
+                // becomes unavailable. This exception is limited to local deletion.
+                let mut store = AuthStore::load_default()
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                if store.get(&profile).is_none()
+                    && store.get_profile(&profile).is_none()
+                    && find_provider(&profile).is_none()
+                {
                     return Err(CliErr::new(
                         ErrorCode::ErrInvalidInput,
                         format!("unknown provider profile `{profile}`"),
                     ));
                 }
-                let mut store = AuthStore::load_default()
-                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
                 let removed = store
                     .remove(&profile)
                     .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
@@ -1225,18 +1444,13 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 let stats = analyze_image(&decoded);
                 let mode: AiInputMode = input_mode.into();
 
-                let lut = match &info.recipe.look_lut {
-                    Some(r) => Some(
-                        store
-                            .load_lut(&r.sha256)
-                            .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?,
-                    ),
-                    None => None,
-                };
+                let assets = store
+                    .render_assets(&info.recipe)
+                    .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
 
                 let preview_jpeg = if mode == AiInputMode::Preview {
                     let (bytes, _, _) =
-                        encode_scrubbed_preview_jpeg(&decoded, &info.recipe, lut.as_ref(), 1024)
+                        encode_scrubbed_preview_jpeg(&decoded, &info.recipe, Some(&assets), 1024)
                             .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
                     Some(bytes)
                 } else {
@@ -1258,9 +1472,9 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     None
                 };
 
-                let grading_scope = render_grading_scope(&decoded, &info.recipe, lut.as_ref()).ok();
+                let grading_scope = render_grading_scope(&decoded, &info.recipe, Some(&assets)).ok();
                 let photo_analysis =
-                    render_photo_analysis(&decoded, &info.recipe, lut.as_ref(), false)
+                    render_photo_analysis(&decoded, &info.recipe, Some(&assets), false)
                         .ok()
                         .map(|(analysis, _)| analysis);
                 let req = AiPlanRequest {
@@ -1305,17 +1519,215 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 Ok(serde_json::to_value(resp).unwrap_or(Value::Null))
             }
         },
-        Commands::Mcp => unreachable!("handled before envelope formatting"),
+        Commands::Ingest { action } => match action {
+            IngestCmd::Scan {
+                source,
+                selected_files,
+                no_recursive,
+                no_pair_raw_jpeg,
+                fast,
+                classify,
+                preset,
+                max_time_gap,
+                burst_gap,
+                similarity,
+                no_adaptive_time_gap,
+                no_detect_brackets,
+                no_preserve_order,
+                respect_camera_bursts,
+                out,
+            } => {
+                let mut grouping = GroupingOptions::from_preset(preset.into());
+                if let Some(gap) = max_time_gap {
+                    grouping.max_time_gap_secs = gap;
+                    grouping.preset = GroupingPreset::Custom;
+                }
+                if let Some(bg) = burst_gap {
+                    grouping.burst_time_gap_secs = bg;
+                    grouping.preset = GroupingPreset::Custom;
+                }
+                if let Some(sim) = similarity {
+                    grouping.similarity_threshold = sim;
+                    grouping.preset = GroupingPreset::Custom;
+                }
+                if no_adaptive_time_gap {
+                    grouping.adaptive_time_gap = false;
+                }
+                if no_detect_brackets {
+                    grouping.detect_brackets = false;
+                }
+                if no_preserve_order {
+                    grouping.preserve_shooting_order = false;
+                }
+                if let Some(respect) = respect_camera_bursts {
+                    grouping.respect_camera_burst_sequences = respect;
+                }
+                let opts = ScanOptions {
+                    recursive: !no_recursive,
+                    pair_raw_jpeg: !no_pair_raw_jpeg,
+                    metadata_only: fast,
+                    grouping,
+                };
+                let catalog = scan_ingest_source(&source, &opts, selected_files, classify)
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                if let Some(out_path) = out {
+                    let bytes = serde_json::to_vec_pretty(&catalog)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrInternal, e.to_string()))?;
+                    fs::write(&out_path, bytes)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                }
+                Ok(serde_json::to_value(catalog).unwrap_or(Value::Null))
+            }
+            IngestCmd::Regroup {
+                catalog,
+                preserve_groups,
+                preset,
+                max_time_gap,
+                burst_gap,
+                similarity,
+                no_adaptive_time_gap,
+                no_detect_brackets,
+                no_preserve_order,
+                respect_camera_bursts,
+                out,
+            } => {
+                let raw = fs::read_to_string(&catalog)
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                let mut parsed: IngestCatalog = serde_json::from_str(&raw).map_err(|e| {
+                    CliErr::new(ErrorCode::ErrInvalidInput, format!("invalid catalog JSON: {e}"))
+                })?;
+                let mut grouping = GroupingOptions::from_preset(preset.into());
+                if let Some(gap) = max_time_gap {
+                    grouping.max_time_gap_secs = gap;
+                    grouping.preset = GroupingPreset::Custom;
+                }
+                if let Some(bg) = burst_gap {
+                    grouping.burst_time_gap_secs = bg;
+                    grouping.preset = GroupingPreset::Custom;
+                }
+                if let Some(sim) = similarity {
+                    grouping.similarity_threshold = sim;
+                    grouping.preset = GroupingPreset::Custom;
+                }
+                if no_adaptive_time_gap {
+                    grouping.adaptive_time_gap = false;
+                }
+                if no_detect_brackets {
+                    grouping.detect_brackets = false;
+                }
+                if no_preserve_order {
+                    grouping.preserve_shooting_order = false;
+                }
+                if let Some(respect) = respect_camera_bursts {
+                    grouping.respect_camera_burst_sequences = respect;
+                }
+                let updated = if preserve_groups {
+                    refresh_catalog_review(&mut parsed);
+                    parsed
+                } else {
+                    regroup_catalog(&parsed, &grouping)
+                };
+                if let Some(out_path) = out {
+                    let bytes = serde_json::to_vec_pretty(&updated)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrInternal, e.to_string()))?;
+                    fs::write(&out_path, bytes)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                }
+                Ok(serde_json::to_value(updated).unwrap_or(Value::Null))
+            }
+            IngestCmd::Copy {
+                source,
+                catalog: catalog_path,
+                dest,
+                layout,
+                scope,
+                decisions,
+                preset,
+                no_pair_raw_jpeg,
+                no_skip_existing,
+                no_xmp,
+                no_manifest,
+                reference_only,
+                dry_run,
+            } => {
+                let catalog = if let Some(cat_path) = catalog_path {
+                    let raw = fs::read_to_string(&cat_path)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                    serde_json::from_str::<IngestCatalog>(&raw).map_err(|e| {
+                        CliErr::new(ErrorCode::ErrInvalidInput, format!("invalid catalog JSON: {e}"))
+                    })?
+                } else if let Some(src_dir) = source {
+                    let opts = ScanOptions {
+                        recursive: true,
+                        pair_raw_jpeg: !no_pair_raw_jpeg,
+                        metadata_only: false,
+                        grouping: GroupingOptions::from_preset(preset.into()),
+                    };
+                    scan_and_group_directory(&src_dir, &opts)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?
+                } else {
+                    return Err(CliErr::new(
+                        ErrorCode::ErrInvalidInput,
+                        "either --source or --catalog is required for `lumasway ingest copy`",
+                    ));
+                };
+                let parsed_decisions: Vec<CullDecision> = if let Some(dec_path) = decisions {
+                    let raw = fs::read_to_string(&dec_path)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                    serde_json::from_str(&raw).map_err(|e| {
+                        CliErr::new(ErrorCode::ErrInvalidInput, format!("invalid decisions JSON: {e}"))
+                    })?
+                } else {
+                    Vec::new()
+                };
+                let req = BatchCopyRequest {
+                    destination_dir: dest.display().to_string(),
+                    layout: layout.into(),
+                    scope: scope.into(),
+                    skip_existing: !no_skip_existing,
+                    write_xmp_sidecars: !no_xmp,
+                    write_cull_manifest: !no_manifest,
+                    reference_only,
+                    dry_run,
+                    catalog,
+                    decisions: parsed_decisions,
+                };
+                let report = execute_batch_copy(&req)
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                Ok(serde_json::to_value(report).unwrap_or(Value::Null))
+            }
+        },
+        Commands::Mcp { print_config: true, .. } => {
+            let program = std::env::current_exe()
+                .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+            let program = program.to_str().ok_or_else(|| {
+                CliErr::new(ErrorCode::ErrInvalidInput, "Executable path is not valid UTF-8")
+            })?;
+            Ok(json!({
+                "mcpServers": {
+                    "lumasway": {"command": program, "args": ["mcp", "--catalog-only"]}
+                }
+            }))
+        }
+        Commands::Acp | Commands::Mcp { .. } => unreachable!("stdio handled before envelope formatting"),
     }
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    if matches!(cli.command, Commands::Mcp) {
-        return match mcp::run_stdio_server() {
+    // Enter the selected stdio transport directly, before any provider or project setup.
+    let transport = match &cli.command {
+        Commands::Acp => Some(("acp", acp::run_stdio_server())),
+        Commands::Mcp { catalog_only, print_config: false } => {
+            Some(("mcp", mcp::run_stdio_server(*catalog_only)))
+        }
+        _ => None,
+    };
+    if let Some((name, result)) = transport {
+        return match result {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("lumasway mcp error: {e}");
+                eprintln!("lumasway {name} error: {e}");
                 ExitCode::from(1)
             }
         };

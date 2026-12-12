@@ -1,13 +1,14 @@
 //! LumaSway single-source edit contract (L0).
 //!
 //! Deep module owning:
-//! - All 58 Basic + Pro controls with bilingual (English / Simplified Chinese) labels & hints
-//! - Source-attributed Photography Grading Knowledge Base (`knowledge/grading-styles.json`, 16 styles)
+//! - All Basic + Pro controls with bilingual (English / Simplified Chinese) labels & hints
+//! - Source-attributed Photography Grading Knowledge Base (`knowledge/grading-styles.json`)
 //! - Backward-compatible `EditRecipe`, `EditPlan` (`Set` / `Reset` with per-action `reason`)
 //! - Deterministic `0..1` strength blending across scalars, 4-channel curves, HSL, grading, and LUTs
 //! - Canonical payload hashing and stable error/exit codes.
 
 pub mod exif;
+pub mod import_preset;
 pub use exif::ExifFields;
 
 use serde::{Deserialize, Serialize};
@@ -99,6 +100,7 @@ pub enum ControlValueKind {
     Number,
     CurvePoints,
     LutRef,
+    MaskRef,
     CropRect,
     QuarterTurns,
     Toggle,
@@ -193,6 +195,15 @@ impl CropRect {
 pub struct LutRef {
     pub sha256: String,
     pub strength: f64,
+}
+
+/// One normalized, display-oriented coverage map for the complete grade.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MaskRef {
+    pub sha256: String,
+    #[serde(default)]
+    pub inverted: bool,
 }
 
 /// One HSL color-band adjustment (`hue`, `sat`, `lum` each in `-100..=100`).
@@ -299,6 +310,7 @@ pub enum ControlValue {
     Number(f64),
     CurvePoints(Vec<[f64; 2]>),
     LutRef(Option<LutRef>),
+    MaskRef(Option<MaskRef>),
     CropRect(CropRect),
     Exif(ExifFields),
 }
@@ -378,6 +390,8 @@ pub struct EditRecipe {
     pub effects_fade: f64,
     #[serde(default)]
     pub look_lut: Option<LutRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_mask: Option<MaskRef>,
     #[serde(default)]
     pub geometry_rotate90: u16,
     #[serde(default)]
@@ -424,6 +438,7 @@ impl Default for EditRecipe {
             effects_grain: 0.0,
             effects_fade: 0.0,
             look_lut: None,
+            look_mask: None,
             geometry_rotate90: 0,
             geometry_straighten: 0.0,
             geometry_flip_h: false,
@@ -486,6 +501,7 @@ impl EditRecipe {
             "effects.vignette" => Some(ControlValue::Number(self.effects_vignette)),
             "effects.grain" => Some(ControlValue::Number(self.effects_grain)),
             "effects.fade" => Some(ControlValue::Number(self.effects_fade)),
+            "look.mask" => Some(ControlValue::MaskRef(self.look_mask.clone())),
             "look.lut" => Some(ControlValue::LutRef(self.look_lut.clone())),
             "geometry.rotate90" => Some(ControlValue::Number(f64::from(self.geometry_rotate90))),
             "geometry.straighten" => Some(ControlValue::Number(self.geometry_straighten)),
@@ -495,6 +511,27 @@ impl EditRecipe {
             "geometry.crop" => Some(ControlValue::CropRect(self.geometry_crop)),
             _ => self.get_hsl(id).map(ControlValue::Number),
         }
+    }
+
+    /// Freeze only the chosen color adjustments at their rendered strength.
+    /// Never carry over per-photo geometry, EXIF, asset references or prompt text.
+    pub fn preset_operations(&self, edits: &[EditOperation]) -> Vec<EditOperation> {
+        let mut seen = std::collections::HashSet::new();
+        edits.iter().filter_map(|edit| {
+            let id = edit.control_id();
+            if id.starts_with("geometry.") || !seen.insert(id) {
+                return None;
+            }
+            let value = self.get(id)?;
+            if !matches!(value, ControlValue::Number(_) | ControlValue::CurvePoints(_)) {
+                return None;
+            }
+            let id = id.to_owned();
+            if (id == "wb.kelvin" && self.wb_kelvin.is_none()) || (id == "wb.tint" && self.wb_tint.is_none()) {
+                return Some(EditOperation::Reset { id, reason: None });
+            }
+            Some(EditOperation::Set { id, value: serde_json::to_value(value).ok()?, reason: None })
+        }).collect()
     }
 
     fn get_hsl(&self, id: &str) -> Option<f64> {
@@ -666,7 +703,7 @@ struct KnowledgeBaseFile {
     styles: Vec<SmartPreset>,
 }
 
-/// Load the embedded, source-attributed photography grading knowledge base (16 curated styles).
+/// Load the embedded, source-attributed photography grading knowledge base.
 pub fn smart_presets() -> Vec<SmartPreset> {
     static CACHE: OnceLock<Vec<SmartPreset>> = OnceLock::new();
     CACHE
@@ -808,7 +845,7 @@ fn num_spec(
     }
 }
 
-/// Authoritative catalog of all 58 Basic + Pro controls.
+/// Authoritative catalog of all Basic + Pro controls.
 pub fn control_catalog() -> Vec<ControlSpec> {
     control_specs().to_vec()
 }
@@ -1004,7 +1041,7 @@ fn control_specs() -> &'static [ControlSpec] {
                     "Fade", "褪色雾感", "Matte Film Blacks", "胶片褪色",
                     "Lifts black floor smoothly for matte vintage film prints.", "抬高纯黑基底营造复古哑光胶片感。",
                     Some(("Deep", "纯净黑")), Some(("Matte", "哑光雾感")),
-                    "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 74,
+                    "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 71,
                 ),
             ];
 
@@ -1019,28 +1056,28 @@ fn control_specs() -> &'static [ControlSpec] {
                 ("purple", "Purple", "紫色"),
                 ("magenta", "Magenta", "品红"),
             ];
-            for (idx, (key, en, zh)) in hsl_bands.iter().enumerate() {
-                let base_ord = 420 + (idx as u32) * 3;
+            // All bands are evaluated together, after spatial detail and before grading.
+            for (key, en, zh) in hsl_bands {
                 list.push(num_spec(
                     &format!("hsl.{key}.hue"), ControlGroup::Hsl, AudienceLevel::Pro,
                     &format!("{en} Hue"), &format!("{zh}色相"),
                     &format!("{en} Hue"), &format!("{zh}色相"),
                     "Shifts hue of this color band.", "微调该色域的色相偏移。",
-                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, base_ord,
+                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 48,
                 ));
                 list.push(num_spec(
                     &format!("hsl.{key}.sat"), ControlGroup::Hsl, AudienceLevel::Pro,
                     &format!("{en} Saturation"), &format!("{zh}饱和度"),
                     &format!("{en} Saturation"), &format!("{zh}饱和度"),
                     "Adjusts saturation of this color band.", "微调该色域的色彩浓淡。",
-                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, base_ord + 1,
+                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 48,
                 ));
                 list.push(num_spec(
                     &format!("hsl.{key}.lum"), ControlGroup::Hsl, AudienceLevel::Pro,
                     &format!("{en} Luminance"), &format!("{zh}明度"),
                     &format!("{en} Luminance"), &format!("{zh}明度"),
                     "Adjusts brightness of this color band.", "微调该色域的明暗亮度。",
-                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, base_ord + 2,
+                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 48,
                 ));
             }
 
@@ -1075,16 +1112,16 @@ fn control_specs() -> &'static [ControlSpec] {
                 });
             }
 
-            // 3D LUT + Geometry
+            // Look assets and geometry
             list.push(ControlSpec {
                 id: "look.lut".into(),
                 group: ControlGroup::Look,
                 level: AudienceLevel::Pro,
-                label: LocalizedText::new("3D LUT", "3D 调色滤镜（LUT）"),
+                label: LocalizedText::new("Color LUT", "调色滤镜（LUT）"),
                 plain_label: LocalizedText::new("Color Film Look", "电影胶片滤镜"),
                 hint: LocalizedText::new(
-                    "Applies an imported display-domain sRGB 3D .cube LUT blended by strength.",
-                    "套用已导入的显示域 sRGB 3D .cube LUT 并按强度混合。",
+                    "Blends a display-domain LUT after curves and before finishing effects.",
+                    "在曲线之后、收尾效果之前，按强度混合显示域 LUT。",
                 ),
                 low_label: Some(LocalizedText::new("Off", "关闭")),
                 high_label: Some(LocalizedText::new("Full", "100%")),
@@ -1097,6 +1134,28 @@ fn control_specs() -> &'static [ControlSpec] {
                 step: Some(0.05),
                 default_value: ControlValue::LutRef(None),
                 render_order: 70,
+            });
+            list.push(ControlSpec {
+                id: "look.mask".into(),
+                group: ControlGroup::Look,
+                level: AudienceLevel::Pro,
+                label: LocalizedText::new("Adjustment mask", "调色蒙版"),
+                plain_label: LocalizedText::new("Where to apply edits", "调色范围"),
+                hint: LocalizedText::new(
+                    "White applies the entire grade. Black preserves the original. Geometry affects both.",
+                    "白色应用全部调色，黑色保留原片。裁剪和旋转作用于整张照片。",
+                ),
+                low_label: None,
+                high_label: None,
+                unit: "mask".into(),
+                kind: ControlValueKind::MaskRef,
+                applicability: InputApplicability::All,
+                interpolation: InterpolationMode::Discrete,
+                min: None,
+                max: None,
+                step: None,
+                default_value: ControlValue::MaskRef(None),
+                render_order: 79,
             });
             list.push(ControlSpec {
                 id: "geometry.rotate90".into(),
@@ -1125,11 +1184,11 @@ fn control_specs() -> &'static [ControlSpec] {
                 "Straighten", "水平校正", "Horizon Angle", "旋转扶正",
                 "Fine rotation (-45° to +45°) to level tilted horizons.", "精细旋转（-45° 至 +45°）扶正倾斜地平线。",
                 Some(("-45°", "左倾")), Some(("+45°", "右倾")),
-                "degrees", InputApplicability::All, -45.0, 45.0, 0.5, 0.0, 81,
+                "degrees", InputApplicability::All, -45.0, 45.0, 0.5, 0.0, 83,
             ));
             for (id, en, zh, order) in [
-                ("geometry.flipH", "Flip Horizontal", "水平翻转", 82),
-                ("geometry.flipV", "Flip Vertical", "垂直翻转", 83),
+                ("geometry.flipH", "Flip Horizontal", "水平翻转", 81),
+                ("geometry.flipV", "Flip Vertical", "垂直翻转", 82),
             ] {
                 list.push(ControlSpec {
                     id: id.into(),
@@ -1200,7 +1259,7 @@ fn control_spec(id: &str) -> Option<&'static ControlSpec> {
 pub fn validate_plan(
     plan: &EditPlan,
     classification: InputClassification,
-    known_lut_hashes: &[String],
+    known_assets: &[String],
 ) -> Result<(), ContractError> {
     if plan.schema_version != SCHEMA_VERSION {
         return Err(ContractError::UnsupportedSchema(plan.schema_version));
@@ -1229,7 +1288,7 @@ pub fn validate_plan(
                         classification,
                     });
                 }
-                parse_and_validate_value(spec, value, known_lut_hashes)?;
+                parse_and_validate_value(spec, value, known_assets)?;
             }
         }
     }
@@ -1239,7 +1298,7 @@ pub fn validate_plan(
 fn parse_and_validate_value(
     spec: &ControlSpec,
     raw: &serde_json::Value,
-    known_lut_hashes: &[String],
+    known_assets: &[String],
 ) -> Result<ControlValue, ContractError> {
     match spec.kind {
         ControlValueKind::Number => {
@@ -1338,6 +1397,28 @@ fn parse_and_validate_value(
             }
             Ok(ControlValue::CurvePoints(pts))
         }
+        ControlValueKind::MaskRef => {
+            if raw.is_null() {
+                return Ok(ControlValue::MaskRef(None));
+            }
+            let mut mask: MaskRef =
+                serde_json::from_value(raw.clone()).map_err(|_| ContractError::InvalidValue {
+                    id: spec.id.clone(),
+                    reason: "expected null or a mask sha256 with optional boolean inverted".into(),
+                })?;
+            mask.sha256.make_ascii_lowercase();
+            // Namespace mask IDs so a LUT digest can never satisfy a mask reference.
+            if mask.sha256.len() != 64
+                || !mask.sha256.bytes().all(|c| c.is_ascii_hexdigit())
+                || !known_assets.contains(&format!("mask:{}", mask.sha256))
+            {
+                return Err(ContractError::InvalidValue {
+                    id: spec.id.clone(),
+                    reason: "expected the SHA-256 of a mask imported into this project".into(),
+                });
+            }
+            Ok(ControlValue::MaskRef(Some(mask)))
+        }
         ControlValueKind::LutRef => {
             if raw.is_null() {
                 return Ok(ControlValue::LutRef(None));
@@ -1359,7 +1440,7 @@ fn parse_and_validate_value(
                     reason: "LUT sha256 must be a 64-character hex string".into(),
                 });
             }
-            if !known_lut_hashes
+            if !known_assets
                 .iter()
                 .any(|h| h.eq_ignore_ascii_case(&lut.sha256))
             {
@@ -1393,13 +1474,13 @@ pub fn apply_plan_with_strength(
     base: &EditRecipe,
     plan: &EditPlan,
     classification: InputClassification,
-    known_lut_hashes: &[String],
+    known_assets: &[String],
     strength: f64,
 ) -> Result<(EditRecipe, Vec<RecipeChange>), ContractError> {
     if !strength.is_finite() || !(0.0..=1.0).contains(&strength) {
         return Err(ContractError::InvalidStrength(strength));
     }
-    validate_plan(plan, classification, known_lut_hashes)?;
+    validate_plan(plan, classification, known_assets)?;
 
     let mut reasons: BTreeMap<String, String> = BTreeMap::new();
     let mut full_target = base.clone();
@@ -1413,7 +1494,7 @@ pub fn apply_plan_with_strength(
             }
             EditOperation::Set { id, value, .. } => {
                 let spec = control_spec(id).ok_or_else(|| ContractError::UnknownControl(id.clone()))?;
-                let parsed = parse_and_validate_value(spec, value, known_lut_hashes)?;
+                let parsed = parse_and_validate_value(spec, value, known_assets)?;
                 apply_value(&mut full_target, id, parsed);
             }
         }
@@ -1471,6 +1552,7 @@ fn apply_default(recipe: &mut EditRecipe, id: &str) {
         "effects.grain" => recipe.effects_grain = 0.0,
         "effects.fade" => recipe.effects_fade = 0.0,
         "look.lut" => recipe.look_lut = None,
+        "look.mask" => recipe.look_mask = None,
         "geometry.rotate90" => recipe.geometry_rotate90 = 0,
         "geometry.straighten" => recipe.geometry_straighten = 0.0,
         "geometry.flipH" => recipe.geometry_flip_h = false,
@@ -1515,6 +1597,7 @@ fn apply_value(recipe: &mut EditRecipe, id: &str, value: ControlValue) {
         ("effects.grain", ControlValue::Number(v)) => recipe.effects_grain = v,
         ("effects.fade", ControlValue::Number(v)) => recipe.effects_fade = v,
         ("look.lut", ControlValue::LutRef(lut)) => recipe.look_lut = lut,
+        ("look.mask", ControlValue::MaskRef(mask)) => recipe.look_mask = mask,
         ("geometry.rotate90", ControlValue::Number(deg)) => recipe.geometry_rotate90 = deg as u16,
         ("geometry.straighten", ControlValue::Number(v)) => recipe.geometry_straighten = v,
         ("geometry.flipH", ControlValue::Number(v)) => recipe.geometry_flip_h = v >= 0.5,
@@ -1674,6 +1757,7 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
         effects_grain: lerp(base.effects_grain, target.effects_grain, t),
         effects_fade: lerp(base.effects_fade, target.effects_fade, t),
         look_lut,
+        look_mask: if t >= 0.5 { &target.look_mask } else { &base.look_mask }.clone(),
         geometry_rotate90: if t >= 0.5 { target.geometry_rotate90 } else { base.geometry_rotate90 },
         geometry_straighten: lerp(base.geometry_straighten, target.geometry_straighten, t),
         geometry_flip_h: if t >= 0.5 { target.geometry_flip_h } else { base.geometry_flip_h },
@@ -1787,13 +1871,53 @@ mod tests {
     }
 
     #[test]
-    fn catalog_exposes_58_pro_controls_and_16_attributed_presets() {
+    fn mask_requires_project_coverage_and_follows_the_display_grade() {
+        let order = |id| control_spec(id).unwrap().render_order;
+        let stages = [
+            "detail.sharpness", "hsl.green.hue", "grading.shadows.sat", "curve.master",
+            "look.lut", "effects.fade", "effects.vignette", "effects.grain", "look.mask",
+            "geometry.rotate90", "geometry.flipH", "geometry.straighten", "geometry.crop",
+        ];
+        assert!(stages.windows(2).all(|w| order(w[0]) < order(w[1])));
+        let hash = "a".repeat(64);
+        let input = InputClassification::Raster;
+        let plan = sample_plan(vec![EditOperation::Set {
+            id: "look.mask".into(),
+            value: serde_json::json!({"sha256": hash, "inverted": true}),
+            reason: None,
+        }]);
+        assert!(validate_plan(&plan, input, std::slice::from_ref(&hash)).is_err());
+        let ids = [format!("mask:{hash}")];
+        let base = EditRecipe::default();
+        let apply = |strength| apply_plan_with_strength(&base, &plan, input, &ids, strength).unwrap();
+        assert_eq!(apply(0.49).0, base);
+        let (selected, changes) = apply(0.5);
+        assert_eq!(changes[0].id, "look.mask");
+        assert_eq!(selected.look_mask, Some(MaskRef { sha256: hash, inverted: true }));
+    }
+
+    #[test]
+    fn catalog_exposes_pro_controls_and_distinct_attributed_presets() {
         let ctrls = control_catalog();
         assert!(ctrls.len() >= 55, "got {}", ctrls.len());
         let presets = smart_presets();
-        assert_eq!(presets.len(), 16);
+        assert_eq!(presets.len(), 48);
+        let mut ids = std::collections::BTreeSet::new();
+        let mut recipes = Vec::new();
+        let base = EditRecipe::default();
         for p in &presets {
+            assert!(ids.insert(&p.id), "duplicate preset {}", p.id);
+            for text in [&p.name, &p.description] {
+                assert!(!text.en.is_empty() && !text.zh_cn.is_empty(), "{}", p.id);
+            }
             assert!(!p.sources.is_empty(), "preset {} must cite sources", p.id);
+            for source in &p.sources {
+                assert!(!source.author.is_empty() && !source.title.is_empty(), "{}", p.id);
+                assert!(source.url.starts_with("https://"), "{}", p.id);
+            }
+            for op in &p.operations {
+                assert!(op.reason().is_some_and(|r| !r.is_empty()), "{}", p.id);
+            }
             let plan = EditPlan {
                 schema_version: SCHEMA_VERSION,
                 asset_id: "asset-preset".into(),
@@ -1804,7 +1928,19 @@ mod tests {
                 operations: p.operations.clone(),
             };
             validate_plan(&plan, InputClassification::MosaicRaw, &[]).unwrap();
-            validate_plan(&plan, InputClassification::Raster, &[]).unwrap();
+            let apply = |strength| {
+                apply_plan_with_strength(&base, &plan, InputClassification::Raster, &[], strength)
+                    .unwrap()
+                    .0
+            };
+            assert_eq!(apply(0.0), base, "{}", p.id);
+            let full = apply(1.0);
+            let half = apply(0.5);
+            assert_ne!(full, base, "{}", p.id);
+            assert_ne!(half, base, "{}", p.id);
+            assert_ne!(half, full, "{}", p.id);
+            assert!(!recipes.contains(&full), "duplicate recipe {}", p.id);
+            recipes.push(full);
         }
     }
 

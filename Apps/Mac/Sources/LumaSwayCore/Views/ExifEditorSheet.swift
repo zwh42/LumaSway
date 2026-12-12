@@ -14,14 +14,17 @@ struct ExifEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(vm.strings.photoInfo).font(.headline)
+            Label(vm.strings.photoInfo, systemImage: "info.circle").font(.headline)
             Text(verbatim: URL(fileURLWithPath: project.originalPath).lastPathComponent)
                 .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             ScrollView {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
                     ForEach(ExifField.allCases, id: \.self) { field in
                         GridRow {
-                            Text(field.label(vm.language)).gridColumnAlignment(.trailing)
+                            HStack(spacing: 7) {
+                                StudioGlyph(name: field.symbol)
+                                Text(field.label(vm.language))
+                            }
                             TextField(field.label(vm.language), text: Binding(
                                 get: { fields[field.rawValue, default: ""] },
                                 set: { fields[field.rawValue] = $0 }
@@ -34,33 +37,39 @@ struct ExifEditorSheet: View {
                 .disabled(!loaded || project.readOnly)
                 .padding(2)
                 if !details.isEmpty {
-                    DisclosureGroup(zh ? "原片标签（只读）" : "Original tags (read only)", isExpanded: $expanded) {
+                    DisclosureGroup(isExpanded: $expanded) {
                         ForEach(details.keys.sorted(), id: \.self) { key in
                             LabeledContent(key, value: details[key] ?? "").textSelection(.enabled)
                         }
+                    } label: {
+                        Label(zh ? "原片标签（只读）" : "Original tags (read only)", systemImage: "tag")
                     }
                     .padding(.top, 10)
                 }
             }
             if readError {
-                Text(zh ? "无法读取原片标签，仍可手动填写。" : "Source tags could not be read. You can enter fields manually.")
+                Label(zh ? "无法读取原片标签，仍可手动填写。" : "Source tags could not be read. You can enter fields manually.",
+                      systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.secondary)
             }
-            Text(failure ?? (zh ? "保存后，这些字段将写入导出照片。留空的字段会省略。" : "Saved fields are embedded in exported photos. Leave a field blank to omit it."))
-                .font(.callout).foregroundStyle(failure == nil ? Color.secondary : .red)
+            Label(failure ?? (zh ? "保存后，这些字段将写入导出照片。留空的字段会省略。" : "Saved fields are embedded in exported photos. Leave a field blank to omit it."),
+                  systemImage: failure == nil ? "info.circle" : "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(failure == nil ? Color.secondary : .primary)
             Divider()
             HStack {
                 if project.recipe.metadataExif != nil {
-                    Button(zh ? "清除导出信息" : "Clear export metadata") { save([:]) }.disabled(project.readOnly)
+                    Button(zh ? "清除导出信息" : "Clear export metadata", systemImage: "eraser") { save([:]) }
+                        .disabled(project.readOnly)
                 }
                 Spacer()
-                Button(zh ? "取消" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(zh ? "保存" : "Save") { save(fields) }
+                Button(zh ? "取消" : "Cancel", systemImage: "xmark") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(zh ? "保存" : "Save", systemImage: "checkmark") { save(fields) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!loaded || project.readOnly)
             }
         }
         .padding(18)
+        .tint(StudioStyle.tint)
         .frame(width: 520, height: min(600, (NSScreen.main?.visibleFrame.height ?? 800) - 80))
         .task {
             let url = project.portable
@@ -94,6 +103,24 @@ struct ExifEditorSheet: View {
             if let field = ExifField.allCases.first(where: { failure?.contains("invalid EXIF field \($0.rawValue)") == true }) {
                 failure = zh ? "请检查「\(field.label(.zhCN))」的格式或长度。" : "Check the format or length of \(field.label(.en))."
             }
+        }
+    }
+}
+
+private extension ExifField {
+    var symbol: String {
+        switch self {
+        case .artist: "person"
+        case .copyright: "c.circle"
+        case .description: "text.alignleft"
+        case .dateTimeOriginal: "calendar"
+        case .make: "building.2"
+        case .model: "camera"
+        case .lensModel: "camera.metering.center.weighted"
+        case .iso: "sun.max"
+        case .exposureTime: "timer"
+        case .fNumber: "camera.aperture"
+        case .focalLength: "ruler"
         }
     }
 }

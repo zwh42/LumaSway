@@ -8,3 +8,5 @@
 *.part
 /Apps/iOS/LumaSway.xcodeproj
 **/__pycache__/
+
+/distribution/mac-app-store/LumaSwayStore.xcodeproj/

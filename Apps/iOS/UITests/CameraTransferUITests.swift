@@ -8,19 +8,16 @@ import XCTest
     func testCameraOffersRetryWithoutIPv4WiFi() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["CAMERA_IMPORT_NO_WIFI_UI"] == "1",
                           "Run in a simulator without an IPv4 Wi-Fi path.")
-        let english: Bool
-        if #available(iOS 26.0, *) { english = true } else { english = false }
-        let language = english ? "en" : "zh-CN"
+        let language = "en"
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", english ? "en_US" : "zh_CN",
+        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", "en_US",
                                "-ios.language", language]
         app.launch()
-        openCameraImport(in: app, label: english ? "From camera" : "从相机导入")
+        openCameraImport(in: app, label: "From camera")
         let start = app.buttons["camera.start"]
         waitFor(NSPredicate(format: "exists == YES AND enabled == YES"), on: start)
         start.tap()
-        let guidance = english ? "Join a Wi-Fi network with an IPv4 address, then try again."
-            : "请连接可以取得 IPv4 地址的 Wi‑Fi，再试一次。"
+        let guidance = "Join a Wi-Fi network with an IPv4 address, then try again."
         XCTAssertTrue(app.staticTexts[guidance].waitForExistence(timeout: 8))
         XCTAssertFalse(app.descendants(matching: .any)["camera.connection.host"].firstMatch.exists)
         waitFor(NSPredicate(format: "exists == YES AND enabled == YES"), on: start)

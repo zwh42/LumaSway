@@ -40,6 +40,41 @@ License: Apache License, Version 2.0 (LICENSES/CLI-Anything/LICENSE).
 Cited for CLI discoverability and end-to-end backend testing methodology.
 No CLI-Anything code is redistributed in LumaSway.
 
+Anicrop Studio (R4ksh4 and contributors)
+Source: https://github.com/R4ksh4/AnicropStudio
+Revision: 66d9f8e3f70cb7daf02d2c9f3035a273605cba80
+Upstream license: Apache-2.0.
+Culling workflow design reference for eye close-ups and camera AF overlays.
+选片交互设计参考：眼部特写与相机对焦框。
+
+Sift (kinyokun and contributors)
+Source: https://github.com/kinyokun/sift
+Revision: b9c8477b68aebd5bf312f867c5140e6701c1851f
+Upstream license: GPL-3.0-or-later.
+Culling workflow design reference for multi-pane comparison and fast preview navigation.
+选片交互设计参考：多窗格对比与快速切换预览。
+
+Flipic Lens (xmasdong and contributors)
+Source: https://github.com/xmasdong/flipic
+Revision: 4ee1dd4b6a09412926860afcb22e73f73d6d4522
+Upstream license: MIT.
+Culling workflow design reference for opening a shoot from one photo, arrow-key paging, and a toggleable filmstrip.
+选片交互设计参考：从一张照片进入目录浏览、方向键翻片和可切换的缩略图带。
+
+Awesome DESIGN.md (VoltAgent and contributors)
+Source: https://github.com/VoltAgent/awesome-design-md
+Revision: 7bbe41f49bf73c902d5825b4374976c3be3f3f62
+Upstream license: MIT.
+Reference for design documentation structure and the visual hierarchy around photography.
+设计参考：设计规范的结构与照片、控件之间的视觉层级。
+
+roxmltree 0.21.3
+Copyright (c) 2018 Yevhenii Reizner
+Source: https://crates.io/crates/roxmltree/0.21.3
+License elected: Apache License, Version 2.0 (upstream offers MIT OR Apache-2.0).
+Rust dependency for parsing Camera Raw XMP settings.
+用于解析 Camera Raw XMP 调整参数的 Rust 依赖。
+
 kamadak-exif 0.6.2
 Source: https://crates.io/crates/kamadak-exif/0.6.2
 License: BSD-2-Clause

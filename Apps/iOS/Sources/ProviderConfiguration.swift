@@ -14,7 +14,12 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
         return (try? JSONDecoder().decode(Self.self, from: saved)) ?? Self()
     }
 
-    static let catalog = Result { try RustSession.loadProviderCatalog() }
+    static let catalog = Result {
+        let response = try RustSession.loadProviderCatalog()
+        let supported = response.providers.filter { $0.id == "mock" || $0.mobileGroup != nil }
+        return ProvidersResponse(catalogVersion: response.catalogVersion, lastReviewed: response.lastReviewed,
+                                 providers: supported, advisories: response.advisories)
+    }
 
     var profile = "mock"
     var endpoint = ""
@@ -34,6 +39,21 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
     var canAuthorizeOpenRouter: Bool {
         guard profile == "openrouter", let preset, preset.supportsBrowserOAuth else { return false }
         return requestEndpoint == preset.baseUrl
+    }
+
+    enum ModelSetup: Equatable, Sendable {
+        case offlineAdvisor, needsSetup, missingKey, configured
+    }
+
+    /// This checks configuration only. Opening Agent never probes a service or loads a key.
+    func modelSetup(hasKey: (Self) -> Bool) -> ModelSetup {
+        guard Self.allowsExternalProviders, !isLocalAdvisor else { return .offlineAdvisor }
+        do { try validate() } catch { return .needsSetup }
+        if requiresKey && !hasKey(self) { return .missingKey }
+        if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && preset?.defaultModel.isEmpty != false {
+            return .needsSetup
+        }
+        return .configured
     }
 
     static func normalizedEndpoint(_ endpoint: String) -> String {
@@ -61,7 +81,6 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
             throw ProviderConfigurationError.localEndpoint
         }
         if hasFixedEndpoint, requestEndpoint != preset.baseUrl {
-            if preset.mobileGroup == .coding { throw ProviderConfigurationError.codingEndpoint }
             throw ProviderConfigurationError.providerEndpoint
         }
     }
@@ -104,12 +123,11 @@ struct OpenRouterCodeLogin: Decodable, Identifiable, Sendable {
 }
 
 enum MobileProviderGroup: CaseIterable, Hashable {
-    case local, openAPI, coding
+    case local, openAPI
 
     func title(_ language: AppLanguage) -> String {
         switch self {
         case .openAPI: language.text("API providers", "开放 API")
-        case .coding: language.text("Coding Plan", "Coding Plan")
         case .local: language.text("Local services", "本机服务")
         }
     }
@@ -117,15 +135,15 @@ enum MobileProviderGroup: CaseIterable, Hashable {
 
 extension ProviderPreset {
     var mobileGroup: MobileProviderGroup? {
-        guard policyStatus != "externalAgentOnly" else { return nil }
+        guard policyStatus == "official" else { return nil }
         if category == "local", authMethod == "none" { return .local }
-        guard acceptsApiKey else { return nil }
-        return category == "codingPlan" || category == "webSubscriptionOAuth" ? .coding : .openAPI
+        guard category == "openPlatformApi", acceptsApiKey else { return nil }
+        return .openAPI
     }
 }
 
 enum ProviderConfigurationError: LocalizedError {
-    case endpoint, localEndpoint, codingEndpoint, providerEndpoint, profile, missingKey, keychain(OSStatus)
+    case endpoint, localEndpoint, providerEndpoint, profile, missingKey, keychain(OSStatus)
     case localAdvisorOnly
 }
 
@@ -151,9 +169,6 @@ struct ProviderIssue: Equatable {
             case .localEndpoint:
                 return Self(message: language.text("Use a loopback address for a model running on this device.",
                                                    "本机模型请使用回环地址。"), recovery: .settings)
-            case .codingEndpoint:
-                return Self(message: language.text("Select the Coding Plan again to restore its API endpoint.",
-                                                   "请重新选择此 Coding Plan，以恢复套餐专用端点。"), recovery: .settings)
             case .providerEndpoint:
                 return Self(message: language.text("Open Settings and save the provider’s catalog endpoint.",
                                                    "请打开设置，保存目录中该服务商的端点。"), recovery: .settings)

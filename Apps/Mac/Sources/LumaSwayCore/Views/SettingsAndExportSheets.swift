@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
+#if !LUMASWAY_LOCAL_ADVISOR_ONLY
 /// Multi-protocol AI provider, Coding Plan, and Web/Device OAuth settings sheet.
 public struct AiSettingsSheet: View {
     @Bindable var vm: EditorViewModel
     @State private var apiKeyDraft: String = ""
-    @State private var revealApiKey: Bool = false
     @State private var hasSavedKey = false
     @State private var isWritingKey = false
     @State private var isAuthenticating: Bool = false
@@ -54,21 +54,29 @@ public struct AiSettingsSheet: View {
                     .font(StudioStyle.heading)
                 Spacer()
                 if let active = activeProvider, !active.offline {
-                    let signedIn = (activeStatus?.authenticated == true) || hasDraftKey || hasSavedKey
-                    Text(signedIn ? vm.strings.signedInBadge : vm.strings.notSignedInBadge)
+                    let signedIn = (activeStatus?.authenticated == true) || hasSavedKey
+                    Label(signedIn ? vm.strings.signedInBadge : vm.strings.notSignedInBadge,
+                          systemImage: signedIn ? "checkmark.circle" : "person.crop.circle")
                         .font(.caption.weight(.medium))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(
-                            (signedIn ? Color.green : Color.secondary).opacity(0.18),
-                            in: Capsule()
-                        )
-                        .foregroundStyle(signedIn ? .green : .secondary)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
+                        .foregroundStyle(signedIn ? Color.primary : .secondary)
                 }
             }
 
             Form {
-                Picker(vm.strings.providerLabel, selection: $vm.selectedProviderId) {
+                Button {
+                    vm.openConnectionChoices()
+                } label: {
+                    HStack {
+                        Label(vm.language == .zhCN ? "接入方式" : "Connection options", systemImage: "point.3.connected.trianglepath.dotted")
+                        Spacer()
+                        Text("CC Switch · MCP · ACP").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.buttonStyle(.plain).disabled(isAuthenticating || hasDraftKey)
+                Picker(selection: $vm.selectedProviderId) {
                     ForEach(vm.providers) { p in
                         let badge = vm.strings.providerCategoryLabel(p.category)
                         Text(badge.isEmpty
@@ -76,6 +84,8 @@ public struct AiSettingsSheet: View {
                              : "[\(badge)] \(p.displayName.text(for: vm.language))")
                             .tag(p.id)
                     }
+                } label: {
+                    Label(vm.strings.providerLabel, systemImage: "server.rack")
                 }
                 .onChange(of: vm.selectedProviderId) {
                     cancelDevicePoll()
@@ -90,41 +100,34 @@ public struct AiSettingsSheet: View {
                         if active.acceptsApiKey {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 6) {
-                                    Text(vm.strings.apiKeyLabel)
+                                    Label(vm.strings.apiKeyLabel, systemImage: "key")
                                         .font(.subheadline.weight(.medium))
                                     if hasSavedKey {
-                                        Label(vm.strings.keySavedBadge, systemImage: "lock.shield.fill")
+                                        Label(vm.strings.keySavedBadge, systemImage: "lock.shield")
                                             .font(.caption2.weight(.medium))
-                                            .foregroundStyle(.green)
+                                            .foregroundStyle(.primary)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
-                                            .background(Color.green.opacity(0.14), in: Capsule())
+                                            .background(Color.primary.opacity(0.08), in: Capsule())
                                     }
                                     Spacer()
                                     if hasSavedKey {
-                                        Button(vm.strings.removeKeyButton, role: .destructive) {
+                                        Button(role: .destructive) {
                                             Task { await removeSavedKey() }
+                                        } label: {
+                                            Label(vm.strings.removeKeyButton, systemImage: "trash")
+                                                .foregroundStyle(.primary)
                                         }
                                         .controlSize(.small)
                                     }
                                 }
 
                                 HStack(spacing: 6) {
-                                    Group {
-                                        if revealApiKey {
-                                            TextField(
-                                                "",
-                                                text: $apiKeyDraft,
-                                                prompt: Text(hasSavedKey ? vm.strings.apiKeySavedPlaceholder : vm.strings.apiKeyPlaceholder)
-                                            )
-                                        } else {
-                                            SecureField(
-                                                "",
-                                                text: $apiKeyDraft,
-                                                prompt: Text(hasSavedKey ? vm.strings.apiKeySavedPlaceholder : vm.strings.apiKeyPlaceholder)
-                                            )
-                                        }
-                                    }
+                                    SecureField(
+                                        "",
+                                        text: $apiKeyDraft,
+                                        prompt: Text(hasSavedKey ? vm.strings.apiKeySavedPlaceholder : vm.strings.apiKeyPlaceholder)
+                                    )
                                     .labelsHidden()
                                     .textFieldStyle(.roundedBorder)
                                     .font(.system(.body, design: .monospaced))
@@ -132,27 +135,19 @@ public struct AiSettingsSheet: View {
                                         Task { await saveDraftKeyIfPresent(showSuccessFeedback: true) }
                                     }
 
-                                    Button {
-                                        revealApiKey.toggle()
-                                    } label: {
-                                        Image(systemName: revealApiKey ? "eye.slash" : "eye")
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .help(vm.language == .zhCN ? "显示或隐藏输入内容" : "Show or hide key")
-
-                                    Button(vm.strings.saveKeyButton) {
+                                    Button(vm.strings.saveKeyButton, systemImage: "checkmark") {
                                         Task { await saveDraftKeyIfPresent(showSuccessFeedback: true) }
                                     }
                                     .disabled(!hasDraftKey || isAuthenticating)
                                 }
 
                                 if let hint = configPreview?.keyHint {
-                                    Text(hint.text(for: vm.language))
+                                    Label(hint.text(for: vm.language), systemImage: "exclamationmark.triangle")
                                         .font(.caption)
-                                        .foregroundStyle(.orange)
+                                        .foregroundStyle(.primary)
                                 }
 
-                                Label(vm.strings.apiKeyLocalOnlyNote, systemImage: "lock.fill")
+                                Label(vm.strings.apiKeyLocalOnlyNote, systemImage: "lock")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -175,8 +170,11 @@ public struct AiSettingsSheet: View {
                                         .disabled(isAuthenticating)
                                     }
                                     if activeStatus?.credentialSource == "authStore" {
-                                        Button(vm.strings.signOutProvider, role: .destructive) {
+                                        Button(role: .destructive) {
                                             signOut(providerId: active.id)
+                                        } label: {
+                                            Label(vm.strings.signOutProvider, systemImage: "rectangle.portrait.and.arrow.right")
+                                                .foregroundStyle(.primary)
                                         }
                                         .disabled(isAuthenticating)
                                     }
@@ -198,12 +196,12 @@ public struct AiSettingsSheet: View {
                                                 .font(.system(.title3, design: .monospaced).weight(.bold))
                                                 .textSelection(.enabled)
                                             Spacer()
-                                            Button(vm.strings.copyCode) {
+                                            Button(vm.strings.copyCode, systemImage: "doc.on.doc") {
                                                 NSPasteboard.general.clearContents()
                                                 NSPasteboard.general.setString(dev.userCode, forType: .string)
                                             }
                                             if let url = URL(string: dev.verificationUriComplete ?? dev.verificationUri) {
-                                                Button(vm.strings.openVerificationPage) {
+                                                Button(vm.strings.openVerificationPage, systemImage: "arrow.up.right.square") {
                                                     NSWorkspace.shared.open(url)
                                                 }
                                             }
@@ -248,7 +246,7 @@ public struct AiSettingsSheet: View {
                                 }
                                 .fixedSize()
                             }
-                            Button(vm.strings.syncModels) {
+                            Button(vm.strings.syncModels, systemImage: "arrow.triangle.2.circlepath") {
                                 syncModels()
                             }
                             .disabled(isSyncingModels || isAuthenticating)
@@ -303,7 +301,7 @@ public struct AiSettingsSheet: View {
                                 }
                                 .fixedSize()
                             }
-                            Button(vm.strings.detectLocalRuntimes) {
+                            Button(vm.strings.detectLocalRuntimes, systemImage: "magnifyingglass") {
                                 detectLocalRuntimes()
                             }
                             .disabled(isSyncingModels)
@@ -327,14 +325,13 @@ public struct AiSettingsSheet: View {
                     Toggle(vm.strings.aiSendPreviewToggle, isOn: $vm.aiSendPreview)
                 }
 
-                if activeProvider?.policyNote != nil || !vm.providerAdvisories.isEmpty {
-                    DisclosureGroup(vm.strings.policyAdvisoriesTitle) {
+                if let active = activeProvider, let note = active.policyNote, !active.offline {
+                    Text(note.text(for: vm.language)).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !vm.providerAdvisories.isEmpty {
+                    DisclosureGroup {
                         VStack(alignment: .leading, spacing: 8) {
-                            if let note = activeProvider?.policyNote {
-                                Text(note.text(for: vm.language))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
                             ForEach(vm.providerAdvisories) { adv in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(adv.title.text(for: vm.language))
@@ -346,6 +343,8 @@ public struct AiSettingsSheet: View {
                             }
                         }
                         .padding(.top, 4)
+                    } label: {
+                        Label(vm.strings.policyAdvisoriesTitle, systemImage: "shield")
                     }
                 }
             }
@@ -353,9 +352,9 @@ public struct AiSettingsSheet: View {
             .disabled(isWritingKey || isTesting || isSyncingModels)
 
             if let feedbackMessage {
-                Text(feedbackMessage)
+                Label(feedbackMessage, systemImage: feedbackIsError ? "exclamationmark.triangle" : "checkmark.circle")
                     .font(.caption)
-                    .foregroundStyle(feedbackIsError ? .orange : .green)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 4)
             }
 
@@ -366,7 +365,7 @@ public struct AiSettingsSheet: View {
                 .disabled(isTesting || isSyncingModels || isWritingKey || isAuthenticating)
 
                 Spacer()
-                Button(vm.strings.done) {
+                Button(vm.strings.done, systemImage: "checkmark") {
                     cancelDevicePoll()
                     Task {
                         guard await saveDraftKeyIfPresent(showSuccessFeedback: false) else { return }
@@ -374,13 +373,13 @@ public struct AiSettingsSheet: View {
                         vm.showSettingsSheet = false
                     }
                 }
-                .disabled(isWritingKey || isTesting || isSyncingModels)
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
+                .disabled(isWritingKey || isTesting || isSyncingModels || isAuthenticating)
+                .buttonStyle(StudioActionStyle())
             }
         }
         .padding(20)
         .frame(width: 580)
+        .tint(StudioStyle.tint)
         .onAppear {
             resetCredentialDraft()
             vm.refreshAuthStatuses()
@@ -388,7 +387,6 @@ public struct AiSettingsSheet: View {
         .onDisappear {
             cancelDevicePoll()
             apiKeyDraft = ""
-            revealApiKey = false
         }
     }
 
@@ -411,12 +409,11 @@ public struct AiSettingsSheet: View {
             return false
         }
         apiKeyDraft = ""
-        revealApiKey = false
         hasSavedKey = true
         if showSuccessFeedback {
             feedbackIsError = false
             feedbackMessage = vm.language == .zhCN
-                ? "密钥已加密保存至本机钥匙串（仅本机可用，绝不上传）。"
+                ? "密钥已加密保存至本机钥匙串。"
                 : "API key saved securely to local macOS Keychain."
         }
         return true
@@ -427,6 +424,7 @@ public struct AiSettingsSheet: View {
         isWritingKey = true
         defer { isWritingKey = false }
         if await vm.providerKeys.remove(for: vm.selectedProviderId, endpoint: credentialEndpoint) {
+            vm.verifiedConnection = nil
             resetCredentialDraft()
             feedbackIsError = false
             feedbackMessage = vm.language == .zhCN ? "已从本机钥匙串移除密钥。" : "Removed key from local Keychain."
@@ -556,7 +554,6 @@ public struct AiSettingsSheet: View {
 
     private func resetCredentialDraft() {
         apiKeyDraft = ""
-        revealApiKey = false
         hasSavedKey = activeProvider?.acceptsApiKey == true
             && KeychainVault.hasKey(forProvider: vm.selectedProviderId, endpoint: credentialEndpoint)
     }
@@ -576,6 +573,7 @@ public struct AiSettingsSheet: View {
         let endpoint = credentialEndpoint
         let acceptsKey = activeProvider?.acceptsApiKey == true
 
+        let destination = vm.currentConnection
         isTesting = true
         feedbackMessage = nil
         feedbackIsError = false
@@ -602,11 +600,11 @@ public struct AiSettingsSheet: View {
                         return
                     }
                     apiKeyDraft = ""
-                    revealApiKey = false
                     hasSavedKey = true
                     autoSavedNote = vm.language == .zhCN ? "，密钥已存入本机钥匙串" : ", key saved to local Keychain"
                 }
                 feedbackIsError = !res.ok
+                vm.verifiedConnection = res.ok ? destination : nil
                 feedbackMessage = vm.language == .zhCN
                     ? "连接成功（HTTP \(res.httpStatus)，\(res.latencyMs) ms\(autoSavedNote)）"
                     : "Connected (HTTP \(res.httpStatus), \(res.latencyMs) ms\(autoSavedNote))"
@@ -697,70 +695,239 @@ public struct AiSettingsSheet: View {
     }
 }
 
-/// Export configuration sheet supporting JPEG, PNG, 16-bit TIFF, WebP, sRGB, and Display P3.
+#endif
+
+enum ExportSizeChoice: Hashable {
+    case full
+    case limit(UInt32)
+    case custom
+
+    func maxEdge(input: String) -> UInt32? {
+        switch self {
+        case .full: return 0 // Only the explicit full-size option passes the FFI sentinel.
+        case .limit(let edge): return edge
+        case .custom:
+            let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard text.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let edge = UInt32(text), edge >= 16 else { return nil }
+            return edge
+        }
+    }
+
+    /// Match crop_buffer and the final resize in lumasway-imaging, including their separate rounding steps.
+    static func outputSize(for project: ProjectInspect, maxEdge: UInt32) -> CGSize {
+        let recipe = project.recipe
+        let rotated = project.pixelSize(after: recipe.geometryRotate90)
+        let rect = recipe.geometryCrop.frame(in: rotated)
+        let width = max(1, min(rect.width.rounded(), rotated.width - floor(rect.minX)))
+        let height = max(1, min(rect.height.rounded(), rotated.height - floor(rect.minY)))
+        let longest = max(width, height)
+        guard maxEdge > 0, CGFloat(maxEdge) < longest else { return CGSize(width: width, height: height) }
+        let scale = CGFloat(maxEdge) / longest
+        return CGSize(width: max(1, (width * scale).rounded()), height: max(1, (height * scale).rounded()))
+    }
+}
+
+/// Export only the revision saved in the project, independent of comparison and canvas overlays.
 public struct ExportSheet: View {
     @Bindable var vm: EditorViewModel
-    @State private var format: String = "jpeg"
-    @State private var colorSpace: String = "srgb"
-    @State private var quality: Double = 92
-    @State private var maxEdgeText: String = "0"
+    @State private var format = "jpeg"
+    @State private var colorSpace = "srgb"
+    @State private var quality = 92.0
+    @State private var sizeChoice = ExportSizeChoice.full
+    @State private var customEdge = "1600"
+    @State private var preview: CGImage?
+    @State private var previewFailed = false
 
     public init(vm: EditorViewModel) {
         self.vm = vm
     }
 
+    private var zh: Bool { vm.language == .zhCN }
+    private var maxEdge: UInt32? { sizeChoice.maxEdge(input: customEdge) }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(vm.strings.exportPhoto)
-                .font(.title3.weight(.semibold))
-
-            Form {
-                Picker(vm.strings.exportFormat, selection: $format) {
-                    Text("JPEG (8-bit)").tag("jpeg")
-                    Text("PNG (Lossless)").tag("png")
-                    Text("TIFF (16-bit)").tag("tiff16")
-                    Text("WebP (Lossless)").tag("webp")
+        VStack(alignment: .leading, spacing: 0) {
+            if let project = vm.inspect {
+                HStack(spacing: 16) {
+                    Label(zh ? "导出照片" : "Export Photo", systemImage: "square.and.arrow.up")
+                        .font(StudioStyle.heading)
+                        .accessibilityAddTraits(.isHeader)
+                        .fixedSize()
+                    Spacer(minLength: 0)
+                    Text(verbatim: URL(fileURLWithPath: project.originalPath).lastPathComponent)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
+                .padding(.bottom, 20)
 
-                Picker(vm.strings.exportColorSpace, selection: $colorSpace) {
-                    Text("sRGB").tag("srgb")
-                    Text("Display P3").tag("display-p3")
+                HStack(alignment: .top, spacing: 24) {
+                    previewColumn(project)
+                    exportOptions
+                        .disabled(vm.isExporting)
                 }
-
-                if format == "jpeg" {
-                    HStack {
-                        Text(vm.strings.exportQuality)
-                        Slider(value: $quality, in: 60...100, step: 1)
-                        Text("\(Int(quality))")
-                            .monospacedDigit()
-                            .frame(width: 34)
-                    }
-                }
-
-                TextField(vm.strings.exportMaxEdge, text: $maxEdgeText)
             }
-            .formStyle(.grouped)
 
-            HStack {
-                Button(vm.strings.close, role: .cancel) {
-                    vm.showExportSheet = false
+            if let error = vm.exportError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.primary)
+                    .font(.callout)
+                    .lineLimit(3)
+                    .textSelection(.enabled)
+                    .help(error)
+                    .padding(.top, 12)
+            }
+
+            Divider().padding(.vertical, 16)
+            actions
+        }
+        .padding(24)
+        .frame(width: 620)
+        .tint(StudioStyle.tint)
+        .interactiveDismissDisabled(vm.isExporting)
+        .task(id: vm.inspect) {
+            preview = nil
+            previewFailed = false
+            guard let project = vm.inspect else { return }
+            // Never reuse a cached proposal or an in-flight scrub frame as the saved version.
+            let image = await vm.comparisonPreview(geometry: project.recipe)
+            guard !Task.isCancelled else { return }
+            preview = image
+            previewFailed = image == nil
+        }
+    }
+
+    private func previewColumn(_ project: ProjectInspect) -> some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Color(white: 0.105)
+                if let preview {
+                    Image(decorative: preview, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .padding(10)
+                } else if previewFailed {
+                    Label(zh ? "预览不可用" : "Preview unavailable", systemImage: "photo")
+                        .foregroundStyle(.white)
+                } else {
+                    ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
                 }
-                Spacer()
-                Button(vm.strings.saveAs, systemImage: "square.and.arrow.up") {
-                    let edge = UInt32(maxEdgeText.trimmingCharacters(in: .whitespaces)) ?? 0
-                    vm.exportPhoto(
-                        format: format,
-                        colorSpace: colorSpace,
-                        quality: UInt8(quality),
-                        maxEdge: edge
-                    )
+            }
+            .frame(width: 224, height: 220)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.bottom, 6)
+            if let maxEdge {
+                let size = ExportSizeChoice.outputSize(for: project, maxEdge: maxEdge)
+                Text(verbatim: "\(Int(size.width)) × \(Int(size.height)) px")
+                    .font(.headline.monospacedDigit())
+            } else {
+                Text(zh ? "待设置尺寸" : "Choose a size").font(.headline)
+            }
+            Text(zh ? "已保存版本 \(project.currentRevision) · sRGB 预览" : "Saved revision \(project.currentRevision) · sRGB preview")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: 224)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var exportOptions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(vm.strings.exportFormat, systemImage: "doc").font(.headline)
+            Picker(vm.strings.exportFormat, selection: $format) {
+                Text("JPEG").tag("jpeg")
+                Text("PNG").tag("png")
+                Text("TIFF").tag("tiff16")
+                Text("WebP").tag("webp")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            Group {
+                if format == "jpeg" {
+                    HStack(spacing: 10) {
+                        Text(vm.strings.exportQuality).font(.callout)
+                        Slider(value: $quality, in: 1...100, step: 1)
+                            .accessibilityLabel(vm.strings.exportQuality)
+                        Text(verbatim: "\(Int(quality))").monospacedDigit()
+                            .frame(width: 28, alignment: .trailing)
+                    }
+                } else {
+                    let depth = format == "tiff16" ? 16 : 8
+                    Text(zh ? "\(depth) 位无损" : "\(depth)-bit lossless")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
+            }
+            .frame(height: 24)
+
+            Divider().padding(.vertical, 2)
+            Label(vm.strings.exportColorSpace, systemImage: "paintpalette").font(.headline)
+            Picker(vm.strings.exportColorSpace, selection: $colorSpace) {
+                Text("sRGB").tag("srgb")
+                Text("Display P3").tag("display-p3")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            Divider().padding(.vertical, 2)
+            let label = zh ? "输出尺寸" : "Output size"
+            Label(label, systemImage: "aspectratio").font(.headline)
+            HStack(spacing: 8) {
+                Picker(label, selection: $sizeChoice) {
+                    Text(zh ? "原尺寸" : "Full size").tag(ExportSizeChoice.full)
+                    ForEach([1024, 2048, 3840] as [UInt32], id: \.self) { edge in
+                        Text(zh ? "长边 \(edge) px" : "Long edge \(edge) px").tag(ExportSizeChoice.limit(edge))
+                    }
+                    Text(zh ? "自定义长边" : "Custom long edge").tag(ExportSizeChoice.custom)
+                }
+                .labelsHidden()
+                if sizeChoice == .custom {
+                    TextField(zh ? "长边像素" : "Long edge in pixels", text: $customEdge)
+                        .textFieldStyle(.roundedBorder)
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 92)
+                    Text("px").foregroundStyle(.secondary)
+                }
+            }
+
+            if maxEdge == nil {
+                Label(zh ? "请输入有效的整数，最小为 16 像素。" : "Enter a valid whole number of at least 16 px.",
+                      systemImage: "exclamationmark.circle")
+                    .foregroundStyle(.primary).font(.caption)
+            } else {
+                Text(zh ? "保留裁剪比例，小图不会放大。" : "Keeps the edited aspect ratio. No upscaling.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(20)
-        .frame(width: 440)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 12) {
+            if vm.isExporting {
+                ProgressView().controlSize(.small)
+                Text(zh ? "正在导出…" : "Exporting…").foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(role: .cancel) {
+                vm.showExportSheet = false
+            } label: {
+                Label(zh ? "取消" : "Cancel", systemImage: "xmark")
+            }
+            .keyboardShortcut(.cancelAction)
+            .disabled(vm.isExporting)
+
+            Button(vm.strings.saveAs, systemImage: "square.and.arrow.up") {
+                guard let maxEdge else { return }
+                vm.exportPhoto(format: format, colorSpace: colorSpace, quality: UInt8(quality), maxEdge: maxEdge)
+            }
+            .liquidGlassProminentButton(tint: StudioStyle.tint)
+            .keyboardShortcut(.defaultAction)
+            .disabled(vm.isExporting || maxEdge == nil || vm.inspect == nil || vm.activeTurnId != nil)
+        }
     }
 }
 
@@ -775,10 +942,10 @@ public struct LicensesSheet: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(vm.strings.aboutLicenses)
+                Label(vm.strings.aboutLicenses, systemImage: "doc.text")
                     .font(.title3.weight(.semibold))
                 Spacer()
-                Button(vm.strings.close) {
+                Button(vm.strings.close, systemImage: "xmark") {
                     vm.showLicensesSheet = false
                 }
             }
@@ -794,5 +961,6 @@ public struct LicensesSheet: View {
         }
         .padding(20)
         .frame(width: 560, height: 420)
+        .tint(StudioStyle.tint)
     }
 }

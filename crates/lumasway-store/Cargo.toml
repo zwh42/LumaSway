@@ -12,8 +12,10 @@ workspace = true
 
 [dependencies]
 hex = { workspace = true }
+image = { workspace = true }
 lumasway-color = { workspace = true }
 lumasway-contract = { workspace = true }
+lumasway-imaging = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

@@ -6,7 +6,7 @@
 //! - `WireProtocol::OpenAiCodexResponses`: `/responses` SSE
 //! - `WireProtocol::AnthropicMessages`: `/v1/messages`
 
-use crate::AiError;
+use crate::{AiError, security};
 use crate::catalog::{ProviderPreset, WireProtocol};
 use crate::oauth::ResolvedAuth;
 use base64::Engine as _;
@@ -311,7 +311,9 @@ pub(crate) fn parse_macos_scutil_proxy(scutil_output: &str, scheme: &str, host: 
 
 #[cfg(target_os = "macos")]
 fn macos_system_proxy_for_scheme(scheme: &str, host: &str) -> Option<String> {
-    let output = std::process::Command::new("scutil")
+    // Do not pass the CLI's provider environment variables to utilities.
+    let output = std::process::Command::new("/usr/sbin/scutil")
+        .env_clear()
         .arg("--proxy")
         .output()
         .ok()?;
@@ -440,7 +442,12 @@ pub fn execute_completion_streaming(
     payload: &PromptPayload<'_>,
     on_token: Option<&mut dyn FnMut(&str)>,
 ) -> Result<CompletionOutput, AiError> {
-    match preset.protocol {
+    security::validate_exchange(preset, auth, &[model, payload.system_prompt, payload.user_text])?;
+    let streaming = on_token.is_some();
+    let mut guard = security::StreamGuard::new(&auth.bearer_token, on_token);
+    let mut emit = |chunk: &str| guard.push(chunk);
+    let on_token = streaming.then_some(&mut emit as &mut dyn FnMut(&str));
+    let output = match preset.protocol {
         WireProtocol::OfflineMock => Err(AiError::Transport(
             "offline mock provider does not use network transport".into(),
         )),
@@ -453,7 +460,9 @@ pub fn execute_completion_streaming(
         WireProtocol::AnthropicMessages => {
             call_anthropic_messages(preset, auth, model, payload, on_token)
         }
-    }
+    }?;
+    guard.finish(&output.text)?;
+    Ok(output)
 }
 
 fn call_openai_chat_completions(
@@ -542,27 +551,27 @@ fn call_openai_chat_completions(
     }
 
     let resp = match build_req().send_json(body.clone()) {
-        Ok(r) => r,
+        Ok(r) => ensure_success(r)?,
         Err(ureq::Error::Status(400, _)) => {
             // Some strict OpenAI-compatible proxies reject `stream_options`; retry once without it.
             if let Some(obj) = body.as_object_mut() {
                 obj.remove("stream_options");
             }
             match build_req().send_json(body) {
-                Ok(r) => r,
+                Ok(r) => ensure_success(r)?,
                 Err(ureq::Error::Status(code, _)) => return Err(map_http_status_error(code)),
-                Err(ureq::Error::Transport(t)) => return Err(AiError::Transport(t.to_string())),
+                Err(ureq::Error::Transport(t)) => return Err(security::transport_error(t)),
             }
         }
         Err(ureq::Error::Status(code, _)) => return Err(map_http_status_error(code)),
-        Err(ureq::Error::Transport(t)) => return Err(AiError::Transport(t.to_string())),
+        Err(ureq::Error::Transport(t)) => return Err(security::transport_error(t)),
     };
 
     let content_type = resp.content_type().to_ascii_lowercase();
     if content_type.contains("application/json") {
         let json: serde_json::Value = resp
             .into_json()
-            .map_err(|e| AiError::InvalidModelOutput(e.to_string()))?;
+            .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
         let content = extract_openai_message_text(&json)
             .ok_or_else(|| AiError::InvalidModelOutput("missing choices[0].message.content".into()))?;
         if let Some(cb) = on_token.as_deref_mut() {
@@ -642,16 +651,16 @@ fn call_openai_codex_responses(
     }
 
     let resp = match req.send_json(body) {
-        Ok(r) => r,
+        Ok(r) => ensure_success(r)?,
         Err(ureq::Error::Status(code, _)) => return Err(map_http_status_error(code)),
-        Err(ureq::Error::Transport(t)) => return Err(AiError::Transport(t.to_string())),
+        Err(ureq::Error::Transport(t)) => return Err(security::transport_error(t)),
     };
 
     let content_type = resp.content_type().to_ascii_lowercase();
     if content_type.contains("application/json") {
         let json: serde_json::Value = resp
             .into_json()
-            .map_err(|e| AiError::InvalidModelOutput(e.to_string()))?;
+            .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
         let text = extract_responses_json_text(&json).ok_or_else(|| {
             AiError::InvalidModelOutput("missing output text in Codex Responses JSON".into())
         })?;
@@ -768,16 +777,16 @@ fn call_anthropic_messages(
     }
 
     let resp = match req.send_json(body) {
-        Ok(r) => r,
+        Ok(r) => ensure_success(r)?,
         Err(ureq::Error::Status(code, _)) => return Err(map_http_status_error(code)),
-        Err(ureq::Error::Transport(t)) => return Err(AiError::Transport(t.to_string())),
+        Err(ureq::Error::Transport(t)) => return Err(security::transport_error(t)),
     };
 
     let content_type = resp.content_type().to_ascii_lowercase();
     if content_type.contains("application/json") {
         let json: serde_json::Value = resp
             .into_json()
-            .map_err(|e| AiError::InvalidModelOutput(e.to_string()))?;
+            .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
         let mut combined = String::new();
         if let Some(blocks) = json.get("content").and_then(|v| v.as_array()) {
             for block in blocks {
@@ -820,12 +829,14 @@ pub fn discover_models(
     preset: &ProviderPreset,
     auth: &ResolvedAuth,
 ) -> Result<Vec<DiscoveredModel>, AiError> {
+    security::require_supported(preset)?;
     if preset.protocol == WireProtocol::OfflineMock {
         return Ok(vec![DiscoveredModel {
             id: preset.default_model.clone(),
             supports_vision: false,
         }]);
     }
+    security::validate_exchange(preset, auth, &[])?;
     let Some(url) = resolve_models_url(&auth.base_url, preset.protocol) else {
         if preset.id == "chatgpt-codex" {
             return Ok(vec![
@@ -869,7 +880,7 @@ pub fn discover_models(
     }
 
     let json = read_json_response(req.call())?;
-    Ok(extract_discovered_models(&json))
+    checked_models(&json, auth)
 }
 
 /// Probes local loopback OpenAI-compatible runtimes (Ollama & LM Studio) with an 800ms timeout.
@@ -890,7 +901,7 @@ pub fn discover_local_runtimes() -> Vec<LocalRuntimeDiscovery> {
         .map(|(provider, base_url)| {
             let url = format!("{base_url}/models");
             match agent.get(&url).set("Accept", "application/json").call() {
-                Ok(resp) => {
+                Ok(resp) if (200..300).contains(&resp.status()) => {
                     let models = resp
                         .into_json::<serde_json::Value>()
                         .ok()
@@ -903,7 +914,7 @@ pub fn discover_local_runtimes() -> Vec<LocalRuntimeDiscovery> {
                         models,
                     }
                 }
-                Err(_) => LocalRuntimeDiscovery {
+                _ => LocalRuntimeDiscovery {
                     provider: provider.into(),
                     base_url: base_url.into(),
                     running: false,
@@ -920,6 +931,10 @@ pub fn probe_provider_connection(
     auth: &ResolvedAuth,
     model: &str,
 ) -> Result<ProviderTestResult, AiError> {
+    security::require_supported(preset)?;
+    if preset.protocol != WireProtocol::OfflineMock {
+        security::validate_exchange(preset, auth, &[model])?;
+    }
     let t0 = Instant::now();
     let resolved_endpoint = resolve_request_url(&auth.base_url, preset.protocol);
 
@@ -956,11 +971,13 @@ pub fn probe_provider_connection(
             }
             match req.call() {
                 Ok(resp) => {
+                    let resp = ensure_success(resp)?;
                     let status = resp.status();
                     let detail = resp
                         .into_json::<serde_json::Value>()
                         .ok()
-                        .map(|v| extract_discovered_models(&v))
+                        .map(|v| checked_models(&v, auth))
+                        .transpose()?
                         .unwrap_or_default();
                     let ids: Vec<String> = detail.iter().map(|m| m.id.clone()).collect();
                     Ok(ProviderTestResult {
@@ -1005,7 +1022,7 @@ pub fn probe_provider_connection(
                     })
                 }
                 Err(ureq::Error::Status(code, _)) => Err(map_http_status_error(code)),
-                Err(ureq::Error::Transport(t)) => Err(AiError::Transport(t.to_string())),
+                Err(ureq::Error::Transport(t)) => Err(security::transport_error(t)),
             }
         }
         WireProtocol::AnthropicMessages => {
@@ -1019,11 +1036,13 @@ pub fn probe_provider_connection(
             }
             match req.call() {
                 Ok(resp) => {
+                    let resp = ensure_success(resp)?;
                     let status = resp.status();
                     let detail = resp
                         .into_json::<serde_json::Value>()
                         .ok()
-                        .map(|v| extract_discovered_models(&v))
+                        .map(|v| checked_models(&v, auth))
+                        .transpose()?
                         .unwrap_or_default();
                     let ids: Vec<String> = detail.iter().map(|m| m.id.clone()).collect();
                     Ok(ProviderTestResult {
@@ -1068,7 +1087,7 @@ pub fn probe_provider_connection(
                     })
                 }
                 Err(ureq::Error::Status(code, _)) => Err(map_http_status_error(code)),
-                Err(ureq::Error::Transport(t)) => Err(AiError::Transport(t.to_string())),
+                Err(ureq::Error::Transport(t)) => Err(security::transport_error(t)),
             }
         }
         WireProtocol::OpenAiCodexResponses => {
@@ -1108,7 +1127,7 @@ pub fn parse_openai_sse_stream<R: BufRead>(
     let mut usage: Option<TokenUsage> = None;
 
     for line in reader.lines() {
-        let line = line.map_err(|e| AiError::Transport(format!("SSE read error: {e}")))?;
+        let line = line.map_err(|_| AiError::Transport("SSE read error".into()))?;
         let trimmed = line.trim();
         let Some(data) = trimmed.strip_prefix("data:") else {
             continue;
@@ -1161,7 +1180,7 @@ pub fn parse_anthropic_sse_stream<R: BufRead>(
     let mut output_tokens: u64 = 0;
 
     for line in reader.lines() {
-        let line = line.map_err(|e| AiError::Transport(format!("SSE read error: {e}")))?;
+        let line = line.map_err(|_| AiError::Transport("SSE read error".into()))?;
         let trimmed = line.trim();
         let Some(data) = trimmed.strip_prefix("data:") else {
             continue;
@@ -1258,7 +1277,7 @@ pub fn parse_codex_sse_stream_with_callback<R: BufRead>(
     let mut usage: Option<TokenUsage> = None;
 
     for line in reader.lines() {
-        let line = line.map_err(|e| AiError::Transport(format!("SSE read error: {e}")))?;
+        let line = line.map_err(|_| AiError::Transport("SSE read error".into()))?;
         let trimmed = line.trim();
         let Some(data) = trimmed.strip_prefix("data:") else {
             continue;
@@ -1464,15 +1483,33 @@ fn extract_discovered_models(json: &serde_json::Value) -> Vec<DiscoveredModel> {
         .collect()
 }
 
+fn checked_models(json: &serde_json::Value, auth: &ResolvedAuth) -> Result<Vec<DiscoveredModel>, AiError> {
+    let models = extract_discovered_models(json);
+    for model in &models {
+        security::reject_echo(&auth.bearer_token, &model.id)?;
+    }
+    Ok(models)
+}
+
+// ureq with redirects disabled returns 3xx as Ok. A redirect is neither a
+// successful credential probe nor a model response and must never be replayed.
+fn ensure_success(response: ureq::Response) -> Result<ureq::Response, AiError> {
+    if (200..300).contains(&response.status()) {
+        Ok(response)
+    } else {
+        Err(map_http_status_error(response.status()))
+    }
+}
+
 fn read_json_response(
     resp: Result<ureq::Response, ureq::Error>,
 ) -> Result<serde_json::Value, AiError> {
     match resp {
-        Ok(r) => r
+        Ok(r) => ensure_success(r)?
             .into_json()
-            .map_err(|e| AiError::InvalidModelOutput(e.to_string())),
+            .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into())),
         Err(ureq::Error::Status(code, _)) => Err(map_http_status_error(code)),
-        Err(ureq::Error::Transport(t)) => Err(AiError::Transport(t.to_string())),
+        Err(ureq::Error::Transport(t)) => Err(security::transport_error(t)),
     }
 }
 

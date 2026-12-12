@@ -3,7 +3,7 @@ use super::{
     luma_percentile, render_cpu,
 };
 use lumasway_color::{
-    Lut3d, TargetColorSpace, linear_to_srgb_exact, rgb_to_hsl, srgb_to_lab_d65, srgb_to_linear,
+    TargetColorSpace, linear_to_srgb_exact, rgb_to_hsl, srgb_to_lab_d65, srgb_to_linear,
 };
 use lumasway_contract::{CropRect, EditRecipe, InputClassification};
 use serde::Serialize;
@@ -87,22 +87,22 @@ impl BandCounts {
 pub fn render_grading_scope(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
-    lut: Option<&Lut3d>,
+    assets: Option<&crate::RenderAssets>,
 ) -> Result<GradingScope, ImagingError> {
-    render_grading_scope_with_samples(decoded, recipe, lut, &[])
+    render_grading_scope_with_samples(decoded, recipe, assets, &[])
 }
 
 /// Measure the rendered frame and colors from named regions in its output coordinates.
 pub fn render_grading_scope_with_samples(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
-    lut: Option<&Lut3d>,
+    assets: Option<&crate::RenderAssets>,
     regions: &[(&str, CropRect)],
 ) -> Result<GradingScope, ImagingError> {
     let rendered = render_cpu(
         decoded,
         recipe,
-        lut,
+        assets,
         RenderOptions {
             target_color_space: TargetColorSpace::Srgb,
             max_edge: Some(MAX_EDGE),

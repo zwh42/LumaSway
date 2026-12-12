@@ -1,5 +1,171 @@
 # macOS 工作台验收 · Workspace verification
 
+<a id="mac-style-checks"></a>
+
+## 界面复核步骤 / Mac UI checklist
+
+[全局规范](../../DESIGN.md#mac-color) · [Mac 设计规则](macos-studio-plan.zh-CN.md#mac-ui-rules) · [Mac design rules](macos-studio-plan.md#mac-ui-rules)
+
+以下是复测方法。每轮单独记录实测范围、系统、窗口尺寸、样片和未测项。/ Record the actual coverage, OS, window size, sample and remaining gaps separately for each run.
+
+| 检查 / Check | 通过条件 / Expected result |
+| --- | --- |
+| 使用《雨后街角》切换明暗、中英文和 ⌘1 / ⌘2。检查普通、悬停、禁用和选中项。 / Switch appearances, languages and modes. | 同一参数的图标、名称与数值可辨，选中和已改动可分别判断。背景和反馈不染色。 / Keep symbols consistent, states distinct and surfaces neutral. |
+| 按 ⌘4 切换 HSL 橙色与绿色，移开指针。 / Switch between orange and green in HSL and move the pointer away. | 描边保持黑白。通道切换不改照片或版本，滑轨和背景不带同色光晕。 / The ring stays neutral. No glow, image change or revision is introduced. |
+| 修改曝光、切换模式再复原。 / Change exposure, switch modes and reset. | 当前预览直方图随预览更新，原片诊断保持原始来源。复原值和单位可读。 / The histogram tracks the preview while original diagnosis stays tied to the input. |
+| 若新增与图像数据关联的彩色图层，换图、改配方并测试无数据情况。 / For new data-driven layers, switch photos, edit the recipe and test unavailable data. | 明确来源，旧数据不残留，缺数据时隐藏或退回灰阶。隐藏图层仍能辨认选中项。 / Verify provenance, invalidation, neutral fallback and independent selection. |
+
+[Mac 商店版签名、导出和重启验收 / Mac App Store sandbox verification](mac-store-verification.md)
+
+## 2026-12-12 · 图库缩放与批量删除 / Library zoom and deletion review
+
+[使用说明](../guides/mac-darkroom.zh-CN.md#review) · [Controls](../guides/mac-darkroom.md#review)
+
+- **范围 / Scope**　macOS 26.7.3 arm64、Swift 6.4.2。独立用户目录、独立测试包标识，1220 × 770 中文深色和 880 × 618 英文浅色。使用《雨后街角》JPEG、方向测试 HEIC 和本地 astronaut.png 各六份临时副本。 / Tested the Mac UI with 18 local copies in an isolated library. The release executable was signed separately for the test bundle.
+- **交互 / Controls**　网格和选片大图左上角垃圾桶、右上角爱心都可点。验证 P、X、Delete（含 0x7F）、前向删除、⌘=、⌘+、⌘− 和 ⌘0。合成 ⌘ 纵向、Control 横向滚轮事件使网格从六列变为四列，大图从 1× 放大到 1.50×。普通滚动、侧栏、信息栏、页脚没有触发大图缩放。 / Synthetic keyboard, accessibility and wheel events verified the controls in a native window. Physical mouse and trackpad hardware were not tested.
+- **文件 / Files**　「待删除」右下角按钮和 ⌘Delete 均打开两份测试文件的核对清单。搜索只显示一张时，核对清单提示另一张在搜索之外。搜索框中 Delete 和 ⌘Delete 编辑文字。取消永久删除并继续选片后，标记保留，18 份 SHA-256 不变。发布版二次确认后，临时目录中仅两份指定副本及其导入记录移除，剩余 16 份 SHA-256 逐一匹配。 / The release UI removed only the two confirmed fixture copies and returned to Picks. The other 16 hashes matched. System Trash and removable media were not exercised.
+- **自动化 / Regression**　设置 `LUMASWAY_CULL_PORTRAITS` 和 `LUMASWAY_CULL_CLI` 后运行下节的 Mac 测试命令。Debug、Release 各通过 89 项 Swift Testing 和 8 项 XCTest。运行 `./scripts/build_macos_app.sh` 得到 0.2.3，`codesign --verify --deep --strict build/LumaSway.app` 通过。保留已有窗口及未处理的临时标记，未覆盖正在运行的安装包。 / Both configurations passed 97 tests each. The new build passed signature verification. The existing running app was left open to preserve an outstanding session mark.
+- **改动 / Changes**　`Apps/Mac` 中的 `LumaSwayApp`、`EditorViewModel`、`LibraryBrowser`、`LibraryGrid`、`LibraryReviewStage`、`LibraryZoomWheel`、`LibraryDeletionSheet`、`MainWorkspaceView`、`WelcomeView` 及 [滚轮与布局](../../Apps/Mac/Tests/LumaSwayCoreTests/LibraryZoomWheelTests.swift)、[预览状态](../../Apps/Mac/Tests/LumaSwayCoreTests/PhotoLibraryIndexTests.swift)、[删除](../../Apps/Mac/Tests/LumaSwayCoreTests/LibraryDeletionTests.swift) 测试，双语 README、指南、选片设计和更新记录。交互与文件确认仅在 Mac 界面处理。 / Local zoom, selection and file confirmation are Mac UI actions. CLI and MCP retain their explicit decision lists and do not delete library originals.
+
+## 2026-12-12 · 从导入到已选照片 / From import to Picks
+
+[操作示例](../guides/mac-darkroom.zh-CN.md#review) · [Walkthrough](../guides/mac-darkroom.md#review) · [选片设计](batch-import-culling-design.zh-CN.md#capture-one-culling)
+
+- **范围 / Scope**　macOS 26.7.3 arm64，Xcode 27.2 (27B52)，Swift 6.4.2，Rust 1.100.1。原生调试包使用独立的用户目录和 1220 × 770 窗口，中文深色、英文浅色。三次导入分别使用两份《雨后街角》JPEG 和一份 `fixtures/ios/orientation.heic`、一份 Sony A7C II ARW、五份 `target/cull-verification/portraits` 的人像 JPEG。九份临时副本的 SHA-256 全部不变。 / Native UI testing used an isolated library with three imports. All nine input hashes matched after review.
+- **选片与精修 / Picks and edits**　第一次导入后已导入 3、已选 0。用缩略图爱心和大图 P 选两张，在「已选照片」进入暗房，左侧只显示这两张。第二张曝光改为 +0.45 EV 后切换 HSL 橙色和绿色、返回基础模式，项目仍为第 1 版。重启保留爱心、四星和五星，两个星级分类各列一张。再导入两批后已导入 9、已选 2，「开始选片」只浏览上次导入的 5 张。 / The darkroom filmstrip followed Picks. Returning and relaunching kept the selections, exact ratings and saved exposure. Later imports did not change the two picks.
+- **默认信息 / Default inspector**　Sony 样片显示相机焦点方框 (50%, 50%)、主体虚线框、预览直方图、对焦区锐度 94、运动模糊风险 0、24 mm、f/6.3、1/100 s、ISO 100 和镜头名。F、I、Z 分别切换标记、信息和查焦放大，退出后再次进入选片恢复默认显示。缺少焦点记录的 JPEG 显示提示。人像组第 1、3、4 张局部锐度为 91、67、95，眼部锐度为 99、84、99。点「查看推荐照片」跳到第 4 张，爱心和星级不变。 / Camera AF coordinates come from metadata. On-device Apple Vision augments the displayed frame with subject and eye markers. Eye measurements from one frame do not change the Rust comparison across the group. Only one Sony RAW was checked visually.
+- **原片处理 / File actions**　第三张 HEIC 按 X，点「完成选片」核对一张照片、一个文件和完整路径。点「永久删除…」出现第二次确认，Esc 取消后点默认的「保留原片」回到已选照片。永久删除仅用临时合成数据测试，覆盖 RAW 占位文件与配对 JPEG、部分失败、链接、便携副本、同路径等长替换和缩略图失效。未实际投放系统废纸篓，未实测物理换卡。 / The UI test canceled the second permanent deletion prompt. Automated tests removed only synthetic files in temporary directories. No physical card swap or system Trash operation was exercised.
+- **同图核对 / Parity**　按上述三个目录分别比对 `ingest scan --source <dir> --out catalog.json --json` 与 `ingest_scan_and_group`，忽略耗时并容许浮点舍入。街景两张的局部锐度均为 95.62，推荐第二张并提示比较构图。人像组推荐 `photo-00004`。用两颗爱心对应的 ID 和 4、5 星构造决定清单，`ingest copy --scope picked-only --reference-only` 和 `ingest_copy_batch` 均引用两张、复制零个文件。GUI 项目通过 `inspect --project` 和 `inspect_project` 核对版本与完整配方。 / The Mac library stores hearts and ratings locally. CLI and MCP use explicit decisions and reference manifests. They share grouping and ranking with the GUI. Library filters, interactive overlays and confirmation of file removal are Mac UI actions. Neither automation entry deletes originals.
+- **文件 / Changes**　`Apps/Mac` 的 `LumaSwayApp`、`AppStrings`、`StudioStyle`、`MainWorkspaceView`、`WelcomeView`、`EditorViewModel`、`Library*`、`PhotoLibraryIndex`、`FavoritePhotoLibrary`、`MacAppleImageDecoder`、`LoupeHistogramInspector`、导入界面和视图模型，以及 [分组](../../Apps/Mac/Tests/LumaSwayCoreTests/LibraryReviewAnalysisTests.swift)、[删除](../../Apps/Mac/Tests/LumaSwayCoreTests/LibraryDeletionTests.swift)、[筛选](../../Apps/Mac/Tests/LumaSwayCoreTests/PhotoLibraryIndexTests.swift) 和 [持久化](../../Apps/Mac/Tests/LumaSwayCoreTests/FavoritePhotoLibraryTests.swift) 测试。同步更新双语 README、操作指南、设计、计划及更新记录。 / Changes cover the Mac library, card import, review views, storage, tests and bilingual documentation.
+
+**自动化 / Regression**　Debug 和 Release 各通过 82 项 Swift Testing 和 8 项 XCTest。Rust 工作区通过 170 项，另行启用默认忽略的 RAW 语料检查并通过。 / Both Mac configurations passed all 90 tests. The additional RAW corpus check also passed.
+
+```sh
+export LUMASWAY_CULL_PORTRAITS="$PWD/target/cull-verification/portraits"
+export LUMASWAY_CULL_CLI="$PWD/target/release/lumasway"
+swift test --package-path Apps/Mac
+swift test --package-path Apps/Mac -c release
+cargo test --locked --workspace --offline
+LUMASWAY_RAW_CORPUS="$PWD/target/ios-raw-corpus" cargo test --locked --offline -p lumasway-imaging --test capture_metadata raw_corpus_metadata_and_focus -- --ignored
+python3 scripts/verify_provider_catalog.py
+python3 scripts/verify_repo.py
+git diff --check
+```
+
+**安装 / Installation**　从仓库根目录运行 `./scripts/build_macos_app.sh` 构建 0.2.3。正常退出旧版后整包替换，`codesign --verify --deep --strict /Applications/LumaSway.app` 通过，`diff -qr build/LumaSway.app /Applications/LumaSway.app` 无差异。用 `open /Applications/LumaSway.app` 启动，确认「导入照片」「选片」「已选照片」、星级和「进入暗房」可见。使用安装包中 `Contents/Helpers/lumasway` 复测上面的三个目录和项目。 / The installed app matched the signed build. Launch, library controls and the bundled CLI/MCP comparison passed. Large-folder analysis latency was not benchmarked.
+
+## 2026-12-12 · 选片、调色学习与 Agent 接入 / Capture data, editable looks and Agent connections
+
+[调色实操](../guides/portable-looks.zh-CN.md) · [Walkthrough](../guides/portable-looks.md) · [模型接入](../guides/ai-providers-and-subscriptions.zh-CN.md) · [Model connections](../guides/ai-providers-and-subscriptions.md) · [协议调研](../research/agent-integrations.zh-CN.md) · [Protocol review](../research/agent-integrations.md) · [iOS](ios-verification.md)
+
+**环境与文件 / Environment and files**　Apple Silicon, macOS 26.7.3, Xcode 27.2 (27B52), Swift 6.4.2, Rust 1.100.1. 主要改动涉及 `knowledge/{grading-styles,provider-catalog}.json`、`crates/lumasway-{contract,color,imaging,store,ai,ffi,cli}`、两份 C 头、`Apps/Mac`、`Apps/iOS`、双语操作指南和 `scripts/verify_provider_catalog.py`。 / The shared Rust crates, both bridge headers, Swift apps, catalogs, verifier and bilingual guides changed together. See [Mac parity tests](../../Apps/Mac/Tests/LumaSwayCoreTests/LookImportParityTests.swift), [lesson parity](../../Apps/Mac/Tests/LumaSwayCoreTests/LearnLookParityTests.swift), [Agent handoff](../../Apps/Mac/Tests/LumaSwayCoreTests/AgentConnectionTests.swift) and [credential tests](../../crates/lumasway-ai/src/security.rs).
+
+```sh
+MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --offline --locked --release -p lumasway-ffi -p lumasway-cli
+cargo test --workspace --offline --locked
+LUMASWAY_RAW_CORPUS="$PWD/target/ios-raw-corpus" cargo test --offline -p lumasway-imaging --test capture_metadata -- --include-ignored
+cargo clippy --workspace --all-targets --offline --locked -- -D warnings
+LUMASWAY_CULL_PORTRAITS="$PWD/target/cull-verification/portraits" LUMASWAY_CULL_CLI="$PWD/target/release/lumasway" swift test --package-path Apps/Mac
+python3 scripts/verify_provider_catalog.py
+python3 scripts/verify_repo.py
+git diff --check
+./scripts/build_macos_app.sh
+codesign --verify --deep --strict /Applications/LumaSway.app
+open /Applications/LumaSway.app
+/Applications/LumaSway.app/Contents/Helpers/lumasway mcp --print-config
+```
+
+**实测 / Results**　Rust 169 项通过，默认跳过的 RAW 测试另跑通过。Mac 67 项 Swift Testing 和 8 项 XCTest 通过，含 5 张人像选片测试图。Clippy 与两项 Python 校验通过。 / 169 Rust tests passed plus the separately enabled RAW corpus case. All 67 Swift tests and 8 XCTest cases passed, including portrait culling on five fixtures. Clippy and both repository verifiers passed.
+
+| 输入 / Input | 复核结果 / Verified result |
+| --- | --- |
+| 11 个 CC0 原片文件 / camera files from [the corpus](../../fixtures/raw-corpus.json) | 独立读取、批量、CLI 与 MCP 核对元数据。10 张有测光，5 张有相机 AF 坐标，来自两台 Sony、Nikon Z f 两种编码、Fuji X-T5。iPhone ProRAW 的主体区域独立展示。4 张还经 Swift 对照。几何变换使用合成标记复核。 / Single and batch metadata agreed with CLI and MCP. Ten files supplied metering, five supplied AF. Four were also checked via Swift. Subject area alone did not produce an AF marker. This checks metadata and marker projection, not general RAW rendering. |
+| [rainy-street.jpg](ios-prototype/rainy-street.jpg) 1120 × 1400 · XMP + 1D Cube + 4 × 5 grayscale PNG | 整体强度 75%，撤销、重做、重开后导出。Swift 与 CLI 的 sRGB PNG 逐字节一致。 / Swift and CLI agreed through undo, redo, reopen and export at 75% strength. PNG SHA-256 `4c1b5c7bcd56705c97de0a9bed8338f9300f3081d4970d4a55abeef8302aea00`. Source SHA-256 remained `5ad0d882d830dddf76f3fb04e59f827cb0851106c10740f22401e1f966d85714`. |
+| 32 套新增风格、合成色卡 / 32 new looks and test charts | 各风格的 CLI 与 MCP PNG 相同，32 个哈希互异。六种 LUT 测试文件在 32 × 32 色卡上与参考结果像素一致。 / Each new look matched across CLI and MCP. All 32 hashes differed. Six LUT fixtures matched the reference pixels on a 32 × 32 chart. No claim of cross-vendor RAW, profile or mask equivalence. |
+| 文字教程与人工生成的修后图 / lessons and synthetic edits of the street sample | 同一教程在 CLI 与 Swift 返回相同参数。50% 强度保存曝光 +0.15 EV、橙色饱和度 −6。曝光 +0.55、反差 +14、橙色明度 +28 的双图拟合产生 7 项，采样 sRGB 平均绝对误差 29.6 → 3.0 / 255。 / CLI and Swift matched. Saving at half strength preserved selected values. Seven fitted controls reduced sampled MAE for the three-edit pair. This is an approximation. |
+| 本机真实模型 / local Qwen3-4B-Instruct-2507, llama.cpp b13032 via loopback | CLI 使用 Mac 同等提示词，仅发摘要。双图细化保留 8 项估算，误差 11.27 → 0.98 / 255 来自本机拟合。独立文字提案误把橙色饱和度当成色相，需人工复核。 / Two CLI requests sent zero image bytes. The local model kept the eight fitted edits and confused orange saturation with hue in the separate tutorial. Both plans could be previewed, applied and undone. No external model accounts tested. |
+| 合成密钥、回环响应、模拟协议客户端 / sentinel keys, loopback servers and protocol clients | 验证 3xx 拒绝、成功及失败响应、流式跨段回显、命名连接换址和停用入口。受限 MCP 仅开放三工具，直接调用 photo_info 返回 −32601。ACP 仅测纯文字子集。 / Checked redirection, key echo including split streams, profile changes and retired routes. Catalog-only MCP exposed three tools and rejected photo_info. ACP tests used a synthetic text client. No CC Switch or Zed configuration was changed, and no third-party custody or account terms were certified. |
+
+**Mac 界面和安装 / Mac UI and installation**　离屏复核 1300 × 790 深色预设、1280 × 780 浅色教程、326 × 640 中英文手调及跨面板定位。正常退出原安装，完整替换应用包，校验签名并重开。安装版在示例照片上显示未记录 AF，打开 Agent 有接入提示，CC Switch / MCP、ACP、粘贴方案、模型设置可以切换。文字示例应用 6 项，曝光 +0.35 EV，撤销回 0.00 EV。回到图库。 / Offscreen checks covered the light and dark layouts and bilingual manual inspectors. Replaced the whole bundle after normal quit and verified the signature and launch. On the installed sample, tested missing focus, connection tabs, applying six edits, automatic slider navigation and undo. The bundled CLI reported 48 looks, 10 categories, 63 controls, 17 profiles and 15 notices. System pickers, Keychain and clipboard actions remain native UI. CLI equivalents use file paths, scoped credentials and `mcp --print-config`.
+
+## 2026-12-12 · 导入与本机题材分类 / Imports and on-device subjects
+
+- **范围 / Scope**　macOS 26.7.3 (25G342) arm64、Xcode 27.2、Swift 6.4.2、Rust 1.100.1。独立用户目录、1220 × 770 窗口，中文浅色和英文深色。使用仓库《雨后街角》的三份副本、`fixtures/ios/orientation.heic`、系统自带的 Eagle、Guitar、Sunflower HEIC 临时副本，不向用户图库加入测试数据。/ The native Mac tests used seven paths in an isolated home, with three copies of one JPEG and four HEIC files. [导入调研](macos-studio-plan.zh-CN.md#import-model) · [Research](macos-studio-plan.md#import-model)
+- **实机操作 / Native UI**　通过「导入照片…」导入 Shoot 文件夹的六张，左栏显示街景 2、建筑 2、动物 1、植物 3、静物 1、未识别题材 1。⌘O 直接打开 Quick 目录的第七张，所有照片 7、已导入 6、未导入 1，街景仍是 2。点「加入图库」后总数仍为 7，已导入 7、上次导入 1、街景 3。重启后计数相同。/ Subject filters overlap. The project-only photo joined the subject collections only after Add to Library. Relaunch retained all seven records.
+- **选择与编辑 / Editing**　单击街景中的第二张并点「进入暗房」，调整曝光到 +0.45 EV，返回保留分类与选中项。双击另一张缩略图切至对应项目，空格预览后双击大图也进入暗房。重启、⌘O 选择同一原片后仍为第 1 版、+0.45 EV。动物分类的 Eagle.heic 使用 apple-imageio 打开并返回，图库无重复。发行版在已编辑分类重开该 JPEG，检查基础、专业和 HSL 橙色、绿色切换，版本未变。/ Verified both ways into the darkroom, preview, selection on return, the HEIC handoff and saved edits after relaunch.
+- **同图核对 / Parity**　对 Shoot、Quick 分别运行 `lumasway ingest scan --source <目录> --fast --classify --json` 和 MCP `ingest_scan_and_group`（`metadataOnly: true, classify: true`）。除耗时外两份目录一致，七份 `scenes` 与 App 的 `library-scenes-v1.json` 逐项相同。在 GUI 保存的 2-Street 项目上对比 `inspect --project <项目> --json` 与 `inspect_project`，项目、版本和配方相同。GUI 与 `export --project <项目> --format png --color-space srgb --out cli.png --json` 输出的 1120 × 1400 PNG 逐字节一致，SHA-256 为 `bbce49792feabe2cb22833399c11ecd1719ae4d1ea890876b8277be6a42cf25a`。七份原片的哈希全部不变。/ The installed CLI, extracted standalone CLI and MCP agreed with the app on subjects and project state. The GUI and bundled CLI exported identical PNG bytes. Original hashes matched.
+- **自动化 / Regression**　`cargo test --locked --workspace` 107 项通过，`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。`swift test --package-path Apps/Mac` 和追加 `-c release` 各通过 46 项 Swift Testing 和 7 项 XCTest，各跳过需要外部人像样本与 CLI 配置的 1 项。覆盖重复导入、旧记录、缓存重建、离线与移除、硬链接、原片替换、配对图变化、失败重试和分类中保持选择。两项 Python 校验与 `git diff --check` 通过。/ Both Mac configurations passed 53 tests and skipped the optional portrait comparison. The RAW+JPEG CLI test uses a RAW stub with a real JPEG. Physical cards, multi-vendor RAW recognition, Finder drag gestures and VoiceOver were not verified in this run.
+- **本机安装 / Installation**　`./scripts/build_macos_app.sh` 和 `./scripts/package_macos_release.sh` 通过，DMG、ZIP、CLI 压缩包的 SHA-256 复核通过。正常退出旧版后完整替换 `/Applications/LumaSway.app`，与构建包比对一致。`codesign --verify --deep --strict /Applications/LumaSway.app`、`open /Applications/LumaSway.app` 通过，实际窗口显示「所有照片」「导入照片…」「自动分类」「进入暗房」。/ Verified the installed 0.2.3 bundle, launch, library controls and packaged helper. The library and its cache are Mac UI state. CLI and MCP classify requested files on macOS without modifying that state. Other platforms can still use the existing similarity grouping.
+- **文件 / Files**　Mac 的 `LibrarySceneAnalyzer`、`LibrarySceneIndex`、`FavoritePhotoLibrary`、`LibraryBrowser`、`LibraryImport`、`EditorViewModel`、`AppStrings`、`WelcomeView`、`MainWorkspaceView`、`LibraryGrid`、`BatchImportWorkspaceView` 与测试，`Apps/Mac/Tools/LumaSwayScenes.swift`、Rust `ingest.rs`、CLI `main.rs`、`mcp.rs`、`scene_classifier.rs` 和集成测试。同步构建和打包脚本、设计规范、双语计划、指南、README、更新记录和 Agent Skill。/ Changes cover the Mac import and editing flow, shared subject analyzer, CLI/MCP contracts, tests, packaging and bilingual guides.
+
+## 2026-12-12 · 图库、导入进度与暗房 / Library, progress and editing
+
+- **环境与输入**　macOS 26.7.3 (25G342) arm64，Xcode 27.2、Swift 6.4.2、Rust 1.100.1。原生 Mac 调试包使用独立的用户目录和 1220 × 770 窗口。将三份 `docs/planning/ios-prototype/rainy-street.jpg` 和一份 `fixtures/ios/orientation.heic` 分放在 Street 和 Evening，直接导入四张，再通过选片复制两张到本机。四份原片的 SHA-256 保持不变。/ Tested an isolated native Mac build with three JPEGs and one HEIC across two folders, then copied two picks. All source hashes matched.
+- **界面实测**　中英文、浅色和深色下检查图库与「进暗房」按钮。按类型和文件夹筛选，单击选中，空格看大图，方向键翻片。双击缩略图或大图进入暗房，左侧缩略图带可切图。右侧「历史」下方打开 Agent，再按 ⌘L 回到调整。曝光 +0.45 EV、版本 1 在重启后保留，返回图库仍选中 Evening 的同一张。/ Verified filtering, preview, double-click editing, the filmstrip, Agent and the back action. The saved edit survived relaunch. No model request was sent.
+- **导入进度**　完成选片后点「查看已导入照片」，显示六张。再用样片的本地硬链接分两批加入 1,200 和 9,000 个路径。记录到保存阶段 5,760 / 9,000，进度值 0.64。完成后显示新增 9,000、更新 0，自动选中首张。重新启动仍有 10,206 条记录。/ Checked real progress and persistence with repeated fixture data. These counts measure paths, not distinct images or external-card throughput.
+- **共用契约**　同一目录运行 `lumasway ingest scan --source Street --fast --json` 和 MCP `ingest_scan_and_group`（`metadataOnly: true`）。再分别加 `--file rain-2.jpg` 与 `selectedFiles: ["rain-2.jpg"]`。除耗时外，两份目录输出一致，四张和单张的路径都与 Mac 记录一致。用 `lumasway inspect --project <项目> --json` 和 `inspect_project` 实读同一 JPEG 项目，版本、配方和曝光一致。/ CLI and MCP agree on folder scans, explicit file selection and the GUI project. The system panel, progress display, local photo index, filmstrip and Agent button are Mac UI. CLI and MCP return catalogs without updating the Mac library. Apple image decoding remains platform-specific.
+- **回归**　`cargo test --workspace` 通过 106 项，Clippy 通过。`swift test --package-path Apps/Mac` 及加 `-c release` 各通过 35 项 Swift Testing 和 7 项 XCTest，缺外部人像样本与对应 CLI 环境配置，各跳过 1 项。未实测物理卡拔插和 VoiceOver。/ Both Mac configurations passed 42 tests and skipped one optional portrait comparison. Physical media changes and VoiceOver were outside this run.
+- **本机安装**　运行 `./scripts/build_macos_app.sh`，正常退出原应用，完整替换 `/Applications/LumaSway.app`。0.2.3 构建与安装包的文件内容一致。`codesign --verify --deep --strict /Applications/LumaSway.app` 和 `open /Applications/LumaSway.app` 通过。已安装版直接显示「所有照片」「已导入照片」、类型、文件夹和「进暗房」。用包内 CLI 和 MCP 复测上面的目录、单文件及项目，结果一致。/ Verified the installed bundle, launch, existing library and packaged CLI/MCP parity.
+- **仓库检查**　`python3 scripts/verify_provider_catalog.py`、`python3 scripts/verify_repo.py`、`git diff --check` 通过。`cargo fmt --all -- --check` 报告多处 Rust 格式差异，涉及选片和多个其他模块，未批量重排。/ Repository and whitespace checks passed. The workspace rustfmt check still reports differences across multiple crates.
+- **文件范围**　Mac 的 `WelcomeView`、`LibraryGrid`、`LibraryBrowser`、`PhotoLibraryIndex`、`LibraryImport`、`FavoritePhotoLibrary`、`PhotoImportProgress` 及进度视图、选片工作台和导入面板、编辑与选片状态、工具栏、检查器、菜单、图标、文案、解码器与桥接测试。Rust 的 `ingest.rs`、FFI 和头文件、CLI/MCP 扫描入口及测试。同步中英文 README、暗房操作指南、Mac 和选片计划、设计规范及更新记录。/ Changes span the Mac library and workspace, Rust ingest, FFI, CLI/MCP, tests and bilingual documentation.
+
+## 2026-12-12 · 设计文档复核 / Design documentation checks
+
+- **文档范围**　更新根目录 `DESIGN.md`、`AGENTS.md`、中英文 README、T07 计划与验收表、双语 Mac 暗房计划及操作指南、本记录，并在中文架构说明中对齐栅格冷暖参数 `color.warmth`。本轮仅更新文档。/ Documentation only. The color rules distinguish current controls from future image-derived visualizations.
+- **规范与回归**　Apple Silicon、macOS 26.7.3、Swift 6.4.2。用仓库中的 `StudioStyle`、`AdjustmentIcon` 和实际控件目录核对规范。设计文件 lint 为 0 错误、0 警告。DTCG 导出含浅色的三个配色角色和标题字体，深色值见 [Themes 表](../../DESIGN.md#mac-color)。两项配色与图标测试通过，`python3 scripts/verify_repo.py`、`python3 scripts/verify_provider_catalog.py` 和 `git diff --check` 通过。/ Lint, DTCG export, both targeted Swift tests and repository checks passed. The export covers the light palette. Dark values remain documented separately.
+- **本机更新**　运行 `./scripts/build_macos_app.sh`，正常退出后完整替换 `/Applications/LumaSway.app`。0.2.2 构建与安装包逐文件一致，`codesign --verify --deep --strict /Applications/LumaSway.app` 和 `open /Applications/LumaSway.app` 通过。《雨后街角》项目恢复至原有版本 10、1400 × 1120 px，几何工具处于选中状态。/ Rebuilt and installed 0.2.2. Verified the bundle, signature and launch, then restored the sample project without adding a revision.
+
+<a id="mac-monochrome"></a>
+
+## 2026-12-12 · 黑白界面与功能图标 / Monochrome Mac controls
+
+- 本机为 Apple Silicon、macOS 26.7.3 和 Swift 6.4.2。使用内置《雨后街角》1120 × 1400 JPEG、中文界面、1344 × 618 窗口。安装版实测首页、基础、专业、HSL 与色轮所在面板，切换深色与跟随系统。浅色选中项黑底白字，深色白底黑字。选中绿色 HSL 时色样外为白环，未见彩色光晕。/ Checked the sample on the installed app. Selection inverted between appearances, with a neutral ring around the green HSL swatch.
+- 曝光框输入中文句号 `0。35` 显示黑白警告且仍为版本 0，改为 `0.35` 后显示 +0.35 EV、版本 1。当前预览高光裁切从 0.0% 变为 1.1%。切换到基础面板后数值保留，点击复原图标后为 0.00 EV、版本 2，高光裁切回到 0.0%。结束时恢复跟随系统。/ The numeric field rejected a non-decimal punctuation mark. Entering 0.35 EV updated the histogram and persisted across modes. The reset icon restored the original value.
+- `swift test --package-path Apps/Mac` 和 `swift test --package-path Apps/Mac -c release` 均为 Swift Testing 25 项及 XCTest 7 项通过，外部人像样本测试各跳过 1 项。新增 `StudioStyleTests.swift` 验证两种外观下的黑白反转、不透明中性面板，以及 Rust 目录 52 个数值项、3D LUT、工具、辅助线和外观菜单的 SF Symbols 在本机可用。/ Each build passed 32 tests and skipped one external portrait fixture. The palette and symbol tests use the live control catalog.
+- 在根目录运行 `./scripts/build_macos_app.sh`，正常退出旧包并完整替换本机安装。运行 `codesign --verify --deep --strict /Applications/LumaSway.app`、`open /Applications/LumaSway.app`、包内 `lumasway --version` 和主程序字节比对，均通过，版本为 0.2.2。仓库、服务商目录与空白检查通过。/ Built, installed, verified the ad hoc signature and launched 0.2.2. The executable matched the build.
+- 修改范围为 Mac 的 `LumaSwayApp.swift` 菜单，`LumaSwayCore/Views` 中的 `StudioStyle`、`LiquidGlassPrimitives`、首页、工作台、画布、基础与专业面板、滑块、色轮、曲线、预设、历史、分析、选片、收藏、AI、设置、导出、裁剪和 EXIF 界面，以及上述测试、设计规范、双语计划、指南与更新记录。图标由系统提供。照片、实测图表、色轮、通道色样与照片色标保留颜色。固定渐变和选中光晕不代表照片测量值，统一移除。/ Mac presentation only. No external icon assets or recipe, renderer, CLI, MCP or iOS changes.
+- 系统菜单的交互高亮、系统文件面板和权限提示由 macOS 管理。未逐一触发所有对话框，未对外接卡或 VoiceOver 做新一轮实机验收。/ macOS controls system highlights and dialogs. The pass did not cover every dialog, removable media or VoiceOver.
+
+## 2026-12-12 · macOS 照片暗房改版 / Mac studio redesign
+
+[调研与计划](macos-studio-plan.zh-CN.md) · [Plan](macos-studio-plan.md) · [中文使用说明](../guides/mac-darkroom.zh-CN.md) · [Mac guide](../guides/mac-darkroom.md)
+
+环境为 Apple Silicon、macOS 26.7.3（25G342）、Swift 6.4.2，SwiftPM Debug 和 Release。沿用 macOS 15 最低部署目标，实机只测上述系统。/ Tested on the listed Apple Silicon host only. Deployment still targets macOS 15.
+
+| 范围 / Scope | 证据 / Evidence |
+| --- | --- |
+| 实机界面 / Native UI | 对本机旧包和改版发行包使用同一内置《雨后街角》1120 × 1400 JPEG。观察 1920 × 974、1012 × 618 及 880 × 618 窗口，检查浅色、深色、中英文、⌘1/2/3/8、⌘L、分割对比及 ⇧⌘I 选片往返。直方图绘图区固定为 76 pt，窄窗 AI 与检查器轮换。选片只进入空状态，未读取外接盘照片。/ Checked the built-in JPEG across the three window sizes, both languages and appearances, panel shortcuts, split comparison and the empty review flow. No external photo folder was selected. |
+| 候选与导出 / Preview and export | 直接输入曝光 +0.45 EV，版本从 0 到 1。当前预览高光裁切从 0.0% 变为 2.7%。⌘3 可见按照片渲染的缩略图，选富士 Classic Chrome 后显示 9 项调整，仍是版本 1。⌘E 选择应用方案并导出后，导出窗口标明保存版本 2。撤销和重做产生版本 3、4。回读历史，2 与 4 的 recipe 完全相同。/ The staged nine-operation look stayed at revision 1 until Apply and Export. Undo and Redo created audited revisions 3 and 4, with identical recipes at 2 and 4. |
+| 原片与一致性 / Original and parity | 源文件与临时项目原片 SHA-256 均为 `5ad0d882d830dddf76f3fb04e59f827cb0851106c10740f22401e1f966d85714`。同一项目的 GUI、CLI、MCP 全尺寸 sRGB PNG 均为 3,499,111 字节，SHA-256 均为 `1eb068303ff50341b6dd5d04750212bfc6c66194b0fb38ef249b321ecdffd675`。/ All three full-size sRGB PNGs matched byte for byte. The source remained intact. |
+| 自动回归 / Regression | `cargo test --locked --workspace` 104 项通过。Swift 两种构建各有 Swift Testing 23 项与 XCTest 7 项通过，另 1 项需指定五张人像样本和 CLI 路径，已跳过。回归覆盖滚动预设筛选、重开 HEIC、项目清除记录、65% 强度提交与重做、滑块步距、缩放和平移、旋转裁剪后输出尺寸，以及 MCP 与 CLI 的 Display P3 PNG。/ 104 Rust tests passed. Each Swift configuration passed 30 tests and skipped the external portrait parity fixture. |
+| 本机安装 / Installed build | 从仓库根目录执行 `./scripts/build_macos_app.sh`，正常退出旧版后完整替换 `/Applications/LumaSway.app`。主程序与构建产物逐字节一致，`codesign --verify --deep --strict /Applications/LumaSway.app` 通过，`open /Applications/LumaSway.app` 启动成功，应用与内置 CLI 均为 0.2.2。/ Verified the complete local replacement, ad hoc signature, launch and bundled CLI. |
+| 安装版复测 / Installed export | 在新示例会话用 ⌘4 将暗部染色强度输入为 32%，⌘8 查看版本 0，关闭预览仍为版本 1。⌘E 选 PNG、Display P3、长边 1,024 px。`sips` 读出 Display P3、819 × 1024。GUI、内置 CLI 和 MCP 各输出 1,758,140 字节，SHA-256 均为 `2482b11576170acab82223caf835070605399d1a87999ab492cc56d97043e49e`。/ Previewing the original kept revision 1. All three resized Display P3 files matched byte for byte. |
+| 质量检查 / Checks | `cargo clippy --locked --workspace --all-targets -- -D warnings`、`python3 scripts/verify_provider_catalog.py` 与 `python3 scripts/verify_repo.py` 通过。/ Clippy, provider catalog and repository checks passed. |
+
+复测时将 `PROJECT` 指向示例会话的 .photoproj，`OUT` 指向新的临时目录。/ Set PROJECT to the sample project and OUT to an empty temporary directory.
+
+```sh
+cli=/Applications/LumaSway.app/Contents/Helpers/lumasway
+"$cli" inspect --project "$PROJECT" --json
+"$cli" export --project "$PROJECT" --out "$OUT/cli.png" --format png --color-space srgb --json
+printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"export_image","arguments":{"project":"%s","out":"%s/mcp.png","format":"png"}}}\n' "$PROJECT" "$OUT" | "$cli" mcp
+shasum -a 256 "$OUT/gui.png" "$OUT/cli.png" "$OUT/mcp.png"
+swift test --package-path Apps/Mac
+swift test --package-path Apps/Mac -c release
+```
+
+复测安装版的第二组导出时，使用上述 32% 染色项目，在新目录保存 GUI 文件，再将 CLI 的参数改为 `--color-space display-p3 --max-edge 1024`，MCP 的 `arguments` 增加 `"colorSpace":"display-p3","maxEdge":1024`。用 `sips -g profile -g pixelWidth -g pixelHeight "$OUT/gui.png"` 检查嵌入的颜色描述文件和尺寸。/ Repeat with the 32% shadow tint project in a fresh directory using the indicated CLI and MCP parameters. Check profile, pixel dimensions and hashes.
+
+改动文件 / Files changed
+
+- `Apps/Mac/Sources/LumaSwayApp/LumaSwayApp.swift` 与 LumaSwayCore 的 `EditorViewModel`、`RecentProjectStore`、`MacAppleImageDecoder`、`EditorModels`、`AppStrings`。
+- Views 中的 `WelcomeView`、`MainWorkspaceView`、`CanvasView`、`InspectorSidebarView`、`BasicPanelView`、`ColorGradingWheelView`、`PrecisionSlider`、`PresetsGalleryView`、`AgentStudioView`、`AnalysisScopesView`、`BatchImportWorkspaceView`、`RevisionHistoryView`、`SettingsAndExportSheets`、`StudioStyle`。
+- `Apps/Mac/Tests/LumaSwayCoreTests` 新增 CanvasViewport、ExportSheet、PrecisionSlider、PresetGallery、RecentProject 与 StudioWorkflow 测试。共享精度开关见 `Cargo.toml`，MCP 参数和跨入口回归见 `crates/lumasway-cli/src/mcp.rs` 与 `tests/e2e_cli_and_mcp.rs`。更新双语 README、CHANGELOG、DESIGN、项目计划、暗房计划、操作指南、Skill 与本记录。
+
+仅在 Mac 提供的界面行为包括面板收放、手势、构图线、预设收藏和最近项目。CLI/MCP 可用项目路径、预设 ID、配方和导出参数重现保存结果。Apple 解码重开仅用一张 HEIC 验证，平台专用原片仍需相应解码器。真机 VoiceOver、多厂商 RAW、24 MP 性能预算、真机外接卡选片与在线账户未列入此次通过项。/ Mac-only state stays outside recipes. CLI and MCP reproduce saved results for supported sources. Apple decoding was checked with one HEIC. VoiceOver, the RAW matrix, 24 MP latency targets, external-card culling and live provider testing remain unverified here.
+
+## 2026-12-07 · 工作台基线 / Baseline
+
 2026-12-07 · macOS 26.6.2 · Apple Silicon · SwiftPM Release · 本机安装包 `/Applications/LumaSway.app`
 
 | 检查 / Check | 输入与结果 / Input and result |

@@ -23,8 +23,12 @@ echo "[2/4] Syncing C FFI header..."
 cp "${ROOT}/crates/lumasway-ffi/include/lumasway_ffi.h" \
    "${ROOT}/Apps/Mac/Sources/CLumaSway/include/lumasway_ffi.h"
 
-echo "[3/4] Building macOS SwiftUI executable (release)..."
+echo "[3/4] Building macOS SwiftUI executable and on-device scene helper (release)..."
 swift build --package-path "${ROOT}/Apps/Mac" -c release
+swiftc -parse-as-library -swift-version 6 -O -target "$(uname -m)-apple-macosx${MACOSX_DEPLOYMENT_TARGET}" \
+  "${ROOT}/Apps/Mac/Sources/LumaSwayCore/State/LibrarySceneAnalyzer.swift" \
+  "${ROOT}/Apps/Mac/Tools/LumaSwayScenes.swift" \
+  -o "${ROOT}/target/release/lumasway-scenes"
 
 BIN_DIR="$(swift build --package-path "${ROOT}/Apps/Mac" -c release --show-bin-path)"
 
@@ -36,6 +40,7 @@ mkdir -p "${APP_BUNDLE}/Contents/MacOS" \
 
 cp "${BIN_DIR}/LumaSway" "${APP_BUNDLE}/Contents/MacOS/LumaSway"
 cp "${ROOT}/target/release/lumasway" "${APP_BUNDLE}/Contents/Helpers/lumasway"
+cp "${ROOT}/target/release/lumasway-scenes" "${APP_BUNDLE}/Contents/Helpers/lumasway-scenes"
 cp "${ROOT}/THIRD_PARTY_NOTICES" "${APP_BUNDLE}/Contents/Resources/THIRD_PARTY_NOTICES"
 cp "${ROOT}/LICENSE" "${APP_BUNDLE}/Contents/Resources/LICENSE"
 

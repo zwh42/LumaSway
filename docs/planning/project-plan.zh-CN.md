@@ -12,18 +12,18 @@
 
 ## 01　立项决定、目标受众与交付边界
 
-**产品定位。** 做一款面向摄影爱好者与专业玩家的跨平台非破坏性照片编辑器。核心引擎用纯 Rust 编写，首发 Apple Silicon macOS 与原生 `lumasway` CLI/MCP，后续平滑扩展至 iOS、Windows 和 Android。AI 在 App 内用用户自有 Key 提议可审阅、可微调、可撤销的编辑配方，同时也支持外部 Agent 通过 CLI、MCP 和 Skill 直接驱动无头修图。
+**产品定位。** 弄影面向介于随手拍用户和职业摄影师之间的摄影爱好者，提供跨平台、非破坏性的选片与调色。以旅行、风光、街景、建筑与静物为主要场景，用户能从一批照片中挑出想修的几张，然后调整并导出。产品围绕一次拍摄和单图编辑展开。Lightroom 级的专业图库管理、商业交付流程和人像精修均在范围之外。现有的人脸、眼部和疑似闭眼筛选继续作为次级复核工具。核心引擎用纯 Rust 编写，首发 Apple Silicon macOS 与原生 `lumasway` CLI/MCP，后续扩展至 iOS、Windows 和 Android。AI 在 App 内用用户自有 Key 提议可审阅、可微调、可撤销的编辑配方，也可由外部 Agent 通过 CLI、MCP 和 Skill 驱动。
 
-**双层受众策略（爱好者友好，专业玩家高效）。** 很多摄影爱好者有修图需求，但不熟悉曝光补偿、色温、色调曲线或色域等专业术语。所有编辑能力在底层共用同一份确定性 `EditRecipe`，在交互层分成“基础模式（Basic）”和“专业模式（Pro）”：
-- **基础模式**：提供一键画面诊断（通俗中英文指出过暗、过曝、偏色或偏灰）、风格场景预设（如通透日系、电影冷调、复古胶片、柔和人像、高反差黑白）、自然语言 AI 修图、以及 6 个带白话解释和效果端点的基础滑块与 0–100% 整体强度调节。
+**同一受众的两层编辑深度。** 所有编辑能力在底层共用同一份确定性 `EditRecipe`。常用调整直接可达，想再细调时可从同一张照片展开专业模式（Pro）。
+- **基础模式**：提供一键画面诊断（通俗中英文指出过暗、过曝、偏色或偏灰）、风格场景预设（如通透日系、电影冷调、复古胶片、风光和高反差黑白）、自然语言 AI 修图、以及 6 个带白话解释和效果端点的基础滑块与 0–100% 整体强度调节。
 - **专业模式**：展开全部精细参数（曝光、对比、高光、阴影、白色、黑色、色温/色调、自然饱和度/饱和度、单调主曲线、锐化、3D `.cube` LUT、裁切/旋转、直方图与过曝警告、键盘快捷键和 16 位 TIFF 导出）。用户随时可查看 AI 或预设具体动了哪些参数，继续手调或整组撤销。
 
-**立项基线 v2.0 · 2026-12-06。** 不兼容老旧系统，采用近一年现代平台基线：macOS 15+（验证机 macOS 26.6.2）、iOS 18+、未来 Windows 11+ 与 Android 14+。项目自有代码采用 **Apache-2.0** 许可，详见根目录 [LICENSE](../../LICENSE)。
+**立项基线 v2.0 · 2026-12-06。** 不兼容老旧系统，采用近一年现代平台基线：macOS 15+（验证机 macOS 26.6.2）、iOS 27+（2026-12-09 按近一年正式发布的大版本更新，[Apple 发布记录](https://support.apple.com/en-us/100100)）、未来 Windows 11+ 与 Android 14+。项目自有代码采用 **Apache-2.0** 许可，详见根目录 [LICENSE](../../LICENSE)。
 
 | 面向谁 | 首版必须跑通的情境 | 可检查的结果 |
 | :--- | :--- | :--- |
 | 摄影爱好者 | 导入 RAW/JPEG/PNG/WebP/TIFF，看懂白话画面诊断，选风格预设或直接用中文/英文告诉 AI 想要的感觉，拉整体强度滑块、对比前后、撤销并导出。 | 无需懂术语也能在 30 秒内完成修图。原片哈希不变，随时可展开查看精确参数或回退。 |
-| 专业摄影师 | 导入多厂商 RAW 与 `.cube` 3D LUT，离线调色、精调单调曲线与黑白场、查看直方图与输入路径、导出 sRGB/P3 JPEG、PNG、WebP 或带 ICC 的 16 位 TIFF。 | 明确区分 RAW 解码与内嵌预览，原片无损，导出含正确方向与 ICC。 |
+| 希望精调的摄影爱好者 | 导入多厂商 RAW 与 `.cube` 3D LUT，离线调色、精调单调曲线与黑白场、查看直方图与输入路径、导出 sRGB/P3 JPEG、PNG、WebP 或带 ICC 的 16 位 TIFF。 | 明确区分 RAW 解码与内嵌预览，原片无损，导出含正确方向与 ICC。 |
 | 订阅 / Coding Plan 与 BYOK 用户 | 在 App 或 CLI 通过浏览器 PKCE 登录（ChatGPT Codex、OpenRouter）、设备码登录（GitHub Copilot、Kimi Code、Qwen OAuth）或官方 Coding Plan / 开放平台 API Key（智谱 GLM/Z.AI、MiniMax、阿里云百炼、火山方舟、Anthropic、Gemini、DeepSeek、Ollama）发起修图建议。 | 每次请求前清楚展示发送对象、图片与否、参数差异和白话理由，凭据存本机钥匙串或 `0600` `auth.json`，应用或丢弃由用户决定。 |
 | 外部 Agent | 无窗口通过 `lumasway` CLI、`lumasway mcp`（stdio JSON-RPC 2.0）和 `skills/lumasway/SKILL.md` 完成发现、分析、规划、预览、校验、应用、撤销与导出。 | 纯本地执行零外部 API 费用，与 GUI 共用同一 Rust 渲染与存储内核，同图同配方结果逐像素一致。 |
 
@@ -200,7 +200,7 @@ Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
 **四层开源质量与画质评测体系：**
 1. **数学与契约不变量**：LightCraft 单调曲线向量、craft-libs 2³/17³/33³/65³ LUT 向量、恒等旁路、原片 SHA-256 守恒、并发/幂等/崩溃恢复回归。
 2. **多厂商开源 CC0 RAW 样本库**：维护 [fixtures/raw-corpus.json](../../fixtures/raw-corpus.json) 与按需下载脚本 `scripts/fetch_raw_corpus.py`，覆盖 `raw.pixls.us` 的 Sony ARW、Canon CR3、Fujifilm RAF（X-Trans）、Nikon NEF（Lossless 与 HE）、Olympus ORF、Apple ProRAW DNG、Google Pixel DNG、Hasselblad DNG、DJI DNG。
-3. **多格式与客观画质指标**：在 `lumasway-color` 内置 **CIEDE2000 ΔE**、**PSNR** 和 **SSIM**，结合 ColorChecker Classic 24 色卡校验色彩准确度，并支持对接学术界 **MIT-Adobe FiveK**（通用修图）与 **PPR10K**（人像肤色保护）评测流程。
+3. **多格式与客观画质指标**：在 `lumasway-color` 内置 **CIEDE2000 ΔE**、**PSNR** 和 **SSIM**，结合 ColorChecker Classic 24 色卡校验色彩准确度，并支持对接 **MIT-Adobe FiveK** 通用修图评测流程。
 4. **AI 修图质量回归**：20 条中英文自然语言修图用例固定采样温度运行，区分机械合法率（要求 20/20）与摄影复核人方向确认率（要求 ≥18/20）。
 
 | 任务 | 阶段与依赖 | 核心交付 | 状态与完成条件 |
@@ -218,6 +218,10 @@ Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
 
 iOS 交互提案与原型见 [弄影 iOS 产品与交互设计](ios-app-design.zh-CN.md) / [English](ios-app-design.md)。原生首版见 [运行说明](../../Apps/iOS/README.zh-CN.md) 和 [iOS 验证记录](ios-verification.md)。
 
+T07 macOS 暗房改版（2026-12-12）从四款编辑器的操作研究出发，先解决画布、面板、候选与导出的一致性，再完善精调、预设和项目恢复。详见 [调研与实施计划](macos-studio-plan.zh-CN.md) / [English](macos-studio-plan.md)。新增或调整 Mac 控件时，按[界面设计规范](macos-studio-plan.zh-CN.md#mac-ui-rules)核对用色和图标，实测结果归入[本机验收](macos-ui-verification.md#mac-monochrome)。
+
+macOS 主流程为先导入，再从图库挑出要精修的照片。大图默认显示直方图、清晰度、对焦信息和拍摄参数，提供有实测依据的同组推荐。按星级筛选，点爱心加入「已选照片」，从该虚拟文件夹进入暗房。待删除标记只在本次运行有效，完成选片时单独核对原片和配对文件。存储卡和文件夹的导入前预筛另有入口，可分组对照并确认复制。结合 Capture One 的 Importer、Cull 和主 Viewer 研究，具体决策、平台边界与实现验收见 [批量导入与选片设计](batch-import-culling-design.zh-CN.md#capture-one-culling) / [English](batch-import-culling-design.md#capture-one-culling)。
+
 iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C II，利用同一 Wi‑Fi 中的 FTP 发送原始 ARW 和 JPEG，优先用被动模式，也支持 IPv4 主动模式，接收后由用户确认创建项目。真机验收需覆盖同网连接、单张与批量原片、传输中断后重试，以及与存储卡原片逐字节一致。其他品牌按机型与固件逐一验证。 [相机设置与导入流程](../../Apps/iOS/README.zh-CN.md)
 
 <a id="acceptance"></a>
@@ -229,7 +233,9 @@ iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C
 | 原片保护与幂等恢复 | 并发写入、重发相同 `requestId`、同 ID 不同载荷、磁盘故障模拟、高版本项目打开 | 原片 SHA-256 永不变；重放返回历史回执；载荷变更报退出码 6；高版本只读打开不破坏文件 |
 | 多格式与色彩一致 | JPEG（sRGB/P3/EXIF 旋转/无 ICC）、PNG、16 位 TIFF、WebP 与 CC0 RAW 矩阵；GUI/CLI 同图同配方比对 | 整数输出逐像素一致；GPU 相对 CPU 在显示域 sRGB `[0, 1]` 最大绝对通道差 ≤0.002；强度 0 与恒等曲线严格旁路 |
 | 交互响应与导出预算 | M1 / 16 GB 参考机，24 MP RAW，长边 2048 预览与全尺寸导出 | **GUI 拖动滑块（暖 GPU 纹理）p95 ≤33 ms**；CLI `preview` / 缓存未命中 p95 ≤300 ms；冷开首帧 ≤4 s；16 位 TIFF 全尺寸 ≤20 s、峰值内存 ≤3 GiB |
-| 客观画质与 AI 回归 | ColorChecker CIEDE2000 ΔE、SSIM、FiveK/PPR10K 抽样；20 条中英文 AI 用例固定温度测试 | 语法与值域合法率 20/20；摄影复核人确认方向正确 ≥18/20；离线与隐私用例零外发、无 GPS/路径泄露 |
+| 客观画质与 AI 回归 | ColorChecker CIEDE2000 ΔE、SSIM、FiveK 抽样；20 条中英文 AI 用例固定温度测试 | 语法与值域合法率 20/20；摄影复核人确认方向正确 ≥18/20；离线与隐私用例零外发、无 GPS/路径泄露 |
+| 批量选片 | 用旅行、风光、街景、建筑或静物样片验证导入、选片、重启恢复和暗房切换。另测导入前同组比较、断点恢复和确认复制 | 导入不自动加入已选，移出已选保留导入记录和项目。文件操作只在用户确认后执行。核对同组推荐、确切星级筛选、爱心与待删除互斥，未删除原片哈希保持一致。永久删除须二次确认。GUI、CLI 与 MCP 复用相同输入时核对共享结果。 [详细场景](batch-import-culling-design.zh-CN.md#capture-one-culling) |
+| Mac 界面一致性 | 用内置样片切换明暗外观、中英文、基础与专业模式，选中 HSL 绿色通道，再检查曝光调整与复原 | 操作状态用黑白灰，同一功能图标一致。彩色信息能对应到照片、测量值、可调颜色或已分配的色标。[复核步骤](macos-ui-verification.md#mac-style-checks) |
 | 打包与双语交付 | 干净机器安装运行中英文界面、手册示例、`lumasway` CLI 与 `lumasway mcp` | `lumasway --help`、`schema`、`mcp`、`licenses` 全通，双语文本无漏译与占位符错误 |
 
 **提交故障回归（2026-12-06，macOS 26.6.2 arm64，Rust 1.100.1）。** 在临时栅格项目中用同名目录阻断 `manifest.json.tmp` 写入。历史文件已生成时，提交返回 I/O 错误，当前版本和历史列表仍停在 0。移除故障后，以同一 `requestId` 重试将曝光值 `0.4` 写入版本 1，再次发送返回版本 1 的幂等回执。[存储层回归测试](../../crates/lumasway-store/src/lib.rs)
@@ -255,7 +261,7 @@ iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C
 以下源码链接全部锁定至固定 commit SHA：
 
 - **源码与授权**　[LightCraft v0.22.0][S01] · [LightCraft · controls.rs][S02] · [LightCraft · spline.rs][S03] · [LightCraft · Workspace][S04] · [craft-libs · lut.rs][S05] · [craft-libs · Cargo.toml][S06] · [LightCraft · NOTICE][S07] · [ArtCraft · Brand license][S08] · [Apache License 2.0][S09] · [LightCraft · LUT re-export][S26]
-- **RAW 与评测**　[LightCraft · RAW sample manifest][S10] · [Apple · CIRAWFilter][S11] · [MIT-Adobe FiveK][S27] · [PPR10K][S28] · [raw.pixls.us][S29]
+- **RAW 与评测**　[LightCraft · RAW sample manifest][S10] · [Apple · CIRAWFilter][S11] · [MIT-Adobe FiveK][S27] · [raw.pixls.us][S29]
 - **CLI 与 MCP**　[CLI-Anything][S25] · [CLI-Anything / HARNESS.md][S12] · [LightCraft · MCP][S13]
 - **模型平台**　[Z.ai / BigModel][S14] · [BigModel API][S15] · [DeepSeek API][S16] · [MiniMax API][S17] · [Kimi API][S19] · [Apple Keychain][S21] · [App Review][S22] · [Notarizing macOS][S23]
 
@@ -283,5 +289,4 @@ iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C
 [S25]: https://github.com/HKUDS/CLI-Anything
 [S26]: https://github.com/storytold/lightcraft/blob/84fad67b66816941bd8b35adf86f60ec5155413c/crates/pipeline/src/lut.rs
 [S27]: https://data.csail.mit.edu/graphics/fivek/
-[S28]: https://github.com/csjliang/PPR10K
 [S29]: https://raw.pixls.us/

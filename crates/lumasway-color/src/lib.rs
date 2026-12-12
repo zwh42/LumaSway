@@ -1,12 +1,15 @@
 //! LumaSway color science crate (L0).
 
+mod csp;
+mod cube;
 pub mod lut;
 pub mod lut1;
 pub mod metrics;
 pub mod spaces;
 pub mod spline;
+mod three_dl;
 
-pub use lut::{Lut3d, MAX_LUT_3D_SIZE, MAX_LUT_BYTES};
+pub use lut::{Lut3d, MAX_LUT_1D_SIZE, MAX_LUT_3D_SIZE, MAX_LUT_BYTES};
 pub use lut1::{Lut1, MAX_LUT};
 pub use metrics::{ImageQualityReport, ciede2000_lab, ciede2000_srgb, compare_srgb_buffers};
 pub use spaces::{

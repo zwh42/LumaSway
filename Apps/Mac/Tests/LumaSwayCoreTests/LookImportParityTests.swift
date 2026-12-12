@@ -1,0 +1,193 @@
+import CoreGraphics
+import CryptoKit
+import Foundation
+import ImageIO
+@testable import LumaSwayCore
+import Testing
+import UniformTypeIdentifiers
+
+private let repoRoot: URL = {
+    var root = URL(fileURLWithPath: #filePath)
+    for _ in 0..<5 { root.deleteLastPathComponent() }
+    return root
+}()
+private let cli = repoRoot.appending(path: "target/release/lumasway")
+
+private struct CommandResponse<Result: Decodable>: Decodable {
+    let result: Result
+}
+
+private func runCLI<T: Decodable>(_ result: T.Type, _ args: String...) throws -> T {
+    let process = Process()
+    let output = Pipe()
+    process.executableURL = cli
+    process.arguments = ["--json"] + args
+    process.standardOutput = output
+    try process.run()
+    let bytes = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    try #require(process.terminationStatus == 0, "\(String(decoding: bytes, as: UTF8.self))")
+    return try JSONDecoder().decode(CommandResponse<T>.self, from: bytes).result
+}
+
+private func writeCoverageMap(at file: URL) throws {
+    // 4:5 like rainy-street.jpg. The outer columns are completely black and white.
+    let pixels = Data(Array(repeating: [UInt8(0), 0, 255, 255], count: 5).flatMap { $0 })
+    let provider = try #require(CGDataProvider(data: pixels as CFData))
+    let image = try #require(CGImage(
+        width: 4, height: 5, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [], provider: provider,
+        decode: nil, shouldInterpolate: false, intent: .defaultIntent
+    ))
+    let writer = try #require(CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(writer, image, nil)
+    try #require(CGImageDestinationFinalize(writer))
+}
+
+private func digest(_ file: URL) throws -> String {
+    SHA256.hash(data: try Data(contentsOf: file)).map { String(format: "%02x", $0) }.joined()
+}
+
+private func exerciseLookImport(compareCLI: Bool) throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appending(path: "LumaSway-looks-\(UUID())")
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: root) }
+    let original = root.appending(path: "街角.jpg")
+    let preset = root.appending(path: "window.xmp")
+    let cube = root.appending(path: "invert-red.cube")
+    let mask = root.appending(path: "selection.png")
+    let project = root.appending(path: "editor.photoproj")
+    try files.copyItem(at: repoRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg"), to: original)
+    let before = try digest(original)
+    let metadata = try RustSession.photoMetadata(at: original)
+    #expect(metadata.focusPointNorm == nil && metadata.meteringMode == nil)
+    #expect(metadata.width == 1120 && metadata.height == 1400)
+    let session = try RustSession.create(inputURL: original, projectDir: project)
+    let initial = try session.inspect(includeStats: false).project
+    #expect(initial.originalSha256 == before)
+
+    try Data("<invalid>".utf8).write(to: preset)
+    try Data("LUT_1D_SIZE 2\n0 0 0\n".utf8).write(to: cube)
+    #expect(throws: BridgeError.self) { try session.importPreset(at: preset) }
+    #expect(throws: BridgeError.self) { try session.importLut(cubeURL: cube) }
+    #expect(throws: BridgeError.self) { try session.importMask(at: original) }
+    #expect(try session.inspect(includeStats: false).project == initial)
+
+    let xmp = """
+    <rdf:Description xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+        xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+        crs:Exposure2012="+0.5" crs:Contrast2012="12" crs:CameraProfile="Unsupported">
+        <crs:MaskGroupBasedCorrections><rdf:Description crs:Exposure2012="-4"/></crs:MaskGroupBasedCorrections>
+    </rdf:Description>
+    """
+    try Data(xmp.utf8).write(to: preset)
+    try Data("LUT_1D_SIZE 2\n1 0 0\n0 1 1\n".utf8).write(to: cube)
+    try writeCoverageMap(at: mask)
+
+    let imported = try session.importPreset(at: preset)
+    #expect(imported.format == "xmp")
+    #expect(imported.skipped == ["CameraProfile", "MaskGroupBasedCorrections"])
+    #expect(imported.operations.count == 2)
+    let lut = try session.importLut(cubeURL: cube)
+    let coverage = try session.importMask(at: mask)
+    let plan = EditPlanPayload(
+        schemaVersion: 1, assetId: initial.assetId, baseRevision: 0, requestId: "look-test",
+        summary: "Masked look", intentUnderstanding: nil, operations: imported.operations + [
+            EditOperationPayload(op: "set", id: "look.lut", value: .object([
+                "sha256": .string(lut.sha256), "strength": .number(0.8)
+            ])),
+            EditOperationPayload(op: "set", id: "look.mask", value: .object([
+                "sha256": .string(coverage.sha256), "inverted": .bool(false)
+            ]))
+        ]
+    )
+    let preview = try session.previewPlan(plan, strength: 0.75).recipe
+    #expect(preview.lightExposure == 0.375 && preview.lightContrast == 9)
+    #expect(preview.lookMask?.sha256 == coverage.sha256)
+    #expect(try session.inspect(includeStats: false).project.currentRevision == 0)
+    let image = try session.renderPreview(recipe: preview)
+    let baseline = try session.renderOriginal()
+    var noLUT = preview
+    noLUT.lookLut = nil
+    let toneOnly = try session.renderPreview(recipe: noLUT)
+    let pixels = try #require(image.dataProvider?.data as Data?)
+    let unedited = try #require(baseline.dataProvider?.data as Data?)
+    let tone = try #require(toneOnly.dataProvider?.data as Data?)
+    let quarter = image.bytesPerRow / 4
+    let row = image.height / 2 * image.bytesPerRow
+    let protected = row..<(row + quarter)
+    let adjusted = (row + 3 * quarter)..<(row + 4 * quarter)
+    #expect(pixels[protected] == unedited[protected])
+    #expect(pixels[adjusted] != unedited[adjusted])
+    #expect(pixels[adjusted] != tone[adjusted])
+    #expect(try session.applyPlan(plan, strength: 0.75).recipe == preview)
+    #expect(try session.undo().recipe == initial.recipe)
+    #expect(try session.redo().recipe == preview)
+    let reopened = try RustSession.open(projectDir: project)
+    #expect(try reopened.inspect(includeStats: false).project.recipe == preview)
+    let swiftOutput = root.appending(path: "editor.png")
+    _ = try reopened.export(to: swiftOutput, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 0)
+
+    if compareCLI {
+        struct Conversion: Decodable { let plan: EditPlanPayload; let skipped: [String] }
+        let second = root.appending(path: "cli.photoproj").path
+        let cliInitial = try runCLI(ProjectInspect.self, "project", "create", "--input", original.path, "--project", second)
+        #expect(cliInitial.assetId == plan.assetId)
+        let conversion = try runCLI(Conversion.self, "preset", "import", "--project", second, "--file", preset.path, "--dry-run")
+        #expect(conversion.plan.operations == imported.operations && conversion.skipped == imported.skipped)
+        #expect(try runCLI(LutRecord.self, "lut", "import", "--project", second, "--file", cube.path) == lut)
+        #expect(try runCLI(MaskRecord.self, "mask", "import", "--project", second, "--file", mask.path) == coverage)
+        let planURL = root.appending(path: "look.json")
+        try JSONEncoder().encode(plan).write(to: planURL)
+        let receipt = try runCLI(ApplyPlanResult.self, "recipe", "apply", "--project", second, "--plan", planURL.path, "--strength", "0.75")
+        #expect(receipt.recipe == preview)
+        let cliOutput = root.appending(path: "cli.png")
+        _ = try runCLI(ExportReport.self, "export", "--project", second, "--out", cliOutput.path, "--format", "png")
+        let swiftHash = try digest(swiftOutput)
+        #expect(try digest(cliOutput) == swiftHash)
+        print("Matched sRGB PNG SHA-256 \(swiftHash)")
+    }
+    #expect(try digest(original) == before)
+}
+
+@Test func lookImportBridgeValidatesPreviewsAndRestoresAssets() throws {
+    try exerciseLookImport(compareCLI: false)
+}
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: cli.path)))
+func lookImportCLIAndBridgeExportIdenticalPNG() throws {
+    try exerciseLookImport(compareCLI: true)
+}
+
+// Use only the CC0 samples already downloaded from fixtures/raw-corpus.json.
+private let rawSamples: [(file: URL, model: String, focusSource: String?)] = [
+    ("arw-sony-a7c2-aps-c.arw", "ILCE-7CM2", "sony-focus-location"),
+    ("nef-nikon-zf-lossless.nef", "NIKON Z f", "nikon-af-info-2"),
+    ("raf-fuji-xt5-6122.raf", "X-T5", "fujifilm-focus-pixel"),
+    ("dng-apple-iphone12pro-proraw.dng", "iPhone 12 Pro", nil)
+].map { (repoRoot.appending(path: "target/ios-raw-corpus").appending(path: $0.0), $0.1, $0.2) }
+    .filter { FileManager.default.isReadableFile(atPath: $0.0.path) }
+
+@Test(.enabled(if: !rawSamples.isEmpty))
+func lookImportCameraMetadataMatchesCC0Samples() throws {
+    struct Capture: Decodable { let metadata: IngestPhotoMetadata }
+    for sample in rawSamples {
+        let metadata = try RustSession.photoMetadata(at: sample.file)
+        #expect(metadata.cameraModel == sample.model)
+        #expect(metadata.focusPointSource == sample.focusSource)
+        #expect(metadata.meteringMode == 5)
+        if sample.focusSource != nil {
+            let point = try #require(metadata.focusPointNorm)
+            #expect(point.count == 2 && point.allSatisfy { (0.49...0.51).contains($0) })
+        } else {
+            // The portrait DNG records a subject area. It is not an AF point.
+            #expect(metadata.orientation == 6)
+            #expect(metadata.focusPointNorm == nil)
+            #expect(metadata.subjectPointNorm?.count == 2)
+        }
+        if FileManager.default.isExecutableFile(atPath: cli.path) {
+            #expect(try runCLI(Capture.self, "photo-info", sample.file.path).metadata == metadata)
+        }
+    }
+}

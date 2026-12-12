@@ -8,7 +8,7 @@ import SwiftUI
 /// - 3-Way Color Grading (Shadows / Midtones / Highlights Hue & Amount + Balance)
 /// - 4-Channel Monotone Tone Curves (RGB / R / G / B)
 /// - Film & Effects (Vignette, Grain, Fade)
-/// - Detail & 3D LUT (Sharpness, Denoise, .cube LUT)
+/// - Detail & LUT (Sharpness, Denoise, LUT)
 /// - Geometry (Rotate 90°, Flip H/V, Free Straighten, Aspect Crop)
 /// - Revision History.
 public struct ProPanelView: View {
@@ -25,9 +25,7 @@ public struct ProPanelView: View {
     @State private var expandHistory = false
 
     @State private var selectedHslBand: HslBandKey = .orange
-    @State private var selectedGradingZone: GradingZone = .shadows
     @State private var selectedCurveChannel: CurveChannel = .master
-    @State private var lutStrengthDraft: Double = 0.85
 
     public init(vm: EditorViewModel) {
         self.vm = vm
@@ -42,23 +40,20 @@ public struct ProPanelView: View {
 
             adjustmentSection(vm.strings.sectionLight, icon: "sun.max", isExpanded: $expandLight) {
                 VStack(spacing: 11) {
-                    proSlider("light.exposure", value: $vm.draftRecipe.lightExposure, range: -5...5, fmt: "%+.2f EV")
-                    proSlider("light.contrast", value: $vm.draftRecipe.lightContrast, range: -100...100)
-                    proSlider("light.highlights", value: $vm.draftRecipe.lightHighlights, range: -100...100)
-                    proSlider("light.shadows", value: $vm.draftRecipe.lightShadows, range: -100...100)
-                    proSlider("light.whites", value: $vm.draftRecipe.lightWhites, range: -100...100)
-                    proSlider("light.blacks", value: $vm.draftRecipe.lightBlacks, range: -100...100)
+                    ManualSlider(vm: vm, id: "light.exposure")
+                    ManualSlider(vm: vm, id: "light.contrast")
+                    ManualSlider(vm: vm, id: "light.highlights")
+                    ManualSlider(vm: vm, id: "light.shadows")
+                    ManualSlider(vm: vm, id: "light.whites")
+                    ManualSlider(vm: vm, id: "light.blacks")
                 }
             }
 
             adjustmentSection(vm.strings.sectionColor, icon: "drop", isExpanded: $expandColor) {
                 VStack(spacing: 11) {
-                    if vm.inspect?.isRaw != true {
-                        proSlider("color.warmth", value: $vm.draftRecipe.colorWarmth, range: -100...100, style: .warmth)
-                        proSlider("color.tint", value: $vm.draftRecipe.colorTint, range: -100...100, style: .tint)
+                    ForEach(ManualAdjustment.color(raw: vm.inspect?.isRaw == true), id: \.self) { id in
+                        ManualSlider(vm: vm, id: id)
                     }
-                    proSlider("color.vibrance", value: $vm.draftRecipe.colorVibrance, range: -100...100)
-                    proSlider("color.saturation", value: $vm.draftRecipe.colorSaturation, range: -100...100)
                 }
             }
 
@@ -76,13 +71,13 @@ public struct ProPanelView: View {
 
             adjustmentSection(vm.strings.sectionEffects, icon: "camera.filters", isExpanded: $expandEffects) {
                 VStack(spacing: 11) {
-                    proSlider("light.dehaze", value: $vm.draftRecipe.lightDehaze, range: -100...100)
-                    proSlider("detail.clarity", value: $vm.draftRecipe.detailClarity, range: -100...100)
-                    proSlider("detail.texture", value: $vm.draftRecipe.detailTexture, range: -100...100)
+                    ManualSlider(vm: vm, id: "light.dehaze")
+                    ManualSlider(vm: vm, id: "detail.clarity")
+                    ManualSlider(vm: vm, id: "detail.texture")
 
-                    proSlider("effects.vignette", value: $vm.draftRecipe.effectsVignette, range: -100...100)
-                    proSlider("effects.grain", value: $vm.draftRecipe.effectsGrain, range: 0...100, fmt: "%.0f", style: .fillFromStart)
-                    proSlider("effects.fade", value: $vm.draftRecipe.effectsFade, range: 0...100, fmt: "%.0f", style: .fillFromStart)
+                    ManualSlider(vm: vm, id: "effects.vignette")
+                    ManualSlider(vm: vm, id: "effects.grain")
+                    ManualSlider(vm: vm, id: "effects.fade")
                 }
             }
 
@@ -111,17 +106,12 @@ public struct ProPanelView: View {
                 }
             }
         }
-        .onAppear {
-            if let s = vm.draftRecipe.lookLut?.strength {
-                lutStrengthDraft = s
-            }
-        }
+        .disabled(!vm.canAdjust)
     }
 
     // MARK: - 8-Band HSL Color Mixer
 
     private var hslMixerContent: some View {
-        let accent = hslColor(selectedHslBand)
         let prefix = "hsl.\(selectedHslBand.rawValue)"
 
         return VStack(alignment: .leading, spacing: 12) {
@@ -133,12 +123,7 @@ public struct ProPanelView: View {
                         selectedHslBand = band
                     } label: {
                         VStack(spacing: 3) {
-                            Circle()
-                                .fill(hslColor(band))
-                                .frame(width: isSelected ? 18 : 14, height: isSelected ? 18 : 14)
-                                .overlay(
-                                    Circle().stroke(Color.primary, lineWidth: isSelected ? 2 : 0)
-                                )
+                            ChannelSwatch(color: InspectorSidebarView.hslColor(band), selected: isSelected, diameter: 14)
                             Circle()
                                 .fill(isMod ? Color.primary.opacity(0.85) : Color.clear)
                                 .frame(width: 3, height: 3)
@@ -154,67 +139,24 @@ public struct ProPanelView: View {
                 }
             }
 
-            proSlider("\(prefix).hue", value: $vm.draftRecipe.hsl[selectedHslBand].hue, range: -100...100, style: .colorAccent(accent))
-            proSlider("\(prefix).sat", value: $vm.draftRecipe.hsl[selectedHslBand].sat, range: -100...100, style: .colorAccent(accent))
-            proSlider("\(prefix).lum", value: $vm.draftRecipe.hsl[selectedHslBand].lum, range: -100...100, style: .colorAccent(accent))
-        }
-    }
-
-    private func hslColor(_ band: HslBandKey) -> Color {
-        switch band {
-        case .red: Color(red: 0.92, green: 0.28, blue: 0.28)
-        case .orange: Color(red: 0.96, green: 0.56, blue: 0.20)
-        case .yellow: Color(red: 0.94, green: 0.82, blue: 0.24)
-        case .green: Color(red: 0.30, green: 0.78, blue: 0.42)
-        case .aqua: Color(red: 0.22, green: 0.78, blue: 0.80)
-        case .blue: Color(red: 0.28, green: 0.54, blue: 0.96)
-        case .purple: Color(red: 0.62, green: 0.38, blue: 0.92)
-        case .magenta: Color(red: 0.90, green: 0.32, blue: 0.68)
+            ManualSlider(vm: vm, id: "\(prefix).hue")
+            ManualSlider(vm: vm, id: "\(prefix).sat")
+            ManualSlider(vm: vm, id: "\(prefix).lum")
         }
     }
 
     // MARK: - 3-Way Color Grading
 
     private var colorGradingContent: some View {
-        let prefix = "grading.\(selectedGradingZone.rawValue)"
-        let wheelHue = vm.draftRecipe.grading[selectedGradingZone].hue
-        let swatch = Color(hue: wheelHue / 360.0, saturation: 0.75, brightness: 0.92)
-
-        return VStack(alignment: .leading, spacing: 11) {
-            Picker("Zone", selection: $selectedGradingZone) {
-                ForEach(GradingZone.allCases) { zone in
-                    Text(zone.label(for: vm.language)).tag(zone)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            proSlider("\(prefix).hue", value: $vm.draftRecipe.grading[selectedGradingZone].hue, range: 0...360, fmt: "%.0f°", style: .rainbowHue)
-            proSlider("\(prefix).sat", value: $vm.draftRecipe.grading[selectedGradingZone].sat, range: 0...100, fmt: "%.0f", style: .colorAccent(swatch))
-            Divider().overlay(Color.white.opacity(0.06))
-            proSlider("grading.balance", value: $vm.draftRecipe.grading.balance, range: -100...100)
-        }
+        ColorGradingWheelView(vm: vm)
     }
 
     // MARK: - 4-Channel Tone Curves
 
     private var toneCurveContent: some View {
-        let accent: Color = switch selectedCurveChannel {
-        case .master: StudioStyle.tint
-        case .red: Color(red: 0.95, green: 0.32, blue: 0.32)
-        case .green: Color(red: 0.30, green: 0.84, blue: 0.45)
-        case .blue: Color(red: 0.32, green: 0.58, blue: 0.98)
-        }
+        let accent = InspectorSidebarView.curveChannelColor(selectedCurveChannel)
 
-        return VStack(alignment: .leading, spacing: 10) {
-            Picker("Channel", selection: $selectedCurveChannel) {
-                ForEach(CurveChannel.allCases) { ch in
-                    Text(ch.label).tag(ch)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
+        return VStack(spacing: 10) {
             ToneCurveEditorView(
                 points: $vm.draftRecipe[selectedCurveChannel],
                 accentColor: accent,
@@ -222,20 +164,38 @@ public struct ProPanelView: View {
                 onLiveChange: { vm.requestInteractiveRender() },
                 onCommit: { vm.commitCurve(channel: selectedCurveChannel, points: $0) }
             )
+            .id(selectedCurveChannel.controlId)
+
+            HStack(spacing: 12) {
+                ForEach(CurveChannel.allCases) { ch in
+                    let isSelected = selectedCurveChannel == ch
+                    let dotColor = InspectorSidebarView.curveChannelColor(ch)
+                    Button {
+                        selectedCurveChannel = ch
+                    } label: {
+                        ChannelSwatch(color: dotColor, selected: isSelected, diameter: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(ch.label)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .help(ch.label)
+                }
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 
-    // MARK: - Detail & 3D LUT
+    // MARK: - Detail & LUT
 
     private var detailAndLutContent: some View {
         VStack(alignment: .leading, spacing: 11) {
-            proSlider("detail.sharpness", value: $vm.draftRecipe.detailSharpness, range: 0...100, fmt: "%.0f", style: .fillFromStart)
-            proSlider("detail.denoise", value: $vm.draftRecipe.detailDenoise, range: 0...100, fmt: "%.0f", style: .fillFromStart)
+            ManualSlider(vm: vm, id: "detail.sharpness")
+            ManualSlider(vm: vm, id: "detail.denoise")
 
             Divider().overlay(Color.white.opacity(0.06))
 
             HStack {
-                Text("3D .cube LUT")
+                Label("LUT", systemImage: "cube")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(Color.primary.opacity(0.85))
                 Spacer()
@@ -251,44 +211,25 @@ public struct ProPanelView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            Button(vm.strings.noLutSelected) {
+                            Button(vm.strings.noLutSelected, systemImage: "nosign") {
                                 vm.selectLut(sha256: nil, strength: 0)
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
-                            .tint(vm.draftRecipe.lookLut == nil ? .orange : .secondary)
+                            .tint(vm.draftRecipe.lookLut == nil ? StudioStyle.tint : .secondary)
 
                             ForEach(luts) { lut in
-                                Button(lut.name) {
-                                    lutStrengthDraft = vm.draftRecipe.lookLut?.strength ?? 0.85
-                                    vm.selectLut(sha256: lut.sha256, strength: lutStrengthDraft)
+                                Button(lut.name, systemImage: vm.draftRecipe.lookLut?.sha256 == lut.sha256 ? "checkmark" : "cube") {
+                                    vm.selectLut(sha256: lut.sha256, strength: vm.draftRecipe.lookLut?.strength ?? 0.85)
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
-                                .tint(vm.draftRecipe.lookLut?.sha256 == lut.sha256 ? .orange : .secondary)
+                                .tint(vm.draftRecipe.lookLut?.sha256 == lut.sha256 ? StudioStyle.tint : .secondary)
                             }
                         }
                     }
 
-                    if let active = vm.draftRecipe.lookLut {
-                        PrecisionSliderRow(
-                            title: vm.strings.lutStrength,
-                            value: $lutStrengthDraft,
-                            range: 0...1,
-                            defaultValue: 0,
-                            format: "%.2f",
-                            trackStyle: .fillFromStart,
-                            onLiveChange: {
-                                vm.draftRecipe.lookLut?.strength = lutStrengthDraft
-                                vm.requestInteractiveRender()
-                            },
-                            onCommit: { vm.selectLut(sha256: active.sha256, strength: $0) },
-                            onReset: {
-                                lutStrengthDraft = 0
-                                vm.selectLut(sha256: active.sha256, strength: 0)
-                            }
-                        )
-                    }
+                    LUTStrengthSlider(vm: vm)
                 }
             }
         }
@@ -298,7 +239,7 @@ public struct ProPanelView: View {
 
     private var geometryContent: some View {
         VStack(alignment: .leading, spacing: 11) {
-            proSlider("geometry.straighten", value: $vm.draftRecipe.geometryStraighten, range: -45...45, fmt: "%+.1f°")
+            ManualSlider(vm: vm, id: "geometry.straighten")
 
             HStack(spacing: 6) {
                 Button(vm.strings.rotateLeft, systemImage: "rotate.left") { vm.rotate(deltaClockwise: 270) }
@@ -311,12 +252,12 @@ public struct ProPanelView: View {
                 Button(vm.strings.flipH, systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") {
                     vm.toggleFlip(horizontal: true)
                 }
-                .tint(vm.draftRecipe.geometryFlipH ? .orange : .secondary)
+                .tint(vm.draftRecipe.geometryFlipH ? StudioStyle.tint : .secondary)
 
                 Button(vm.strings.flipV, systemImage: "arrow.up.and.down.righttriangle.up.righttriangle.down") {
                     vm.toggleFlip(horizontal: false)
                 }
-                .tint(vm.draftRecipe.geometryFlipV ? .orange : .secondary)
+                .tint(vm.draftRecipe.geometryFlipV ? StudioStyle.tint : .secondary)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -339,7 +280,7 @@ public struct ProPanelView: View {
 
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(vm.strings.histogramTitle)
+                Label(vm.strings.histogramTitle, systemImage: "chart.bar.xaxis")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.primary.opacity(0.75))
                 Spacer()
@@ -397,28 +338,5 @@ public struct ProPanelView: View {
         .padding(12)
         .background(Color.primary.opacity(0.042), in: RoundedRectangle(cornerRadius: 13))
         .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.primary.opacity(0.075), lineWidth: 0.6))
-    }
-
-    private func proSlider(
-        _ id: String,
-        value: Binding<Double>,
-        range: ClosedRange<Double>,
-        fmt: String = "%+.0f",
-        style: SliderTrackStyle = .centeredNeutral
-    ) -> some View {
-        let spec = vm.controlSpec(for: id)
-        return PrecisionSliderRow(
-            title: spec?.label.text(for: vm.language) ?? id,
-            hint: spec?.hint.text(for: vm.language) ?? "",
-            step: spec?.step,
-            value: value,
-            range: range,
-            defaultValue: 0,
-            format: fmt,
-            trackStyle: style,
-            onLiveChange: { vm.requestInteractiveRender() },
-            onCommit: { vm.commitScalarChange(id: id, value: $0) },
-            onReset: { vm.resetControl(id: id) }
-        )
     }
 }

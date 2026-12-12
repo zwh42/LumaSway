@@ -3,6 +3,8 @@
 //! Modified by LumaSway Contributors, 2026-12-06: added LumaSway v1 resource limits
 //! (`MAX_LUT_3D_SIZE = 65`, `MAX_LUT_BYTES = 32 MiB`) via `parse_cube_checked` and
 //! `apply_with_strength` with strict strength-0 bypass.
+//! Modified by LumaSway Contributors, 2026-12-12: moved Cube parsing into a
+//! bounded reader, added per-channel 1D sampling and format-specific readers.
 //! Upstream: craft-libs@b2d2a1e948c43d95aa769d4f0a06fe6b869edc39/crates/develop/src/lut.rs.
 //!
 //! 3D LUT profiles: `.cube` files (the plain-text Cube LUT format: `LUT_3D_SIZE`, optional
@@ -12,10 +14,18 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
 
+pub const MAX_LUT_1D_SIZE: usize = 65_536;
 pub const MAX_LUT_3D_SIZE: usize = 65;
 pub const MAX_LUT_BYTES: usize = 32 * 1024 * 1024;
 
-/// A 3D colour lookup table.
+// Keep headroom for interpolation of signed values, including out-of-gamut entries.
+pub(crate) fn parse_finite(s: &str) -> Option<f32> {
+    s.parse::<f32>().ok().filter(|v| v.abs() <= f32::MAX / 4.0)
+}
+
+/// Display lookup. A 1D table has exactly `size` RGB entries, a 3D table has
+/// `size³`. Keeping 1D entries at their original resolution avoids baking a
+/// high-precision curve into a coarse cube. Both kinds use the same render API.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lut3d {
     pub size: usize,
@@ -26,64 +36,54 @@ pub struct Lut3d {
 }
 
 impl Lut3d {
-    /// Parse a `.cube` file.
+    /// Parse a Cube LUT with the upstream 3D size limit.
     pub fn parse_cube(text: &str) -> Result<Lut3d, String> {
-        let (mut size, mut title) = (0usize, None);
-        let (mut min, mut max) = ([0.0f32; 3], [1.0f32; 3]);
-        let mut data = Vec::new();
-        let three = |rest: &str| -> Option<[f32; 3]> {
-            let v: Vec<f32> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-            (v.len() == 3 && v.iter().all(|x| x.is_finite())).then(|| [v[0], v[1], v[2]])
-        };
-        for line in text.lines() {
-            let l = line.trim();
-            if l.is_empty() || l.starts_with('#') {
-                continue;
-            }
-            if let Some(r) = l.strip_prefix("TITLE") {
-                title = Some(r.trim().trim_matches('"').to_string());
-            } else if let Some(r) = l.strip_prefix("LUT_3D_SIZE") {
-                size = r.trim().parse().map_err(|_| format!("bad LUT_3D_SIZE `{}`", r.trim()))?;
-                if !(2..=256).contains(&size) {
-                    return Err(format!("LUT_3D_SIZE {size} out of range"));
-                }
-            } else if l.starts_with("LUT_1D_SIZE") {
-                return Err("1D LUTs are not supported (only 3D .cube files)".into());
-            } else if let Some(r) = l.strip_prefix("DOMAIN_MIN") {
-                min = three(r).ok_or("bad DOMAIN_MIN")?;
-            } else if let Some(r) = l.strip_prefix("DOMAIN_MAX") {
-                max = three(r).ok_or("bad DOMAIN_MAX")?;
-            } else if l.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                // a data line of `nan` / `inf` starts with a letter too: it is bad data, not a keyword
-                if l.split_whitespace().next().is_some_and(|w| w.parse::<f32>().is_ok()) {
-                    return Err(format!("bad line `{l}`"));
-                }
-                // other keywords (LUT_IN_VIDEO_RANGE…) are ignored
-            } else {
-                data.push(three(l).ok_or_else(|| format!("bad line `{l}`"))?);
-            }
-        }
-        if size == 0 {
-            return Err("not a 3D .cube LUT (no LUT_3D_SIZE)".into());
-        }
-        if data.len() != size * size * size {
-            return Err(format!("expected {} entries, found {}", size * size * size, data.len()));
-        }
-        Ok(Lut3d { size, data, domain_min: min, domain_max: max, title })
+        crate::cube::parse_cube(text, 256)
     }
 
-    /// Look up `c` (trilinear).
+    /// Check the file and grid limits before allocating the table.
+    pub fn parse_cube_checked(text: &str) -> Result<Lut3d, String> {
+        crate::cube::parse_cube(Self::checked_text(text)?, MAX_LUT_3D_SIZE)
+    }
+
+    pub fn parse_3dl_checked(text: &str) -> Result<Lut3d, String> {
+        crate::three_dl::parse_3dl(Self::checked_text(text)?)
+    }
+
+    pub fn parse_csp_checked(text: &str) -> Result<Lut3d, String> {
+        crate::csp::parse_csp(Self::checked_text(text)?)
+    }
+
+    fn checked_text(text: &str) -> Result<&str, String> {
+        if text.len() > MAX_LUT_BYTES {
+            return Err(format!("LUT file exceeds maximum size of {MAX_LUT_BYTES} bytes"));
+        }
+        Ok(text.trim_start_matches('\u{feff}'))
+    }
+
+    pub fn is_1d(&self) -> bool {
+        self.data.len() == self.size
+    }
+
+    /// Per-channel linear or trilinear interpolation.
     pub fn apply(&self, c: [f32; 3]) -> [f32; 3] {
         let n = self.size;
         let s = (n - 1) as f32;
         let mut idx = [0usize; 3];
         let mut frac = [0.0f32; 3];
         for k in 0..3 {
-            let span = (self.domain_max[k] - self.domain_min[k]).max(1e-6);
+            let span = self.domain_max[k] - self.domain_min[k];
             let x = (((c[k] - self.domain_min[k]) / span).clamp(0.0, 1.0)) * s;
             let i = (x.floor() as usize).min(n - 2);
             idx[k] = i;
             frac[k] = x - i as f32;
+        }
+        if self.is_1d() {
+            return std::array::from_fn(|k| {
+                let i = idx[k];
+                let lo = self.data[i][k];
+                lo + (self.data[i + 1][k] - lo) * frac[k]
+            });
         }
         let at = |r: usize, g: usize, b: usize| self.data[r + n * (g + n * b)];
         let lerp = |a: [f32; 3], b: [f32; 3], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -95,25 +95,7 @@ impl Lut3d {
         lerp(lerp(c00, c10, frac[1]), lerp(c01, c11, frac[1]), frac[2])
     }
 
-    /// Parse a `.cube` file enforcing LumaSway resource limits (`size <= 65`, `bytes <= 32 MiB`).
-    pub fn parse_cube_checked(text: &str) -> Result<Lut3d, String> {
-        if text.len() > MAX_LUT_BYTES {
-            return Err(format!(
-                ".cube file exceeds maximum size of {} bytes",
-                MAX_LUT_BYTES
-            ));
-        }
-        let lut = Self::parse_cube(text)?;
-        if lut.size > MAX_LUT_3D_SIZE {
-            return Err(format!(
-                "LUT_3D_SIZE {} exceeds v1 maximum of {}",
-                lut.size, MAX_LUT_3D_SIZE
-            ));
-        }
-        Ok(lut)
-    }
-
-    /// Apply the 3D LUT blended by `strength` in `[0, 1]`. Strength 0 strictly bypasses.
+    /// Apply the LUT blended by `strength` in `[0, 1]`. Strength 0 strictly bypasses.
     pub fn apply_with_strength(&self, c: [f32; 3], strength: f32) -> [f32; 3] {
         let s = strength.clamp(0.0, 1.0);
         if s == 0.0 {

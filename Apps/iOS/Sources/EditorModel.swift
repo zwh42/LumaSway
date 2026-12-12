@@ -8,6 +8,7 @@ struct EditorFrame: Sendable {
     let image: CGImage
     let stats: ImageStats?
     let changes: [RecipeChangePayload]
+    let recipe: EditRecipe
 }
 
 struct PreviewRequest: Equatable, Sendable {
@@ -25,6 +26,7 @@ actor EditorRenderer {
     private struct PreviewIdentity: Equatable {
         let recipe: EditRecipe
         let lutVersion: ProjectFileVersion?
+        let maskVersion: ProjectFileVersion?
     }
 
     private struct CachedPreview {
@@ -34,17 +36,18 @@ actor EditorRenderer {
     }
 
     let session: RustSession
-    private let lutDirectory: URL
+    private let assets: URL
     private var originalPreview: CachedPreview?
     private var recentPreviews: [CachedPreview] = []
     private var curveDistributions: [(identity: PreviewIdentity, stats: ImageStats)] = []
+    private var lookThumbnails: (identity: PreviewIdentity, images: [String: CGImage])?
 
     init(project: OpenProject) {
         session = project.session
-        lutDirectory = project.project.directory.appending(path: "assets/luts", directoryHint: .isDirectory)
+        assets = project.project.directory.appending(path: "assets", directoryHint: .isDirectory)
         let recipe = project.inspection.project.recipe
-        if recipe.lookLut == nil {
-            let identity = PreviewIdentity(recipe: recipe, lutVersion: nil)
+        if recipe.lookLut == nil, recipe.lookMask == nil {
+            let identity = PreviewIdentity(recipe: recipe, lutVersion: nil, maskVersion: nil)
             let entry = CachedPreview(identity: identity, image: project.frame, stats: nil)
             if recipe == .neutral {
                 originalPreview = entry
@@ -55,11 +58,23 @@ actor EditorRenderer {
     }
 
     private func previewIdentity(for recipe: EditRecipe) -> PreviewIdentity? {
-        guard let reference = recipe.lookLut else { return PreviewIdentity(recipe: recipe, lutVersion: nil) }
-        let digest = reference.sha256.lowercased()
-        guard digest.utf8.count == 64, digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-              let version = ProjectFileVersion(lutDirectory.appending(path: digest + ".cube")) else { return nil }
-        return PreviewIdentity(recipe: recipe, lutVersion: version)
+        var lutVersion: ProjectFileVersion?
+        var maskVersion: ProjectFileVersion?
+        if let digest = recipe.lookLut?.sha256 {
+            guard PortableProject.isDigest(digest) else { return nil }
+            // Disable reuse for missing or ambiguous files. Rust resolves the manifest path.
+            let versions = LookFile.lut.extensions.compactMap {
+                ProjectFileVersion(assets.appending(path: "luts/\(digest).\($0)"))
+            }
+            guard versions.count == 1 else { return nil }
+            lutVersion = versions[0]
+        }
+        if let digest = recipe.lookMask?.sha256 {
+            guard PortableProject.isDigest(digest),
+                  let version = ProjectFileVersion(assets.appending(path: "masks/\(digest).png")) else { return nil }
+            maskVersion = version
+        }
+        return PreviewIdentity(recipe: recipe, lutVersion: lutVersion, maskVersion: maskVersion)
     }
 
     func render(_ request: PreviewRequest) throws -> EditorFrame {
@@ -88,7 +103,7 @@ actor EditorRenderer {
                 entry = nil
             }
             if let entry, !request.includeStats || entry.stats != nil {
-                return EditorFrame(image: entry.image, stats: request.includeStats ? entry.stats : nil, changes: changes)
+                return EditorFrame(image: entry.image, stats: request.includeStats ? entry.stats : nil, changes: changes, recipe: recipe)
             }
         }
 
@@ -106,7 +121,26 @@ actor EditorRenderer {
                 recentPreviews.append(entry)
             }
         }
-        return EditorFrame(image: rendered.image, stats: rendered.stats, changes: changes)
+        return EditorFrame(image: rendered.image, stats: rendered.stats, changes: changes, recipe: recipe)
+    }
+
+    func lookThumbnail(_ plan: EditPlanPayload, presetID: String, baseRecipe: EditRecipe) throws -> CGImage {
+        try Task.checkCancellation()
+        let identity = previewIdentity(for: baseRecipe)
+        if let identity, let cached = lookThumbnails, cached.identity == identity, let image = cached.images[presetID] {
+            return image
+        }
+        let preview = try session.previewPlan(plan, strength: 1)
+        try Task.checkCancellation()
+        let image = try session.renderFrame(recipe: preview.recipe, maxEdge: 216).image
+        if let identity, !Task.isCancelled, identity == previewIdentity(for: baseRecipe) {
+            if lookThumbnails?.identity != identity {
+                lookThumbnails = (identity, [presetID: image])
+            } else {
+                lookThumbnails?.images[presetID] = image
+            }
+        }
+        return image
     }
 
     func curveInputStats(_ recipe: EditRecipe) throws -> ImageStats? {
@@ -133,9 +167,10 @@ actor EditorRenderer {
         originalPreview = nil
         recentPreviews.removeAll()
         curveDistributions.removeAll()
+        lookThumbnails = nil
     }
 
-    func proposalChanges(_ plan: EditPlanPayload, strength: Double) throws -> [RecipeChangePayload] {
+    func planChanges(_ plan: EditPlanPayload, strength: Double) throws -> [RecipeChangePayload] {
         try Task.checkCancellation()
         return try session.previewPlan(plan, strength: strength).changes
     }
@@ -145,18 +180,10 @@ enum EditorMode: String, CaseIterable, Identifiable {
     case looks, adjust, chat
     var id: Self { self }
 
-    var icon: String {
-        switch self {
-        case .looks: "square.on.square"
-        case .adjust: "slider.horizontal.3"
-        case .chat: "bubble.left.and.text.bubble.right"
-        }
-    }
-
     func title(_ language: AppLanguage) -> String {
         switch self {
         case .looks: language.text("Looks", "风格")
-        case .adjust: language.text("Adjust", "调整")
+        case .adjust: language.text("Tools", "工具")
         case .chat: language.text("Chat", "对话")
         }
     }
@@ -178,6 +205,8 @@ struct AgentCandidate: Identifiable, Sendable {
     var enabled: Set<String>
     var strength = 1.0
     var state: State = .staged
+    var learningSource: LearningSource?
+    var acceptedRecipe: EditRecipe?
 
     var filteredPlan: EditPlanPayload {
         EditPlanPayload(
@@ -306,6 +335,8 @@ private struct ProposalHistory {
     private let verifiedOriginalDigest: String?
 
     var inspection: SessionInspectEnvelope
+    // A key can change without changing the saved provider or endpoint.
+    var settingsRevision: UInt = 0
     var mode = EditorMode.adjust {
         didSet {
             if mode != oldValue {
@@ -321,14 +352,26 @@ private struct ProposalHistory {
     var isHoldingOriginal = false {
         didSet { if isHoldingOriginal != oldValue { stopInteractivePreview() } }
     }
+    var showsAdjustmentControls = false
     var showsHistogram = false
     var selectedControl = "light.exposure"
+    var specialty: ToolSpecialty?
     var showAdvanced = false
     var interactive = false {
         didSet { if !interactive && oldValue { stopInteractivePreview() } }
     }
     var manualDraft: EditPlanPayload?
-    var presetDraft: EditPlanPayload?
+    var presetDraft: EditPlanPayload? {
+        didSet {
+            if presetDraft == nil {
+                selectedPresetID = nil
+                importedPreset = nil
+            }
+        }
+    }
+    private(set) var selectedPresetID: String?
+    private(set) var importedPreset: ImportedPreset?
+    private var localPresets: LocalPresetLibrary
     var presetStrength = 1.0
     var prompt = ""
     var turns: [AgentCandidate] = []
@@ -341,6 +384,7 @@ private struct ProposalHistory {
     var displayFrame: EditorFrame
     var lastRenderedRequest: PreviewRequest?
     private var committedImage: CGImage
+    private var committedRecipe: EditRecipe
     private var committedImageRevision: UInt64
     private var pendingRequest: AgentRequest?
     @ObservationIgnored private var pendingApproval: UUID?
@@ -362,9 +406,11 @@ private struct ProposalHistory {
         self.inspection = project.inspection
         self.schema = schema
         self.library = library
+        self.localPresets = LocalPresetLibrary(directory: library.root.appending(path: "Presets"))
         self.committedImage = project.frame
+        self.committedRecipe = project.inspection.project.recipe
         self.committedImageRevision = project.inspection.project.currentRevision
-        self.displayFrame = EditorFrame(image: project.frame, stats: nil, changes: [])
+        self.displayFrame = EditorFrame(image: project.frame, stats: nil, changes: [], recipe: project.inspection.project.recipe)
     }
 
     func resumeSnapshot() -> OpenProject? {
@@ -410,6 +456,18 @@ private struct ProposalHistory {
                 && (control.kind == "number" || control.kind == "curvePoints")
         }
     }
+    var canvasControls: [ControlSpec] {
+        guard mode == .adjust, specialty == nil, let active = activeControl, active.kind == "number" else { return [] }
+        return controls.filter { $0.kind == "number" && (!showAdvanced || $0.group == active.group) }
+    }
+
+    func selectCanvasControl(_ id: String) {
+        guard !busy, !info.readOnly, canvasControls.contains(where: { $0.id == id }) else { return }
+        interactive = false
+        selectedControl = id
+        comparison = .result
+    }
+
     var canApplyPreview: Bool {
         !busy && !info.readOnly && lastRenderedRequest == previewRequest && !displayFrame.changes.isEmpty
     }
@@ -501,7 +559,7 @@ private struct ProposalHistory {
 
     private func reportRenderError(_ error: Error, for request: PreviewRequest) {
         guard !Task.isCancelled, request == previewRequest else { return }
-        displayFrame = EditorFrame(image: committedImage, stats: nil, changes: [])
+        displayFrame = EditorFrame(image: committedImage, stats: nil, changes: [], recipe: committedRecipe)
         lastRenderedRequest = nil
         errorMessage = error.localizedDescription
     }
@@ -526,9 +584,16 @@ private struct ProposalHistory {
         return control.min ?? 0
     }
 
-    func setNumber(_ value: Double, for control: ControlSpec, language: AppLanguage) {
-        stage(EditOperationPayload(op: "set", id: control.id, value: .number(value)),
-              label: control.label.text(for: language))
+    /// A nil value resets just this parameter in the current tuning draft.
+    func setNumber(_ value: Double?, for control: ControlSpec, language: AppLanguage) {
+        guard mode == .adjust, specialty == nil, selectedControl == control.id, !busy, !info.readOnly else { return }
+        let operation = EditOperationPayload(op: value == nil ? "reset" : "set", id: control.id, value: value.map(JSONValue.number))
+        let others = manualDraft?.operations.filter { $0.controlId != control.id } ?? []
+        let operations = others + [operation]
+        let summary = others.isEmpty ? control.label.text(for: language)
+            : language.text("Tune photo (\(operations.count) adjustments)", "调整照片（\(operations.count) 项）")
+        manualDraft = makePlan(operations, label: summary)
+        comparison = .result
     }
 
     func curvePoints(_ channel: CurveChannel) -> [[Double]] {
@@ -551,6 +616,7 @@ private struct ProposalHistory {
         recipe.curveGreen = neutral.curveGreen
         recipe.curveBlue = neutral.curveBlue
         recipe.lookLut = nil
+        recipe.lookMask = nil
         recipe.effectsVignette = 0
         recipe.effectsGrain = 0
         recipe.effectsFade = 0
@@ -566,9 +632,33 @@ private struct ProposalHistory {
         try? await renderer.curveInputStats(recipe)
     }
 
+    var activeToolID: String {
+        specialty?.rawValue ?? (activeControl?.kind == "curvePoints" ? CurveChannel.master.controlId : selectedControl)
+    }
+
+    func selectTool(_ tool: StudioTool) {
+        let wasShowingControls = showsAdjustmentControls
+        showsAdjustmentControls = true
+        if wasShowingControls && manualDraft != nil && canvasControls.contains(where: { $0.id == tool.id }) {
+            selectCanvasControl(tool.id)
+        } else {
+            showAdvanced = !tool.basic
+            if let specialty = tool.specialty {
+                stopInteractivePreview()
+                manualDraft = nil
+                self.specialty = specialty
+                comparison = .result
+            } else {
+                selectControl(tool.id)
+            }
+        }
+    }
+
     func selectControl(_ id: String) {
-        if id != selectedControl { stopInteractivePreview() }
-        if !isCurve(selectedControl) || !isCurve(id) { manualDraft = nil }
+        let wasSpecialty = specialty != nil
+        specialty = nil
+        if wasSpecialty || id != selectedControl { stopInteractivePreview() }
+        if wasSpecialty || !isCurve(selectedControl) || !isCurve(id) { manualDraft = nil }
         selectedControl = id
         comparison = .result
     }
@@ -585,6 +675,16 @@ private struct ProposalHistory {
             related = []
         }
         manualDraft = makePlan(related + [operation], label: label)
+        comparison = .result
+    }
+
+    func stageGrade(_ adjustments: [EditOperationPayload], language: AppLanguage) {
+        guard !info.readOnly, !busy, specialty == .grading else { return }
+        let edited = Set(adjustments.map(\.controlId))
+        let otherTones = manualDraft?.operations.filter {
+            $0.controlId.hasPrefix("grading.") && !edited.contains($0.controlId)
+        } ?? []
+        manualDraft = makePlan(otherTones + adjustments, label: language.text("Color wheels", "分区色轮"))
         comparison = .result
     }
 
@@ -608,6 +708,7 @@ private struct ProposalHistory {
         let quarterTurn = previewedRotation.truncatingRemainder(dividingBy: 180) == 90
         let orientedWidth = Double(quarterTurn ? info.height : info.width)
         let orientedHeight = Double(quarterTurn ? info.width : info.height)
+        guard orientedWidth > 0, orientedHeight > 0, ratio > 0 else { return }
         let sourceRatio = orientedWidth / orientedHeight
         let width = min(1, ratio / sourceRatio)
         let height = min(1, sourceRatio / ratio)
@@ -618,9 +719,41 @@ private struct ProposalHistory {
         stage(EditOperationPayload(op: "set", id: "geometry.crop", value: value), label: label)
     }
 
-    func selectPreset(_ preset: SmartPreset, name: String) {
+    private func presetPlan(_ preset: SmartPreset, name: String) -> EditPlanPayload {
         let applicable = Set(schema.controls.filter(isApplicable).map(\.id))
-        presetDraft = makePlan(preset.operations.filter { applicable.contains($0.controlId) }, label: name)
+        return makePlan(preset.operations.filter { applicable.contains($0.controlId) }, label: name)
+    }
+
+    func lookChanges(_ plan: EditPlanPayload, strength: Double) async throws -> [RecipeChangePayload] {
+        if lastRenderedRequest?.source == .plan(plan, strength) { return displayFrame.changes }
+        return try await renderer.planChanges(plan, strength: strength)
+    }
+
+    func lookThumbnail(_ preset: SmartPreset) async throws -> CGImage {
+        try await renderer.lookThumbnail(presetPlan(preset, name: preset.name.en), presetID: preset.id, baseRecipe: info.recipe)
+    }
+
+    var galleryPresets: [SmartPreset] {
+        localPresets.items.compactMap { $0.preset(for: info, controls: schema.controls) } + schema.presets
+    }
+
+    func removeImportedPreset(_ preset: SmartPreset) {
+        do {
+            try localPresets.remove(id: preset.id)
+            if selectedPresetID == preset.id { presetDraft = nil }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func selectPreset(_ preset: SmartPreset, name: String) {
+        let conversion = localPresets.items.first(where: { $0.id == preset.id })?.adjustments
+        if let conversion, let other = conversion.alternate, other.raw == info.isRaw {
+            importedPreset = ImportedPreset(alternate: nil, format: conversion.format, operations: other.operations,
+                                            skipped: other.skipped, warnings: other.warnings)
+        } else {
+            importedPreset = conversion
+        }
+        selectedPresetID = preset.id
+        presetDraft = presetPlan(preset, name: name)
         presetStrength = 1
         comparison = .result
     }
@@ -661,7 +794,7 @@ private struct ProposalHistory {
     private func resolvedProposalChanges(for source: PreviewRequest.Source) async throws -> [RecipeChangePayload] {
         if let details = proposalDetails, details.source == source { return details.changes }
         guard case let .plan(plan, strength) = source, strength > 0, !plan.operations.isEmpty else { return [] }
-        let changes = try await renderer.proposalChanges(plan, strength: strength)
+        let changes = try await renderer.planChanges(plan, strength: strength)
         try Task.checkCancellation()
         if currentProposalSource == source { proposalDetails = (source, changes) }
         return changes
@@ -679,8 +812,9 @@ private struct ProposalHistory {
             let changes = try await resolvedProposalChanges(for: source)
             guard !Task.isCancelled, pendingManualHandoff == handoff, !busy,
                   mode == .chat, currentProposalSource == source else { return }
-            showAdvanced = control.level == "pro" || showAdvanced
+            showAdvanced = control.level == "pro"
             mode = .adjust
+            showsAdjustmentControls = true
             selectControl(controlID)
             if let value = changes.first(where: { $0.id == controlID })?.after {
                 stage(EditOperationPayload(op: "set", id: controlID, value: value), label: label)
@@ -695,6 +829,7 @@ private struct ProposalHistory {
     func commitPreview() async {
         guard canApplyPreview else { return }
         let currentMode = mode
+        let renderedRecipe = displayFrame.recipe
         let plan: EditPlanPayload?
         let strength: Double
         switch currentMode {
@@ -707,8 +842,10 @@ private struct ProposalHistory {
         await mutate({ session in
             _ = try session.applyPlan(plan, strength: strength)
         }, trackingFrom: currentMode == .chat ? plan.baseRevision : nil) {
+            if currentMode == .adjust { showsAdjustmentControls = false }
             if currentMode == .chat, let index = turns.firstIndex(where: { $0.id == id }) {
                 turns[index].state = .applied
+                turns[index].acceptedRecipe = renderedRecipe
             }
         }
     }
@@ -739,12 +876,53 @@ private struct ProposalHistory {
         }
     }
 
-    func importLUT(_ url: URL) async {
-        await mutate({ session in
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            _ = try session.importLut(cubeURL: url)
-        })
+    // Registering a file changes the asset inventory only. Keep the current
+    // revision and unrelated drafts intact until the user applies the preview.
+    private func readImport<T: Sendable>(_ url: URL, updatesInventory: Bool,
+                                         load: @Sendable @escaping (RustSession, URL) throws -> T) async -> T? {
+        guard !busy, !info.readOnly else { return nil }
+        busy = true
+        defer { busy = false }
+        do {
+            let session = self.session
+            let (result, refreshed) = try await Task.detached(priority: .userInitiated) {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let result = try load(session, url)
+                return (result, updatesInventory ? try session.inspectRecent(includeStats: false) : nil)
+            }.value
+            if let refreshed {
+                guard refreshed.project.currentRevision == info.currentRevision else {
+                    throw BridgeError.rustError("The project changed. Reopen it before continuing.")
+                }
+                inspection = refreshed
+            }
+            return result
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func importPreset(_ url: URL) async {
+        guard let preset = await readImport(url, updatesInventory: false, load: { try $0.importPreset(at: $1) }) else { return }
+        do {
+            let item = try LocalPreset(name: url.deletingPathExtension().lastPathComponent, adjustments: preset)
+            try localPresets.save(item)
+            if let available = item.preset(for: info, controls: schema.controls) {
+                selectPreset(available, name: item.name)
+            }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func importLUT(_ url: URL, language: AppLanguage = .en) async {
+        guard let lut = await readImport(url, updatesInventory: true, load: { try $0.importLut(cubeURL: $1) }) else { return }
+        chooseLUT(lut, language: language)
+    }
+
+    func importMask(_ url: URL, language: AppLanguage) async {
+        guard let mask = await readImport(url, updatesInventory: true, load: { try $0.importMask(at: $1) }) else { return }
+        chooseMask(mask, language: language)
     }
 
     private func mutate(
@@ -789,6 +967,7 @@ private struct ProposalHistory {
         do {
             let frame = try await renderer.render(PreviewRequest(source: .recipe(recipe), includeStats: false, interactive: false))
             committedImage = frame.image
+            committedRecipe = frame.recipe
             committedImageRevision = info.currentRevision
             scheduleThumbnail(frame.image)
         } catch { /* The committed recipe remains available even if a thumbnail cannot be cached. */ }
@@ -818,11 +997,101 @@ private struct ProposalHistory {
         await thumbnailUpdate?.value
     }
 
-    func chooseLUT(_ lut: LutRecord?, language: AppLanguage) {
+    var previewLUT: LutRef? {
+        guard let operation = manualDraft?.operations.first(where: { $0.controlId == "look.lut" }) else { return info.recipe.lookLut }
+        guard case .object(let fields) = operation.value, case .string(let digest) = fields["sha256"],
+              case .number(let strength) = fields["strength"] else { return nil }
+        return LutRef(sha256: digest, strength: strength)
+    }
+
+    func chooseLUT(_ lut: LutRecord?, strength: Double = 0.85, language: AppLanguage) {
         let operation = lut.map {
-            EditOperationPayload(op: "set", id: "look.lut", value: .object(["sha256": .string($0.sha256), "strength": .number(1)]))
+            EditOperationPayload(op: "set", id: "look.lut", value: .object(["sha256": .string($0.sha256), "strength": .number(strength)]))
         } ?? EditOperationPayload(op: "reset", id: "look.lut")
         stage(operation, label: lut?.name ?? language.text("Remove LUT", "移除 LUT"))
+    }
+
+    var previewMask: MaskRef? {
+        guard let operation = manualDraft?.operations.first(where: { $0.controlId == "look.mask" }) else { return info.recipe.lookMask }
+        guard case .object(let fields) = operation.value, case .string(let digest) = fields["sha256"],
+              case .bool(let inverted) = fields["inverted"] else { return nil }
+        return MaskRef(sha256: digest, inverted: inverted)
+    }
+
+    func chooseMask(_ mask: MaskRecord?, inverted: Bool = false, language: AppLanguage) {
+        let operation = mask.map {
+            EditOperationPayload(op: "set", id: "look.mask", value: .object(["sha256": .string($0.sha256), "inverted": .bool(inverted)]))
+        } ?? EditOperationPayload(op: "reset", id: "look.mask")
+        stage(operation, label: mask?.name ?? language.text("Remove mask", "移除蒙版"))
+    }
+
+    func learnPair(before: URL, after: URL, language: AppLanguage) async throws {
+        try await learn(.pair, language: language) { session in
+            try session.learnLook(before: before, after: after, language: language)
+        }
+    }
+
+    func learnTutorial(_ text: String, language: AppLanguage) async throws {
+        try await learn(.tutorial, language: language) { session in
+            try session.parseTutorial(text, language: language)
+        }
+    }
+
+    private func learn(_ source: LearningSource, language: AppLanguage,
+                       read: @escaping @Sendable (RustSession) throws -> LearnedLook) async throws {
+        guard !busy, pendingRequest == nil, !info.readOnly else {
+            throw BridgeError.rustError(language.text("Wait until the current edit finishes.", "请等待当前编辑完成。"))
+        }
+        let revision = info.currentRevision
+        let session = self.session
+        busy = true
+        defer { busy = false }
+        let result = try await Task.detached(priority: .userInitiated) { try read(session) }.value
+        try Task.checkCancellation()
+        guard revision == info.currentRevision, !result.operations.isEmpty else {
+            throw BridgeError.rustError(language.text("No applicable edits for this revision.", "当前版本没有可用的调整。"))
+        }
+        let plan = makePlan(result.operations, label: result.summary)
+        let prompt = source == .pair
+            ? language.text("Learn from before and after", "从修前修后学习")
+            : language.text("Learn from a tutorial", "从文字教程学习")
+        if let index = turns.indices.last, turns[index].state == .staged { turns[index].state = .discarded }
+        let explanation = ([result.summary] + result.warnings).joined(separator: "\n")
+        turns.append(AgentCandidate(prompt: prompt, explanation: explanation, provider: "local",
+                                    generatedByAI: false, plan: plan, enabled: Set(plan.operations.map(\.controlId)),
+                                    learningSource: source))
+        followUp = false
+        sendPhoto = false
+        providerIssue = nil
+        mode = .chat
+        comparison = .result
+    }
+
+    // Preserve exactly the selected controls at the strength that produced the visible preview.
+    // For a committed proposal use its snapshot so a later manual edit cannot change the saved look.
+    private var savableRecipe: EditRecipe? {
+        guard mode == .chat, let candidate = currentCandidate, !busy, pendingRequest == nil else { return nil }
+        if candidate.state == .applied { return candidate.acceptedRecipe }
+        guard candidate.state == .staged, displayedComparison == .result, canApplyPreview,
+              currentProposalSource == lastRenderedRequest?.source else { return nil }
+        return displayFrame.recipe
+    }
+
+    var canSaveProposal: Bool { savableRecipe != nil }
+
+    @discardableResult
+    func saveProposal(named name: String, language: AppLanguage) -> Bool {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let recipe = savableRecipe, let candidate = currentCandidate else { return false }
+        do {
+            let item = try LocalPreset(name: title, format: candidate.learningSource?.rawValue ?? "agent",
+                                       recipe: recipe, operations: candidate.filteredPlan.operations)
+            try localPresets.save(item)
+            return true
+        } catch {
+            errorMessage = language.text("Couldn’t save this look.", "无法保存此风格。") + "\n" + error.localizedDescription
+            return false
+        }
     }
 
     func prepareAgentRequest(configuration: ProviderConfiguration, language: AppLanguage) throws -> AgentRequest? {
@@ -953,7 +1222,7 @@ private struct ProposalHistory {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             _ = try session.export(
                 to: output.file, format: format.rawValue, colorSpace: options.wideGamut && !embedded ? "display-p3" : "srgb",
-                quality: UInt8(options.quality.clamped(to: 1...100)), maxEdge: embedded ? 1600 : options.longestEdge,
+                quality: UInt8(options.quality.rounded().clamped(to: 1...100)), maxEdge: embedded ? 1600 : options.longestEdge,
                 checkingCancellation: true
             )
             return output

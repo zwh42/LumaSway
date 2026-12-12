@@ -5,36 +5,38 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
-/// Isolated observable store for canvas pixels so 120 FPS frame swaps NEVER re-render
-/// the Inspector sidebar or Agent Studio views.
+/// The inspector and canvas observe the same rendered frame.
 @MainActor
 @Observable
 public final class CanvasFrameStore {
     public var renderedImage: CGImage?
+    /// Geometry must follow the pixels on screen, even during a coalesced edit.
+    var renderedRecipe: EditRecipe = .neutral
+    var originalFile: URL?
+    public var previewStats: ImageStats?
     public var originalImage: CGImage?
     public var lastRenderMs: Double = 0
     public var isHiRes: Bool = true
 }
 
 /// Latest-wins off-main-thread rendering coordinator.
-/// Eliminates 100% of main-thread jank and drops stale intermediate drag ticks cleanly.
 private final class CoalescingRenderWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.lumasway.render.worker", qos: .userInteractive)
     private let lock = NSLock()
-    private var pendingJob: (session: RustSession, recipe: EditRecipe, maxEdge: UInt32, generation: UInt64)?
+    private var pendingJob: (session: RustSession, recipe: EditRecipe, maxEdge: UInt32, includeStats: Bool, generation: UInt64)?
     private var isRunning = false
     private var latestGeneration: UInt64 = 0
-    private let onFrame: @Sendable (CGImage, Double, Bool, UInt64) -> Void
+    private let onFrame: @Sendable (Result<(image: CGImage, stats: ImageStats?), Error>, EditRecipe, Double, Bool, UInt64) -> Void
 
-    init(onFrame: @escaping @Sendable (CGImage, Double, Bool, UInt64) -> Void) {
+    init(onFrame: @escaping @Sendable (Result<(image: CGImage, stats: ImageStats?), Error>, EditRecipe, Double, Bool, UInt64) -> Void) {
         self.onFrame = onFrame
     }
 
-    func enqueue(session: RustSession, recipe: EditRecipe, maxEdge: UInt32) -> UInt64 {
+    func enqueue(session: RustSession, recipe: EditRecipe, maxEdge: UInt32, includeStats: Bool) -> UInt64 {
         lock.lock()
         latestGeneration &+= 1
         let gen = latestGeneration
-        pendingJob = (session, recipe, maxEdge, gen)
+        pendingJob = (session, recipe, maxEdge, includeStats, gen)
         let shouldStart = !isRunning
         if shouldStart {
             isRunning = true
@@ -61,10 +63,10 @@ private final class CoalescingRenderWorker: @unchecked Sendable {
             lock.unlock()
 
             let t0 = CFAbsoluteTimeGetCurrent()
-            if let img = try? job.session.renderPreview(recipe: job.recipe, maxEdge: job.maxEdge) {
-                let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
-                onFrame(img, ms, job.maxEdge > 768, job.generation)
+            let result = Result {
+                try job.session.renderFrame(recipe: job.recipe, maxEdge: job.maxEdge, includeStats: job.includeStats)
             }
+            onFrame(result, job.recipe, (CFAbsoluteTimeGetCurrent() - t0) * 1000, job.maxEdge > 768, job.generation)
         }
     }
 }
@@ -72,11 +74,76 @@ private final class CoalescingRenderWorker: @unchecked Sendable {
 @MainActor
 @Observable
 public final class EditorViewModel {
-    public var language: AppLanguage = .zhCN
-    public var inspectorTab: InspectorTab = .basic
-    public var showAgentStudio: Bool = true
+    private static var initialLanguage: AppLanguage {
+        if let saved = AppLanguage(rawValue: UserDefaults.standard.string(forKey: "studioLanguage") ?? "") {
+            return saved
+        }
+        #if LUMASWAY_LOCAL_ADVISOR_ONLY
+        return Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? .zhCN : .en
+        #else
+        return .zhCN
+        #endif
+    }
 
-    // Isolated canvas frame holder (prevents sidebar SwiftUI re-layout on every render frame!)
+    public var language = EditorViewModel.initialLanguage {
+        didSet { UserDefaults.standard.set(language.rawValue, forKey: "studioLanguage") }
+    }
+    public var inspectorTab: InspectorTab = .basic
+    // Agent shares the inspector, and closing it returns to the previous tool.
+    private var agentSelected = false
+    public private(set) var inspectorVisible = true
+    var manualControlID: String?
+    public var showAgentStudio: Bool {
+        get { inspectorVisible && agentSelected }
+        set {
+            agentSelected = newValue
+            if newValue { inspectorVisible = true }
+        }
+    }
+    public var histogramExpanded = UserDefaults.standard.object(forKey: "studioHistogram") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(histogramExpanded, forKey: "studioHistogram")
+            if histogramExpanded { requestHiResRender() }
+        }
+    }
+    public var showHome = false
+    public var showExportDecision = false
+    public var isExporting = false
+    public var exportError: String?
+    public private(set) var isOpening = false
+    public let recentProjects = RecentProjectStore()
+    public var isEditing: Bool { hasProject && !showHome && !showBatchImport && !isOpening }
+    public var canAdjust: Bool { isEditing && activeTurnId == nil && inspect?.readOnly == false && !isExporting }
+    var analysisVisible: Bool { inspectorVisible && !agentSelected && inspectorTab == .analysis }
+    public var activeTurn: AgentTurn? {
+        guard let activeTurnId else { return nil }
+        return agentTurns.last { $0.id == activeTurnId && $0.status == .staged }
+    }
+
+    public func selectTool(_ tab: InspectorTab) {
+        agentSelected = false
+        inspectorVisible = true
+        inspectorTab = tab
+    }
+
+    public func toggleInspector() {
+        inspectorVisible.toggle()
+    }
+
+    public func requestExport() {
+        guard isEditing, !isExporting, !isGeneratingAI else { return }
+        exportError = nil
+        if activeTurnId != nil { showExportDecision = true }
+        else { showExportSheet = true }
+    }
+
+    public func resolveExport(apply: Bool) {
+        guard let turn = activeTurn else { return }
+        if apply { applyTurn(id: turn.id) } else { discardTurn(id: turn.id) }
+        if activeTurnId == nil { requestExport() }
+    }
+
+    // Keep preview data separate from the original image analysis.
     public let canvas = CanvasFrameStore()
 
     // Catalog & metadata loaded once from Rust core
@@ -109,12 +176,20 @@ public final class EditorViewModel {
     public var peekingOriginal: Bool = false
     public var zoomScale: CGFloat = 1.0
 
+    #if !LUMASWAY_LOCAL_ADVISOR_ONLY
     let providerKeys = ProviderKeySession()
     @ObservationIgnored private var keySessionObservers = Set<AnyCancellable>()
+    #endif
 
     // Dedicated Agent Studio state
     public var agentTurns: [AgentTurn] = []
     public var activeTurnId: String?
+    #if LUMASWAY_LOCAL_ADVISOR_ONLY
+    public let selectedProviderId = "mock"
+    public let customModelId = ""
+    public let customBaseUrl = ""
+    public let aiSendPreview = false
+    #else
     public var selectedProviderId: String = "mock" {
         didSet {
             guard oldValue != selectedProviderId else { return }
@@ -126,7 +201,10 @@ public final class EditorViewModel {
     public var customModelId: String = ""
     public var customBaseUrl: String = ""
     public var aiSendPreview: Bool = false
-    public var aiPrompt: String = ""
+    #endif
+    public var aiPrompt: String = "" {
+        didSet { if aiPrompt.isEmpty { needsModelForDraft = false } }
+    }
     public var isGeneratingAI: Bool = false
     public var streamingOutputText: String = ""
     public var streamingChunkCount: Int = 0
@@ -136,7 +214,17 @@ public final class EditorViewModel {
     public var sessionTotalTokens: UInt64 = 0
 
     // Sheets & banners
+    let library = LibraryBrowser()
+    public var favoriteLibrary: FavoritePhotoLibrary { library.imports }
+    var deletion: LibraryDeletion { library.deletion }
+    var showDeletionSheet = false
+    public var showBatchImport: Bool = false
+    public let batchImport = BatchImportViewModel()
+    public let sdMonitor = SDCardVolumeMonitor()
     public var showSettingsSheet: Bool = false
+    var showingConnectionChoices = false
+    var verifiedConnection: ModelConnection?
+    var needsModelForDraft = false
     public var showExportSheet: Bool = false
     public var showLicensesSheet: Bool = false
     public var statusMessage: String?
@@ -146,23 +234,34 @@ public final class EditorViewModel {
     private var settleTask: Task<Void, Never>?
     private var analysisTask: Task<Void, Never>?
     private var requestCounter: Int = 0
-    private var lastAppliedGeneration: UInt64 = 0
+    // Block earlier projects and edits, but allow intermediate frames within a drag.
+    @ObservationIgnored private var earliestFrame: UInt64 = 0
+    private var proposalRequest: String?
     private var renderWorker: CoalescingRenderWorker?
 
     public var strings: AppStrings { AppStrings(language) }
     public var hasProject: Bool { inspect != nil && session != nil }
 
     public init() {
+        self.batchImport.favoriteLibrary = self.favoriteLibrary
         let canvasStore = self.canvas
-        self.renderWorker = CoalescingRenderWorker { [weak self] img, ms, isHiRes, gen in
+        self.renderWorker = CoalescingRenderWorker { [weak self] result, recipe, ms, isHiRes, gen in
             Task { @MainActor [weak self] in
-                guard let self, gen >= self.lastAppliedGeneration else { return }
-                self.lastAppliedGeneration = gen
-                canvasStore.renderedImage = img
-                canvasStore.lastRenderMs = ms
-                canvasStore.isHiRes = isHiRes
+                guard let self, gen >= self.earliestFrame else { return }
+                self.earliestFrame = gen
+                switch result {
+                case .success(let frame):
+                    canvasStore.renderedImage = frame.image
+                    canvasStore.renderedRecipe = recipe
+                    canvasStore.previewStats = frame.stats
+                    canvasStore.lastRenderMs = ms
+                    canvasStore.isHiRes = isHiRes
+                case .failure(let error):
+                    self.errorMessage = error.localizedDescription
+                }
             }
         }
+        #if !LUMASWAY_LOCAL_ADVISOR_ONLY
         let workspace = NSWorkspace.shared.notificationCenter
         let lockEvents = [
             workspace.publisher(for: NSWorkspace.willSleepNotification),
@@ -172,6 +271,7 @@ public final class EditorViewModel {
         Publishers.MergeMany(lockEvents)
             .sink { [providerKeys] _ in Task { await providerKeys.clear() } }
             .store(in: &keySessionObservers)
+        #endif
         loadStaticMetadata()
     }
 
@@ -181,8 +281,12 @@ public final class EditorViewModel {
             self.controls = schema.controls
             self.presets = schema.presets
             let catalog = try RustSession.loadProviderCatalog()
+            #if LUMASWAY_LOCAL_ADVISOR_ONLY
+            self.providers = catalog.providers.filter { $0.id == selectedProviderId && $0.offline }
+            #else
             self.providers = catalog.providers
             self.providerAdvisories = catalog.advisories ?? []
+            #endif
             self.licenseNotices = try RustSession.loadLicenses().notices
             refreshAuthStatuses()
         } catch {
@@ -191,9 +295,11 @@ public final class EditorViewModel {
     }
 
     public func refreshAuthStatuses() {
+        #if !LUMASWAY_LOCAL_ADVISOR_ONLY
         if let env = try? RustSession.loadAuthStatuses() {
             self.authStatuses = Dictionary(uniqueKeysWithValues: env.statuses.map { ($0.provider, $0) })
         }
+        #endif
     }
 
     public func controlSpec(for id: String) -> ControlSpec? {
@@ -207,12 +313,131 @@ public final class EditorViewModel {
 
     // MARK: - Opening / Creating Projects
 
+    public var isImporting: Bool { library.importer.isRunning || batchImport.isSettling || batchImport.isCopying || deletion.isRunning }
+
+    public var canZoom: Bool {
+        isEditing || (!showBatchImport && !isOpening && !isImporting && !showDeletionSheet &&
+                      !library.visible.isEmpty && (!hasProject || showHome))
+    }
+
+    public func zoom(by direction: Int) {
+        guard canZoom else { return }
+        if isEditing {
+            zoomScale = direction == 0 ? 1 : min(6, max(1, zoomScale + CGFloat(direction) * 0.25))
+        } else {
+            library.zoom(by: direction)
+        }
+    }
+
+    public func showLibrary(imported: Bool = false) {
+        guard !isOpening, !isImporting else { return }
+        statusMessage = nil
+        showBatchImport = false
+        showHome = true
+        if imported {
+            library.sidebarVisible = true
+            library.choose(.imported)
+            library.selection = favoriteLibrary.entries.first?.primaryURL.standardizedFileURL.path
+        }
+    }
+
+    public func reviewPhotos() {
+        guard !isOpening, !isImporting else { return }
+        showLibrary()
+        library.startReview()
+    }
+
+    public func showPicks() {
+        guard !isOpening, !isImporting else { return }
+        showLibrary()
+        library.importer.result = nil
+        library.sidebarVisible = true
+        library.choose(.picked)
+    }
+
+    func togglePick(_ photo: LibraryPhoto) {
+        guard !isOpening, !isImporting else { return }
+        do {
+            try library.togglePick(photo)
+        } catch {
+            errorMessage = (language == .zhCN ? "无法保存选片。 " : "Couldn’t save picks. ") + error.localizedDescription
+        }
+    }
+
+    func setRating(_ stars: UInt8, for photo: LibraryPhoto) {
+        guard !isOpening, !isImporting else { return }
+        do { try library.setRating(stars, for: photo) }
+        catch { errorMessage = (language == .zhCN ? "无法保存星级。" : "Couldn’t save rating. ") + error.localizedDescription }
+    }
+
+    func toggleDeletion(_ photo: LibraryPhoto) {
+        guard !isOpening, !isImporting else { return }
+        do { try library.toggleDeletion(photo) }
+        catch { errorMessage = LibraryDeletion.message(for: error, language: language) }
+    }
+
+    func finishReview() {
+        guard !isOpening, !isImporting, !showDeletionSheet else { return }
+        if deletion.markedPaths.isEmpty { library.finishReview() }
+        else { showDeletionSheet = true }
+    }
+
+    public func importPhotos() {
+        guard !isOpening, !isImporting else { return }
+        library.importer.choosePhotos(library: favoriteLibrary, language: language)
+        if library.importer.isRunning {
+            library.sidebarVisible = true
+            showHome = true
+            showBatchImport = false
+        }
+    }
+
+    func addToLibrary(_ photo: LibraryPhoto) {
+        guard !isImporting, !isOpening, photo.imported == nil, photo.isAvailable else { return }
+        // A portable project's working copy may have a different URL. Index
+        // the source identity so joining the project won't create a second tile.
+        let source = URL(fileURLWithPath: photo.id, isDirectory: false)
+        library.sidebarVisible = true
+        library.importer.start(urls: [source], library: favoriteLibrary, language: language)
+    }
+
+    func editPhoto(_ photo: LibraryPhoto) {
+        guard !isOpening, !isImporting, !isExporting, !isGeneratingAI else { return }
+        if library.visible.contains(where: { $0.id == photo.id }) { library.selection = photo.id }
+        guard photo.isAvailable else {
+            #if LUMASWAY_MAC_APP_STORE
+            errorMessage = language == .zhCN
+                ? "请连接原片所在的设备，或再次从「导入照片」选择原片或文件夹以恢复访问。"
+                : "Reconnect the drive or select the original or its folder again in Import Photos to restore access."
+            #else
+            errorMessage = language == .zhCN ? "请连接原片所在的设备，再打开照片。" : "Reconnect the drive containing this photo."
+            #endif
+            return
+        }
+        let project = library.project(for: photo)
+        if let inspect, hasProject, library.editingID == photo.id,
+           project?.standardizedFileURL.path == URL(fileURLWithPath: inspect.projectPath).standardizedFileURL.path {
+            library.showGrid()
+            showHome = false
+            showBatchImport = false
+            return
+        }
+        if let project {
+            openExistingProject(at: project)
+        } else {
+            createProject(for: photo.primaryURL)
+        }
+    }
+
     public func openPhotoPanel() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.jpeg, .png, .tiff, .webP, .bmp]
+        panel.allowedContentTypes = [.jpeg, .png, .tiff, .webP, .bmp, .heic, .rawImage]
+        panel.message = language == .zhCN
+            ? "直接进入暗房。要将照片加入图库并在本机分类，请选择「导入照片」。"
+            : "Open directly in the darkroom. Choose Import Photos to add photos to the library and classify them on this Mac."
         if panel.runModal() == .OK, let url = panel.url {
             openPhoto(at: url)
         }
@@ -229,7 +454,11 @@ public final class EditorViewModel {
     }
 
     public func loadBuiltInDemo() {
+        guard !isOpening else { return }
+        isOpening = true
+        errorMessage = nil
         Task {
+            defer { isOpening = false }
             do {
                 let (sess, env, origImg) = try await Task.detached(priority: .userInitiated) {
                     let baseDir = FileManager.default.temporaryDirectory
@@ -249,24 +478,68 @@ public final class EditorViewModel {
                     return (sess, env, orig)
                 }.value
 
-                attachSession(sess, env: env, original: origImg)
-                showToast(language == .zhCN ? "已打开示例照片" : "Loaded built-in demo photo")
+                attachSession(sess, env: env, original: origImg, remember: false)
             } catch {
                 errorMessage = error.localizedDescription
             }
         }
     }
 
-    public func handleDroppedURL(_ url: URL) {
+    func handleDroppedURLs(_ urls: [URL]) -> Bool {
+        guard !isOpening, !isImporting, let url = urls.first, urls.allSatisfy(\.isFileURL) else { return false }
+        if !showBatchImport, !hasProject || showHome,
+           !urls.contains(where: { $0.pathExtension.lowercased() == "photoproj" }) {
+            library.sidebarVisible = true
+            library.importer.start(urls: urls, library: favoriteLibrary, language: language)
+            return true
+        }
+        guard urls.count == 1 else { return false }
         if url.pathExtension.lowercased() == "photoproj" {
+            showBatchImport = false
             openExistingProject(at: url)
+        } else if showBatchImport || (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            showBatchImport = true
+            batchImport.openReviewSource(at: url)
         } else {
+            showBatchImport = false
             openPhoto(at: url)
+        }
+        return true
+    }
+
+    public func handleDroppedURL(_ url: URL) {
+        _ = handleDroppedURLs([url])
+    }
+
+    public func openBatchImport(volume: RemovableMediaVolume? = nil) {
+        guard !isImporting else { return }
+        library.importer.result = nil
+        showBatchImport = true
+        if let volume {
+            batchImport.scan(volume: volume)
         }
     }
 
     public func openPhoto(at inputURL: URL) {
+        #if LUMASWAY_MAC_APP_STORE
+        Task { await StoreFileAccess.shared.remember([inputURL]) }
+        #endif
+        let source = inputURL.resolvingSymlinksInPath().standardizedFileURL
+        if let photo = library.photos.first(where: { $0.id == source.path }) {
+            editPhoto(photo)
+        } else if let project = library.openedProject(for: source) {
+            openExistingProject(at: project)
+        } else {
+            createProject(for: source)
+        }
+    }
+
+    private func createProject(for inputURL: URL) {
+        guard !isOpening else { return }
+        isOpening = true
+        errorMessage = nil
         Task {
+            defer { isOpening = false }
             do {
                 let (sess, env, origImg) = try await Task.detached(priority: .userInitiated) {
                     let projectsRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -274,13 +547,18 @@ public final class EditorViewModel {
                     try FileManager.default.createDirectory(at: projectsRoot, withIntermediateDirectories: true)
                     let stem = inputURL.deletingPathExtension().lastPathComponent
                     let projDir = projectsRoot.appendingPathComponent("\(stem)-\(UUID().uuidString.prefix(6)).photoproj", isDirectory: true)
-                    let sess = try RustSession.create(inputURL: inputURL, projectDir: projDir, portable: false)
+                    let sess: RustSession
+                    if let appleSession = try MacAppleImageDecoder.createSessionIfNeeded(inputURL: inputURL, projectDir: projDir) {
+                        sess = appleSession
+                    } else {
+                        sess = try RustSession.create(inputURL: inputURL, projectDir: projDir, portable: false)
+                    }
                     let env = try sess.inspect(includeStats: true)
                     let orig = try sess.renderOriginal(maxEdge: 1600)
                     return (sess, env, orig)
                 }.value
 
-                attachSession(sess, env: env, original: origImg)
+                attachSession(sess, env: env, original: origImg, source: inputURL)
                 showToast(language == .zhCN ? "已打开 \(inputURL.lastPathComponent)" : "Opened \(inputURL.lastPathComponent)")
             } catch {
                 errorMessage = error.localizedDescription
@@ -289,15 +567,26 @@ public final class EditorViewModel {
     }
 
     public func openExistingProject(at projectDir: URL) {
+        guard !isOpening else { return }
+        isOpening = true
+        errorMessage = nil
         Task {
+            defer { isOpening = false }
             do {
+                #if LUMASWAY_MAC_APP_STORE
+                await StoreFileAccess.shared.restore([projectDir.path])
+                try await restoreOriginalAccess(in: projectDir)
+                #endif
                 let (sess, env, origImg) = try await Task.detached(priority: .userInitiated) {
-                    let sess = try RustSession.open(projectDir: projectDir)
+                    let sess = try MacAppleImageDecoder.openSession(projectDir: projectDir)
                     let env = try sess.inspect(includeStats: true)
                     let orig = try sess.renderOriginal(maxEdge: 1600)
                     return (sess, env, orig)
                 }.value
 
+                #if LUMASWAY_MAC_APP_STORE
+                await StoreFileAccess.shared.remember([projectDir])
+                #endif
                 attachSession(sess, env: env, original: origImg)
                 showToast(language == .zhCN ? "已恢复项目 \(projectDir.lastPathComponent)" : "Opened \(projectDir.lastPathComponent)")
             } catch {
@@ -306,7 +595,49 @@ public final class EditorViewModel {
         }
     }
 
-    private func attachSession(_ newSession: RustSession, env: SessionInspectEnvelope, original: CGImage) {
+    #if LUMASWAY_MAC_APP_STORE
+    /// A project from another Mac can reference a file outside the project
+    /// directory. Never widen the grant to the whole containing folder.
+    private func restoreOriginalAccess(in directory: URL) async throws {
+        struct Source: Decodable { let portable: Bool; let originalPath: String }
+        let manifest = directory.appendingPathComponent("manifest.json")
+        guard (try? manifest.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+              let source = try? JSONDecoder().decode(Source.self, from: Data(contentsOf: manifest)),
+              !source.portable, source.originalPath.hasPrefix("/"), !source.originalPath.contains("\0") else { return }
+        await StoreFileAccess.shared.restore([source.originalPath])
+        guard !FileManager.default.isReadableFile(atPath: source.originalPath) else { return }
+        let original = URL(fileURLWithPath: source.originalPath, isDirectory: false).standardizedFileURL
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image, .rawImage]
+        panel.message = language == .zhCN
+            ? "请选择项目引用的原片「\(original.lastPathComponent)」。"
+            : "Select the original file referenced by the project, \(original.lastPathComponent)."
+        guard panel.runModal() == .OK, let selected = panel.url,
+              selected.standardizedFileURL.path == original.path else { throw CocoaError(.fileReadNoPermission) }
+        await StoreFileAccess.shared.remember([selected])
+    }
+    #endif
+
+    private func attachSession(_ newSession: RustSession, env: SessionInspectEnvelope, original: CGImage, remember: Bool = true, source: URL? = nil) {
+        analysisTask?.cancel()
+        isAnalyzing = false
+        isGeneratingAI = false
+        proposalRequest = nil
+        aiPrompt = ""
+        clearStreamingOutput()
+        canvas.renderedImage = nil
+        canvas.renderedRecipe = .neutral
+        canvas.previewStats = nil
+        splitPosition = 0.5
+        showHome = false
+        showBatchImport = false
+        showExportDecision = false
+        library.track(remember ? env.project : nil, source: source)
+        library.importer.result = nil
+        if remember {
+            recentProjects.record(url: URL(fileURLWithPath: env.project.projectPath),
+                                  photoName: URL(fileURLWithPath: env.project.originalPath).lastPathComponent)
+        }
         self.showExifEditor = false
         self.cropEditor = nil
         self.session = newSession
@@ -320,14 +651,16 @@ public final class EditorViewModel {
         self.showSplitCompare = false
         self.peekingOriginal = false
         self.canvas.originalImage = original
+        self.canvas.originalFile = env.project.portable
+            ? try? MacAppleImageDecoder.portableOriginal(in: URL(fileURLWithPath: env.project.projectPath),
+                                                       path: env.project.originalPath)
+            : URL(fileURLWithPath: env.project.originalPath)
         self.analysisEnvelope = nil
         self.referenceCompare = nil
         self.referencePhotoURL = nil
         self.analysisMode = .current
         requestHiResRender()
-        if inspectorTab == .analysis {
-            refreshAnalysis()
-        }
+        if analysisVisible { refreshAnalysis() }
     }
 
     public func refreshInspection() {
@@ -339,15 +672,21 @@ public final class EditorViewModel {
             self.history = env.history
             self.draftRecipe = env.project.recipe
             requestHiResRender()
-            if inspectorTab == .analysis {
-                refreshAnalysis()
-            }
+            invalidateAnalysis()
         } catch {
             self.errorMessage = error.localizedDescription
         }
     }
 
     // MARK: - Photographic Analysis, Scopes & Reference Comparison
+
+    private func invalidateAnalysis(deferRefresh: Bool = false) {
+        analysisTask?.cancel()
+        isAnalyzing = false
+        analysisEnvelope = nil
+        referenceCompare = nil
+        if !deferRefresh && analysisVisible { refreshAnalysis() }
+    }
 
     public func refreshAnalysis(includeScopes: Bool = true) {
         guard let session else { return }
@@ -386,7 +725,7 @@ public final class EditorViewModel {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.jpeg, .png, .tiff, .webP, .bmp]
+        panel.allowedContentTypes = [.jpeg, .png, .tiff, .webP, .bmp, .heic, .rawImage]
         if panel.runModal() == .OK, let url = panel.url {
             self.referencePhotoURL = url
             self.analysisMode = .compare
@@ -402,7 +741,7 @@ public final class EditorViewModel {
     }
 
     public func applyDetectedHorizonStraighten() {
-        guard let angle = analysisEnvelope?.analysis.composition.horizonAngleDegrees else { return }
+        guard canAdjust, let angle = analysisEnvelope?.analysis.composition.horizonAngleDegrees else { return }
         let correction = max(-45.0, min(45.0, Double(-angle)))
         draftRecipe.geometryStraighten = correction
         commitScalarChange(
@@ -430,25 +769,26 @@ public final class EditorViewModel {
         requestAiProposal()
     }
 
-    // MARK: - 120 FPS Off-Main-Thread Rendering Pipeline
+    // MARK: - Preview rendering
 
     /// Fast scrub render (768px cached pyramid, ~1.5-3ms off main thread) + automatic 1600px hi-res settle.
     public func requestInteractiveRender() {
         guard let session, let renderWorker else { return }
-        _ = renderWorker.enqueue(session: session, recipe: draftRecipe, maxEdge: 768)
+        _ = renderWorker.enqueue(session: session, recipe: draftRecipe, maxEdge: 768, includeStats: histogramExpanded)
 
         settleTask?.cancel()
         settleTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(110))
             guard !Task.isCancelled, let self else { return }
             self.requestHiResRender()
+            if self.analysisVisible { self.refreshAnalysis() }
         }
     }
 
     public func requestHiResRender() {
         guard let session, let renderWorker else { return }
         settleTask?.cancel()
-        _ = renderWorker.enqueue(session: session, recipe: draftRecipe, maxEdge: 1600)
+        earliestFrame = renderWorker.enqueue(session: session, recipe: draftRecipe, maxEdge: 1600, includeStats: histogramExpanded)
     }
 
     // MARK: - Direct Parameter Edits & Commits
@@ -467,16 +807,63 @@ public final class EditorViewModel {
         commitPlan(plan, strength: 1.0, session: session)
     }
 
+    /// Commits both hue and saturation of a 3-way color grading wheel in a single atomic revision.
+    public func commitColorGradingWheel(zone: GradingZone, hue: Double, sat: Double) {
+        guard let session, let project = inspect else { return }
+        let prefix = "grading.\(zone.rawValue)"
+        let plan = EditPlanPayload(
+            schemaVersion: 1,
+            assetId: project.assetId,
+            baseRevision: project.currentRevision,
+            requestId: nextRequestId(prefix: "wheel"),
+            summary: language == .zhCN
+                ? "调整\(zone.label(for: .zhCN))色轮"
+                : "Adjust \(zone.label(for: .en)) color wheel",
+            intentUnderstanding: nil,
+            operations: [
+                EditOperationPayload(op: "set", id: "\(prefix).hue", value: .number(hue)),
+                EditOperationPayload(op: "set", id: "\(prefix).sat", value: .number(sat))
+            ]
+        )
+        commitPlan(plan, strength: 1.0, session: session)
+    }
+
+    public func resetColorGradingZone(_ zone: GradingZone) {
+        guard let session, let project = inspect else { return }
+        let prefix = "grading.\(zone.rawValue)"
+        draftRecipe.grading[zone].hue = 0
+        draftRecipe.grading[zone].sat = 0
+        let plan = EditPlanPayload(
+            schemaVersion: 1,
+            assetId: project.assetId,
+            baseRevision: project.currentRevision,
+            requestId: nextRequestId(prefix: "wheel-reset"),
+            summary: language == .zhCN
+                ? "重置\(zone.label(for: .zhCN))色轮"
+                : "Reset \(zone.label(for: .en)) color wheel",
+            intentUnderstanding: nil,
+            operations: [
+                EditOperationPayload(op: "reset", id: "\(prefix).hue"),
+                EditOperationPayload(op: "reset", id: "\(prefix).sat")
+            ]
+        )
+        commitPlan(plan, strength: 1.0, session: session)
+    }
+
     public func resetControl(id: String) {
+        resetControls([id], summary: "Reset \(id)")
+    }
+
+    func resetControls(_ ids: [String], summary: String) {
         guard let session, let project = inspect else { return }
         let plan = EditPlanPayload(
             schemaVersion: 1,
             assetId: project.assetId,
             baseRevision: project.currentRevision,
             requestId: nextRequestId(prefix: "reset"),
-            summary: "Reset \(id)",
+            summary: summary,
             intentUnderstanding: nil,
-            operations: [EditOperationPayload(op: "reset", id: id)]
+            operations: ids.map { EditOperationPayload(op: "reset", id: $0) }
         )
         commitPlan(plan, strength: 1.0, session: session)
     }
@@ -550,7 +937,7 @@ public final class EditorViewModel {
     }
 
     public func startCropping() {
-        guard let project = inspect, !project.readOnly, let session else { return }
+        guard canAdjust, let project = inspect, !project.readOnly, let session else { return }
         cropEditor = CropEditSession(project: project, session: session)
     }
 
@@ -569,7 +956,7 @@ public final class EditorViewModel {
 
     func commitCrop(_ recipe: EditRecipe, editor: CropEditSession) throws {
         let project = editor.project
-        guard editor.session === session, project.currentRevision == inspect?.currentRevision else {
+        guard canAdjust, editor.session === session, project.currentRevision == inspect?.currentRevision else {
             throw BridgeError.rustError(language == .zhCN ? "项目已更改，请重新打开裁剪。" : "The project changed. Reopen Crop.")
         }
         let operations = recipe.cropOperations(from: project.recipe)
@@ -588,7 +975,7 @@ public final class EditorViewModel {
     }
 
     func saveExif(_ fields: [String: String], for project: ProjectInspect) throws {
-        guard let session, inspect?.projectPath == project.projectPath, inspect?.currentRevision == project.currentRevision else {
+        guard canAdjust, let session, inspect?.projectPath == project.projectPath, inspect?.currentRevision == project.currentRevision else {
             throw BridgeError.rustError(language == .zhCN ? "项目已更改，请重新打开照片信息。" : "The project changed. Reopen Photo Info.")
         }
         guard fields != (project.recipe.metadataExif ?? [:]) else { return }
@@ -601,23 +988,82 @@ public final class EditorViewModel {
         refreshInspection()
     }
 
-    // MARK: - LUT Management
+    // MARK: - Local presets, display LUTs and adjustment masks
 
-    public func importLutPanel() {
+    var localPresets = LocalPresetLibrary()
+    private(set) var readingLook = false
+    var galleryPresets: [SmartPreset] {
+        guard let project = inspect else { return presets }
+        return localPresets.items.compactMap { $0.preset(for: project, controls: controls) } + presets
+    }
+
+    func removeImportedPreset(_ preset: SmartPreset) {
+        do { try localPresets.remove(id: preset.id) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    public func importLutPanel() { chooseLook(.lut) }
+
+    func chooseLook(_ kind: LookFile) {
+        guard canAdjust, !readingLook, !isGeneratingAI else { return }
         let panel = NSOpenPanel()
-        panel.canChooseFiles = true
+        let zh = language == .zhCN
+        panel.title = (zh ? "导入" : "Import ") + kind.title(zh)
+        panel.message = kind.help(zh)
         panel.canChooseDirectories = false
-        panel.allowedContentTypes = [UTType(filenameExtension: "cube") ?? .data]
-        if panel.runModal() == .OK, let url = panel.url, let session {
-            do {
-                let record = try session.importLut(cubeURL: url, name: nil)
-                refreshInspection()
-                selectLut(sha256: record.sha256, strength: 0.85)
-                showToast(language == .zhCN ? "已导入 LUT：\(record.name)" : "Imported LUT: \(record.name)")
-            } catch {
-                errorMessage = error.localizedDescription
+        panel.allowedContentTypes = kind.extensions.compactMap { UTType(filenameExtension: $0) }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await importLook(kind, at: url) }
+    }
+
+    func importLook(_ kind: LookFile, at url: URL) async {
+        guard let session, let project = inspect, canAdjust, !readingLook, !isGeneratingAI else { return }
+        readingLook = true
+        defer { readingLook = false }
+        do {
+            let result = try await Task.detached(priority: .userInitiated) {
+                try ImportedLook.read(kind, at: url, session: session)
+            }.value
+            guard self.session === session else { return }
+            // Keep a newer edit or a newly staged proposal intact if the user moved on.
+            let apply = canAdjust && !isGeneratingAI && inspect?.currentRevision == project.currentRevision
+            switch result {
+            case .preset(let imported):
+                let item = try LocalPreset(name: url.deletingPathExtension().lastPathComponent, adjustments: imported)
+                try localPresets.save(item)
+                if apply, let preset = item.preset(for: project, controls: controls) {
+                    stagePresetIntoAgent(preset)
+                }
+            case .lut(let record):
+                inspect = try session.inspect(includeStats: false).project
+                if apply { selectLut(sha256: record.sha256, strength: 0.85) }
+            case .mask(let record):
+                inspect = try session.inspect(includeStats: false).project
+                if apply { selectMask(sha256: record.sha256) }
             }
+            if !apply {
+                showToast(language == .zhCN ? "已导入。照片已更改，请手动选择。" : "Imported. The edit changed, so select the file to apply it.")
+            }
+        } catch {
+            guard self.session === session else { return }
+            errorMessage = kind.help(language == .zhCN) + "\n\n" + error.localizedDescription
         }
+    }
+
+    func selectMask(sha256: String?, inverted: Bool = false) {
+        guard let session, let project = inspect, canAdjust else { return }
+        let action = sha256.map {
+            EditOperationPayload(op: "set", id: "look.mask", value: .object([
+                "sha256": .string($0), "inverted": .bool(inverted)
+            ]))
+        } ?? EditOperationPayload(op: "reset", id: "look.mask")
+        let label = sha256 == nil
+            ? (language == .zhCN ? "移除调色蒙版" : "Remove adjustment mask")
+            : (language == .zhCN ? "设置调色蒙版" : "Set adjustment mask")
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: project.assetId, baseRevision: project.currentRevision,
+                                   requestId: nextRequestId(prefix: "mask"), summary: label,
+                                   intentUnderstanding: nil, operations: [action])
+        commitPlan(plan, strength: 1, session: session)
     }
 
     public func selectLut(sha256: String?, strength: Double) {
@@ -646,19 +1092,38 @@ public final class EditorViewModel {
 
     // MARK: - Dedicated Agent Studio & Preset Staging
 
-    public func stagePresetIntoAgent(_ preset: SmartPreset) {
-        guard let project = inspect else { return }
-        showAgentStudio = true
-        let reqId = nextRequestId(prefix: "preset-\(preset.id)")
-        let plan = EditPlanPayload(
-            schemaVersion: 1,
-            assetId: project.assetId,
-            baseRevision: project.currentRevision,
-            requestId: reqId,
+    private func presetPlan(_ preset: SmartPreset, project: ProjectInspect) -> EditPlanPayload {
+        let operations = preset.operations.filter { operation in
+            guard let spec = controlSpec(for: operation.controlId) else { return false }
+            return !(spec.applicability == "rawOnly" && !project.isRaw
+                     || spec.applicability == "rasterOnly" && project.isRaw)
+        }
+        return EditPlanPayload(
+            schemaVersion: 1, assetId: project.assetId, baseRevision: project.currentRevision,
+            requestId: nextRequestId(prefix: "preset-\(preset.id)"),
             summary: preset.name.text(for: language),
             intentUnderstanding: preset.description.text(for: language),
-            operations: preset.operations
+            operations: operations
         )
+    }
+
+    func presetThumbnail(for preset: SmartPreset) async -> CGImage? {
+        guard let session, let project = inspect, !Task.isCancelled else { return nil }
+        let plan = presetPlan(preset, project: project)
+        guard !plan.operations.isEmpty else { return nil }
+        let image = await Task.detached(priority: .utility) {
+            guard let result = try? session.previewPlan(plan, strength: 1) else { return nil as CGImage? }
+            return try? session.renderPreview(recipe: result.recipe, maxEdge: 256)
+        }.value
+        guard !Task.isCancelled, session === self.session, project.currentRevision == inspect?.currentRevision else { return nil }
+        return image
+    }
+
+    public func stagePresetIntoAgent(_ preset: SmartPreset) {
+        guard let project = inspect, !isGeneratingAI, !project.readOnly else { return }
+        let plan = presetPlan(preset, project: project)
+        guard !plan.operations.isEmpty else { return }
+        let reqId = plan.requestId
         let citation = KnowledgeCitation(
             styleId: preset.id,
             styleName: preset.name,
@@ -667,12 +1132,12 @@ public final class EditorViewModel {
         let turn = AgentTurn(
             id: reqId,
             userPrompt: language == .zhCN ? "预览风格：\(preset.name.zhCn)" : "Preview style: \(preset.name.en)",
-            providerLabel: language == .zhCN ? "摄影调色知识库" : "Grading Knowledge Base",
+            providerLabel: preset.category == "imported" ? strings.categoryLabel("imported") : (language == .zhCN ? "摄影调色知识库" : "Grading Knowledge Base"),
             intentUnderstanding: preset.description.text(for: language),
-            summary: "\(preset.name.text(for: language)) · \(preset.operations.count) \(language == .zhCN ? "项调色动作" : "actions")",
+            summary: "\(preset.name.text(for: language)) · \(plan.operations.count) \(language == .zhCN ? "项调色动作" : "actions")",
             citations: [citation],
             plan: plan,
-            enabledOperationIds: Set(preset.operations.map(\.controlId)),
+            enabledOperationIds: Set(plan.operations.map(\.controlId)),
             strength: 1.0,
             status: .staged
         )
@@ -696,11 +1161,27 @@ public final class EditorViewModel {
     }
 
     public func requestAiProposal(forceOfflineMock: Bool = false) {
-        guard !isGeneratingAI, let session else { return }
+        guard !isGeneratingAI, inspect?.readOnly == false, let session else { return }
         let prompt = aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
 
+        guard !AgentInput.looksSensitive(prompt) else {
+            errorMessage = AgentInput.warning(language == .zhCN)
+            return
+        }
+        #if LUMASWAY_LOCAL_ADVISOR_ONLY
+        let providerId = selectedProviderId
+        let model: String? = nil
+        let baseUrl: String? = nil
+        let sendPreview = false
+        #else
         let providerId = forceOfflineMock ? "mock" : selectedProviderId
+        if !forceOfflineMock && ((providerId == "mock" && needsModelForDraft) ||
+            (providerId != "mock" && connectionHint == .missing)) {
+            openConnectionChoices()
+            return
+        }
+        let destination = currentConnection
         let provider = providers.first { $0.id == providerId }
         let model = customModelId.isEmpty ? nil : customModelId
         let baseUrl = provider?.baseUrl.isEmpty == true && !customBaseUrl.isEmpty ? customBaseUrl : nil
@@ -708,8 +1189,11 @@ public final class EditorViewModel {
         let acceptsApiKey = provider?.acceptsApiKey == true
         let sendPreview = (providerId == "mock" || provider?.supportsVision == false) ? false : aiSendPreview
         aiSendPreview = false
+        #endif
         let reqId = nextRequestId(prefix: "ai")
 
+        let requestedRevision = inspect?.currentRevision
+        proposalRequest = reqId
         isGeneratingAI = true
         streamingOutputText = ""
         streamingChunkCount = 0
@@ -717,8 +1201,13 @@ public final class EditorViewModel {
 
         Task { [self] in
             do {
+                #if LUMASWAY_LOCAL_ADVISOR_ONLY
+                let apiKey: String? = nil
+                #else
                 let apiKey = acceptsApiKey
                     ? try await providerKeys.key(for: providerId, endpoint: credentialEndpoint) : nil
+                #endif
+                guard proposalRequest == reqId, session === self.session else { return }
                 let response = try await Task.detached(priority: .userInitiated) { [weak self] in
                     return try session.proposeAiPlan(
                         profile: providerId,
@@ -731,7 +1220,7 @@ public final class EditorViewModel {
                         onToken: { chunk in
                             DispatchQueue.main.async {
                                 MainActor.assumeIsolated {
-                                    guard let self else { return }
+                                    guard let self, self.proposalRequest == reqId else { return }
                                     self.streamingOutputText.append(chunk)
                                     self.streamingChunkCount += 1
                                 }
@@ -741,14 +1230,27 @@ public final class EditorViewModel {
                 }.value
 
                 await MainActor.run {
+                    guard self.proposalRequest == reqId, session === self.session else { return }
+                    self.proposalRequest = nil
                     self.isGeneratingAI = false
+                    guard requestedRevision == self.inspect?.currentRevision,
+                          response.plan.baseRevision == requestedRevision,
+                          response.plan.assetId == self.inspect?.assetId else {
+                        self.errorMessage = self.language == .zhCN ? "照片已更新，请重新生成方案。" : "The photo changed. Request a new proposal."
+                        return
+                    }
                     self.recordTokenUsage(response.usage)
+                    #if LUMASWAY_LOCAL_ADVISOR_ONLY
+                    let providerLabel = self.strings.agentStudioTitle
+                    #else
                     let providerName = self.providers.first(where: { $0.id == response.provider })?.displayName.text(for: self.language) ?? response.provider
                     let usageSuffix = response.usage.map { " · \($0.totalTokens) tok" } ?? ""
+                    let providerLabel = "\(providerName) · \(response.model)\(usageSuffix)"
+                    #endif
                     let turn = AgentTurn(
                         id: reqId,
                         userPrompt: prompt,
-                        providerLabel: "\(providerName) · \(response.model)\(usageSuffix)",
+                        providerLabel: providerLabel,
                         intentUnderstanding: response.intentUnderstanding,
                         summary: response.plan.summary ?? prompt,
                         citations: response.knowledgeReferences,
@@ -760,10 +1262,15 @@ public final class EditorViewModel {
                         streamedOutput: self.streamingOutputText
                     )
                     self.aiPrompt = ""
+                    #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+                    if providerId != "mock" { self.verifiedConnection = destination }
+                    #endif
                     self.appendAndPreviewTurn(turn)
                 }
             } catch {
                 await MainActor.run {
+                    guard self.proposalRequest == reqId, session === self.session else { return }
+                    self.proposalRequest = nil
                     self.isGeneratingAI = false
                     self.errorMessage = self.providerErrorMessage(error)
                 }
@@ -806,6 +1313,7 @@ public final class EditorViewModel {
             agentTurns[idx].status = .discarded
         }
         agentTurns.append(turn)
+        peekingOriginal = false
         activeTurnId = turn.id
         previewTurn(id: turn.id, interactive: false)
     }
@@ -824,7 +1332,7 @@ public final class EditorViewModel {
     public func updateTurnStrength(turnId: String, strength: Double) {
         guard let idx = agentTurns.firstIndex(where: { $0.id == turnId }),
               agentTurns[idx].status == .staged else { return }
-        agentTurns[idx].strength = strength
+        agentTurns[idx].strength = min(1, max(0, strength))
         previewTurn(id: turnId, interactive: true)
     }
 
@@ -832,8 +1340,8 @@ public final class EditorViewModel {
         let filteredOps = turn.plan.operations.filter { turn.enabledOperationIds.contains($0.controlId) }
         return EditPlanPayload(
             schemaVersion: turn.plan.schemaVersion,
-            assetId: inspect?.assetId ?? turn.plan.assetId,
-            baseRevision: inspect?.currentRevision ?? turn.plan.baseRevision,
+            assetId: turn.plan.assetId,
+            baseRevision: turn.plan.baseRevision,
             requestId: turn.plan.requestId,
             summary: turn.plan.summary,
             intentUnderstanding: turn.plan.intentUnderstanding,
@@ -842,23 +1350,28 @@ public final class EditorViewModel {
     }
 
     private func previewTurn(id: String, interactive: Bool) {
-        guard let session, let turn = agentTurns.first(where: { $0.id == id }) else { return }
+        guard let session, let turn = activeTurn, turn.id == id else { return }
         let plan = filteredPlan(for: turn)
         do {
-            let preview = try session.previewPlan(plan, strength: turn.strength)
-            self.draftRecipe = preview.recipe
+            if plan.operations.isEmpty, let project = inspect {
+                draftRecipe = project.recipe
+            } else {
+                draftRecipe = try session.previewPlan(plan, strength: turn.strength).recipe
+            }
+            invalidateAnalysis(deferRefresh: interactive)
             if interactive {
                 requestInteractiveRender()
             } else {
                 requestHiResRender()
             }
         } catch {
+            discardTurn(id: id)
             self.errorMessage = error.localizedDescription
         }
     }
 
     public func applyTurn(id: String) {
-        guard let session,
+        guard let session, activeTurnId == id, inspect?.readOnly == false,
               let idx = agentTurns.firstIndex(where: { $0.id == id }),
               agentTurns[idx].status == .staged else { return }
         let plan = filteredPlan(for: agentTurns[idx])
@@ -869,8 +1382,13 @@ public final class EditorViewModel {
         do {
             let result = try session.applyPlan(plan, strength: agentTurns[idx].strength, dryRun: false)
             agentTurns[idx].status = .applied(revision: result.committedRevision)
+            agentTurns[idx].appliedRecipe = result.recipe
             activeTurnId = nil
             refreshInspection()
+            if showAgentStudio || inspectorTab == .presets,
+               let first = plan.operations.first(where: { ManualAdjustment.target(for: $0.controlId) != nil }) {
+                openManualControl(first.controlId)
+            }
             showToast(language == .zhCN ? "已应用 \(plan.operations.count) 项动作（Rev \(result.committedRevision)）" : "Applied \(plan.operations.count) actions (Rev \(result.committedRevision))")
         } catch {
             errorMessage = error.localizedDescription
@@ -878,13 +1396,12 @@ public final class EditorViewModel {
     }
 
     public func discardTurn(id: String) {
-        guard let idx = agentTurns.firstIndex(where: { $0.id == id }) else { return }
+        guard activeTurnId == id, let idx = agentTurns.firstIndex(where: { $0.id == id }) else { return }
         agentTurns[idx].status = .discarded
-        if activeTurnId == id {
-            activeTurnId = nil
-        }
+        activeTurnId = nil
         if let project = inspect {
             draftRecipe = project.recipe
+            invalidateAnalysis()
             requestHiResRender()
         }
     }
@@ -898,10 +1415,13 @@ public final class EditorViewModel {
     }
 
     private func commitPlan(_ plan: EditPlanPayload, strength: Double, session: RustSession) {
+        guard canAdjust else { return }
+        peekingOriginal = false
         do {
             _ = try session.applyPlan(plan, strength: strength, dryRun: false)
             refreshInspection()
         } catch {
+            refreshInspection()
             self.errorMessage = error.localizedDescription
         }
     }
@@ -909,8 +1429,8 @@ public final class EditorViewModel {
     // MARK: - Undo / Redo / Export
 
     public func undo() {
-        guard let session else { return }
-        if let active = activeTurnId { discardTurn(id: active) }
+        guard canAdjust, let session else { return }
+        peekingOriginal = false
         do {
             _ = try session.undo()
             refreshInspection()
@@ -920,8 +1440,8 @@ public final class EditorViewModel {
     }
 
     public func redo() {
-        guard let session else { return }
-        if let active = activeTurnId { discardTurn(id: active) }
+        guard canAdjust, let session else { return }
+        peekingOriginal = false
         do {
             _ = try session.redo()
             refreshInspection()
@@ -936,21 +1456,39 @@ public final class EditorViewModel {
         quality: UInt8,
         maxEdge: UInt32
     ) {
-        guard let session else { return }
+        guard let session, let project = inspect, isEditing, activeTurnId == nil, !isExporting else { return }
+        exportError = nil
         let panel = NSSavePanel()
         let ext = format == "tiff16" ? "tif" : (format == "jpeg" ? "jpg" : format)
-        panel.nameFieldStringValue = "lumasway-export.\(ext)"
+        let source = URL(fileURLWithPath: project.originalPath)
+        panel.nameFieldStringValue = source.deletingPathExtension().lastPathComponent + "-LumaSway.\(ext)"
         if panel.runModal() == .OK, let url = panel.url {
+            #if LUMASWAY_MAC_APP_STORE
+            let originals = [canvas.originalFile, library.editingID.map { URL(fileURLWithPath: $0) }].compactMap { $0 }
+            let allowed = StoreExport.allows(url, project: URL(fileURLWithPath: project.projectPath), originals: originals)
+            if !allowed { url.stopAccessingSecurityScopedResource() }
+            #else
+            let allowed = url.resolvingSymlinksInPath() != source.resolvingSymlinksInPath()
+            #endif
+            guard allowed else {
+                exportError = language == .zhCN ? "请选择其他文件名以保留原片。" : "Choose another name to preserve the original."
+                return
+            }
+            isExporting = true
             Task {
+                defer { isExporting = false }
                 do {
                     let report = try await Task.detached(priority: .userInitiated) {
-                        try session.export(
-                            to: url,
-                            format: format,
-                            colorSpace: colorSpace,
-                            quality: quality,
-                            maxEdge: maxEdge
-                        )
+                        func render(_ destination: URL) throws -> ExportReport {
+                            try session.export(to: destination, format: format, colorSpace: colorSpace,
+                                               quality: quality, maxEdge: maxEdge)
+                        }
+                        #if LUMASWAY_MAC_APP_STORE
+                        defer { url.stopAccessingSecurityScopedResource() }
+                        return try StoreExport.write(to: url, render: render)
+                        #else
+                        return try render(url)
+                        #endif
                     }.value
                     showExportSheet = false
                     let kb = max(1, report.bytesWritten / 1024)
@@ -960,7 +1498,7 @@ public final class EditorViewModel {
                             : "Exported \(report.width)×\(report.height) (\(kb) KB)"
                     )
                 } catch {
-                    errorMessage = error.localizedDescription
+                    exportError = error.localizedDescription
                 }
             }
         }
@@ -974,5 +1512,102 @@ public final class EditorViewModel {
                 self.statusMessage = nil
             }
         }
+    }
+}
+
+extension EditorViewModel {
+    enum Lesson: Sendable {
+        case pair(before: URL, after: URL)
+        case tutorial(String)
+        case external(String)
+    }
+
+    func learnPreset(_ lesson: Lesson) async throws {
+        let lang = language
+        let zh = lang == .zhCN
+        let unavailable = BridgeError.rustError(zh ? "请先打开照片并完成当前预览。" : "Open a photo and finish the active preview first.")
+        guard let session, let project = inspect, canAdjust, !readingLook, !isGeneratingAI else { throw unavailable }
+        readingLook = true
+        defer { readingLook = false }
+        let catalog = controls
+        let result = try await Task.detached(priority: .userInitiated) {
+            switch lesson {
+            case let .external(json):
+                try ExternalAgentBridge.readProposal(json, controls: catalog, language: lang)
+            case let .pair(before, after):
+                try session.learnLook(before: before, after: after, language: lang)
+            case let .tutorial(text):
+                try session.parseTutorial(text, language: lang)
+            }
+        }.value
+        try Task.checkCancellation()
+        guard self.session === session, inspect?.currentRevision == project.currentRevision,
+              canAdjust, !isGeneratingAI else { throw unavailable }
+        let (kind, title) = switch lesson {
+        case .pair: ("pair", zh ? "修前修后" : "Before & After")
+        case .tutorial: ("tutorial", zh ? "文字教程" : "Tutorial")
+        case .external: ("external", zh ? "外部 Agent 方案" : "External proposal")
+        }
+        let explanation = ([result.summary] + result.warnings).joined(separator: "\n")
+        let id = nextRequestId(prefix: kind)
+        let plan = EditPlanPayload(
+            schemaVersion: 1, assetId: project.assetId, baseRevision: project.currentRevision,
+            requestId: id, summary: title, intentUnderstanding: explanation, operations: result.operations
+        )
+        // Validate before replacing any UI state or dismissing the sheet.
+        _ = try session.previewPlan(plan, strength: 1)
+        showAgentStudio = true
+        appendAndPreviewTurn(AgentTurn(
+            id: id, userPrompt: title, providerLabel: zh ? "本机拆解" : "On device",
+            intentUnderstanding: explanation, summary: result.summary, citations: [], plan: plan,
+            enabledOperationIds: Set(result.operations.map(\.controlId)), strength: 1, status: .staged
+        ))
+    }
+
+    func openManualControl(_ id: String) {
+        guard canAdjust, let tab = ManualAdjustment.target(for: id) else { return }
+        selectTool(tab)
+        manualControlID = id
+    }
+
+    private func snapshot(for turn: AgentTurn, name: String) throws -> LocalPreset {
+        let format = turn.id.hasPrefix("pair-") ? "pair" : turn.id.hasPrefix("tutorial-") ? "tutorial" : "agent"
+        guard let recipe = turn.id == activeTurnId ? draftRecipe : turn.appliedRecipe else {
+            throw BridgeError.rustError(language == .zhCN ? "预览已结束" : "Preview ended")
+        }
+        return try LocalPreset(name: name, format: format, recipe: recipe, operations: filteredPlan(for: turn).operations)
+    }
+
+    func savePreset(turnID: String, name: String) throws {
+        guard let turn = agentTurns.first(where: { $0.id == turnID }) else { throw BridgeError.rustError(strings.discardedBadge) }
+        let item = try snapshot(for: turn, name: name)
+        try localPresets.save(item)
+        showToast(language == .zhCN ? "已存到「我的预设」" : "Saved to My Presets")
+    }
+
+    /// Prepare text for review. The user chooses a provider and explicitly sends it.
+    func prepareAIRefinement(_ turn: AgentTurn) {
+        do {
+            let item = try snapshot(for: turn, name: "look")
+            let edits = String(decoding: try JSONEncoder().encode(item.adjustments.operations), as: UTF8.self)
+            let instruction = language == .zhCN
+                ? "请解释这些参考调色参数的作用，结合当前照片的曝光和色彩调整目标值，保留主要风格。"
+                : "Explain these reference settings and adapt their target values to this photo’s light and color while preserving the look."
+            prepareAIDraft(instruction + "\n" + turn.summary + "\n" + edits)
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func prepareAIDraft(_ prompt: String) {
+        #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+        guard !AgentInput.looksSensitive(prompt) else {
+            errorMessage = AgentInput.warning(language == .zhCN)
+            return
+        }
+        aiSendPreview = false
+        aiPrompt = [aiPrompt, prompt].filter { !$0.isEmpty }.joined(separator: "\n")
+        needsModelForDraft = true
+        showAgentStudio = true
+        showToast(language == .zhCN ? "已放入输入框，核对后发送" : "Review the draft before sending")
+        #endif
     }
 }

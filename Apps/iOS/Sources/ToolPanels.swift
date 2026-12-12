@@ -1,247 +1,238 @@
 import SwiftUI
 
-struct LooksPanel: View {
-    @Bindable var model: EditorModel
-    let language: AppLanguage
-    let maximumHeight: CGFloat
-    @State private var selected: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(language.text("Looks", "风格")).font(.subheadline.weight(.semibold))
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(model.schema.presets) { preset in
-                        Button {
-                            selected = preset.id
-                            model.selectPreset(preset, name: preset.name.text(for: language))
-                        } label: {
-                            Text(preset.name.text(for: language)).font(.footnote.weight(.medium))
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 11).frame(minHeight: 44)
-                                .background(selected == preset.id ? Color.filmAccent.opacity(0.17) : Color.filmCanvas,
-                                            in: .rect(cornerRadius: 8))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected == preset.id ? .isSelected : [])
-                        .accessibilityIdentifier("look.\(preset.id)")
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-            if let preset = model.schema.presets.first(where: { $0.id == selected }) {
-                Text(preset.description.text(for: language)).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-                strengthSlider
-            }
-            HStack {
-                Button(language.text("Cancel", "取消")) {
-                    selected = nil
-                    model.presetDraft = nil
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.presetDraft == nil)
-                Spacer()
-                Button(language.text("Apply look", "应用风格")) {
-                    Task { await model.commitPreview(); selected = nil }
-                }
-                .buttonStyle(.borderedProminent).foregroundStyle(Color.filmCanvas)
-                .disabled(!model.canApplyPreview || model.presetDraft == nil)
-                .accessibilityIdentifier("look.apply")
-            }
-        }
-        .padding(12)
-        .frame(maxHeight: maximumHeight)
-        .background(Color.filmPanel)
-        .disabled(model.info.readOnly)
-        .onAppear {
-            selected = model.schema.presets.first(where: { $0.name.text(for: language) == model.presetDraft?.summary })?.id
-        }
-    }
-
-    private var strengthSlider: some View {
-        HStack {
-            Text(language.text("Strength", "强度")).font(.footnote)
-            Slider(value: Binding(get: { model.presetStrength }, set: {
-                model.presetStrength = $0
-                model.comparison = .result
-            }), in: 0...1, onEditingChanged: { model.interactive = $0 })
-                .accessibilityLabel(language.text("Look strength", "风格强度"))
-            Text(model.presetStrength.formatted(.percent.precision(.fractionLength(0))))
-                .font(.footnote.monospacedDigit()).frame(minWidth: 39, alignment: .trailing)
-        }
-    }
-}
-
 struct AdjustPanel: View {
     @Bindable var model: EditorModel
     let language: AppLanguage
     let maximumHeight: CGFloat
-    let importLUT: () -> Void
-    @Binding var specialty: Specialty?
-    @Environment(\.dynamicTypeSize) private var textSize
+    @AppStorage("ios.starredTools") private var savedTools = ""
+    @Binding var showToolbox: Bool
 
-    enum Specialty { case geometry, lut }
+    private var favorites: Set<String> { Set(savedTools.split(separator: ",").map(String.init)) }
+    private var currentID: String { model.activeToolID }
+    private var toolName: String {
+        switch model.specialty {
+        case .geometry: language.text("Crop & rotate", "裁切与旋转")
+        case .grading: language.text("Color wheels", "分区色轮")
+        case .lut: language.text("Custom LUT", "自定义 LUT")
+        case .mask: language.text("Grayscale mask", "灰度蒙版")
+        case nil: model.activeControl?.kind == "curvePoints" ? language.text("Curves", "曲线")
+            : model.activeControl?.label.text(for: language) ?? language.text("Adjust", "调整")
+        }
+    }
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Text(language.text("Light and color", "光影与色彩")).font(.subheadline.weight(.semibold))
-                Spacer()
-                Button {
-                    model.showAdvanced.toggle()
-                    if !model.showAdvanced {
-                        specialty = nil
-                        model.selectControl("light.exposure")
-                    }
-                } label: {
-                    Label(model.showAdvanced ? language.text("Basic", "基础") : language.text("Pro", "专业"),
-                          systemImage: model.showAdvanced ? "chevron.up" : "chevron.down")
-                        .font(.footnote.weight(.semibold)).frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.filmAccent)
-                .accessibilityIdentifier("adjust.pro")
+        Group {
+            if model.showsAdjustmentControls {
+                controls
+            } else {
+                QuickTools(model: model, language: language, favorites: favorites, select: model.selectTool, showingAll: $showToolbox)
             }
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            controlChooser
+        }
+        .disabled(model.info.readOnly || model.busy)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 8) {
+                Button { showToolbox = true } label: {
+                    Image(systemName: "square.grid.2x2")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(Color.studioInk)
+                .accessibilityLabel(language.text("Toolbox", "工具箱"))
+                .accessibilityIdentifier("adjust.toolbox")
+                Spacer(minLength: 2)
+                parameterMenu
+                Spacer(minLength: 2)
+                Button {
+                    var updated = favorites
+                    if updated.remove(currentID) == nil { updated.insert(currentID) }
+                    savedTools = updated.sorted().joined(separator: ",")
+                } label: {
+                    Image(systemName: favorites.contains(currentID) ? "star.fill" : "star")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(Color.studioInk)
+                .accessibilityLabel(favorites.contains(currentID) ? language.text("Unstar tool", "取消收藏工具") : language.text("Star tool", "收藏工具"))
+                .accessibilityIdentifier("adjust.star")
+            }
+            .buttonStyle(.plain)
             ScrollView {
-                switch specialty {
+                switch model.specialty {
                 case .geometry: GeometryControls(model: model, language: language)
                 case .lut: lutChooser
+                case .mask: maskChooser
+                case .grading: GradingWheels(model: model, language: language)
                 case nil:
                     if let control = model.activeControl {
-                        if control.kind == "curvePoints" {
-                            if let channel = CurveChannel.allCases.first(where: { $0.controlId == control.id }) {
-                                CurveTool(model: model, control: control, channel: channel, language: language)
-                            }
+                        if let channel = CurveChannel.allCases.first(where: { $0.controlId == control.id }) {
+                            CurveTool(model: model, control: control, channel: channel, language: language)
                         } else {
                             scalarTool(control)
                         }
                     }
                 }
             }
-            .scrollIndicators(.hidden)
-            .frame(maxHeight: max(64, maximumHeight - 108))
+            .frame(minHeight: model.activeControl?.kind == "curvePoints" && model.specialty == nil
+                   ? min(222, max(72, maximumHeight - 94)) : nil,
+                   maxHeight: max(72, maximumHeight - 94))
             HStack(spacing: 8) {
-                Button(language.text("Reset", "重置")) {
-                    guard let control = model.activeControl else { return }
-                    let label = control.kind == "curvePoints" ? language.text("Curves", "曲线") : control.label.text(for: language)
-                    model.stage(EditOperationPayload(op: "reset", id: control.id), label: label)
+                if model.specialty == nil, let control = model.activeControl {
+                    Button(language.text("Reset", "重置")) {
+                        if control.kind == "number" {
+                            model.setNumber(nil, for: control, language: language)
+                        } else {
+                            model.stage(EditOperationPayload(op: "reset", id: control.id), label: toolName)
+                        }
+                    }
                 }
-                .buttonStyle(.bordered)
-                .disabled(specialty != nil)
-                Button(language.text("Cancel", "取消")) { model.manualDraft = nil }
-                    .buttonStyle(.bordered).disabled(model.manualDraft == nil)
+                Button(language.text("Cancel", "取消")) {
+                    model.interactive = false
+                    model.manualDraft = nil
+                    model.comparison = .result
+                    model.showsAdjustmentControls = false
+                }
+                .accessibilityIdentifier("adjust.cancel")
                 Spacer(minLength: 4)
                 Button(language.text("Done", "完成")) { Task { await model.commitPreview() } }
-                    .buttonStyle(.borderedProminent).foregroundStyle(Color.filmCanvas)
+                    .buttonStyle(.borderedProminent)
                     .disabled(!model.canApplyPreview || model.manualDraft == nil)
                     .accessibilityIdentifier("adjust.apply")
             }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule)
             .font(.footnote.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
-        .padding(.horizontal, 13).padding(.bottom, 10)
-        .background(Color.filmPanel)
-        .disabled(model.info.readOnly)
+        .padding(.horizontal, 14).padding(.vertical, 6)
     }
 
-    private var controlChooser: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 7) {
-                if model.controls.contains(where: { $0.id == CurveChannel.master.controlId }) {
-                    controlButton(CurveChannel.master.controlId, title: language.text("Curves", "曲线"),
-                                  selected: model.activeControl?.kind == "curvePoints")
+    @ViewBuilder private var parameterMenu: some View {
+        let controls = model.canvasControls
+        if controls.count > 1 {
+            Menu {
+                Picker(language.text("Parameter", "参数"), selection: Binding(
+                    get: { model.selectedControl }, set: { model.selectCanvasControl($0) }
+                )) {
+                    ForEach(controls) { Label($0.label.text(for: language), systemImage: $0.parameterSymbol).tag($0.id) }
                 }
-                ForEach(model.controls.filter { $0.kind != "curvePoints" }) { control in
-                    let name = model.showAdvanced ? control.label : control.plainLabel
-                    controlButton(control.id, title: name.text(for: language), selected: model.selectedControl == control.id)
+            } label: {
+                HStack(spacing: 4) {
+                    if let control = model.activeControl { Image(systemName: control.parameterSymbol) }
+                    Text(toolName)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
                 }
-                if model.showAdvanced {
-                    Button { specialty = .geometry; model.manualDraft = nil } label: {
-                        chip(language.text("Crop and rotate", "裁切与旋转"), selected: specialty == .geometry)
-                    }
-                    .buttonStyle(.plain).accessibilityIdentifier("control.geometry")
-                    Button { specialty = .lut; model.manualDraft = nil } label: { chip("LUT", selected: specialty == .lut) }
-                        .buttonStyle(.plain).accessibilityIdentifier("control.lut")
-                }
+                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
+            .accessibilityLabel(toolName)
+            .accessibilityHint(language.text("Choose a parameter in this draft.", "切换当前草稿中的参数。"))
+            .accessibilityIdentifier("adjust.parameter")
+        } else {
+            Text(toolName).font(.subheadline.weight(.semibold)).multilineTextAlignment(.trailing)
         }
-        .scrollIndicators(.hidden)
-        .accessibilityIdentifier("adjust.controls")
-    }
-
-    private func controlButton(_ id: String, title: String, selected: Bool) -> some View {
-        let current = specialty == nil && selected
-        return Button {
-            specialty = nil
-            model.selectControl(id)
-        } label: {
-            chip(title, selected: current)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(current ? .isSelected : [])
-        .accessibilityIdentifier("control.\(id)")
-    }
-
-    private func chip(_ title: String, selected: Bool) -> some View {
-        Text(title).font(.footnote.weight(selected ? .semibold : .regular)).fixedSize()
-            .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 44)
-            .foregroundStyle(selected ? Color.filmAccent : Color.primary)
-            .background(selected ? Color.filmAccent.opacity(0.12) : Color.filmCanvas, in: .rect(cornerRadius: 8))
     }
 
     @ViewBuilder private func scalarTool(_ control: ControlSpec) -> some View {
-        if let lower = control.min, let upper = control.max, lower < upper {
-            let label = Text(control.label.text(for: language)).font(.footnote.weight(.semibold))
-            let value = Text(format(model.number(control), unit: control.unit))
-                .font(.footnote.monospacedDigit()).foregroundStyle(Color.filmAccent)
-                .accessibilityIdentifier("adjust.value")
-            VStack(alignment: .leading, spacing: 4) {
-                if textSize.isAccessibilitySize {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { label.fixedSize(); Spacer(); value.fixedSize() }
-                        VStack(alignment: .leading, spacing: 4) { label; value }
-                    }
-                } else {
-                    HStack { label; Spacer(); value }
+        if let scale = control.parameterScale {
+            let number = model.number(control)
+            let name = control.label.text(for: language)
+            let readout = control.formattedNumber(number)
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    nudge(control, scale: scale, direction: -1)
+                    Text(readout)
+                        .font(.title2.weight(.medium).monospacedDigit())
+                        .frame(minWidth: 94)
+                        .accessibilityIdentifier("adjust.value")
+                    nudge(control, scale: scale, direction: 1)
                 }
-                Slider(value: Binding(get: { model.number(control) }, set: {
+                ParameterSlider(value: Binding(get: { model.number(control) }, set: {
                     model.setNumber($0, for: control, language: language)
-                }), in: lower...upper, step: control.step ?? 1, onEditingChanged: { model.interactive = $0 })
-                    .accessibilityLabel(control.label.text(for: language))
+                }), scale: scale, label: name, readout: readout, showsNativeTicks: false,
+                   onEditingChanged: { model.interactive = $0 })
                     .accessibilityIdentifier("adjust.slider")
+                ParameterRuler(scale: scale)
                 HStack {
-                    Text(control.lowLabel?.text(for: language) ?? "")
+                    Text(control.lowLabel?.text(for: language) ?? control.formattedNumber(scale.range.lowerBound))
                     Spacer()
-                    Text(control.highLabel?.text(for: language) ?? "")
+                    Text(control.highLabel?.text(for: language) ?? control.formattedNumber(scale.range.upperBound))
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
+    }
+
+    private func nudge(_ control: ControlSpec, scale: ParameterScale, direction: Double) -> some View {
+        let increment = scale.step ?? 1
+        let number = model.number(control)
+        let next = scale.bounded(number + direction * increment)
+        let increase = direction > 0
+        return Button {
+            scale.signal(from: number, to: next)
+            model.setNumber(next, for: control, language: language)
+        } label: {
+            Image(systemName: increase ? "plus" : "minus")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .background(.quaternary, in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(abs(next - number) < increment / 1000)
+        .accessibilityLabel(increase ? language.text("Increase", "增加") : language.text("Decrease", "减少"))
+        .accessibilityIdentifier(increase ? "adjust.increase" : "adjust.decrease")
     }
 
     private var lutChooser: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Button(action: importLUT) { Label(language.text("Import .cube", "导入 .cube"), systemImage: "plus") }
-                .buttonStyle(.bordered)
-            ForEach(model.info.luts) { record in
-                Button(record.name) { model.chooseLUT(record, language: language) }.buttonStyle(.bordered)
+        let selected = model.previewLUT
+        return VStack(alignment: .leading, spacing: 8) {
+            LookImportButton(model: model, language: language, kind: .lut)
+            if let selected, let lut = model.info.luts.first(where: { $0.sha256 == selected.sha256 }) {
+                HStack {
+                    let readout = selected.strength.formatted(.percent.precision(.fractionLength(0)))
+                    ParameterSlider(value: Binding(get: { model.previewLUT?.strength ?? 1 }, set: {
+                        model.chooseLUT(lut, strength: $0, language: language)
+                    }), scale: .strength, label: language.text("LUT strength", "LUT 强度"), readout: readout,
+                       onEditingChanged: { model.interactive = $0 })
+                    Text(readout).font(.footnote.monospacedDigit())
+                }
+                Button(language.text("Remove LUT", "移除 LUT"), systemImage: "nosign") { model.chooseLUT(nil, language: language) }
             }
-            if model.info.recipe.lookLut != nil {
-                Button(language.text("Remove LUT", "移除 LUT")) { model.chooseLUT(nil, language: language) }
-                    .buttonStyle(.bordered)
+            ForEach(model.info.luts) { record in
+                let active = record.sha256 == selected?.sha256
+                Button(record.name, systemImage: active ? "checkmark" : "cube") {
+                    model.chooseLUT(record, strength: selected?.strength ?? 0.85, language: language)
+                }
+                    .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
+        .buttonStyle(.bordered)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func format(_ value: Double, unit: String) -> String {
-        let precision = unit == "EV" ? 2 : 0
-        let number = value.formatted(.number.precision(.fractionLength(precision)).sign(strategy: .always(includingZero: false)))
-        return unit == "EV" || unit == "K" ? "\(number) \(unit)" : number
+    private var maskChooser: some View {
+        let selected = model.previewMask
+        return VStack(alignment: .leading, spacing: 8) {
+            LookImportButton(model: model, language: language, kind: .mask)
+            Text(selected?.inverted == true
+                 ? language.text("Black applies all adjustments. White protects the original.", "黑色区域应用所有调色，白色区域保留原片。")
+                 : language.text("Match the uncropped photo. White applies all adjustments, black protects the original.",
+                                 "蒙版应与未裁切原片对齐。白色区域应用所有调色，黑色区域保留原片。"))
+                .font(.footnote).foregroundStyle(.secondary)
+            if let selected, let mask = model.info.masks.first(where: { $0.sha256 == selected.sha256 }) {
+                Toggle(language.text("Invert mask", "反相蒙版"), isOn: Binding(get: { model.previewMask?.inverted ?? false }, set: {
+                    model.chooseMask(mask, inverted: $0, language: language)
+                }))
+                Button(language.text("Remove mask", "移除蒙版"), systemImage: "nosign") { model.chooseMask(nil, language: language) }
+            }
+            ForEach(model.info.masks) { record in
+                let active = selected?.sha256 == record.sha256
+                Button(record.name, systemImage: active ? "checkmark" : "circle.lefthalf.filled") {
+                    model.chooseMask(record, language: language)
+                }
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .buttonStyle(.bordered)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -252,24 +243,24 @@ private struct GeometryControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button(language.text("Rotate 90°", "旋转 90°")) {
+                Button(language.text("Rotate 90°", "旋转 90°"), systemImage: "rotate.right") {
                     model.rotateClockwise(label: language.text("Rotate", "旋转"))
                 }
                 .accessibilityIdentifier("geometry.rotate")
-                Button(language.text("Reset crop", "重置裁切")) {
+                Button(language.text("Reset crop", "重置裁切"), systemImage: "arrow.counterclockwise") {
                     model.stage(EditOperationPayload(op: "reset", id: "geometry.crop"), label: language.text("Reset crop", "重置裁切"))
                 }
             }
             HStack {
-                Button("1:1") { crop(aspect: 1, name: "1:1") }
-                Button("4:5") { crop(aspect: 4 / 5, name: "4:5") }
-                Button("3:2") { crop(aspect: 3 / 2, name: "3:2") }
+                cropButton("1:1", aspect: 1)
+                cropButton("4:5", aspect: 4 / 5)
+                cropButton("3:2", aspect: 3 / 2)
             }
             HStack {
-                Button(language.text("Flip horizontal", "水平翻转")) {
+                Button(language.text("Flip horizontal", "水平翻转"), systemImage: "arrow.left.and.right") {
                     flip("geometry.flipH", current: model.info.recipe.geometryFlipH)
                 }
-                Button(language.text("Flip vertical", "垂直翻转")) {
+                Button(language.text("Flip vertical", "垂直翻转"), systemImage: "arrow.up.and.down") {
                     flip("geometry.flipV", current: model.info.recipe.geometryFlipV)
                 }
             }
@@ -279,14 +270,28 @@ private struct GeometryControls: View {
     }
 
     private func flip(_ id: String, current: Bool) {
-        let value = model.manualDraft?.operations.first(where: { $0.controlId == id })?.value?.numberValue
-        let flipped = value.map { $0 >= 0.5 } ?? current
+        let operation = model.manualDraft?.operations.first { $0.controlId == id }
+        let flipped: Bool
+        if operation?.op == "reset" { flipped = false }
+        else if let value = operation?.value?.numberValue { flipped = value >= 0.5 }
+        else { flipped = current }
         let label = id == "geometry.flipH" ? language.text("Flip horizontal", "水平翻转") : language.text("Flip vertical", "垂直翻转")
         model.stage(EditOperationPayload(op: "set", id: id, value: .number(flipped ? 0 : 1)), label: label)
     }
 
-    private func crop(aspect: Double, name: String) {
-        model.cropToAspectRatio(aspect, label: language.text("Crop \(name)", "裁切 \(name)"))
+    private func cropButton(_ name: String, aspect: Double) -> some View {
+        Button {
+            model.cropToAspectRatio(aspect, label: language.text("Crop \(name)", "裁切 \(name)"))
+        } label: {
+            HStack(spacing: 5) {
+                RoundedRectangle(cornerRadius: 2)
+                    .strokeBorder(lineWidth: 1.3)
+                    .frame(width: 16 * min(1, aspect), height: 16 * min(1, 1 / aspect))
+                    .accessibilityHidden(true)
+                Text(name).monospacedDigit()
+            }
+        }
+        .accessibilityLabel(name)
     }
 }
 
@@ -312,6 +317,16 @@ private struct CurveTool: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("adjust.curve.channel")
             Canvas { context, size in
+                var grid = Path()
+                for division in 1...3 {
+                    let x = size.width * CGFloat(division) / 4
+                    let y = size.height * CGFloat(division) / 4
+                    grid.move(to: CGPoint(x: x, y: 0))
+                    grid.addLine(to: CGPoint(x: x, y: size.height))
+                    grid.move(to: CGPoint(x: 0, y: y))
+                    grid.addLine(to: CGPoint(x: size.width, y: y))
+                }
+                context.stroke(grid, with: .color(.secondary.opacity(0.25)), lineWidth: 0.6)
                 if let stats {
                     let bins = histogram(stats)
                     let peak = bins.max() ?? 0
@@ -332,15 +347,17 @@ private struct CurveTool: View {
                 var line = Path()
                 line.move(to: position(points[0]))
                 for pair in points.dropFirst() { line.addLine(to: position(pair)) }
-                context.stroke(line, with: .color(.filmAccent), lineWidth: 1.5)
+                context.stroke(line, with: .color(.studioInk), lineWidth: 1.5)
                 for (index, pair) in points.enumerated() {
                     let point = position(pair)
-                    let circle = CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)
-                    context.fill(Path(ellipseIn: circle), with: .color(index == indexToEdit ? .white : .filmAccent))
+                    let radius: CGFloat = index == indexToEdit ? 4.5 : 3
+                    let circle = CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius)
+                    context.fill(Path(ellipseIn: circle), with: .color(index == indexToEdit ? .studioInk : .white))
+                    context.stroke(Path(ellipseIn: circle), with: .color(.studioInk), lineWidth: 1)
                 }
             }
             .frame(height: 78)
-            .background(Color.filmCanvas)
+            .background(Color.white)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(stats == nil ? language.text("Curve graph", "曲线图")
                                 : language.text("\(channel.label) input histogram and curve", "\(channel.label) 输入直方图与曲线"))
@@ -384,7 +401,7 @@ private struct CurveTool: View {
 
     private var histogramColor: Color {
         switch channel {
-        case .master: .white
+        case .master: .studioInk
         case .red: .red
         case .green: .green
         case .blue: .blue
@@ -398,12 +415,13 @@ private struct CurveTool: View {
         let value = points[indexToEdit][component]
         return HStack {
             Text(label).font(.footnote)
-            Slider(value: Binding(get: { value }, set: { value in
+            ParameterSlider(value: Binding(get: { value }, set: { value in
                 var updated = points
                 updated[indexToEdit][component] = value
                 stage(updated)
-            }), in: range, onEditingChanged: { model.interactive = $0 })
-                .accessibilityLabel(label).accessibilityIdentifier("adjust.curve.\(component)")
+            }), scale: ParameterScale(range: range), label: label,
+               readout: value.formatted(.number.precision(.fractionLength(2))), onEditingChanged: { model.interactive = $0 })
+                .accessibilityIdentifier("adjust.curve.\(component)")
             Text(value.formatted(.number.precision(.fractionLength(2))))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
@@ -435,7 +453,7 @@ private struct CurveTool: View {
     }
 }
 
-private extension JSONValue {
+extension JSONValue {
     var numberValue: Double? {
         if case .number(let value) = self { return value }
         return nil

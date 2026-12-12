@@ -1373,6 +1373,42 @@ iOS 26.5 通过 17 项原生用例和两项相机界面用例。iOS 18.5 通过 
 
 复现使用 `LumaSwayTests/CameraImportTests/testSonyCameraImportPerformance`。另在同一构建内用同一份收件原片对照常规文件导入与已准备的相机导入，五次中位数之比分别为 685 倍与 973 倍，均通过 100 倍回归断言（`gate26.xcresult`）。本机结果包位于 `target/sony-import-bench/` 下的 `baseline.xcresult`、`release26.xcresult`、`ios18.xcresult` 和 `ui26.xcresult`。Rust 工作区通过 88 项测试和全目标 Clippy。macOS App 已重新安装到 `/Applications/LumaSway.app`，通过严格签名校验并启动。 / The result bundles contain the per-run timings and simulator regressions. All 88 Rust tests and workspace Clippy passed. The rebuilt macOS app passed strict signature verification and launched from Applications.
 
+## 2026-12-08 · iPhone 工具箱、风格预览与色轮 / Toolbox, looks and color wheels
+
+**模拟器 / Simulator.** Xcode 27.2、macOS 26.6.2 arm64，iPhone SE (3rd generation) / iOS 18.5 和 iPhone 17e / iOS 26.5。两端使用项目内置 JPEG「雨后街角」。英文 UI 用触摸色轮与滑块调整多个影调区，一次提交得到修订 1，并在其他项目找到收藏工具。中文 UI 验证了风格缩略图、强度、对照原片时查看配方及应用。模型测试在已调色的修订上，将缩略图与 Rust 渲染同一配方所得像素逐字节比较。/ On both simulators the wheel, grouped commit, focus toggle, favorites across projects, look inspection during Original comparison and preview pixels passed. The SE also passed the library and editing workflow at the largest accessibility text size. Device touch latency and on-device color appearance were outside this simulator run.
+
+**同图同配方 / Export parity.** 输入 SHA-256 为 `5ad0d882d830dddf76f3fb04e59f827cb0851106c10740f22401e1f966d85714`。曝光 +0.35 EV、对比度 +12、阴影 215°/18%、高光 38°/12%，再按清单裁切。长边 640、质量 92，iOS 26.5 与 CLI 的 JPEG、PNG、WebP、16 位 TIFF 在 sRGB、Display P3 下的八个文件 SHA-256 全部一致。同一计划经 MCP 的 `validate_plan`、`apply_plan` 与 `export_image` 验证，四个默认 sRGB 输出也匹配。/ All eight iOS exports matched the CLI reference bytes. MCP produced matching sRGB exports in all four formats. Tool favorites, browsing and canvas focus are local UI preferences. The CLI and MCP accept the same grading control IDs and units.
+
+**复跑 / Reproduction.** 从仓库根目录生成参考文件，放入模拟器 App 容器的 `Documents/LumaSway QA/export-parity.json`，然后运行以下测试。/ Generate and stage the fixture, then run the targeted tests using the local simulator destination.
+
+```sh
+python3 scripts/prepare_ios_export_parity.py --out target/ios-verification/studio/export-parity.json
+xcodebuild test -project Apps/iOS/LumaSway.xcodeproj -scheme LumaSway \
+  -destination "id=$SIMULATOR_UDID" -parallel-testing-enabled NO \
+  -only-testing:LumaSwayTests/EditorTests/testAppExportsMatchCLIReferenceBytes \
+  -only-testing:LumaSwayTests/EditorTests/testLookThumbnailRendersThePresetOnTheCurrentRevision \
+  -only-testing:LumaSwayUITests/EditorUITests/testStarredColorWheelsKeepMultipleTonesInOneRevision \
+  -only-testing:LumaSwayUITests/EditorUITests/testLookFilmstripShowsRecipeAtPreviewStrength
+```
+
+实现位于 `Apps/iOS/Sources/` 的 `LumaSwayApp.swift`、`EditorView.swift`、`EditorModel.swift`、`ToolPanels.swift`、`Toolbox.swift`、`LooksPanel.swift`、`GradingWheels.swift`。本机证据在 `target/ios-verification/studio/` 的 `verified26.xcresult`、`final18.xcresult`、`studio26.xcresult`、`studio18.xcresult`、`accessibility18.xcresult`。 macOS 已运行 `./scripts/build_macos_app.sh`，完整替换已安装的 App，严格签名核验后重新启动。/ The macOS build was installed at `/Applications/LumaSway.app`, verified with `codesign --verify --deep --strict` and launched.
+
+## 2026-12-08 · 画布手势 / Canvas gestures
+
+**输入与环境 / Inputs.** 内置 JPEG「雨后街角」。Xcode 27.2、macOS 26.6.2 arm64，iPhone SE (3rd generation) / iOS 18.5 与 iPhone 17e / iOS 26.5 模拟器。交互依据见 [Snapseed 调整图片说明](https://support.google.com/snapseed/answer/6157802?hl=en)。
+
+| 检查 / Check | 实测结果 / Observed result |
+| --- | --- |
+| 画布调参 / Canvas tuning | 中文 UI 用横拖调曝光，纵滑选对比度，横拖调值，向下切回曝光。点参数菜单再次选对比度，两项数值均保留。切到「修改前」时纵滑维持对比画面，点「完成」后历史只有版本 1。Both simulators passed the touch sequence and the equivalent parameter menu. |
+| 对比、风格与缩放 / Comparison, looks and zoom | 长按回到原片，松手恢复草稿。风格强度可横拖改变，放大后拖动保留强度，取消后无新修订。另实跑双击、双指捏放和放大后的纵向平移，参数名与数值保持稳定。Two-tap zoom, pinch zoom, pan and the manual/Look draft checks passed on both simulators. |
+| 草稿与同图导出 / Grouped draft and export | 模型测试验证了 JPEG 不能切到 RAW 色温、单项重置保留其他调整、整组取消、应用、撤销和重做。对比度 +12、曝光 +0.35 EV 作为一条修订，输出 sRGB PNG，长边 640。两个模拟器、CLI 和 MCP 的输出 SHA-256 均为 `ce6be1bb676b630a02ac993ff5573f70da6b1b3342fa6e492f1369df926833cd`。The iOS editor model, CLI and MCP produced byte-identical exports. |
+
+**复跑 / Reproduction.** 生成 Xcode 工程后，用 `xcodebuild test -project Apps/iOS/LumaSway.xcodeproj -scheme LumaSway -destination "id=$SIMULATOR_UDID" -parallel-testing-enabled NO`，通过 `-only-testing:` 选择 `LumaSwayUITests/EditorUITests/testCanvasTuningSwitchesParametersAndCommitsOneRevision`、`testCanvasScrubsLookStrengthAndZoomedDragOnlyPans`、`testCanvasDragAdjustsOnlyAtFitScale` 和 `LumaSwayTests/EditorTests/testCanvasNumericDraftResetCancelAndGroupedUndo`。CLI 用 `recipe apply`、`export --format png --max-edge 640`。MCP 用 `apply_plan`、`export_image`。本机结果在 `target/ios-verification/gestures/`，中文画布录屏在 `build/ios-editor-preview/canvas-tuning.mp4`。
+
+**入口与范围 / Surfaces.** iOS 的 [PhotoCanvas](../../Apps/iOS/Sources/PhotoCanvas.swift)、[EditorView](../../Apps/iOS/Sources/EditorView.swift)、[EditorModel](../../Apps/iOS/Sources/EditorModel.swift)、[ToolPanels](../../Apps/iOS/Sources/ToolPanels.swift) 和 [Toolbox](../../Apps/iOS/Sources/Toolbox.swift) 处理触点、参数选择和草稿。CLI/MCP 直接用同一批 `set` / `reset` 操作表达调整。触觉反馈和手指跟随感留待真机体验。/ Touch selection and zoom are iOS interactions. CLI/MCP use the same versioned operations. Haptic feel and touch latency require physical-device evaluation.
+
+中文最大辅助功能字号下，iPhone SE 模拟器通过了从对话方案到手动调整的 UI 回归。本轮从仓库重新构建、完整替换并启动了 `/Applications/LumaSway.app`，安装包通过 `codesign --verify --deep --strict`。/ The Chinese accessibility workflow passed at maximum text size. The rebuilt macOS application passed strict signature verification and launched from Applications.
+
 ## 文件 / Files
 
 - [iOS 工程与构建配置 / iOS project and build configuration](../../Apps/iOS/project.yml)
@@ -1382,7 +1418,67 @@ iOS 26.5 通过 17 项原生用例和两项相机界面用例。iOS 18.5 通过 
 - [摄影复核打包 / Photographic review packager](../../scripts/package_ios_agent_review.py)
 - [Rust FFI](../../crates/lumasway-ffi/src/lib.rs) · [本地 HTTP 替身 / Local HTTP substitute](../../scripts/test_ios_provider_stub.py)
 
+## 2026-12-09 · 照片与 Liquid Glass / Photo-driven Liquid Glass
+
+中文界面，Xcode 27.2。iPhone 18 Pro（iOS 27.2 模拟器）上，项目库以白底启动。打开「雨后街角」，在「对话」中选择「试试黑白」，再点「原片」；画布外同一位置（截图像素 15, 560）的 RGB 从黑白方案的 (154, 154, 154) 恢复到原片的 (177, 151, 141)。iPhone 17 Pro（iOS 26.5 模拟器）分别打开同一样片制成的亮调和暗调 JPEG 项目，工具区随照片改变；进入「只看照片」后回到白底。截图及对照图在本地 `target/ios-verification/photo-glass/`。
+
+The iOS 26.5 simulator passed four UI regressions covering canvas adjustments, local proposals and manual handoff, look recipes, history, export, and reopening. The export parity test used the shared sample, the recipe generated by `scripts/prepare_ios_export_parity.py`, and JPEG, PNG, WebP and TIFF16 in sRGB and Display P3. All eight outputs matched the CLI reference hashes. The iOS 18 material fallback compiled with the iOS 18.0 deployment target. Runtime visual checks covered iOS 26.5 and 27.2 simulators.
+
+入口与范围 / Scope: `Apps/iOS/Sources/PhotoGlass.swift`、项目库、画布、编辑面板与编辑器弹层；`Apps/iOS/project.yml` 同步共享桥接依赖的模型。玻璃属于 iOS 显示层。CLI 和 MCP 继续使用原有配方和渲染契约。
+
+## 2026-12-09 · 首页与参数控件 / Library and parameter controls
+
+- **画面与输入。** Xcode 27.2，iOS 27.2 模拟器。iPhone 17e 的中文空项目库直接显示样片及导入入口。iPhone 18 Pro 打开内置 JPEG「雨后街角」，点一次加号读数为 +0.05 EV，切换到「水平校正」后点一次加号读数为 +0.5°。记录了色轮选点、曲线控制点和三个裁切比例的实际画面。截图保存在本地 `target/ios-verification/parameter-controls/`。
+- **调节与触感。** 模型测试覆盖跨越零点与 5500 K、抵达边界，以及停在边界时抑制重复反馈。UI 回归覆盖双向微调、画布切换参数、色轮和曲线草稿、旋转裁切、风格强度、历史与导出。触感时机由代码验证，力度与手感待真机体验。
+- **同图导出。** `python3 scripts/prepare_ios_export_parity.py --out target/ios-verification/parameter-controls/export-parity.json` 生成参考值。样片 SHA-256 为 `5ad0d882d830dddf76f3fb04e59f827cb0851106c10740f22401e1f966d85714`。将清单放入模拟器 App 的 `Documents/LumaSway QA/` 后，`testAppExportsMatchCLIReferenceBytes` 验证同一曝光、对比度、分区色轮与裁切配方在 iOS 和 CLI 的八组输出逐字节一致。MCP 的 `apply_plan`、`export_image` 也复核通过四组 sRGB 输出。
+
+The build declares iOS 27.0 as its minimum. The simulator checks covered the library, exposure and straightening steps, gesture controls, curves, grading wheels, and the edit-to-export workflow. The shared sample and recipe produced matching JPEG, PNG, WebP and TIFF16 hashes on iOS and CLI in both sRGB and Display P3. MCP matched the four sRGB references. Physical-device haptic feel needs a hands-on check.
+
+相关文件 / Files · [项目库](../../Apps/iOS/Sources/LumaSwayApp.swift) · [参数刻度与触感](../../Apps/iOS/Sources/ParameterSlider.swift) · [手动面板](../../Apps/iOS/Sources/ToolPanels.swift) · [色轮](../../Apps/iOS/Sources/GradingWheels.swift) · [工具图标](../../Apps/iOS/Sources/Toolbox.swift) · [画布](../../Apps/iOS/Sources/PhotoCanvas.swift) · [UI 回归](../../Apps/iOS/UITests/EditorUITests.swift)
+
+## 2026-12-09 · 选工具时保留构图 / Choosing tools on the canvas
+
+使用内置的 1120 × 1400 JPEG「雨后街角」，在 Xcode 27.2 和 iOS 27.2 模拟器实跑。iPhone 18 Pro 上，初次打开照片的画布区域为 402 × 590 pt，快捷栏直接提供曝光、冷暖、曲线、裁切。「全部工具」在默认半屏高度按四列显示，4:5 照片完整缩放到面板上方。打开曝光并加一步显示 +0.05 EV。工具网格、画布和操作面板的截图在本地 `target/ios-verification/tool-shelf/`。
+
+iPhone 17e 上，从收藏的分区色轮开始横滑可看到右侧的裁切入口。在快捷栏上滑展开面板再关闭，仍停留在工具选择。iPhone 18 Pro 和 iPhone 17e 上的 UI 回归覆盖常用工具、分类、搜索、收藏、缩放返回、跨工具切换时保留草稿、曲线、裁切、色轮、对话接力以及底栏导出。操作入口为 [QuickTools 和 Toolbox](../../Apps/iOS/Sources/Toolbox.swift)、[编辑器底栏](../../Apps/iOS/Sources/EditorView.swift)、[手动面板](../../Apps/iOS/Sources/ToolPanels.swift)、[画布](../../Apps/iOS/Sources/PhotoCanvas.swift) 和 [草稿状态](../../Apps/iOS/Sources/EditorModel.swift)。回归用例见 [EditorUITests](../../Apps/iOS/UITests/EditorUITests.swift)。
+
+The shortcuts, filtered grid and fitted preview are iPhone navigation changes. CLI and MCP continue to use control IDs in versioned recipes. The iPhone 17e simulator verified all eight CLI reference hashes for JPEG, PNG, WebP and TIFF16 in sRGB and Display P3. Reproduce the references with `python3 scripts/prepare_ios_export_parity.py --out target/ios-verification/tool-shelf/export-parity.json`. The gallery uses the bundled sample photograph.
+
+## 2026-12-09 · iPhone 12 真机回归 / iPhone 12 device regression
+
+**环境与输入 / Environment and inputs.** iPhone 12 通过 USB 连接，运行 iOS 27.2.1（24B156）。在 macOS 26.7.3 arm64 上用 Xcode 27.2 构建当前源码。Apple Development 签名的 `0.1.0 (1)` Release 测试包通过严格签名校验，已安装并启动。使用内置 JPEG「雨后街角」、旋转方向 HEIC 样片和 11 份固定 RAW 样片。 / The signed Release test build was verified, installed, and launched on a USB-connected iPhone 12. The inputs were the bundled rainy-street JPEG, the HEIC orientation fixture, and the pinned RAW corpus.
+
+**原生回归 / Hosted tests.** `LumaSwayTests/EditorTests` 选跑 10 项，全部通过，无跳过。覆盖参数步进与反馈触发条件、草稿切换、曲线直方图、旋转翻转与裁切、风格预览、HEIC 方向、RAW 原片往返和导出。11 份 RAW 均经 Apple RAW 解码为 `linearRaw`，逐份核对项目原片 SHA-256 和重开后的预览像素。 / All 10 selected tests passed. Apple RAW opened all 11 fixtures as `linearRaw`. Each retained its original SHA-256 and reproduced its preview pixels when reopened.
+
+**同图同配方 / Export parity.** 同一张 JPEG 用曝光 +0.35 EV、对比度 +12、分区色轮和裁切生成导出，长边 640 px、质量 92。真机与当前 CLI 的 JPEG、PNG、WebP、TIFF16 在 sRGB 和 Display P3 下八个文件逐字节一致。MCP 的 `validate_plan`、`apply_plan` 和 `export_image` 复核通过四个 sRGB 文件。Apple RAW 和 HEIC 方向属于 iOS 平台入口。 / All eight device exports matched the current CLI by SHA-256, and the MCP exports matched all four sRGB references. Apple RAW and HEIC orientation were checked through the iOS entry points.
+
+**界面抽测 / Interactive checks.** XCUITest 在启用自动化模式时超时，9 项计划用例均未开始。随后通过 Device Hub 操作同一台 iPhone，确认「全部工具」展开后照片完整可见，曝光一步为 +0.05 EV，应用、撤销和重做分别生成版本 1、2、3。版本 3 可生成 JPEG，重开项目仍显示完整历史。「试试黑白」切到「原片」时，预览与玻璃背景一同恢复彩色。触觉手感与实体相机传输留待实测。 / XCUITest timed out while enabling automation mode before the nine cases ran. The Device Hub walkthrough verified the fitted preview with the toolbox open, a +0.05 EV exposure step, history through revision 3 after undo and redo, JPEG generation, project reopening, and Liquid Glass following the black-and-white preview and Original. Haptic feel and transfers from a physical camera remain unverified.
+
+本轮只更新验收记录。真机结果、界面运行器日志和编辑历史截图保存在本机 `target/ios-verification/physical-ios27.tdFAF1/`。导出参考值由 `python3 scripts/prepare_ios_export_parity.py --out <path>` 生成。 / The only repository edit for this run is this verification entry. Local evidence includes `native.xcresult`, `ui.log`, `mcp-parity.log`, and `iphone12-history.png`.
+
 ## 2026-12-12 · 主屏幕图标 / Home Screen icon
 
 - **模拟器 / Simulator**　使用同一张 2048 × 2048 水墨相机 JPEG，更新 `AppIcon.appiconset` 中的图像与 `Contents.json`，输入为 1024 × 1024 sRGB 不透明 PNG。Xcode 27.2 构建并启动 iPhone 17 模拟器上的弄影，iOS 27.2 主屏显示完整相机、红色快门与系统圆角。本轮未测真机。/ Xcode compiled the opaque PNG as the primary AppIcon. Verified launch and the icon on the iOS 27.2 simulator Home Screen. No physical device was tested for this change.
 - **支持站点 / Support site**　更新 `Apps/iOS/Release/site/favicon.png`，以 `build.py --draft` 构建本地草稿并运行 `smoke.py`。64 × 64 PNG 与草稿内文件一致，访问返回 HTTP 200。/ The local draft served the matching favicon. No site was deployed.
+
+## 2026-12-12 · 选片、风格导入与本机学习 / Capture details, look imports and offline learning
+
+**模拟器 / Simulator.** iPhone 17，iOS 27.2，Xcode 27.2，macOS 26.7.3 arm64。使用 `Apps/iOS/project.yml` 生成工程，以 `LumaSway` 的 Debug 配置、`CODE_SIGN_IDENTITY=-` 和 `-parallel-testing-enabled NO` 运行选定的 XCTest。两次运行合计覆盖 15 个不同的集成或性能用例和 5 个界面用例，全部通过。本机 Homebrew Rust 工具链用临时 Cargo 包装脚本从源码构建模拟器标准库。 / Generated the project from the iOS spec and ran selected tests with simulator signing and serial execution. Across two runs, 15 distinct hosted and performance tests and five UI tests passed. A temporary Cargo wrapper built the simulator standard library from source for the local Homebrew Rust toolchain.
+
+| 输入 / Input | 核对结果 / Verified result |
+| --- | --- |
+| Sony α7C II ARW 4608 × 3072、Nikon Z f NEF 6048 × 4032、Fujifilm X-T5 RAF 7728 × 5152、iPhone 12 Pro ProRAW 3024 × 4032 | 四张固定样片均经 `apple-raw` 解码为 `linearRaw`，读到测光值 5，重开后尺寸和原片字节一致。前三张分别从 Sony Focus Location、Nikon AF Info 2、Fujifilm Focus Pixel 取得对焦位置。ProRAW 只有主体区域，不绘制对焦框。 / All four pinned samples retained their dimensions and original bytes after reopening. All reported metering mode 5. Three supplied vendor AF positions. The ProRAW subject area was kept separate from AF. |
+| 内置 JPEG、合成 XMP、CSP、PNG、65³ CUBE / Bundled JPEG and generated assets | 全局参数与跳过项、85% LUT 初始强度、黑色保护和反相、撤销重做、v2 项目复制恢复、异常资产校验、对比缓存和焦点投影通过。 / Converted and skipped settings, initial LUT strength, mask inversion, undo and redo, v2 package restoration, integrity checks, cached comparisons and AF projection passed. |
+| 48 款风格、10 个分类 / 48 looks across 10 categories | 每个配方均有资料来源。预览产生的调整均有对应手动工具。界面测试切换夜景和胶片，查看配方并调整强度。 / Each recipe had a source and all resulting changes mapped to manual controls. UI checks covered category switching and recipe inspection at preview strength. |
+| 演示图两次 PNG 渲染、合成 HEIC / Two PNG renders of the sample and synthetic HEIC | 用同一张照片和 +0.65 EV 渲染版本拟合出提亮方案，应用后存为风格。另查方向、缩放、私密字段剔除和临时文件清理。 / The fitted proposal brightened the photo and could be saved after applying. Orientation, scaling, private metadata removal and temporary file cleanup passed. |
+| 中文教程和英文界面示例 / Chinese tutorial and English UI example | 取消勾选高光、强度 50% 时，保存并跨照片应用后为曝光 +0.15 EV、阴影 +9、自然饱和度 +5。曝光可继续手调至 +0.25 EV。界面通过未改强度的教程验证 +0.30 EV 回显。 / Selection and half strength survived saving and reuse. Further manual adjustment worked. The full-strength UI path showed +0.30 EV in the exposure tool. |
+
+**范围 / Scope.** 本轮只验证上述 4 张 RAW 样片，未连接真机和外部模型。图片对采用本机拟合，无法验证任意社交图片的真实编辑步骤。iOS 照片选择、画布叠加和操作入口由原生界面完成，参数与渲染使用共享内核。 / This run used four RAW fixtures, a simulator and local analysis. It did not establish the original steps behind arbitrary social images. Native iOS handles selection, overlays and controls. Recipe values and rendering use the shared engine.
+
+## 2026-12-12 · Agent 模型设置提醒 / Agent model setup notice
+
+iPhone 17 模拟器，iOS 27.2，Xcode 27.2。检查入口时只使用本机设置、合成凭据和内置演示图，未调用外部模型、第三方应用配置或 ACP 进程。 / iPhone 17 Simulator, iOS 27.2, Xcode 27.2. Inputs were app settings, synthetic credentials and the bundled sample. No external inference, third-party configuration access or ACP process was used.
+
+- **AppStore**　`testAppStoreBuildOffersOnlyLocalAdvisor` 通过。使用预设的 OpenRouter 配置启动仍显示未接入大模型的离线提示。没有服务商设置、网页登录、查询模型或附图入口。本地方案与文字教程入口可用。 / Passed with a preselected OpenRouter profile. The build showed the offline advisor notice, hid provider setup, browser authorization, discovery and image attachments, and retained local proposals and the tutorial entry.
+- **Debug**　5 项集成测试与 3 项界面测试通过。未配置大模型时可进入「本机模型」或「开放 API」，选择器不会显示缺少授权依据的订阅登录与 Coding Plan。中英文检索 GLM 均只提供公开 API。用合成密钥验证存在性检查、端点隔离、删除及发送前授权。首次检查发现旧目录仍返回受限项目，增加 iOS 端过滤后复测通过。 / Five hosted tests and three UI tests passed. The offline notice led to local and API setup. English and Chinese GLM searches showed the public API only. Synthetic credentials exercised presence checks, endpoint isolation, deletion and request consent. An initial check exposed restricted entries from an earlier catalog. The mobile catalog now filters them before selection.
+- **可复核记录 / Reproduction**　使用 `xcodebuild -project Apps/iOS/LumaSway.xcodeproj -scheme LumaSway -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' -parallel-testing-enabled NO CODE_SIGN_IDENTITY=-`，按配置选择上述用例并追加 `test`。`AppStore` 验证使用 `-configuration AppStore ENABLE_TESTABILITY=YES`。 / Select the cases for each configuration with `-only-testing` and append `test`. The App Store configuration was built for simulator testing only.

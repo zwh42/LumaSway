@@ -30,11 +30,12 @@ use lumasway_contract::{
     schema_document,
 };
 use lumasway_imaging::{
-    DecodedImage, ExportFormat, ExportOptions, ImageStats, RenderOptions, RenderedImage,
-    analyze_image, analyze_preview_rgba8, analyze_srgb_render, decode_file, diff_photo_analyses,
-    encode_scrubbed_preview_jpeg, export_image, export_image_with_metadata, render_cpu,
-    render_cpu_with_cancel, render_grading_scope,
-    render_photo_analysis,
+    BatchCopyRequest, DecodedImage, ExportFormat, ExportOptions, GroupingOptions, ImageStats,
+    IngestCatalog, IngestPhotoItem, IngestProgress, RenderOptions, RenderedImage, ScanOptions, analyze_image,
+    analyze_items_visual_batch, analyze_preview_rgba8, analyze_srgb_render, decode_file,
+    diff_photo_analyses, encode_scrubbed_preview_jpeg, execute_batch_copy_with_progress, export_image,
+    export_image_with_metadata, refresh_catalog_review, regroup_catalog, render_cpu, render_cpu_with_cancel,
+    render_grading_scope, render_photo_analysis, scan_and_group_directory_with_progress,
 };
 use lumasway_store::{ProjectStore, StoreError};
 use serde::Deserialize;
@@ -42,7 +43,7 @@ use serde_json::json;
 use std::ffi::{CStr, CString, c_void};
 use std::os::raw::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::Arc;
 
@@ -346,12 +347,18 @@ pub extern "C" fn lumasway_schema_json() -> *mut c_char {
 pub extern "C" fn lumasway_providers_json() -> *mut c_char {
     catch_unwind(|| {
         let catalog = provider_catalog();
+        let mut providers = provider_presets();
+        let mut advisories = provider_advisories();
+        if cfg!(feature = "local-advisor-only") {
+            providers.retain(|provider| provider.id == "mock");
+            advisories.clear();
+        }
         to_c_string(
             serde_json::to_string(&json!({
                 "catalogVersion": catalog.catalog_version,
                 "lastReviewed": catalog.last_reviewed,
-                "providers": provider_presets(),
-                "advisories": provider_advisories()
+                "providers": providers,
+                "advisories": advisories
             }))
             .unwrap_or_default(),
         )
@@ -397,6 +404,9 @@ pub unsafe extern "C" fn lumasway_auth_redeem_openrouter_code(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_auth_status_json(err_out: *mut *mut c_char) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        if cfg!(feature = "local-advisor-only") {
+            return Ok(json!({"authFile": "", "statuses": []}).to_string());
+        }
         let store = AuthStore::load_default()?;
         serde_json::to_string(&json!({
             "authFile": store.path(),
@@ -423,9 +433,10 @@ pub unsafe extern "C" fn lumasway_auth_logout(
     err_out: *mut *mut c_char,
 ) -> bool {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<bool, String> {
+        require_external_providers()?;
         let id = unsafe { read_c_str(profile, "profile")? };
-        if find_provider(&id).is_none() {
-            return Err(format!("unknown provider profile `{id}`"));
+        if find_provider(&id).is_none() && !provider_advisories().iter().any(|entry| entry.id == id) {
+            return Err("unknown provider profile".into());
         }
         let mut store = AuthStore::load_default()?;
         store.remove(&id)
@@ -452,7 +463,7 @@ pub unsafe extern "C" fn lumasway_auth_browser_login_json(
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         require_external_providers()?;
         let id = unsafe { read_c_str(profile, "profile")? };
-        let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
+        let preset = find_provider(&id).ok_or_else(|| "unknown provider profile".to_owned())?;
         let mut store = AuthStore::load_default()?;
         let status = run_loopback_browser_login(
             &preset,
@@ -486,7 +497,7 @@ pub unsafe extern "C" fn lumasway_auth_start_device_login_json(
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         require_external_providers()?;
         let id = unsafe { read_c_str(profile, "profile")? };
-        let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
+        let preset = find_provider(&id).ok_or_else(|| "unknown provider profile".to_owned())?;
         let mut store = AuthStore::load_default()?;
         let session = start_device_login(&preset, &mut store).map_err(|e| e.to_string())?;
         serde_json::to_string(&session).map_err(|e| e.to_string())
@@ -519,9 +530,9 @@ pub unsafe extern "C" fn lumasway_auth_poll_device_login_json(
         require_external_providers()?;
         let id = unsafe { read_c_str(profile, "profile")? };
         let raw = unsafe { read_c_str(session_json, "session_json")? };
-        let preset = find_provider(&id).ok_or_else(|| format!("unknown provider profile `{id}`"))?;
+        let preset = find_provider(&id).ok_or_else(|| "unknown provider profile".to_owned())?;
         let session: DeviceLoginSession =
-            serde_json::from_str(&raw).map_err(|e| format!("invalid device session JSON: {e}"))?;
+            serde_json::from_str(&raw).map_err(|_| "invalid device session JSON")?;
         let mut store = AuthStore::load_default()?;
         let outcome =
             poll_device_login_once(&preset, &session, &mut store).map_err(|e| e.to_string())?;
@@ -563,7 +574,7 @@ pub unsafe extern "C" fn lumasway_provider_test_json(
         require_external_providers()?;
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req: FfiProviderTestRequest =
-            serde_json::from_str(&raw).map_err(|e| format!("invalid provider test JSON: {e}"))?;
+            serde_json::from_str(&raw).map_err(|_| "invalid provider test JSON")?;
         let result = test_provider_connection(
             &req.profile,
             req.model.as_deref(),
@@ -595,7 +606,7 @@ pub unsafe extern "C" fn lumasway_provider_models_json(
         require_external_providers()?;
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req: FfiProviderTestRequest =
-            serde_json::from_str(&raw).map_err(|e| format!("invalid model discovery JSON: {e}"))?;
+            serde_json::from_str(&raw).map_err(|_| "invalid model discovery JSON")?;
         let models = discover_provider_models(
             &req.profile,
             req.base_url.as_deref(),
@@ -651,11 +662,12 @@ pub unsafe extern "C" fn lumasway_provider_preview_config_json(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        require_external_providers()?;
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req: FfiResolveUrlRequest =
-            serde_json::from_str(&raw).map_err(|e| format!("invalid preview config JSON: {e}"))?;
+            serde_json::from_str(&raw).map_err(|_| "invalid preview config JSON")?;
         let preset = find_provider(&req.profile)
-            .ok_or_else(|| format!("unknown provider profile `{}`", req.profile))?;
+            .ok_or_else(|| "unknown provider profile".to_owned())?;
         let effective_base = req
             .base_url
             .as_deref()
@@ -1160,10 +1172,7 @@ pub unsafe extern "C" fn lumasway_session_render_rgba(
             }
             _ => s.store.inspect().map_err(|e| e.to_string())?.recipe,
         };
-        let lut = match &recipe.look_lut {
-            Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
-            None => None,
-        };
+        let assets = s.store.render_assets(&recipe).map_err(|e| e.to_string())?;
         let source = if max_edge > 0 && max_edge <= SCRUB_PREVIEW_MAX_EDGE {
             &s.images.scrub_decoded
         } else if max_edge > 0 && max_edge <= WORK_PREVIEW_MAX_EDGE {
@@ -1180,7 +1189,7 @@ pub unsafe extern "C" fn lumasway_session_render_rgba(
         let rendered = render_cpu(
             source,
             &recipe,
-            lut.as_deref(),
+            Some(&assets),
             RenderOptions {
                 target_color_space: TargetColorSpace::Srgb,
                 max_edge: effective_max_edge,
@@ -1308,12 +1317,9 @@ pub unsafe extern "C" fn lumasway_session_analyze_json(
             }
             _ => s.store.inspect().map_err(|e| e.to_string())?.recipe,
         };
-        let lut = match &recipe.look_lut {
-            Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
-            None => None,
-        };
+        let assets = s.store.render_assets(&recipe).map_err(|e| e.to_string())?;
         let (analysis, scopes) =
-            render_photo_analysis(&s.images.scrub_decoded, &recipe, lut.as_deref(), include_scopes)
+            render_photo_analysis(&s.images.scrub_decoded, &recipe, Some(&assets), include_scopes)
                 .map_err(|e| e.to_string())?;
         serde_json::to_string(&json!({
             "analysis": analysis,
@@ -1352,12 +1358,9 @@ pub unsafe extern "C" fn lumasway_session_compare_reference_json(
             }
             _ => s.store.inspect().map_err(|e| e.to_string())?.recipe,
         };
-        let lut = match &recipe.look_lut {
-            Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
-            None => None,
-        };
+        let assets = s.store.render_assets(&recipe).map_err(|e| e.to_string())?;
         let (current, current_scopes) =
-            render_photo_analysis(&s.images.scrub_decoded, &recipe, lut.as_deref(), include_scopes)
+            render_photo_analysis(&s.images.scrub_decoded, &recipe, Some(&assets), include_scopes)
                 .map_err(|e| e.to_string())?;
 
         let ref_decoded = decode_file(Path::new(&ref_path), None).map_err(|e| e.to_string())?;
@@ -1395,6 +1398,135 @@ pub unsafe extern "C" fn lumasway_session_compare_reference_json(
             };
             ptr::null_mut()
         }
+    }
+}
+
+/// Read a local file and serialize its result entirely inside the ABI panic barrier.
+unsafe fn file_json<T: serde::Serialize>(
+    path: *const c_char,
+    err_out: *mut *mut c_char,
+    read: impl FnOnce(&Path) -> Result<T, String>,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let path = read_c_str(path, "path")?;
+            read(Path::new(&path))
+        })
+    }
+}
+
+unsafe fn result_json<T: serde::Serialize>(
+    err_out: *mut *mut c_char,
+    read: impl FnOnce() -> Result<T, String>,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let value = read()?;
+        serde_json::to_string(&value).map_err(|e| e.to_string())
+    }));
+    match result {
+        Ok(Ok(value)) => to_c_string(value),
+        Ok(Err(message)) => {
+            unsafe { set_err(err_out, message) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal error while reading local file") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_learn_look_json(
+    session: *const LumaSwaySession,
+    before: *const c_char,
+    after: *const c_char,
+    zh: bool,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        file_json(before, err_out, |before| {
+            let session = session.as_ref().ok_or("null session")?;
+            let info = session.store.inspect().map_err(|e| e.to_string())?;
+            let after = read_c_str(after, "after")?;
+            lumasway_imaging::learn_look::learn_look(before, Path::new(&after), info.classification, zh)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_parse_tutorial_json(
+    session: *const LumaSwaySession,
+    text: *const c_char,
+    zh: bool,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let session = session.as_ref().ok_or("null session")?;
+            let info = session.store.inspect().map_err(|e| e.to_string())?;
+            let text = read_c_str(text, "tutorial")?;
+            lumasway_ai::tutorial::parse_tutorial(&text, info.classification, zh)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_preset_operations_json(
+    recipe: *const c_char,
+    operations: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let recipe: EditRecipe = serde_json::from_str(&read_c_str(recipe, "recipe")?)
+                .map_err(|e| e.to_string())?;
+            let edits: Vec<lumasway_contract::EditOperation> =
+                serde_json::from_str(&read_c_str(operations, "operations")?)
+                    .map_err(|e| e.to_string())?;
+            Ok(recipe.preset_operations(&edits))
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_photo_metadata_json(
+    path: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        file_json(path, err_out, |path| {
+            lumasway_imaging::read_photo_metadata(path).map_err(|e| e.to_string())
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_import_preset_json(
+    session: *const LumaSwaySession,
+    path: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        file_json(path, err_out, |path| {
+            let session = session.as_ref().ok_or("null session")?;
+            let info = session.store.inspect().map_err(|e| e.to_string())?;
+            lumasway_contract::import_preset::load_library_preset(path, info.classification)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_import_mask_json(
+    session: *const LumaSwaySession,
+    path: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        file_json(path, err_out, |path| {
+            let session = session.as_ref().ok_or("null session")?;
+            session.store.import_mask(path).map_err(|e| e.to_string())
+        })
     }
 }
 
@@ -1491,12 +1623,12 @@ pub unsafe extern "C" fn lumasway_session_preview_plan_recipe_json(
         if plan.base_revision != info.current_revision {
             return Err(StoreError::RevisionConflict { plan: plan.base_revision, current: info.current_revision }.to_string());
         }
-        let known_luts: Vec<String> = info.luts.iter().map(|l| l.sha256.clone()).collect();
+        let known_assets = info.known_assets();
         let (recipe, changes) = apply_plan_with_strength(
             &info.recipe,
             &plan,
             info.classification,
-            &known_luts,
+            &known_assets,
             strength,
         )
         .map_err(|e| e.to_string())?;
@@ -1634,7 +1766,7 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
         let s = unsafe { session.as_ref().ok_or("null session")? };
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req_in: FfiAiRequest =
-            serde_json::from_str(&raw).map_err(|e| format!("invalid AI request JSON: {e}"))?;
+            serde_json::from_str(&raw).map_err(|_| "invalid AI request JSON")?;
         if cfg!(feature = "local-advisor-only") && (req_in.profile != "mock" || req_in.send_preview) {
             failure.exit_code = 3;
             return Err("This build uses the on-device photo advisor.".into());
@@ -1651,17 +1783,10 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
             return Err(StoreError::RevisionConflict { plan: expected, current: info.current_revision }.to_string());
         }
 
-        let lut = if req_in.send_preview || req_in.expected_revision.is_some() {
-            match &info.recipe.look_lut {
-                Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
-                None => None,
-            }
-        } else {
-            None
-        };
+        let assets = s.store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
         let stats = if req_in.expected_revision.is_some() {
             let rendered = render_cpu(
-                &s.images.scrub_decoded, &info.recipe, lut.as_deref(),
+                &s.images.scrub_decoded, &info.recipe, Some(&assets),
                 RenderOptions { target_color_space: TargetColorSpace::Srgb, max_edge: None },
             ).map_err(|e| e.to_string())?;
             analyze_srgb_render(&rendered, info.classification)
@@ -1670,7 +1795,7 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
         };
         let (mode, allow_media_to, preview_jpeg) = if req_in.send_preview {
             let (bytes, _, _) =
-                encode_scrubbed_preview_jpeg(&s.images.work_decoded, &info.recipe, lut.as_deref(), 1024)
+                encode_scrubbed_preview_jpeg(&s.images.work_decoded, &info.recipe, Some(&assets), 1024)
                     .map_err(|e| e.to_string())?;
             (AiInputMode::Preview, Some(req_in.profile.clone()), Some(bytes))
         } else {
@@ -1678,9 +1803,9 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
         };
 
         let grading_scope =
-            render_grading_scope(&s.images.work_decoded, &info.recipe, lut.as_deref()).ok();
+            render_grading_scope(&s.images.work_decoded, &info.recipe, Some(&assets)).ok();
         let photo_analysis =
-            render_photo_analysis(&s.images.scrub_decoded, &info.recipe, lut.as_deref(), false)
+            render_photo_analysis(&s.images.scrub_decoded, &info.recipe, Some(&assets), false)
                 .ok()
                 .map(|(analysis, _)| analysis);
         let req = AiPlanRequest {
@@ -1808,15 +1933,12 @@ pub unsafe extern "C" fn lumasway_session_export_json_cancellable(
         };
 
         let info = s.store.inspect().map_err(|e| e.to_string())?;
-        let lut = match &info.recipe.look_lut {
-            Some(r) => Some(s.store.load_shared_lut(&r.sha256).map_err(|e| e.to_string())?),
-            None => None,
-        };
+        let assets = s.store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
         let is_cancelled = || cancelled.is_some_and(|callback| unsafe { callback(context) });
         let rendered = render_cpu_with_cancel(
             &s.images.full_decoded,
             &info.recipe,
-            lut.as_deref(),
+            Some(&assets),
             RenderOptions {
                 target_color_space: cs,
                 max_edge: if max_edge > 0 { Some(max_edge) } else { None },
@@ -1851,6 +1973,195 @@ pub unsafe extern "C" fn lumasway_session_export_json_cancellable(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IngestScanFfiRequest {
+    source_dir: String,
+    #[serde(default)]
+    options: ScanOptions,
+    selected_files: Option<Vec<PathBuf>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IngestRegroupFfiRequest {
+    catalog: IngestCatalog,
+    grouping: GroupingOptions,
+    #[serde(default)]
+    preserve_groups: bool,
+}
+
+pub type LumaSwayIngestProgress = unsafe extern "C" fn(*mut c_void, usize, usize);
+
+struct IngestCallback {
+    context: *mut c_void,
+    report: LumaSwayIngestProgress,
+}
+
+// SAFETY: callers of the progress ABI guarantee context validity on worker threads until
+// return. Ingest serializes notifications and joins all workers before releasing the borrow.
+unsafe impl Sync for IngestCallback {}
+
+impl IngestCallback {
+    fn notify(&self, processed: usize, total: usize) {
+        unsafe { (self.report)(self.context, processed, total) }
+    }
+}
+
+unsafe fn ingest_callback(
+    context: *mut c_void,
+    progress: Option<LumaSwayIngestProgress>,
+) -> Option<impl Fn(usize, usize) + Sync> {
+    progress.map(|report| {
+        let callback = IngestCallback { context, report };
+        move |processed, total| callback.notify(processed, total)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_ingest_scan_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe { lumasway_ingest_scan_json_with_progress(request_json, ptr::null_mut(), None, err_out) }
+}
+
+/// The callback and context must be usable from worker threads for the duration of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_ingest_scan_json_with_progress(
+    request_json: *const c_char,
+    context: *mut c_void,
+    progress: Option<LumaSwayIngestProgress>,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let req_str = unsafe { read_c_str(request_json, "request_json")? };
+        let req: IngestScanFfiRequest =
+            serde_json::from_str(&req_str).map_err(|e| format!("invalid ingest scan request: {e}"))?;
+        let callback = unsafe { ingest_callback(context, progress) };
+        let catalog = scan_and_group_directory_with_progress(
+            Path::new(&req.source_dir),
+            &req.options,
+            req.selected_files,
+            callback.as_ref().map(|notify| notify as IngestProgress<'_>),
+        )
+        .map_err(|e| e.to_string())?;
+        serde_json::to_string(&catalog).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_ingest_scan_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_ingest_regroup_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let req_str = unsafe { read_c_str(request_json, "request_json")? };
+        let mut req: IngestRegroupFfiRequest = serde_json::from_str(&req_str)
+            .map_err(|e| format!("invalid ingest regroup request: {e}"))?;
+        if req.preserve_groups {
+            refresh_catalog_review(&mut req.catalog);
+        } else {
+            req.catalog = regroup_catalog(&req.catalog, &req.grouping);
+        }
+        serde_json::to_string(&req.catalog).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_ingest_regroup_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IngestAnalyzeItemsFfiRequest {
+    items: Vec<IngestPhotoItem>,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_ingest_analyze_items_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let req_str = unsafe { read_c_str(request_json, "request_json")? };
+        let req: IngestAnalyzeItemsFfiRequest = serde_json::from_str(&req_str)
+            .map_err(|e| format!("invalid ingest analyze items request: {e}"))?;
+        let analyzed = analyze_items_visual_batch(&req.items);
+        serde_json::to_string(&analyzed).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_ingest_analyze_items_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_ingest_copy_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe { lumasway_ingest_copy_json_with_progress(request_json, ptr::null_mut(), None, err_out) }
+}
+
+/// The callback and context are borrowed until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_ingest_copy_json_with_progress(
+    request_json: *const c_char,
+    context: *mut c_void,
+    progress: Option<LumaSwayIngestProgress>,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
+        let req_str = unsafe { read_c_str(request_json, "request_json")? };
+        let req: BatchCopyRequest = serde_json::from_str(&req_str)
+            .map_err(|e| format!("invalid ingest copy request: {e}"))?;
+        let callback = unsafe { ingest_callback(context, progress) };
+        let report = execute_batch_copy_with_progress(
+            &req,
+            callback.as_ref().map(|notify| notify as IngestProgress<'_>),
+        )
+        .map_err(|e| e.to_string())?;
+        serde_json::to_string(&report).map_err(|e| e.to_string())
+    }));
+    match res {
+        Ok(Ok(s)) => to_c_string(s),
+        Ok(Err(msg)) => {
+            unsafe { set_err(err_out, msg) };
+            ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { set_err(err_out, "internal panic in lumasway_ingest_copy_json") };
+            ptr::null_mut()
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_string_free(ptr: *mut c_char) {
     if !ptr.is_null() {
@@ -1873,6 +2184,101 @@ pub unsafe extern "C" fn lumasway_buffer_free(buf: LumaSwayRgbaBuffer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_ingest_selection_limits_discovery_before_raw_jpeg_pairing() {
+        let source = tempdir().unwrap();
+        let root = source.path();
+        std::fs::create_dir(root.join("DCIM")).unwrap();
+        for name in ["A.JPG", "A.ARW", "B.JPG", "DCIM/C.JPG", "notes.txt"] {
+            std::fs::write(root.join(name), name.as_bytes()).unwrap();
+        }
+
+        let scan = |names: &[&str]| {
+            let selection: Vec<_> = names.iter().map(|name| root.join(name)).collect();
+            let request = CString::new(
+                json!({
+                    "sourceDir": root,
+                    "options": {"metadataOnly": true},
+                    "selectedFiles": selection,
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let mut error = ptr::null_mut();
+            let result = unsafe { lumasway_ingest_scan_json(request.as_ptr(), &mut error) };
+            assert!(error.is_null() && !result.is_null());
+            let catalog: IngestCatalog =
+                serde_json::from_slice(unsafe { CStr::from_ptr(result) }.to_bytes()).unwrap();
+            unsafe { lumasway_string_free(result) };
+            catalog
+        };
+
+        assert!(scan(&[]).items.is_empty());
+        assert!(scan(&["notes.txt", "DCIM/C.JPG", "missing.jpg"]).items.is_empty());
+        let jpeg = scan(&["A.JPG", "A.JPG"]);
+        assert_eq!(jpeg.summary.total_files_found, 1);
+        assert_eq!(jpeg.items.len(), 1);
+        assert_eq!(Path::new(&jpeg.items[0].primary_path), root.join("A.JPG"));
+        assert!(!jpeg.items[0].is_raw_jpeg_pair);
+        let pair = scan(&["A.JPG", "A.ARW"]);
+        assert_eq!(pair.summary.total_files_found, 2);
+        assert_eq!(pair.items.len(), 1);
+        assert_eq!(Path::new(&pair.items[0].primary_path), root.join("A.ARW"));
+        assert_eq!(
+            pair.items[0].companion_path.as_deref().map(Path::new),
+            Some(root.join("A.JPG").as_path())
+        );
+        assert!(pair.items[0].is_raw_jpeg_pair);
+    }
+
+    #[test]
+    fn ingest_progress_tracks_paired_photos_and_selected_skips() {
+        type Counts = std::sync::Mutex<Vec<(usize, usize)>>;
+        unsafe extern "C" fn record(context: *mut c_void, processed: usize, total: usize) {
+            let counts = unsafe { &*context.cast::<Counts>() };
+            counts.lock().unwrap().push((processed, total));
+        }
+
+        let source = tempdir().unwrap();
+        let destination = tempdir().unwrap();
+        for name in ["A.ARW", "A.JPG", "B.JPG", "C.JPG"] {
+            std::fs::write(source.path().join(name), name.as_bytes()).unwrap();
+        }
+        let counts = Counts::default();
+        let context = ptr::from_ref(&counts).cast_mut().cast();
+        let request = CString::new(json!({
+            "sourceDir": source.path(), "options": {"metadataOnly": true},
+        }).to_string()).unwrap();
+        let mut error = ptr::null_mut();
+        let result = unsafe {
+            lumasway_ingest_scan_json_with_progress(request.as_ptr(), context, Some(record), &mut error)
+        };
+        assert!(error.is_null() && !result.is_null());
+        let catalog: IngestCatalog =
+            serde_json::from_slice(unsafe { CStr::from_ptr(result) }.to_bytes()).unwrap();
+        unsafe { lumasway_string_free(result) };
+        assert_eq!(*counts.lock().unwrap(), [(0, 3), (1, 3), (2, 3), (3, 3)]);
+
+        let pair = catalog.items.iter().find(|item| item.is_raw_jpeg_pair).unwrap();
+        let request = CString::new(json!({
+            "destinationDir": destination.path(),
+            "catalog": catalog,
+            "decisions": [{"itemId": pair.id, "flag": "picked"}],
+        }).to_string()).unwrap();
+        for (copied, skipped) in [(2, 0), (0, 2)] {
+            counts.lock().unwrap().clear();
+            let result = unsafe {
+                lumasway_ingest_copy_json_with_progress(request.as_ptr(), context, Some(record), &mut error)
+            };
+            assert!(error.is_null() && !result.is_null());
+            let report: lumasway_imaging::BatchCopyReport =
+                serde_json::from_slice(unsafe { CStr::from_ptr(result) }.to_bytes()).unwrap();
+            unsafe { lumasway_string_free(result) };
+            assert_eq!((report.copied_files, report.skipped_existing_files), (copied, skipped));
+            assert_eq!(*counts.lock().unwrap(), [(0, 1), (1, 1)]);
+        }
+    }
 
     #[test]
     fn platform_renderer_preserves_the_borrowed_frames_float_pixels() {
@@ -2089,6 +2495,17 @@ mod tests {
                 serde_json::from_str(CStr::from_ptr(auth_st).to_str().unwrap()).unwrap();
             lumasway_string_free(auth_st);
             assert!(auth_val["statuses"].is_array());
+            if cfg!(feature = "local-advisor-only") {
+                assert_eq!(auth_val, json!({"authFile": "", "statuses": []}));
+                let raw = lumasway_providers_json();
+                assert!(!raw.is_null());
+                let catalog: serde_json::Value =
+                    serde_json::from_slice(CStr::from_ptr(raw).to_bytes()).unwrap();
+                lumasway_string_free(raw);
+                assert_eq!(catalog["providers"].as_array().unwrap().len(), 1);
+                assert_eq!(catalog["providers"][0]["id"], "mock");
+                assert_eq!(catalog["advisories"], json!([]));
+            }
 
             let probe_req = CString::new(r#"{"profile":"mock"}"#).unwrap();
             let probe_res = lumasway_provider_test_json(probe_req.as_ptr(), &mut err);

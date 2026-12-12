@@ -2,7 +2,7 @@
 
 [简体中文](architecture.zh-CN.md) · [Back to README](../../README.md) · [First-Principles Grading Guide](../guides/color-grading-first-principles.md) · [AI Subscriptions & Coding Plans](../guides/ai-providers-and-subscriptions.md)
 
-**Version** 2.0 · **Date** 2026-12-06 · **License** Apache-2.0
+**Updated** 2026-12-12 · **License** Apache-2.0
 
 This document defines the cross-platform software architecture of **LumaSway (弄影)**. It applies the principles of John Ousterhout's *A Philosophy of Software Design* (deep modules, information hiding, pulling complexity downward, defining errors out of existence, strategic design) alongside selective, license-audited reuse of pure-Rust imaging components from [LightCraft](https://github.com/storytold/lightcraft) (`MIT OR Apache-2.0`) and [craft-libs](https://github.com/storytold/craft-libs) (`MIT OR Apache-2.0`).
 
@@ -10,12 +10,12 @@ This document defines the cross-platform software architecture of **LumaSway (�
 
 ## 1. Architectural goals and constraints
 
-1. **Cross-platform from day one.** Primary target is Apple Silicon macOS (recent OS floor: macOS 15+ / 26) and iOS (iOS 18+ / 26), with first-class architectural readiness for **Windows 11+** and **Android 14+**. Every piece of business logic, color science, project persistence, AI orchestration, and validation lives in a single **Rust workspace**. Platform apps are thin native UI shells.
+1. **Cross-platform from day one.** Primary target is Apple Silicon macOS (recent OS floor: macOS 15+ / 26) and iOS (iOS 27+), with first-class architectural readiness for **Windows 11+** and **Android 14+**. Every piece of business logic, color science, project persistence, AI orchestration, and validation lives in a single **Rust workspace**. Platform apps are thin native UI shells.
 2. **Deep modules over shallow wrappers.** Each crate exposes a small, stable interface backed by substantial implementation. Callers (SwiftUI, Kotlin/Compose, WinUI/Tauri, CLI, MCP) never reimplement parameter bounds, blending math, file locking, privacy scrubbing, or color-space conversions.
-3. **Dual-audience UX built into the contract.** Enthusiasts who do not know photographic jargon adjust photos through natural-language AI intent, plain-language scene presets, human-readable bilingual hints, and an overall strength dial (`0..100%`). Pro photographers use full parametric controls, tone curves, 3D LUTs, clipping diagnostics, and lossless 16-bit export. Both views mutate the exact same versioned `EditRecipe`.
-4. **Multi-protocol AI, Subscriptions, Coding Plans, and External Agents (Continuously Maintained Pillar):**
-   - **In-app & CLI multi-protocol BYOK + Subscriptions:** Driven by a single declarative catalog ([knowledge/provider-catalog.json](../../knowledge/provider-catalog.json)) supporting three wire protocols (`OpenAiChatCompletions`, `OpenAiCodexResponses` SSE, `AnthropicMessages`), browser PKCE web sign-in (ChatGPT Plus/Pro Codex, OpenRouter), RFC 8628 Device Flow (GitHub Copilot with session-token exchange, Kimi Code, Qwen OAuth), official Coding Plans (GLM/Z.AI, MiniMax, Alibaba Bailian, Volcengine Ark), Open Platform APIs (OpenAI, Anthropic Console, Gemini, GLM, DeepSeek, MiniMax, Kimi, OpenRouter), and local Ollama. See [AI Subscriptions, Coding Plans, and Web Sign-In Guide](../guides/ai-providers-and-subscriptions.md).
-   - **External Agent mode:** External coding or multimodal agents (including policy-restricted consumer subscriptions such as Anthropic Claude Pro/Max or Google Gemini CLI / Antigravity) drive LumaSway headlessly via `lumasway`, `lumasway mcp`, and `skills/lumasway/SKILL.md`.
+3. **Dual-audience UX built into the contract.** Enthusiasts who do not know photographic jargon adjust photos through natural-language AI intent, 48 built-in presets, human-readable bilingual hints, and an overall strength dial (`0..100%`). Pro photographers use full parametric controls, tone curves, 1D/3D LUTs, adjustment masks, clipping diagnostics, and lossless 16-bit export. Both views mutate the exact same versioned `EditRecipe`.
+4. **Model and external agent permissions**
+   - The [provider catalog](../../knowledge/provider-catalog.json) separates available connections from advisory entries. The editor supports catalog-approved API profiles, OpenRouter browser authorization, the offline advisor, local models and trusted custom endpoints. See [authorization research](../research/agent-integrations.md).
+   - `lumasway mcp --catalog-only` exposes controls, presets and text parsing. The limited `lumasway acp` agent accepts text lessons only. Neither entry requires model credentials. The full `lumasway mcp` service supports project writes in trusted environments. Mac validates pasted adjustments against the active asset and revision before preview and commit.
 5. **License cleanliness for commercial distribution.** Original LumaSway code uses **Apache-2.0**. Reused LightCraft / craft-libs modules are elected under **Apache-2.0** (never GPL/LGPL decoders such as LibRaw or `rawler`, never ArtCraft trademark assets, never non-OSI model weights).
 
 ---
@@ -42,9 +42,9 @@ This document defines the cross-platform software architecture of **LumaSway (�
 +--------------------+------------------------------------------------------+
 | L0: lumasway-color | L0: lumasway-contract                                |
 |  MonotoneCurve     |  ControlCatalog (Basic + Pro, EN + zh-CN)            |
-|  Lut3d (.cube)     |  EditRecipe, EditPlan (Set/Reset), Strength blending |
+|  1D/3D LUTs        |  EditRecipe, EditPlan (Set/Reset), Strength blending |
 |  Rec.2020/sRGB/P3  |  SmartPreset catalog, ErrorCode, JSON Schema         |
-|  Bradford WB       |                                                      |
+|  WB gains          |                                                      |
 |  CIEDE2000/SSIM    |                                                      |
 +--------------------+------------------------------------------------------+
 ```
@@ -53,11 +53,11 @@ This document defines the cross-platform software architecture of **LumaSway (�
 
 | Module | Layer | Public interface (small) | Hidden complexity (deep) |
 | :--- | :--- | :--- | :--- |
-| `lumasway-contract` | L0 | `catalog()`, `presets()`, `validate_plan()`, `apply_plan()`, `blend_plan()`, `canonical_hash()`, `json_schema()` | Bilingual labels/hints, Basic vs. Pro tiers, input applicability (RAW vs. raster), curve normalization rules, strength interpolation across scalar/curve/discrete/LUT controls |
-| `lumasway-color` | L0 | `MonotoneCurve`, `Lut3d`, `ColorSpace`, `BradfordWb`, `display_transform()`, `ciede2000()`, `psnr_ssim()` | Fritsch-Carlson monotonic spline (ported from LightCraft), `.cube` parser & trilinear reference sampler (ported from craft-libs), Linear Rec.2020 ↔ sRGB / Display P3 matrices, highlight roll-off, perceptual evaluation metrics |
-| `lumasway-imaging` | L1 | `decode()`, `analyze()`, `render()`, `export()` | Multi-format decoding (RAW + JPEG/PNG/TIFF/WebP/BMP + pluggable `PlatformDecoder` seam), EXIF orientation normalization, full Linear Rec.2020 develop pipeline, unsharp mask, crop/rotate, ICC tagging, CPU reference and future `wgpu` GPU twin parity |
-| `lumasway-store` | L2 | `create()`, `open()`, `inspect()`, `import_lut()`, `apply_plan()`, `undo()`, `redo()`, `relink()` | `.photoproj` directory bundle, content-addressed LUT & history blobs, `fsync` + atomic `manifest.json` rename, cross-process lock, `requestId` idempotent replay prior to `baseRevision` CAS, read-only guard for newer unknown format versions |
-| `lumasway-ai` | L2 | `provider_catalog()`, `propose_plan()`, `test_provider_connection()`, `AuthStore`, OAuth PKCE & Device Flow helpers | Single-source `provider-catalog.json`, 3 wire protocols (`OpenAiChatCompletions`, `OpenAiCodexResponses` SSE, `AnthropicMessages`), `0600` atomic `auth.json` store with automatic token refresh and Copilot session exchange, 1024px sRGB EXIF-stripped preview scrubbing, consent enforcement, structured JSON parsing with first-principles guardrails, offline diagnostic advisor |
+| `lumasway-contract` | L0 | `control_catalog()`, `smart_presets()`, `validate_plan()`, `apply_plan_with_strength()`, `schema_document()` | Bilingual labels, RAW and raster applicability, XMP/ACV/PP3 conversion, preset snapshots and interpolation of numbers, curves, LUT strength and discrete selections |
+| `lumasway-color` | L0 | `MonotoneCurve`, `Lut3d`, `TargetColorSpace`, `linear_rec2020_to_display()`, `ciede2000_lab()` | Fritsch-Carlson curves derived from LightCraft, 3D Cube sampling derived from craft-libs, per-channel 1D interpolation, Rec.2020, sRGB and Display P3 transforms |
+| `lumasway-imaging` | L1 | `decode_file()`, `read_photo_metadata()`, `learn_look()`, `analyze_image()`, `render_cpu()`, `export_image()` | Capture data and AF coordinates, oriented raster decoding and optional RAW adapter, paired photo fitting, CPU pipeline, mask blending, geometry and ICC tagging |
+| `lumasway-store` | L2 | `create()`, `open()`, `inspect()`, `import_lut()`, `import_mask()`, `render_assets()`, `apply_plan()`, `undo()`, `redo()` | Content-addressed LUTs and masks, immutable revisions, atomic manifest update, cross-process locks, request replay, revision checks and newer-format protection |
+| `lumasway-ai` | L2 | `provider_catalog()`, `propose_plan()`, `test_provider_connection()`, `AuthStore`, OpenRouter PKCE and local discovery | Single-source `provider-catalog.json`, 3 wire protocols (`OpenAiChatCompletions`, `OpenAiCodexResponses` SSE, `AnthropicMessages`), `0600` atomic `auth.json` store with automatic token refresh and Copilot session exchange, 1024px sRGB EXIF-stripped preview scrubbing, consent enforcement, structured JSON parsing with first-principles guardrails, offline diagnostic advisor |
 | `lumasway-ffi` | L3 | `LumaSwaySession` (UniFFI object) | Cross-language async/sync marshaling for Swift (macOS/iOS), Kotlin (Android), and C#/C++ (Windows), panic boundary isolation |
 | `lumasway-cli` | L3 | Subcommands + `--json` envelope + `lumasway mcp` stdio | `clap` CLI, stable exit codes `0..8` (`1` internal error), stdin `--plan -`, shell completions, MCP JSON-RPC 2.0 server |
 
@@ -70,73 +70,47 @@ This document defines the cross-platform software architecture of **LumaSway (�
 - `LibRaw` (LGPL-2.1/CDDL) and `rawler` (LGPL-2.1) introduce static-linking relink obligations on iOS and commercial single-binary desktop distributions.
 - **LightCraft (`lightcraft-raw`, `MIT OR Apache-2.0`)** implements pure-Rust, `#![forbid(unsafe_code)]`, clean-room RAW decoders covering DNG (including Apple ProRAW LinearRaw + gain maps), Sony ARW, Canon CR2/CR3/CRW, Nikon NEF/NRW, Fujifilm RAF (Bayer & X-Trans), Panasonic RW2 / Leica RWL, Pentax PEF, and Olympus ORF, plus 52 fitted spectral camera color matrices (Apache-2.0 + CIE 1931 CC-BY-4.0 attribution).
 
-### Two-tier `ImageDecoder` seam
+### Decoding and capture metadata
 
-1. **Tier 1 (Cross-platform Rust core, identical on macOS/iOS/Windows/Android):**
-   - Standard raster formats: **JPEG, PNG, TIFF (8/16-bit), WebP, BMP, QOI** (and optional AVIF/JXL via `image` / `craft-image-codecs`).
-   - RAW formats: Pure-Rust `lightcraft-raw` backend decoding sensor mosaic or LinearRaw into **Scene-Referred Linear Rec.2020 `f32`** buffers, with embedded-preview extraction when a proprietary compression variant is not yet supported.
-2. **Tier 2 (Optional platform decoder adapter via trait seam):**
-   - On macOS/iOS, an optional Apple adapter (`CIRAWFilter` / `ImageIO`) can handle proprietary compressions that Tier 1 marks as `EmbeddedPreview` (for example Nikon Z f HE or newly released cameras) and OS-native HEIC decoding without bundling HEVC patents in the Rust core.
-   - On Windows/Android, WIC / Android `ImageDecoder` can fill the same HEIC/fallback slot.
+The [Rust decoder](../../crates/lumasway-imaging/src/lib.rs) reads JPEG, PNG, TIFF, WebP, BMP and QOI. A RAW path first tries a supplied `RawDecoder`. If only the raster fallback succeeds, the result is labeled `EmbeddedPreview`. Unsupported RAW data returns a decode error. Apple platform rendering can use its own RAW decoder. The CLI cannot assume that the same camera file will decode through the standalone Rust path. The LightCraft capabilities above describe an upstream candidate.
 
-### Runtime input classification
+`InputClassification` distinguishes `MosaicRaw` and `LinearRaw` from `EmbeddedPreview` and `Raster`. `Unverified` marks provisional inputs. Only the first two expose absolute white balance. Inspect the actual decoder and classification returned for each file.
 
-Every decoded image carries an explicit `InputClassification`:
-- `MosaicRaw` — Bayer or X-Trans sensor data decoded by a RAW decoder (`decoder: "lightcraft-raw"` or `"apple-raw"`).
-- `LinearRaw` — Demosaiced linear DNG (such as Apple ProRAW).
-- `EmbeddedPreview` — Fallback preview extracted from a RAW container; export defaults to preview-only unless explicitly allowed.
-- `Raster` — Display-referred JPEG, PNG, TIFF, WebP, HEIC, AVIF, etc.
-- `Unverified` — Opened provisionally with explicit UI/CLI status badge.
+The [capture reader](../../crates/lumasway-imaging/src/photo_metadata.rs) can read camera fields without demosaicing. `photo-info`, MCP `photo_info`, the Apple bridge and batch review share the same allowlist. The report excludes GPS, owner names and serials. Accepted [MakerNote records](../../crates/lumasway-imaging/src/maker_note.rs) include Sony FocusLocation, Nikon AFInfo2 0400/0401 and Fujifilm FocusPixel. Express `focusPointNorm` from the top left of the oriented original and apply the active geometry to position the overlay. EXIF subject coordinates and detected features stay distinct from AF. A missing AF point remains unknown.
 
 ---
 
-## 4. Exact rendering order and color mathematics (v2)
+## 4. CPU rendering order
 
-Working color space is **32-bit floating-point Linear Rec.2020 (D65)**, matching LightCraft's scene-referred model and avoiding Display P3 clipping during grading.
+The [renderer](../../crates/lumasway-imaging/src/lib.rs) works in 32-bit floating-point Linear Rec.2020 (D65) until the display transform. The [control catalog](../../crates/lumasway-contract/src/lib.rs) publishes `renderOrder`. Run `lumasway schema --json` for the current schema, renderer version and control list. This revision reports `schemaVersion` 1, `renderVersion` 3 and 63 controls including `metadata.exif`.
 
-1. Apply EXIF orientation and convert raster samples from their embedded RGB or grayscale ICC profile into Linear Rec.2020. Untagged raster images use sRGB. A malformed or unsupported embedded profile returns a decode error. RAW backends supply their own scene-referred working pixels.
-2. **White balance:**
-   - For RAW (`scene_referred == true`): Bradford chromatic adaptation from `wb.kelvin` (2000–12000 K) and `wb.tint` (-100..+100).
-   - For raster (`scene_referred == false`): Relative `color.warmth` (-100..+100) and `color.tint` (-100..+100) via Bradford-scaled channel gains. Absolute Kelvin is never fabricated for JPEG/PNG.
-3. **Linear exposure:** `rgb *= 2.0_f32.powf(light.exposure)` (`-5.0..+5.0` EV).
-4. **Tone recovery and shaping (luminance-preserving in Linear Rec.2020):**
-   - `light.highlights` (-100..+100) and `light.shadows` (-100..+100) modulate log-luminance masks smoothly without halos.
-   - `light.whites` (-100..+100) and `light.blacks` (-100..+100) adjust upper and lower dynamic-range endpoints.
-   - `light.contrast` (-100..+100) applies an S-curve pivoted around mid-grey (`0.18` in linear space).
-5. **Color and detail:**
-   - `color.vibrance` (-100..+100) boosts low-saturation chroma while protecting skin tones and near-gamut colors.
-   - `color.saturation` (-100..+100) scales luminance-preserving chroma.
-   - `detail.sharpness` (0..100) applies luminance-only unsharp masking in linear space to prevent chroma fringing.
-6. **Display transform (RAW vs. raster split):**
-   - For `scene_referred == true` (RAW): apply smooth filmic highlight roll-off (AgX / ACES-inspired soft shoulder) compressing values `> 1.0` smoothly into `[0, 1]` before gamut mapping to display sRGB/P3.
-   - For `scene_referred == false` (JPEG/PNG/WebP/TIFF): bypass the filmic curve (preventing double tone-mapping) and apply soft gamut compression + sRGB OETF encoding directly into display `[0, 1]`.
-7. **Display-domain master curve (`curve.master`):** Evaluate LightCraft's Fritsch-Carlson `MonotoneCurve` lookup table in display `[0, 1]` space. Identity curve (`[(0,0),(1,1)]`) strictly bypasses.
-8. **Display-domain 3D LUT (`look.lut`):** Trilinear interpolation on `[0, 1]` display sRGB with `strength` (`0..1`) linear blend. Strength `0` strictly bypasses. GPU (`wgpu`) implementation must match CPU reference within `<= 0.002` max absolute channel error in display sRGB `[0, 1]`.
-9. **Geometry (`geometry.rotate90`, `geometry.crop`):**
-   - Apply `geometry.rotate90` (0, 90, 180, 270 clockwise) **first**.
-   - Apply `geometry.crop` as normalized `[0, 1]` coordinates relative to the **post-`rotate90` upright image**.
-10. Convert to the selected sRGB or Display P3 output space and resize if `--max-edge` is set. JPEG, PNG, TIFF, and WebP embed the matching ICC profile. TIFF writes three unsigned 16-bit samples per pixel and stores the profile in IFD tag 34675.
+1. Apply EXIF orientation and convert raster samples from their embedded RGB or grayscale ICC profile to Linear Rec.2020. Untagged rasters use sRGB. A malformed or unsupported embedded profile returns a decode error. RAW backends supply scene-referred working pixels.
+2. Apply luminance-normalized white balance gains. RAW uses `wb.kelvin` and `wb.tint`, while rendered images use relative `color.warmth` and `color.tint`. Multiply by `2^light.exposure`.
+3. Apply highlights and shadows, white and black levels, contrast around linear 0.18, then vibrance and saturation. Dehaze contributes to levels, contrast and chroma. The spatial detail pass handles clarity, texture, sharpness and denoise.
+4. Apply filmic highlight roll-off for scene-referred inputs. Transform to the selected sRGB or Display P3 target and encode for display. Then apply the eight HSL bands, three-way grading, the master curve and the red, green and blue curves in order.
+5. Evaluate `look.lut` in that display space. The input domain is normalized and clamped. A 1D LUT uses independent linear interpolation for each channel. A 3D LUT uses trilinear interpolation. Blend by the LUT's own `strength` in 0–1 with zero bypassing the table. Apply fade, vignette and deterministic grain, then clamp.
+6. Sample `look.mask` at pixel centers, using bilinear interpolation for different resolutions. The mask is aligned to the oriented original. With coverage `m` (or `1 - m` when inverted), mix the ungraded display image and the complete grade as `original + m * (graded - original)`. An overall plan strength of 0.5 or higher selects the target mask. Below 0.5 the previous selection remains.
+7. Apply clockwise quarter turns, horizontal flip, vertical flip, straightening and normalized crop, followed by optional resizing. Embed the matching ICC profile in JPEG, PNG, TIFF or WebP. TIFF writes three unsigned 16-bit samples per pixel and stores the profile in IFD tag 34675.
 
 ---
 
 ## 5. Enthusiast + Pro dual-layer UX model
 
-To serve beginners without dumbing down the tool for pros, UX layering lives in `lumasway-contract`:
+Basic, Pro, Agent and the presets gallery share `EditRecipe`. The [grading library](../../knowledge/grading-styles.json) defines 48 independently authored presets in ten categories, including scene guidance and source references. A user can inspect individual adjustments, change strength and commit a single revision. Manual tools read the resulting values, including HSL channels and curve points.
 
-- **Basic mode (Enthusiast):**
-  - **One-click Smart Diagnosis:** `lumasway-imaging::analyze()` computes brightness, contrast, clipping, and color cast and emits plain-language EN/zh-CN suggestions.
-  - **Curated Presets (`SmartPreset`):** Readable mood/scene presets (Airy Daylight / 通透日系, Cinematic Cool / 电影冷调, Classic Film / 复古胶片, Soft Portrait / 柔和人像, High-Contrast B&W / 高反差黑白) with an instant **Strength (0–100%)** slider.
-  - **Natural-language AI editing:** User writes "保住天空细节，画面通透一点"; AI outputs an `EditPlan` + bilingual explanation + live before/after split + global strength slider (`blend_plan`).
-  - **Plain-language Basic sliders (`level: Basic`):** 6 core sliders (`Exposure / 画面明暗`, `Contrast / 明暗对比`, `Highlights / 压暗亮部`, `Shadows / 提亮暗部`, `Warmth / 冷暖色调`, `Vibrance / 色彩通透度`) with low/high endpoint labels and tooltips.
-- **Pro mode:**
-  - Expands all controls (`whites`, `blacks`, `wb.kelvin`, `wb.tint`, `saturation`, `curve.master` spline editor, `detail.sharpness`, `look.lut` 3D `.cube` manager, `geometry.crop`, `geometry.rotate90`, RGB histogram + clipping overlay, keyboard shortcuts, 16-bit TIFF export).
-  - Every AI suggestion or preset is transparently visible as exact parameter values that pros can modify individually or undo atomically.
+Three local paths produce editable operations for the same validation and preview flow.
+
+- [Preset import](../../crates/lumasway-contract/src/import_preset.rs) reads compatible global settings from XMP, ACV and PP3 files up to 2 MiB. Unsupported local masks and profiles are skipped or rejected. The resulting appearance can differ across editors.
+- [Tutorial parsing](../../crates/lumasway-ai/src/tutorial.rs) accepts up to 16 KiB of Chinese or English UTF-8 text, looks up numeric controls by input type and marks estimated values.
+- [Paired fitting](../../crates/lumasway-imaging/src/learn_look.rs) compares corresponding samples from aligned raster exports and tests adjustments through the CPU renderer. It reports mean absolute sRGB channel error on the pair. Global estimates cannot identify a unique sequence of operations or local retouching.
+
+The Apple app saves local presets separately from the project. `EditRecipe::preset_operations` captures selected color and tone values and curves at the reviewed strength. It excludes source photos, tutorial text, geometry, EXIF and project assets. CLI `preset learn` and MCP `learn_preset` instead return a plan tied to the target asset and revision. See [hands-on examples](../guides/portable-looks.md).
 
 ---
 
 ## 6. Concurrency, idempotency, and `.photoproj` protocol
 
-A `.photoproj` project is a portable directory bundle:
+A `.photoproj` directory can link to an external original or keep a portable copy.
 
 ```text
 scene.photoproj/
@@ -145,20 +119,28 @@ scene.photoproj/
 ├── history/
 │   ├── rev-000000.json      # Immutable revision snapshot + requestId + payloadHash
 │   └── rev-000001.json
-├── assets/
-│   ├── luts/<sha256>.cube   # Verified 3D LUTs, content-addressed
-│   └── original/<file>      # Optional, only in portable mode
-└── cache/                   # Rebuildable previews/stats, never authoritative
+└── assets/
+    ├── luts/<sha256>.<ext>  # Original Cube, 3DL, CSP or Hald CLUT PNG
+    ├── masks/<sha256>.png   # Normalized grayscale PNG
+    └── original/<file>      # Optional, only in portable mode
 ```
 
-### Commit invariants (defining retry and crash errors out of existence)
+### Registering assets
+
+Projects start at `formatVersion` 1. Importing a [mask](../../crates/lumasway-store/src/mask.rs) or a [LUT requiring the extended reader](../../crates/lumasway-store/src/lut_asset.rs) raises it to 2. Conventional compatible 3D Cube files can stay at 1. The bundle format is independent of the plan schema and renderer versions.
+
+- LUTs retain their original bytes, up to 32 MiB. Supported sizes are 2–65,536 samples in 1D and 2–65 samples per axis in 3D. Hald PNG uses levels 2–8.
+- Opaque grayscale PNG/TIFF masks accept 8 or 16 bits, up to 128 MiB and 64 MP, within about 1% of the uncropped original's oriented aspect ratio. The digest identifies the normalized, metadata-free PNG.
+- Registration publishes verified assets and updates the manifest separately from applying an edit. Discarding a proposal or undoing an edit leaves available assets and the bundle version intact. `RenderAssets` supplies active references to previews, analysis and exports. An unavailable active asset fails rendering.
+
+### Commit invariants
 
 1. Acquire exclusive advisory lock on `.photoproj/.lock`.
 2. Look up `requestId` in committed history before checking `baseRevision`. Both the lookup and `history list` include revisions through `manifest.currentRevision`.
    - If found and canonical payload hash matches: return `applied: false, idempotentReplay: true, committedRevision, currentRevision` with exit code `0`.
    - If found and canonical payload hash differs: fail with conflict (`ERR_IDEMPOTENCY_CONFLICT`, exit code `6`).
 3. **CAS check:** Verify `plan.baseRevision == manifest.currentRevision`; otherwise fail with `ERR_REVISION_CONFLICT` (exit code `6`).
-4. Write and flush the revision and any new LUT blob, then write and flush `manifest.json.tmp`. Atomically replacing `manifest.json` commits the revision. If updating the manifest fails after the history file is written, a retry with the same `requestId` can commit the edit while its `baseRevision` is still current.
+4. Write and flush the revision, then write and flush `manifest.json.tmp`. Atomically replacing `manifest.json` commits the revision. If updating the manifest fails after the history file is written, a retry with the same `requestId` can commit the edit while its `baseRevision` is still current.
 5. **Forward compatibility:** If `manifest.formatVersion > SUPPORTED_FORMAT_VERSION`, open strictly read-only (`readOnly: true` in `inspect`), refuse mutations with exit code `3`, and never overwrite the file.
 
 ---

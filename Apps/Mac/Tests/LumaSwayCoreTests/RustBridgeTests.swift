@@ -6,7 +6,7 @@ import Testing
 @Test func swiftBridgeProControlsRagAndFastScrubBenchmark() throws {
     let schema = try RustSession.loadSchema()
     #expect(schema.controls.count >= 55)
-    #expect(schema.presets.count == 16)
+    #expect(schema.presets.count == 48)
     #expect(schema.presets.allSatisfy { !$0.sources.isEmpty })
 
     let tmp = FileManager.default.temporaryDirectory
@@ -66,6 +66,7 @@ import Testing
         requestId: "swift-rag-1"
     )
     #expect(!aiResp.intentUnderstanding.isEmpty)
+    #expect(aiResp.provider == "mock" && aiResp.sentImageBytes == 0)
     #expect(!aiResp.knowledgeReferences.isEmpty)
     #expect(aiResp.knowledgeReferences[0].styleId == "wong-kar-wai-hk")
     #expect(aiResp.plan.operations.allSatisfy { ($0.reason ?? "").isEmpty == false })
@@ -90,11 +91,29 @@ import Testing
     let report = try session.export(to: outTiff, format: "tiff16", colorSpace: "srgb", quality: 92, maxEdge: 0)
     #expect(report.bytesWritten > 0)
 
+    #if LUMASWAY_LOCAL_ADVISOR_ONLY
+    // Catch an App Store target accidentally linked with the unrestricted Rust library.
+    // A mock probe and an unknown profile cannot dispatch a real network request.
+    try #require(throws: BridgeError.self) { try RustSession.testProviderConnection(profile: "mock") }
+    #expect(throws: BridgeError.self) { try RustSession.discoverProviderModels(profile: "mock") }
+    #expect(throws: BridgeError.self) { try RustSession.discoverLocalRuntimes() }
+    for (profile, preview) in [("unavailable-provider", false), ("mock", true)] {
+        do {
+            _ = try session.proposeAiPlan(
+                profile: profile, model: nil, baseUrl: nil, apiKey: nil, sendPreview: preview,
+                prompt: "Protect highlights", requestId: "offline-boundary", classifyFailures: true
+            )
+            Issue.record("Unexpected provider or attachment accepted by the Mac App Store build")
+        } catch let failure as AgentPlanFailure {
+            #expect(failure.exitCode == 3 && failure.httpStatus == 0)
+        }
+    }
+    #else
     // Verify provider catalog, OAuth/Coding Plan metadata, auth statuses, and offline probe over FFI.
     let catalog = try RustSession.loadProviderCatalog()
-    #expect(catalog.providers.contains { $0.id == "chatgpt-codex" && $0.supportsBrowserOAuth })
-    #expect(catalog.providers.contains { $0.id == "github-copilot" && $0.supportsDeviceOAuth })
-    #expect(catalog.providers.contains { $0.id == "glm-coding" && $0.category == "codingPlan" })
+    #expect(catalog.providers.contains { $0.id == "openrouter" && $0.supportsBrowserOAuth })
+    #expect(catalog.providers.allSatisfy { $0.policyStatus == "official" })
+    #expect(catalog.providers.allSatisfy { $0.category != "codingPlan" && $0.category != "webSubscriptionOAuth" })
     #expect((catalog.advisories ?? []).contains { $0.id == "anthropic-claude-subscription" })
 
     let authEnv = try RustSession.loadAuthStatuses()
@@ -119,17 +138,18 @@ import Testing
     let localRuntimes = try RustSession.discoverLocalRuntimes()
     #expect(localRuntimes.contains { $0.provider == "ollama" })
     #expect(localRuntimes.contains { $0.provider == "lmstudio" })
+    #endif
 }
 
+#if !LUMASWAY_LOCAL_ADVISOR_ONLY
 @Test @MainActor func providerCatalogDefaultsAndMacViewModelSafety() throws {
     let catalog = try RustSession.loadProviderCatalog()
     let byId = Dictionary(uniqueKeysWithValues: catalog.providers.map { ($0.id, $0) })
 
-    #expect(byId["chatgpt-codex"]?.defaultModel == "gpt-5.3-codex")
-    #expect(byId["bailian-coding"]?.defaultModel == "qwen3.5-plus")
-    #expect(byId["bailian-coding"]?.supportsVision == true)
-    #expect(byId["volcengine-coding"]?.defaultModel == "ark-code-latest")
-    #expect(byId["glm-coding"]?.defaultModel == "glm-5")
+    for id in ["chatgpt-codex", "github-copilot", "kimi-code", "qwen-oauth", "glm-coding", "bailian-coding", "volcengine-coding"] {
+        #expect(byId[id] == nil)
+        #expect(catalog.advisories?.contains { $0.id == id && $0.policyStatus == "externalAgentOnly" } == true)
+    }
     #expect(byId["glm"]?.defaultModel == "glm-4.6v")
     #expect(byId["minimax"]?.baseUrl == "https://api.minimaxi.com/v1")
     #expect(byId["kimi-global"]?.baseUrl == "https://api.moonshot.ai/v1")
@@ -138,13 +158,10 @@ import Testing
     #expect(byId["groq"]?.defaultModel == "qwen/qwen3.8-27b")
     #expect(byId["deepseek"]?.supportsVision == false)
 
-    // Codex model discovery over FFI returns curated active Codex models without hitting network.
-    let codexModels = try RustSession.discoverProviderModels(
-        profile: "chatgpt-codex",
-        apiKey: "synthetic-codex-token"
-    )
-    #expect(codexModels.contains { $0.id == "gpt-5.3-codex" && $0.supportsVision })
-    #expect(codexModels.contains { $0.id == "gpt-5.2-codex" && $0.supportsVision })
+    // A previously configured subscription cannot be used to discover models.
+    #expect(throws: BridgeError.self) {
+        try RustSession.discoverProviderModels(profile: "chatgpt-codex")
+    }
 
     // Switching providers in EditorViewModel clears stale customBaseUrl, customModelId, and preview toggle.
     let vm = EditorViewModel()
@@ -158,6 +175,7 @@ import Testing
     #expect(vm.customModelId.isEmpty)
     #expect(vm.aiSendPreview == false)
 }
+#endif
 
 @Test func keychainVaultEnforcesLocalOnlyNonSyncableStorageAndEndpointIsolation() {
     #expect(KeychainVault.sanitizeKey("  sk-demo-key-123 \n\t ") == "sk-demo-key-123")

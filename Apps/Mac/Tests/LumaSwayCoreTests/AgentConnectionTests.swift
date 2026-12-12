@@ -1,0 +1,93 @@
+import Foundation
+@testable import LumaSwayCore
+import Testing
+
+#if !LUMASWAY_LOCAL_ADVISOR_ONLY
+@Test @MainActor func agentOffersConnectionsWithoutIssuingRequestsOrChangingDrafts() throws {
+    let vm = EditorViewModel()
+    #expect(vm.connectionHint == .offline)
+    vm.prepareAIDraft("Grade this picture")
+    vm.openConnectionChoices()
+    #expect(vm.showSettingsSheet && vm.showingConnectionChoices && !vm.isGeneratingAI)
+    vm.chooseModelProvider("glm-coding")
+    #expect(vm.selectedProviderId == "mock")
+    vm.chooseModelProvider("ollama")
+    #expect(vm.connectionHint == .untested)
+    #expect(!vm.aiSendPreview)
+    #expect(vm.showSettingsSheet && !vm.showingConnectionChoices)
+    vm.verifiedConnection = vm.currentConnection
+    #expect(vm.connectionHint == nil)
+    vm.customModelId = "new-model"
+    #expect(vm.connectionHint == .untested)
+    vm.chooseModelProvider("custom")
+    #expect(vm.connectionHint == .missing)
+    #expect(vm.aiPrompt == "Grade this picture")
+}
+
+@Test func hostConfigurationsArePublicAndRestrictMCP() throws {
+    for acp in [false, true] {
+        let text = try ExternalAgentBridge.configuration(acp: acp)
+        let config = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: [String: [String: Any]]])
+        #expect(config.count == 1)
+        let server = try #require(config[acp ? "agent_servers" : "mcpServers"]?["lumasway"])
+        let expected: Set<String> = acp ? ["command", "args", "type"] : ["command", "args"]
+        #expect(Set(server.keys) == expected)
+        if acp { #expect(server["type"] as? String == "custom") }
+        #expect(server["command"] as? String == "/Applications/LumaSway.app/Contents/Helpers/lumasway")
+        #expect(server["args"] as? [String] == (acp ? ["acp"] : ["mcp", "--catalog-only"]))
+    }
+}
+#endif
+
+@Test func agentHandoffRejectsPathsAssetsMetadataAndArbitraryText() throws {
+    let controls = try RustSession.loadSchema().controls
+    for operation in [#"{"op":"set","id":"look.mask","value":1}"#,
+                      #"{"op":"set","id":"metadata.exif","value":{}}"#,
+                      #"{"op":"set","id":"geometry.straighten","value":2}"#,
+                      #"{"op":"set","id":"curve.master","value":["private"]}"#,
+                      #"{"op":"set","id":"light.exposure","value":"/private/location"}"#] {
+        #expect(throws: BridgeError.self) {
+            try ExternalAgentBridge.readProposal("{\"operations\":[\(operation)]}", controls: controls, language: .en)
+        }
+    }
+}
+
+@Test @MainActor func externalResultIsReboundToTheOpenPhotoAndValidatedBeforePreview() async throws {
+    let vm = EditorViewModel()
+    vm.loadBuiltInDemo()
+    let limit = ContinuousClock.now + .seconds(15)
+    while vm.isOpening, ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(20)) }
+    let project = try #require(vm.inspect)
+    let demo = URL(fileURLWithPath: project.projectPath).deletingLastPathComponent()
+    try #require(demo.lastPathComponent.hasPrefix("LumaSwayDemo-"))
+    defer { try? FileManager.default.removeItem(at: demo) }
+    vm.prepareAIDraft("Use the reference")
+    #if LUMASWAY_LOCAL_ADVISOR_ONLY
+    #expect(vm.aiPrompt.isEmpty && !vm.showingConnectionChoices && !vm.isGeneratingAI)
+    #else
+    vm.requestAiProposal()
+    #expect(vm.showingConnectionChoices && !vm.isGeneratingAI && vm.activeTurnId == nil)
+    #endif
+    await #expect(throws: BridgeError.self) {
+        try await vm.learnPreset(.external(#"{"operations":[{"op":"set","id":"light.exposure","value":99}]}"#))
+    }
+    #expect(vm.activeTurnId == nil && vm.inspect?.currentRevision == project.currentRevision)
+    try await vm.learnPreset(.external(#"{"assetId":"foreign","requestId":"foreign","operations":[{"op":"set","id":"light.exposure","value":0.3,"reason":"private"}]}"#))
+    let turn = try #require(vm.activeTurn)
+    #expect(turn.plan.assetId == project.assetId && turn.id != "foreign")
+    #expect(turn.plan.operations.first?.reason == nil)
+    #expect(vm.draftRecipe.lightExposure == 0.3 && vm.inspect == project)
+    vm.applyTurn(id: turn.id)
+    #expect(vm.canAdjust && vm.inspect?.recipe.lightExposure == 0.3)
+    vm.undo()
+    #expect(vm.draftRecipe == project.recipe)
+}
+
+@Test func agentRejectsCommonCredentialPastesBeforeComposing() {
+    let sample = String(repeating: "z", count: 20)
+    for prefix in ["sk-", "ghp_", "Authorization: Bearer ", "access_token=", "apiKey: "] {
+        #expect(AgentInput.looksSensitive(prefix + sample))
+    }
+    #expect(!AgentInput.looksSensitive("曝光 +0.3，高光 -20，低调黑白"))
+    #expect(!AgentInput.looksSensitive("More contrast and sky-blue tones"))
+}

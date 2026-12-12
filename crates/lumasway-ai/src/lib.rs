@@ -10,8 +10,10 @@
 pub mod auth_store;
 pub mod catalog;
 pub mod first_principles;
+pub mod tutorial;
 pub mod oauth;
 pub mod transport;
+mod security;
 
 pub use auth_store::{AuthStore, ConnectionProfile, ProviderAuthStatus, StoredCredential};
 pub use catalog::{
@@ -57,7 +59,7 @@ pub struct KnowledgeCitation {
     pub sources: Vec<StyleSource>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct AiPlanRequest {
     pub profile: String,
     pub model_override: Option<String>,
@@ -155,9 +157,13 @@ impl AiError {
 
 fn parse_endpoint(input: &str) -> Result<url::Url, AiError> {
     let input = input.trim();
+    if input.contains(['\\', '\r', '\n', '\t']) || input.chars().any(char::is_whitespace) {
+        return Err(AiError::InsecureEndpoint);
+    }
     let url = url::Url::parse(input.strip_suffix('#').unwrap_or(input))
         .map_err(|_| AiError::InsecureEndpoint)?;
     if url.host().is_none()
+        || security::restricted_route(&url)
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
@@ -183,6 +189,7 @@ pub fn validate_endpoint_security(url: &str) -> Result<(), AiError> {
 }
 
 pub fn validate_provider_endpoint(preset: &ProviderPreset, endpoint: &str) -> Result<(), AiError> {
+    security::require_supported(preset)?;
     let url = parse_endpoint(endpoint)?;
     let allowed = match preset.category {
         ProviderCategory::Local => is_loopback(&url),
@@ -233,14 +240,10 @@ pub fn inspect_api_key_mismatch_hint(provider_id: &str, raw_key: &str) -> Option
             "该密钥以 `sk-or-v1-` 开头（OpenRouter 格式），请切换至 OpenRouter 服务商。",
         ));
     }
-    if key.starts_with("sk-sp-")
-        && pid != "bailian-coding"
-        && pid != "bailian-coding-global"
-        && pid != "custom"
-    {
+    if key.starts_with("sk-sp-") {
         return Some(LocalizedText::new(
-            "This key starts with `sk-sp-` (Alibaba Bailian Coding Plan). Select `bailian-coding` or `bailian-coding-global`.",
-            "该密钥以 `sk-sp-` 开头（阿里云百炼 Coding Plan 格式），请切换至 `bailian-coding` 或 `bailian-coding-global`。",
+            "Coding Plan keys cannot be used for photo editing. Use a supported API key.",
+            "修图不使用 Coding Plan 密钥。请使用受支持的开放平台 API Key。",
         ));
     }
     if key.starts_with("gsk_") && pid != "groq" && pid != "custom" {
@@ -398,6 +401,12 @@ pub fn propose_plan_streaming(
         transport::execute_completion_streaming(&preset, &auth, &model, &payload, on_token)?;
 
     let mut plan = parse_model_plan_json(&output.text, req)?;
+    // Check the decoded form as JSON escapes can hide a token in a reason or label.
+    if !auth.bearer_token.is_empty() {
+        let decoded = serde_json::to_string(&plan)
+            .map_err(|_| AiError::InvalidModelOutput("invalid plan".into()))?;
+        security::reject_echo(&auth.bearer_token, &decoded)?;
+    }
     plan.schema_version = SCHEMA_VERSION;
     plan.asset_id = req.asset_id.clone();
     plan.base_revision = req.base_revision;
@@ -515,7 +524,7 @@ fn build_first_principles_prompts(
                 (ControlValueKind::LutRef, _, _) => "{sha256,strength}, strength 0 to 1".into(),
                 (ControlValueKind::CropRect, _, _) => "{x,y,width,height} normalized to 0 to 1".into(),
                 (ControlValueKind::QuarterTurns, _, _) => "0, 90, 180 or 270 degrees".into(),
-                (ControlValueKind::Exif, _, _) => return None,
+                (ControlValueKind::Exif | ControlValueKind::MaskRef, _, _) => return None,
                 (ControlValueKind::Toggle, _, _) => "true or false".into(),
             };
             Some(format!("{}: {value}", c.id))
@@ -538,9 +547,11 @@ fn build_first_principles_prompts(
     let available_luts: Vec<_> = req
         .luts
         .iter()
-        .map(
-            |lut| serde_json::json!({ "sha256": lut.sha256, "name": lut.name, "title": lut.title }),
-        )
+        // LUT names and titles are user- or file-controlled. Never promote
+        // their text, local filenames or paths into provider instructions.
+        .enumerate()
+        .filter(|(_, lut)| lut.sha256.len() == 64 && lut.sha256.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|(index, lut)| serde_json::json!({ "number": index + 1, "sha256": lut.sha256 }))
         .collect();
 
     let decoded_intent = first_principles::parse_subjective_intent(&req.prompt);
@@ -592,6 +603,7 @@ fn build_first_principles_prompts(
     });
     let mut grading_recipe = req.current_recipe.clone();
     grading_recipe.metadata_exif = None;
+    grading_recipe.look_mask = None;
     let user_text = format!(
         "User request: {}\nDecoded first-principles axes hint: {}\nCurrent recipe: {}\nPhoto statistics & diagnoses: {}\n3-band tonal/hue GradingScope: {}\nPhotographic PhotoAnalysis summary: {}",
         req.prompt,
@@ -629,8 +641,11 @@ pub fn parse_model_plan_json(raw: &str, req: &AiPlanRequest) -> Result<EditPlan,
     }
 
     let parsed: RawModelReply = serde_json::from_str(json_slice)
-        .map_err(|e| AiError::InvalidModelOutput(format!("JSON parse failed: {e}")))?;
+        .map_err(|e| AiError::InvalidModelOutput(format!("invalid JSON at line {} column {}", e.line(), e.column())))?;
 
+    if parsed.operations.iter().any(|op| op.control_id() == "look.mask") {
+        return Err(AiError::InvalidModelOutput("Adjustment masks are selected locally".into()));
+    }
     if parsed.operations.iter().any(|op| op.control_id() == "metadata.exif") {
         return Err(AiError::InvalidModelOutput("EXIF is edited locally".into()));
     }
@@ -718,10 +733,13 @@ mod tests {
         req.current_recipe.metadata_exif = Some(lumasway_contract::ExifFields(
             [("artist".into(), "Private author".into())].into(),
         ));
+        req.current_recipe.look_mask = Some(lumasway_contract::MaskRef {
+            sha256: "b".repeat(64), inverted: false,
+        });
         req.luts.push(LutRecord {
             sha256: "a".repeat(64),
             name: "Custom look".into(),
-            title: None,
+            title: Some("Private LUT title".into()),
             size: 33,
             relative_path: "luts/private-project-path.cube".into(),
         });
@@ -732,13 +750,20 @@ mod tests {
         for control in &controls {
             assert_eq!(
                 system.contains(&format!("\n{}: ", control.id)),
-                req.classification.allows(control.applicability) && control.kind != ControlValueKind::Exif
+                req.classification.allows(control.applicability) && !matches!(control.kind, ControlValueKind::Exif | ControlValueKind::MaskRef)
             );
         }
+        assert!(!user.contains(&"b".repeat(64)));
+        assert!(!user.contains("lookMask"));
+        assert!(parse_model_plan_json(r#"{"operations":[{"op":"reset","id":"look.mask"}]}"#, &req).is_err());
         assert!(!user.contains("Private author"));
         assert!(!user.contains("metadataExif"));
         assert!(system.contains("geometry.flipH: true or false"));
-        assert!(system.contains("Custom look"));
+        for text in [&system, &user] {
+            assert!(!text.contains("Custom look"));
+            assert!(!text.contains("Private LUT title"));
+        }
+        assert!(system.contains("\"number\":1"));
         assert!(system.contains(&req.luts[0].sha256));
         assert!(system.contains("referenceOperations"));
         assert!(!system.contains("private-project-path.cube"));
@@ -847,60 +872,140 @@ mod tests {
         (format!("http://{}", addr), captured)
     }
 
+    const RETIRED_IDS: &[&str] = &[
+        "chatgpt-codex",
+        "github-copilot",
+        "kimi-code",
+        "kimi-code-global",
+        "qwen-oauth",
+        "glm-coding",
+        "zai-coding",
+        "minimax-coding",
+        "minimax-coding-global",
+        "bailian-coding",
+        "bailian-coding-global",
+        "volcengine-coding",
+    ];
+
     #[test]
-    fn provider_catalog_covers_coding_plans_oauth_and_preserves_legacy_profiles() {
+    fn provider_catalog_lists_only_reviewed_connections() {
         let catalog = provider_catalog();
-        assert_eq!(catalog.schema_version, 1);
-        for legacy in [
-            "mock",
-            "glm",
-            "deepseek",
-            "minimax",
-            "kimi",
-            "openai",
-            "openrouter",
-            "ollama",
-            "custom",
-        ] {
-            assert!(
-                find_provider(legacy).is_some(),
-                "legacy profile `{legacy}` must remain available"
-            );
-        }
-        for subscription_or_plan in [
-            "chatgpt-codex",
-            "github-copilot",
-            "kimi-code",
-            "kimi-code-global",
-            "qwen-oauth",
-            "glm-coding",
-            "zai-coding",
-            "minimax-coding",
-            "minimax-coding-global",
-            "bailian-coding",
-            "bailian-coding-global",
-            "volcengine-coding",
-            "kimi-global",
-            "anthropic",
-            "gemini",
-            "siliconflow",
-            "groq",
-            "xai",
-            "lmstudio",
+        let expected = [
+            "mock", "glm", "deepseek", "minimax", "kimi", "kimi-global", "openai", "openrouter",
+            "anthropic", "gemini", "siliconflow", "groq", "xai", "ollama", "lmstudio", "custom",
             "custom-anthropic",
-        ] {
-            assert!(
-                find_provider(subscription_or_plan).is_some(),
-                "expected provider `{subscription_or_plan}` in catalog"
-            );
+        ];
+        assert_eq!(catalog.schema_version, 1);
+        assert_eq!(catalog.providers.len(), expected.len());
+        assert_eq!(provider_presets(), catalog.providers);
+        for id in expected {
+            let preset = find_provider(id).unwrap();
+            assert!(preset.is_supported());
+            assert_eq!(preset.policy_status, PolicyStatus::Official);
+            assert_eq!(preset.supports_browser_oauth(), id == "openrouter");
+            assert!(!preset.supports_device_oauth());
         }
-        assert!(
-            catalog
-                .advisories
-                .iter()
-                .any(|a| a.id == "anthropic-claude-subscription"
-                    && a.policy_status == PolicyStatus::ExternalAgentOnly)
-        );
+        let published = serde_json::to_string(catalog).unwrap();
+        for url in catalog::restricted_base_urls() {
+            assert!(!published.contains(url));
+        }
+        for id in RETIRED_IDS {
+            assert!(find_provider(id).is_none());
+            assert!(find_provider(&id.to_ascii_uppercase()).is_none());
+            let advisory = catalog.advisories.iter().find(|a| a.id == *id).unwrap();
+            assert_eq!(advisory.policy_status, PolicyStatus::ExternalAgentOnly);
+            assert!(find_provider(&advisory.recommended_profile).is_some());
+        }
+    }
+
+    #[test]
+    fn stale_provider_cannot_start_login_or_use_existing_credentials() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("auth.json");
+        let mut store = AuthStore::load_from(&path).unwrap();
+        for id in RETIRED_IDS {
+            let mut preset = find_provider("openrouter").unwrap();
+            preset.id = (*id).into();
+            let saved = StoredCredential::ApiKey {
+                key: "synthetic-legacy-value".into(),
+                updated_at: 1,
+            };
+            store.set(id, saved.clone()).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            assert!(resolve_profile_or_provider(id, None, None, &store).is_err());
+            assert!(!preset.is_supported());
+            assert!(!preset.accepts_api_key());
+            assert!(!preset.supports_oauth());
+            assert!(preset.all_env_vars().is_empty());
+            assert!(matches!(
+                build_browser_login_challenge(&preset, None),
+                Err(AiError::UnknownProvider(_))
+            ));
+            assert!(matches!(
+                start_device_login(&preset, &mut store),
+                Err(AiError::UnknownProvider(_))
+            ));
+            assert!(matches!(
+                resolve_runtime_auth(&preset, None, None, &mut store),
+                Err(AiError::UnknownProvider(_))
+            ));
+            assert_eq!(before, std::fs::read(&path).unwrap());
+            assert_eq!(store.get(id), Some(&saved));
+        }
+    }
+
+    #[test]
+    fn retired_ids_are_rejected_before_discovery_probes_or_completion() {
+        let auth = ResolvedAuth {
+            bearer_token: "synthetic-value".into(),
+            base_url: "http://127.0.0.1:0/v1".into(),
+            account_id: None,
+            extra_headers: Default::default(),
+            source: "test".into(),
+        };
+        let payload = PromptPayload {
+            system_prompt: "Return JSON.",
+            user_text: "Recover sky highlights.",
+            preview_jpeg: None,
+            reference_jpeg: None,
+        };
+        for id in RETIRED_IDS {
+            let mut preset = find_provider("custom").unwrap();
+            preset.id = (*id).into();
+            assert!(matches!(
+                transport::discover_models(&preset, &auth),
+                Err(AiError::UnknownProvider(_))
+            ));
+            assert!(matches!(
+                transport::probe_provider_connection(&preset, &auth, "test"),
+                Err(AiError::UnknownProvider(_))
+            ));
+            assert!(matches!(
+                transport::execute_completion(&preset, &auth, "test", &payload),
+                Err(AiError::UnknownProvider(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn supported_ids_cannot_be_used_to_smuggle_stale_credentials_or_headers() {
+        let trusted = find_provider("openrouter").unwrap();
+        let mut changed = trusted.clone();
+        changed.policy_status = PolicyStatus::CommunityOAuth;
+        assert!(!changed.is_supported());
+        let mut changed = trusted.clone();
+        changed.category = ProviderCategory::CodingPlan;
+        assert!(!changed.is_supported());
+        let mut changed = trusted.clone();
+        changed.oauth.as_mut().unwrap().client_id = "another-client".into();
+        assert!(!changed.supports_browser_oauth());
+        let mut changed = trusted;
+        changed.extra_headers.insert("originator".into(), "other".into());
+        assert!(!changed.is_supported());
+        let custom = find_provider("custom").unwrap();
+        for base in catalog::restricted_base_urls() {
+            assert!(validate_provider_endpoint(&custom, base).is_err());
+        }
     }
 
     #[test]
@@ -1138,7 +1243,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_responses_sse_and_jwt_account_id_header_roundtrip() {
+    fn responses_sse_and_jwt_parsers_accept_synthetic_payloads_offline() {
         let plan_json = r#"{"intentUnderstanding":"Recover sky highlights and cool shadows.","summary":"Cool highlights","operations":[{"op":"set","id":"light.highlights","value":-22,"reason":"Recover sky detail"}]}"#;
         let sse = format!(
             "event: response.output_text.delta\ndata: {}\n\nevent: response.output_text.delta\ndata: {}\n\nevent: response.completed\ndata: {{\"type\":\"response.completed\",\"response\":{{\"output_text\":{},\"usage\":{{\"input_tokens\":512,\"output_tokens\":88,\"total_tokens\":600}}}}}}\n\n",
@@ -1146,8 +1251,6 @@ mod tests {
             serde_json::json!({"type": "response.output_text.delta", "delta": &plan_json[40..]}),
             serde_json::to_string(plan_json).unwrap()
         );
-        let (base_url, captured) = spawn_one_shot_http_server("text/event-stream", sse);
-
         // Synthetic JWT carrying chatgpt_account_id claim.
         let jwt_payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(r#"{"https://api.openai.com/auth":{"chatgpt_account_id":"acct_1234567890"}}"#);
@@ -1162,37 +1265,16 @@ mod tests {
             Some("acct_1234567890")
         );
 
-        let mut preset = find_provider("chatgpt-codex").unwrap();
-        preset.base_url = base_url;
-        let dir = tempdir().unwrap();
-        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let auth = resolve_runtime_auth(&preset, Some(&fake_jwt), None, &mut store).unwrap();
-        let payload = PromptPayload {
-            system_prompt: "Return an EditPlan.",
-            user_text: "Recover sky highlights.",
-            preview_jpeg: None,
-            reference_jpeg: None,
-        };
-        let resp = transport::execute_completion(&preset, &auth, &preset.default_model, &payload).unwrap();
-        assert_eq!(resp.text, plan_json);
+        let (text, usage) = transport::parse_codex_sse_stream(std::io::Cursor::new(sse)).unwrap();
+        assert_eq!(text, plan_json);
         assert_eq!(
-            resp.usage,
+            usage,
             Some(TokenUsage {
                 input_tokens: 512,
                 output_tokens: 88,
                 total_tokens: 600,
             })
         );
-        let raw_http = captured.lock().unwrap().clone();
-        assert!(raw_http.contains("POST /responses HTTP/1.1"), "{raw_http}");
-        assert!(
-            raw_http
-                .to_ascii_lowercase()
-                .contains("chatgpt-account-id: acct_1234567890"),
-            "{raw_http}"
-        );
-        assert!(raw_http.contains("\"store\":false"), "{raw_http}");
-        assert!(raw_http.contains("\"stream\":true"), "{raw_http}");
     }
 
     #[test]
@@ -1294,69 +1376,6 @@ mod tests {
     }
 
     #[test]
-    fn github_copilot_device_flow_and_session_exchange_work_end_to_end() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let base = format!("http://{addr}");
-
-        // Serve 3 sequential requests: device/code, oauth/access_token, copilot_internal/v2/token.
-        std::thread::spawn(move || {
-            for _ in 0..3 {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    break;
-                };
-                let req = read_http_request(&mut stream);
-                let body = if req.contains("POST /login/device/code") {
-                    r#"{"device_code":"dev-123","user_code":"ABCD-1234","verification_uri":"https://github.com/login/device","expires_in":900,"interval":1}"#
-                } else if req.contains("POST /login/oauth/access_token") {
-                    r#"{"access_token":"ghu_test_oauth_token","token_type":"bearer","scope":"read:user"}"#
-                } else {
-                    r#"{"token":"tid=copilot_sess_xyz","expires_at":4102444800,"endpoints":{"api":"https://api.githubcopilot.com"}}"#
-                };
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(resp.as_bytes());
-            }
-        });
-
-        let mut preset = find_provider("github-copilot").unwrap();
-        let oauth = preset.oauth.as_mut().unwrap();
-        oauth.device_code_url = Some(format!("{base}/login/device/code"));
-        oauth.token_url = format!("{base}/login/oauth/access_token");
-        oauth.session_exchange_url = Some(format!("{base}/copilot_internal/v2/token"));
-
-        let dir = tempdir().unwrap();
-        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-
-        let session = start_device_login(&preset, &mut store).unwrap();
-        assert_eq!(session.user_code, "ABCD-1234");
-
-        let outcome = poll_device_login_once(&preset, &session, &mut store).unwrap();
-        match outcome {
-            DevicePollOutcome::Authorized { auth } => {
-                assert!(auth.authenticated);
-                assert_eq!(auth.auth_kind.as_deref(), Some("copilotSession"));
-                assert!(auth.refreshable);
-            }
-            other => panic!("expected Authorized, got {other:?}"),
-        }
-
-        let resolved = resolve_runtime_auth(&preset, None, None, &mut store).unwrap();
-        assert_eq!(resolved.bearer_token, "tid=copilot_sess_xyz");
-        assert_eq!(resolved.base_url, "https://api.githubcopilot.com");
-        assert_eq!(
-            resolved
-                .extra_headers
-                .get("Copilot-Integration-Id")
-                .map(String::as_str),
-            Some("vscode-chat")
-        );
-    }
-
-    #[test]
     fn qwen_resource_url_normalization_and_callback_parser_handle_variants() {
         assert_eq!(
             normalize_resource_base_url("portal.qwen.ai"),
@@ -1381,55 +1400,7 @@ mod tests {
     }
 
     #[test]
-    fn kimi_code_attaches_device_telemetry_and_coding_agent_headers_and_probes_models() {
-        let models_body = serde_json::json!({
-            "data": [{"id": "kimi-for-coding"}, {"id": "kimi-k2.5"}]
-        })
-        .to_string();
-        let (base_url, captured) = spawn_one_shot_http_server("application/json", models_body);
-
-        let mut preset = find_provider("kimi-code").unwrap();
-        preset.base_url = base_url;
-        let dir = tempdir().unwrap();
-        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let auth = resolve_runtime_auth(&preset, Some("sk-kimi-test-key"), None, &mut store).unwrap();
-        let result = transport::probe_provider_connection(&preset, &auth, &preset.default_model).unwrap();
-        assert!(result.ok);
-        assert_eq!(result.http_status, 200);
-        assert_eq!(
-            result.discovered_models,
-            vec!["kimi-for-coding".to_string(), "kimi-k2.5".to_string()]
-        );
-        let raw_http = captured.lock().unwrap().clone();
-        assert!(raw_http.contains("GET /models HTTP/1.1"), "{raw_http}");
-        assert!(
-            raw_http
-                .to_ascii_lowercase()
-                .contains("user-agent: kimicli/"),
-            "{raw_http}"
-        );
-        assert!(
-            raw_http
-                .to_ascii_lowercase()
-                .contains("x-msh-platform: kimi_cli"),
-            "{raw_http}"
-        );
-        assert!(
-            raw_http.to_ascii_lowercase().contains("x-msh-version: 1.0.0"),
-            "{raw_http}"
-        );
-        assert!(
-            raw_http.to_ascii_lowercase().contains("x-msh-device-id:"),
-            "{raw_http}"
-        );
-        assert!(
-            raw_http.to_ascii_lowercase().contains("x-msh-os-version:"),
-            "{raw_http}"
-        );
-    }
-
-    #[test]
-    fn minimax_anthropic_coding_uses_bearer_auth_and_omits_custom_temperature() {
+    fn custom_anthropic_skips_thinking_blocks_and_omits_reasoning_temperature() {
         let reply = serde_json::json!({
             "id": "msg_mm_01",
             "type": "message",
@@ -1443,25 +1414,29 @@ mod tests {
         .to_string();
         let (base_url, captured) = spawn_one_shot_http_server("application/json", reply);
 
-        let mut preset = find_provider("minimax-coding").unwrap();
-        assert!(preset.anthropic_bearer_auth);
-        preset.base_url = base_url;
+        let preset = find_provider("custom-anthropic").unwrap();
         let dir = tempdir().unwrap();
         let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let auth = resolve_runtime_auth(&preset, Some("mm-coding-secret"), None, &mut store).unwrap();
+        let auth = resolve_runtime_auth(
+            &preset,
+            Some("test-api-key"),
+            Some(&base_url),
+            &mut store,
+        )
+        .unwrap();
         let payload = PromptPayload {
             system_prompt: "Return JSON.",
             user_text: "Recover highlights.",
             preview_jpeg: None,
             reference_jpeg: None,
         };
-        let out = transport::execute_completion(&preset, &auth, &preset.default_model, &payload).unwrap();
+        let out = transport::execute_completion(&preset, &auth, "claude-sonnet-5-5", &payload).unwrap();
         assert!(out.text.contains("light.highlights"));
         let raw_http = captured.lock().unwrap().clone();
         let lower = raw_http.to_ascii_lowercase();
         assert!(raw_http.contains("POST /v1/messages HTTP/1.1"), "{raw_http}");
-        assert!(lower.contains("authorization: bearer mm-coding-secret"), "{raw_http}");
-        assert!(!lower.contains("x-api-key:"), "{raw_http}");
+        assert!(lower.contains("x-api-key: test-api-key"), "{raw_http}");
+        assert!(!lower.contains("authorization: bearer"), "{raw_http}");
         assert!(lower.contains("anthropic-version: 2023-06-01"), "{raw_http}");
         assert!(!raw_http.contains("\"temperature\""), "{raw_http}");
     }
@@ -1502,11 +1477,16 @@ mod tests {
             }
         });
 
-        let mut preset = find_provider("glm-coding").unwrap();
-        preset.base_url = base_url;
+        let preset = find_provider("custom").unwrap();
         let dir = tempdir().unwrap();
         let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let auth = resolve_runtime_auth(&preset, Some("glm-coding-test-key"), None, &mut store).unwrap();
+        let auth = resolve_runtime_auth(
+            &preset,
+            Some("test-api-key"),
+            Some(&base_url),
+            &mut store,
+        )
+        .unwrap();
         let probe = transport::probe_provider_connection(&preset, &auth, "glm-5").unwrap();
         assert!(probe.ok);
         assert_eq!(probe.http_status, 200);
@@ -1553,8 +1533,6 @@ mod tests {
                 );
             }
         }
-        assert!(find_provider("minimax-coding").unwrap().anthropic_bearer_auth);
-        assert!(find_provider("minimax-coding-global").unwrap().anthropic_bearer_auth);
         assert!(!find_provider("anthropic").unwrap().anthropic_bearer_auth);
         assert_eq!(find_provider("minimax").unwrap().base_url, "https://api.minimaxi.com/v1");
         assert_eq!(find_provider("kimi-global").unwrap().base_url, "https://api.moonshot.ai/v1");
@@ -1727,11 +1705,16 @@ mod tests {
             }
         });
 
-        let mut preset = find_provider("openai").unwrap();
-        preset.base_url = base_url;
+        let preset = find_provider("custom").unwrap();
         let dir = tempdir().unwrap();
         let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let auth = resolve_runtime_auth(&preset, Some("sk-test-openai"), None, &mut store).unwrap();
+        let auth = resolve_runtime_auth(
+            &preset,
+            Some("test-api-key"),
+            Some(&base_url),
+            &mut store,
+        )
+        .unwrap();
         let payload = PromptPayload {
             system_prompt: "Return JSON.",
             user_text: "Add subtle contrast.",
@@ -1749,7 +1732,7 @@ mod tests {
     }
 
     #[test]
-    fn minimax_coding_discover_and_probe_fallback_use_bearer_auth_and_4096_max_tokens() {
+    fn anthropic_discovery_and_probe_fallback_use_api_key_and_4096_max_tokens() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let base_url = format!("http://{addr}/anthropic");
@@ -1785,11 +1768,16 @@ mod tests {
             }
         });
 
-        let mut preset = find_provider("minimax-coding").unwrap();
-        preset.base_url = base_url;
+        let preset = find_provider("custom-anthropic").unwrap();
         let dir = tempdir().unwrap();
         let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let auth = resolve_runtime_auth(&preset, Some("mm-plan-token"), None, &mut store).unwrap();
+        let auth = resolve_runtime_auth(
+            &preset,
+            Some("test-api-key"),
+            Some(&base_url),
+            &mut store,
+        )
+        .unwrap();
 
         let models = transport::discover_models(&preset, &auth).unwrap();
         assert_eq!(models.len(), 1);
@@ -1804,8 +1792,8 @@ mod tests {
         assert_eq!(reqs.len(), 3);
         for req in reqs.iter() {
             let lower = req.to_ascii_lowercase();
-            assert!(lower.contains("authorization: bearer mm-plan-token"), "{req}");
-            assert!(!lower.contains("x-api-key:"), "{req}");
+            assert!(lower.contains("x-api-key: test-api-key"), "{req}");
+            assert!(!lower.contains("authorization: bearer"), "{req}");
             assert!(lower.contains("anthropic-version: 2023-06-01"), "{req}");
         }
         assert!(reqs[2].contains("\"max_tokens\":4096"), "{}", reqs[2]);
@@ -1813,30 +1801,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_discovery_headers_and_incomplete_sse_events_work() {
-        let preset = find_provider("chatgpt-codex").unwrap();
-        assert_eq!(preset.default_model, "gpt-5.3-codex");
-        assert_eq!(preset.extra_headers.get("version").map(String::as_str), Some("0.19.0"));
-        assert_eq!(
-            preset.extra_headers.get("originator").map(String::as_str),
-            Some("codex_cli_rs")
-        );
-        assert_eq!(
-            preset.extra_headers.get("OpenAI-Beta").map(String::as_str),
-            Some("responses=experimental")
-        );
-
-        let dummy_auth = ResolvedAuth {
-            bearer_token: "tok".into(),
-            base_url: preset.base_url.clone(),
-            account_id: Some("acct_1".into()),
-            extra_headers: preset.extra_headers.clone(),
-            source: "test".into(),
-        };
-        let models = transport::discover_models(&preset, &dummy_auth).unwrap();
-        assert!(models.iter().any(|m| m.id == "gpt-5.3-codex" && m.supports_vision));
-        assert!(models.iter().any(|m| m.id == "gpt-5.2-codex" && m.supports_vision));
-
+    fn incomplete_sse_events_remain_parseable_offline() {
         // Verify `response.incomplete` SSE event still extracts text & usage cleanly.
         let sse = "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"output\":[{\"content\":[{\"text\":\"{\\\"operations\\\":[]}\"}]}],\"usage\":{\"input_tokens\":100,\"output_tokens\":20,\"total_tokens\":120}}}\n\n";
         let (text, usage) = transport::parse_codex_sse_stream(std::io::Cursor::new(sse)).unwrap();
@@ -1852,7 +1817,7 @@ mod tests {
     }
 
     #[test]
-    fn github_copilot_sends_api_version_and_conditional_vision_header() {
+    fn custom_api_requests_send_only_application_headers_with_or_without_images() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let base_url = format!("http://{addr}");
@@ -1880,11 +1845,16 @@ mod tests {
             }
         });
 
-        let mut preset = find_provider("github-copilot").unwrap();
-        preset.base_url = base_url;
+        let preset = find_provider("custom").unwrap();
         let dir = tempdir().unwrap();
         let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let auth = resolve_runtime_auth(&preset, Some("tid=copilot_sess_token"), None, &mut store).unwrap();
+        let auth = resolve_runtime_auth(
+            &preset,
+            Some("test-api-key"),
+            Some(&base_url),
+            &mut store,
+        )
+        .unwrap();
 
         let text_payload = PromptPayload {
             system_prompt: "Return JSON.",
@@ -1905,66 +1875,13 @@ mod tests {
         assert_eq!(reqs.len(), 2);
         let r0 = reqs[0].to_ascii_lowercase();
         let r1 = reqs[1].to_ascii_lowercase();
-        assert!(r0.contains("x-github-api-version: 2025-04-01"), "{}", reqs[0]);
-        assert!(!r0.contains("copilot-vision-request"), "{}", reqs[0]);
-        assert!(r1.contains("x-github-api-version: 2025-04-01"), "{}", reqs[1]);
-        assert!(r1.contains("copilot-vision-request: true"), "{}", reqs[1]);
-    }
-
-    #[test]
-    fn kimi_code_device_oauth_flow_sends_complete_msh_telemetry_headers() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let base = format!("http://{addr}");
-        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
-        let captured_clone = Arc::clone(&captured);
-
-        std::thread::spawn(move || {
-            for idx in 0..2 {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    break;
-                };
-                let req = read_http_request(&mut stream);
-                captured_clone.lock().unwrap().push(req);
-                let body = if idx == 0 {
-                    r#"{"device_code":"kimi-dev-1","user_code":"KIMI-99","verification_uri":"https://auth.kimi.com/device","expires_in":600,"interval":1}"#
-                } else {
-                    r#"{"access_token":"kimi-oauth-access","refresh_token":"kimi-oauth-refresh","expires_in":3600,"token_type":"Bearer"}"#
-                };
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(resp.as_bytes());
-                let _ = stream.flush();
+        for request in [&r0, &r1] {
+            for header in ["copilot-", "x-github-api-version", "x-msh-", "originator:"] {
+                assert!(!request.contains(header));
             }
-        });
-
-        let mut preset = find_provider("kimi-code").unwrap();
-        let oauth = preset.oauth.as_mut().unwrap();
-        oauth.device_code_url = Some(format!("{base}/api/oauth/device_authorization"));
-        oauth.token_url = format!("{base}/api/oauth/token");
-
-        let dir = tempdir().unwrap();
-        let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let session = start_device_login(&preset, &mut store).unwrap();
-        assert_eq!(session.user_code, "KIMI-99");
-        let outcome = poll_device_login_once(&preset, &session, &mut store).unwrap();
-        assert!(matches!(outcome, DevicePollOutcome::Authorized { .. }));
-
-        let reqs = captured.lock().unwrap();
-        assert_eq!(reqs.len(), 2);
-        for req in reqs.iter() {
-            let lower = req.to_ascii_lowercase();
-            assert!(lower.contains("user-agent: kimicli/1.0.0"), "{req}");
-            assert!(lower.contains("x-msh-platform: kimi_cli"), "{req}");
-            assert!(lower.contains("x-msh-version: 1.0.0"), "{req}");
-            assert!(lower.contains("x-msh-device-id:"), "{req}");
-            assert!(lower.contains("x-msh-device-name:"), "{req}");
-            assert!(lower.contains("x-msh-device-model:"), "{req}");
-            assert!(lower.contains("x-msh-os-version:"), "{req}");
         }
+        assert!(!r0.contains("image_url"));
+        assert!(r1.contains("image_url"));
     }
 
     #[test]
@@ -2126,11 +2043,16 @@ mod tests {
         .to_string();
         let (base_url, captured) = spawn_one_shot_http_server("text/event-stream", sse);
 
-        let mut preset = find_provider("minimax-coding").unwrap();
-        preset.base_url = base_url;
+        let preset = find_provider("custom-anthropic").unwrap();
         let dir = tempdir().unwrap();
         let mut store = AuthStore::load_from(dir.path().join("auth.json")).unwrap();
-        let auth = resolve_runtime_auth(&preset, Some("mm-stream-key"), None, &mut store).unwrap();
+        let auth = resolve_runtime_auth(
+            &preset,
+            Some("test-api-key"),
+            Some(&base_url),
+            &mut store,
+        )
+        .unwrap();
         let payload = PromptPayload {
             system_prompt: "Return JSON.",
             user_text: "Open shadows.",
@@ -2142,7 +2064,7 @@ mod tests {
         let out = transport::execute_completion_streaming(
             &preset,
             &auth,
-            &preset.default_model,
+            "claude-sonnet-5-5",
             &payload,
             Some(&mut cb),
         )
@@ -2207,7 +2129,8 @@ mod tests {
         assert!(inspect_api_key_mismatch_hint("openai", "sk-proj-abc\n").is_some());
         assert!(inspect_api_key_mismatch_hint("openai", "Bearer sk-proj-abc").is_some());
         assert!(inspect_api_key_mismatch_hint("anthropic", "sk-ant-api03-abc").is_none());
-        assert!(inspect_api_key_mismatch_hint("bailian-coding", "sk-sp-12345").is_none());
+        assert!(inspect_api_key_mismatch_hint("bailian-coding", "sk-sp-12345").is_some());
+        assert!(inspect_api_key_mismatch_hint("custom", "sk-sp-12345").is_some());
 
         // Vision model capability heuristics
         assert!(infer_model_supports_vision("Qwen/Qwen2.5-VL-72B-Instruct"));

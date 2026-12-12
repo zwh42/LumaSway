@@ -1,12 +1,18 @@
 //! LumaSway `.photoproj` bundle store (L2).
 //!
 //! Deep module encapsulating:
-//! - Content-addressed LUT storage (`assets/luts/<sha256>.cube`)
+//! - Content-addressed LUT storage (`assets/luts/<sha256>.<format>`)
+//! - Content-addressed adjustment masks (`assets/masks/<sha256>.png`)
 //! - Optional portable original copy (`assets/original/`)
 //! - Advisory cross-process locking (`.photoproj/.lock`) via Rust std `File::lock`
 //! - Idempotent `requestId` replay from committed history before `baseRevision` CAS
 //! - Atomic commit order: write immutable history blob + `sync_all`, then atomic rename `manifest.json`
 //! - Full audit history with `undo`, `redo`, SHA-256 `relink`, and forward-compatible read-only guard.
+
+mod asset;
+mod lut_asset;
+mod mask;
+pub use mask::MaskRecord;
 
 use lumasway_color::Lut3d;
 use lumasway_contract::{
@@ -24,7 +30,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
-pub const SUPPORTED_FORMAT_VERSION: u32 = 1;
+// Keep portable projects readable by v1 until the first asset requiring v2 is registered.
+const BASE_FORMAT_VERSION: u32 = 1;
+const EXTENDED_ASSET_FORMAT_VERSION: u32 = 2;
+pub const SUPPORTED_FORMAT_VERSION: u32 = EXTENDED_ASSET_FORMAT_VERSION;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -50,6 +59,8 @@ pub enum StoreError {
     OriginalMissing(String),
     #[error("invalid LUT: {0}")]
     InvalidLut(String),
+    #[error("invalid adjustment mask: {0}")]
+    InvalidMask(String),
     #[error(transparent)]
     Contract(#[from] ContractError),
     #[error("storage I/O error: {0}")]
@@ -61,7 +72,8 @@ pub enum StoreError {
 impl StoreError {
     pub fn error_code(&self) -> ErrorCode {
         match self {
-            Self::AlreadyExists(_) | Self::AssetMismatch { .. } | Self::InvalidLut(_) => {
+            Self::AlreadyExists(_) | Self::AssetMismatch { .. }
+            | Self::InvalidLut(_) | Self::InvalidMask(_) => {
                 ErrorCode::ErrInvalidInput
             }
             Self::ReadOnlyNewerFormat(_) | Self::NothingToUndo | Self::NothingToRedo => {
@@ -104,6 +116,8 @@ pub struct ProjectManifest {
     pub current_revision: u64,
     pub recipe: EditRecipe,
     pub luts: Vec<LutRecord>,
+    #[serde(default)]
+    pub masks: Vec<MaskRecord>,
     /// Revision numbers available for undo (excludes initial rev 0).
     pub undo_stack: Vec<u64>,
     /// Recipe snapshots pushed by undo and available for redo.
@@ -143,6 +157,8 @@ pub struct ProjectInspect {
     pub can_redo: bool,
     pub recipe: EditRecipe,
     pub luts: Vec<LutRecord>,
+    #[serde(default)]
+    pub masks: Vec<MaskRecord>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -165,6 +181,8 @@ pub struct ProjectStore {
     recent_inspection: Arc<Mutex<Option<CachedInspection>>>,
     #[cfg(unix)]
     recent_lut: Arc<Mutex<Option<CachedLut>>>,
+    #[cfg(unix)]
+    recent_mask: Arc<Mutex<Option<mask::CachedMask>>>,
 }
 
 #[cfg(unix)]
@@ -316,7 +334,7 @@ impl ProjectStore {
         let asset_id = format!("asset-{}", &original_sha256[..12]);
         let recipe = EditRecipe::default();
         let manifest = ProjectManifest {
-            format_version: SUPPORTED_FORMAT_VERSION,
+            format_version: BASE_FORMAT_VERSION,
             asset_id,
             original_path: stored_original,
             original_sha256,
@@ -328,6 +346,7 @@ impl ProjectStore {
             current_revision: 0,
             recipe: recipe.clone(),
             luts: Vec::new(),
+            masks: Vec::new(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         };
@@ -353,6 +372,8 @@ impl ProjectStore {
             recent_inspection: Default::default(),
             #[cfg(unix)]
             recent_lut: Default::default(),
+            #[cfg(unix)]
+            recent_mask: Default::default(),
         })
     }
 
@@ -368,6 +389,8 @@ impl ProjectStore {
             recent_inspection: Default::default(),
             #[cfg(unix)]
             recent_lut: Default::default(),
+            #[cfg(unix)]
+            recent_mask: Default::default(),
         })
     }
 
@@ -522,26 +545,30 @@ impl ProjectStore {
             can_redo: !manifest.redo_stack.is_empty(),
             recipe: manifest.recipe,
             luts: manifest.luts,
+            masks: manifest.masks,
         }
     }
 
-    fn lut_path(&self, sha256: &str) -> PathBuf {
-        self.root
-            .join("assets")
-            .join("luts")
-            .join(format!("{}.cube", sha256.to_ascii_lowercase()))
+    fn lut_path(&self, sha256: &str) -> Result<PathBuf, StoreError> {
+        let manifest = self.inspect_manifest()?;
+        let record = manifest
+            .luts
+            .iter()
+            .find(|r| r.sha256.eq_ignore_ascii_case(sha256))
+            .ok_or_else(|| StoreError::InvalidLut("LUT is not in this project".into()))?;
+        asset::Asset::Lut.path(&self.root, &record.relative_path, &record.sha256)
     }
 
     pub fn load_lut(&self, sha256: &str) -> Result<Lut3d, StoreError> {
-        let text = fs::read_to_string(self.lut_path(sha256))?;
-        Lut3d::parse_cube_checked(&text).map_err(StoreError::InvalidLut)
+        let path = self.lut_path(sha256)?;
+        Ok(lut_asset::read(&File::open(&path)?, &path, Some(sha256))?.1)
     }
 
     /// Reuses the last parsed LUT for interactive renders while its file version matches.
     #[cfg(unix)]
     pub fn load_shared_lut(&self, sha256: &str) -> Result<Arc<Lut3d>, StoreError> {
-        let path = self.lut_path(sha256);
-        let mut file = File::open(&path)?;
+        let path = self.lut_path(sha256)?;
+        let file = File::open(&path)?;
         let version = FileVersion::read(&file)?;
         {
             let cached = self
@@ -556,9 +583,7 @@ impl ProjectStore {
             }
         }
 
-        let mut text = String::new();
-        file.read_to_string(&mut text)?;
-        let lut = Arc::new(Lut3d::parse_cube_checked(&text).map_err(StoreError::InvalidLut)?);
+        let lut = Arc::new(lut_asset::read(&file, &path, Some(sha256))?.1);
         if FileVersion::read(&file)? == version {
             let mut cached = self
                 .recent_lut
@@ -580,34 +605,23 @@ impl ProjectStore {
 
     pub fn import_lut(
         &self,
-        cube_path: &Path,
+        source_path: &Path,
         name: Option<String>,
     ) -> Result<LutRecord, StoreError> {
-        let _lock = self.lock_exclusive()?;
-        let mut manifest = self.read_manifest_for_write()?;
-
-        let bytes = fs::read(cube_path)?;
-        let text = std::str::from_utf8(&bytes)
-            .map_err(|_| StoreError::InvalidLut("LUT file is not valid UTF-8".into()))?;
-        let parsed = Lut3d::parse_cube_checked(text).map_err(StoreError::InvalidLut)?;
-        let sha256 = hex::encode(Sha256::digest(&bytes));
-
-        let rel = format!("assets/luts/{sha256}.cube");
-        let dest = self.root.join(&rel);
-        if !dest.exists() {
-            let tmp = dest.with_extension("cube.tmp");
-            {
-                let mut f = File::create(&tmp)?;
-                f.write_all(&bytes)?;
-                f.sync_all()?;
-            }
-            fs::rename(&tmp, &dest)?;
+        if !source_path.is_file() {
+            return Err(StoreError::InvalidLut("Select a regular LUT file".into()));
         }
+        let ext = lut_asset::extension(source_path)?;
+        let (bytes, parsed) = lut_asset::read(&File::open(source_path)?, source_path, None)?;
+        let requires_v2 = lut_asset::requires_v2(ext, &bytes, &parsed);
+        let sha256 = hex::encode(Sha256::digest(&bytes));
+        let rel = format!("assets/luts/{sha256}.{ext}");
 
         let display_name = name
             .or_else(|| parsed.title.clone())
+            .filter(|s| !s.trim().is_empty())
             .or_else(|| {
-                cube_path
+                source_path
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_string())
             })
@@ -621,8 +635,14 @@ impl ProjectStore {
             relative_path: rel,
         };
 
+        let _lock = self.lock_exclusive()?;
+        let mut manifest = self.read_manifest_for_write()?;
+        asset::Asset::Lut.publish(&self.root, &record.relative_path, &sha256, &bytes)?;
+        if requires_v2 {
+            manifest.format_version = manifest.format_version.max(EXTENDED_ASSET_FORMAT_VERSION);
+        }
         if let Some(existing) = manifest.luts.iter_mut().find(|l| l.sha256 == sha256) {
-            existing.name = record.name.clone();
+            *existing = record.clone();
         } else {
             manifest.luts.push(record.clone());
         }
@@ -815,14 +835,15 @@ impl ProjectStore {
             });
         }
 
-        let known_luts: Vec<String> = manifest.luts.iter().map(|l| l.sha256.clone()).collect();
+        let known_assets = mask::known_assets(&manifest.luts, &manifest.masks);
         let (next_recipe, changes) = apply_plan_with_strength(
             &manifest.recipe,
             plan,
             manifest.classification,
-            &known_luts,
+            &known_assets,
             strength,
         )?;
+        self.render_assets(&next_recipe)?;
 
         if dry_run {
             return Ok(ApplyResult {
@@ -872,6 +893,7 @@ impl ProjectStore {
         let directory = self.root.join("history");
         let prev_path = directory.join(format!("rev-{target_rev:06}.json"));
         let prev_rec: RevisionRecord = serde_json::from_str(&fs::read_to_string(prev_path)?)?;
+        self.render_assets(&prev_rec.recipe)?;
 
         let next_rev = manifest.current_revision + 1;
         let undo_rec = RevisionRecord {
@@ -901,6 +923,7 @@ impl ProjectStore {
         let _lock = self.lock_exclusive()?;
         let mut manifest = self.read_manifest_for_write()?;
         let restored = manifest.redo_stack.pop().ok_or(StoreError::NothingToRedo)?;
+        self.render_assets(&restored)?;
 
         let next_rev = manifest.current_revision + 1;
         let redo_rec = RevisionRecord {
@@ -1029,18 +1052,25 @@ mod tests {
         let contents = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
         fs::write(&source, contents).unwrap();
         let record = store.import_lut(&source, None).unwrap();
+        assert_eq!(store.inspect().unwrap().format_version, 1);
         let first = store.load_shared_lut(&record.sha256).unwrap();
         assert!(Arc::ptr_eq(&first, &store.load_shared_lut(&record.sha256).unwrap()));
 
-        let asset = store.lut_path(&record.sha256);
+        let asset = store.lut_path(&record.sha256).unwrap();
         let previous_mtime = fs::metadata(&asset).unwrap().modified().unwrap();
         let mut file = OpenOptions::new().write(true).open(&asset).unwrap();
         file.write_all(contents.replace('1', "0").as_bytes()).unwrap();
         file.set_modified(previous_mtime).unwrap();
         assert_eq!(fs::metadata(&asset).unwrap().modified().unwrap(), previous_mtime);
-        let updated = store.load_shared_lut(&record.sha256).unwrap();
-        assert_ne!(first.data, updated.data);
-        assert_eq!(*updated, store.load_lut(&record.sha256).unwrap());
+        // Even a valid Cube with the same size and mtime must not silently
+        // change colors for every history entry referencing the old digest.
+        let error = store.load_shared_lut(&record.sha256).unwrap_err();
+        assert!(error.to_string().contains("SHA-256"));
+        assert!(store.load_lut(&record.sha256).is_err());
+        assert_eq!(store.import_lut(&source, None).unwrap(), record);
+        let repaired = store.load_shared_lut(&record.sha256).unwrap();
+        assert_eq!(*first, *repaired);
+        assert!(!Arc::ptr_eq(&first, &repaired));
     }
 
     #[test]
@@ -1334,12 +1364,16 @@ mod tests {
         let manifest_path = proj.join("manifest.json");
         let mut m: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
-        m["formatVersion"] = serde_json::json!(99);
+        m["formatVersion"] = serde_json::json!(SUPPORTED_FORMAT_VERSION + 1);
         fs::write(&manifest_path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
 
         let ro = store.inspect().unwrap();
         assert!(ro.read_only);
         let err = store.undo().unwrap_err();
         assert_eq!(err.error_code(), ErrorCode::ErrReadOnlyProject);
+        let source = dir.path().join("unsupported.cube");
+        fs::write(&source, "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n").unwrap();
+        assert_eq!(store.import_lut(&source, None).unwrap_err().error_code(), ErrorCode::ErrReadOnlyProject);
+        assert_eq!(fs::read(&manifest_path).unwrap(), serde_json::to_vec_pretty(&m).unwrap());
     }
 }

@@ -1,4 +1,4 @@
-//! Single-source declarative provider, Coding Plan, and OAuth catalog.
+//! Supported connections and policy advisories for external hosts.
 //!
 //! Loaded at compile time from `knowledge/provider-catalog.json` so Rust core, CLI, FFI,
 //! macOS/iOS apps, verification scripts, and bilingual docs share one authoritative registry.
@@ -123,18 +123,30 @@ pub struct ProviderPreset {
 }
 
 impl ProviderPreset {
+    /// Never trust a stale or caller-constructed preset for sign-in or transport.
+    /// Named connections supply their endpoint separately from the catalog entry.
+    pub fn is_supported(&self) -> bool {
+        #[cfg(test)]
+        if self.id == "openrouter"
+            && let Some(oauth) = &self.oauth
+            && url::Url::parse(&oauth.token_url)
+                .is_ok_and(|url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1"))
+            && let Some(mut fixture) = find_provider("openrouter")
+            && let Some(config) = &mut fixture.oauth
+        {
+            // The PKCE unit tests redeem a synthetic code against a local server.
+            config.token_url.clone_from(&oauth.token_url);
+            return self == &fixture;
+        }
+        provider_catalog().providers.contains(self)
+    }
+
     pub fn supports_browser_oauth(&self) -> bool {
-        matches!(
-            self.auth_method,
-            AuthMethod::OauthPkceBrowser | AuthMethod::ApiKeyOrPkceBrowser
-        )
+        self.auth_method == AuthMethod::ApiKeyOrPkceBrowser && self.is_supported()
     }
 
     pub fn supports_device_oauth(&self) -> bool {
-        matches!(
-            self.auth_method,
-            AuthMethod::OauthDeviceCode | AuthMethod::ApiKeyOrDeviceCode
-        )
+        false
     }
 
     pub fn supports_oauth(&self) -> bool {
@@ -142,13 +154,17 @@ impl ProviderPreset {
     }
 
     pub fn accepts_api_key(&self) -> bool {
-        matches!(
-            self.auth_method,
-            AuthMethod::ApiKey | AuthMethod::ApiKeyOrDeviceCode | AuthMethod::ApiKeyOrPkceBrowser
-        )
+        self.is_supported()
+            && matches!(
+                self.auth_method,
+                AuthMethod::ApiKey | AuthMethod::ApiKeyOrPkceBrowser
+            )
     }
 
     pub fn all_env_vars(&self) -> Vec<&str> {
+        if !self.is_supported() {
+            return Vec::new();
+        }
         let mut vars = Vec::new();
         if !self.env_var.is_empty() {
             vars.push(self.env_var.as_str());
@@ -197,13 +213,54 @@ pub struct ProviderCatalog {
     pub advisories: Vec<ProviderAdvisory>,
 }
 
-static CATALOG: OnceLock<ProviderCatalog> = OnceLock::new();
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BundledCatalog {
+    #[serde(flatten)]
+    catalog: ProviderCatalog,
+    // Denied endpoints must never appear as connection options in CLI or FFI JSON.
+    restricted_base_urls: Vec<String>,
+}
+
+fn bundled_catalog() -> &'static BundledCatalog {
+    static CATALOG: OnceLock<BundledCatalog> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let mut data: BundledCatalog = serde_json::from_str(CATALOG_JSON)
+            .expect("bundled knowledge/provider-catalog.json must match the provider schema");
+        let catalog = &mut data.catalog;
+        catalog.providers.retain(|p| {
+            p.policy_status == PolicyStatus::Official
+                && !catalog
+                    .advisories
+                    .iter()
+                    .any(|a| a.id.eq_ignore_ascii_case(&p.id))
+                && !data.restricted_base_urls.contains(&p.base_url)
+                && matches!(
+                    p.category,
+                    ProviderCategory::OpenPlatformApi
+                        | ProviderCategory::Offline
+                        | ProviderCategory::Local
+                )
+                && p.protocol != WireProtocol::OpenAiCodexResponses
+                && match (&p.auth_method, &p.oauth) {
+                    (AuthMethod::None | AuthMethod::ApiKey, None) => true,
+                    (AuthMethod::ApiKeyOrPkceBrowser, Some(config)) => {
+                        p.id == "openrouter"
+                            && config.token_exchange_kind == TokenExchangeKind::OpenRouterPkceKey
+                    }
+                    _ => false,
+                }
+        });
+        data
+    })
+}
+
+pub(crate) fn restricted_base_urls() -> &'static [String] {
+    &bundled_catalog().restricted_base_urls
+}
 
 pub fn provider_catalog() -> &'static ProviderCatalog {
-    CATALOG.get_or_init(|| {
-        serde_json::from_str(CATALOG_JSON)
-            .expect("bundled knowledge/provider-catalog.json must be valid JSON matching ProviderCatalog")
-    })
+    &bundled_catalog().catalog
 }
 
 pub fn provider_presets() -> Vec<ProviderPreset> {

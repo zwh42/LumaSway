@@ -21,6 +21,15 @@ const SAMPLES: [[u16; 3]; 3] = [[65535, 0, 0], [0, 65535, 0], [12345, 23456, 345
 // Allow for ICC's fixed-point D50 PCS matrices and rounding against the direct D65 reference.
 const TOLERANCE: f32 = 0.0003;
 
+fn check_display_profile(bytes: &[u8]) -> ColorProfile {
+    // ICC.1:2022 §7.2.16. PNG readers check the encoded s15Fixed16 values.
+    let d50 = [0, 0, 0xf6, 0xd6, 0, 1, 0, 0, 0, 0, 0xd3, 0x2d];
+    assert_eq!(bytes[68..80], d50);
+    let profile = ColorProfile::new_from_slice(bytes).unwrap();
+    assert_eq!(profile.media_white_point, Some(profile.white_point));
+    profile
+}
+
 fn write_rgb16_tiff(path: &Path, profile: Option<&[u8]>) {
     let samples: Vec<u8> = SAMPLES
         .into_iter()
@@ -161,7 +170,7 @@ fn tiff16_export_writes_exact_samples_and_the_destination_profile() {
         assert_eq!(icc_entry.field_type(), Type::UNDEFINED);
         let icc_bytes = tiff.get_tag_u8_vec(Tag::IccProfile).unwrap();
         assert_eq!(icc_entry.count(), icc_bytes.len() as u64);
-        let profile = ColorProfile::new_from_slice(&icc_bytes).unwrap();
+        let profile = check_display_profile(&icc_bytes);
         assert!((profile.red_colorant.x - red_x).abs() < 0.001);
         let DecodingResult::U16(samples) = tiff.read_image().unwrap() else {
             panic!("expected unsigned 16-bit TIFF samples");
@@ -215,7 +224,7 @@ fn display_p3_profile_is_embedded_in_jpeg_png_and_webp() {
         .unwrap();
         let mut reader = ImageReader::open(path).unwrap().into_decoder().unwrap();
         let icc = reader.icc_profile().unwrap().unwrap();
-        let profile = ColorProfile::new_from_slice(&icc).unwrap();
+        let profile = check_display_profile(&icc);
         assert!((profile.red_colorant.x - 0.5151).abs() < 0.001, "{name}");
     }
 }

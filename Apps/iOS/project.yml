@@ -6,7 +6,7 @@ configs:
 options:
   bundleIdPrefix: com.lumasway
   deploymentTarget:
-    iOS: '18.0'
+    iOS: '27.0'
   developmentLanguage: en
 settings:
   base:
@@ -25,6 +25,11 @@ targets:
       - Sources
       - ../Mac/Sources/LumaSwayCore/Bridge/RustEngineBridge.swift
       - ../Mac/Sources/LumaSwayCore/Models/EditorModels.swift
+      - ../Mac/Sources/LumaSwayCore/Models/AppStrings.swift
+      - ../Mac/Sources/LumaSwayCore/Models/BatchIngestModels.swift
+      - ../Mac/Sources/LumaSwayCore/Models/CaptureInfo.swift
+      - ../Mac/Sources/LumaSwayCore/State/LookImports.swift
+      - ../Mac/Sources/LumaSwayCore/Views/AgentRobotIcon.swift
       - path: Resources
         buildPhase: resources
       - path: ../../docs/planning/ios-prototype/rainy-street.jpg

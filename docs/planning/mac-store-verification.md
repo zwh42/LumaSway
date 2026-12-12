@@ -1,0 +1,38 @@
+# 弄影 Mac 商店版验收 · Mac App Store verification
+
+2026-12-12 · [发行配置与操作 / Release workflow](../../distribution/mac-app-store/README.md) · [Mac 支持](https://zwh42.github.io/LumaSway/mac/support-zh-Hans.html) · [Mac privacy](https://zwh42.github.io/LumaSway/mac/privacy-en.html)
+
+## 发行候选 / Candidate
+
+- Apple silicon, macOS 26.7.3 (25G342), Xcode 27.2 (27B52), Swift 6.4.2, Rust 1.100.1, asc 7.3.0. Deployment target macOS 15.0. App Store Connect 6844073233, MAC_OS 0.2.3 (2). The native Mac target uses the existing app record and bundle ID com.lumasway.ios. The direct-download Mac bundle remains com.lumasway.mac.
+- 分发签名包 / Signed package `target/mac-store/0.2.3-2/export/LumaSway.pkg`. SHA-256 `a8703112f4971e8d2340588c0db141320a19a0f8d7383c7a86756ef1555107ea`. This is the tested archive snapshot. The working tree contains concurrent changes, including later library and review edits. Do not identify the binary by the last Git commit alone.
+- 变更包括 `distribution/mac-app-store/` 的 XcodeGen 配置、权限、双语文本、截图、站点与发布工具，`scripts/build_mac_store.sh`、`scripts/capture_mac_store.{sh,swift}`，SwiftPM 条件编译、应用菜单、顾问和图库文件路径与测试，`crates/lumasway-ffi/src/lib.rs`、`crates/lumasway-imaging/src/ingest.rs`，以及中英文说明、模型接入指南和更新记录。
+- The Swift app and tests use the store-only flags LUMASWAY_LOCAL_ADVISOR_ONLY and LUMASWAY_MAC_APP_STORE. Rust uses local-advisor-only with a separate output directory. The store build omits the CLI, MCP and external endpoints. The direct app and CLI keep those entry points. The shared image engine and recipe format are unchanged by the distribution configuration.
+
+## 实测 / Tests
+
+| 输入或步骤 / Input or step | 结果 / Result |
+| --- | --- |
+| `cargo test --locked --workspace` | 170 通过。默认跳过的 RAW 元数据用例用本机原片库另测通过。 / 170 passed. The opt-in RAW metadata test also passed with the local corpus. |
+| `cargo test --locked -p lumasway-ffi --features local-advisor-only` | 7 通过。外部配置、预览附件被拒绝，顾问目录只列本机方案。 / 7 passed, including rejection of remote plans and attachments and a local-only catalog. |
+| `swift test --package-path Apps/Mac` with separate scratch paths, first with LUMASWAY_MAC_APP_STORE=1 and then without it | 两种配置各 82 项 Swift Testing 与 8 项 XCTest 通过，使用本机选片样本及直接发行 CLI。包括原片保护、单图选择、导出失败保留旧文件和图像字节对照。 / 82 Swift Testing and 8 XCTest cases passed in each configuration, including the optional portrait and CLI parity test. |
+| 签名沙盒界面 / Signed sandbox UI | 归档内开发签名 App 打开《雨后街角》，⌘L 高反差黑白 7 项，应用到版本 1，⌘E 以 JPEG 92 导出。实际输出 `target/mac-store/MacStore-Sandbox-Test-02.jpg`，1120 × 1400，sRGB，748303 字节。⌘O 打开导出文件，退出重启后从最近项目恢复成功。应用菜单可读中文隐私正文。 / Tested the development-signed app inside the archive on this Mac. The sample, seven-operation local proposal, application, export, reopening after relaunch and bundled Chinese policy worked. |
+| `./scripts/capture_mac_store.sh` and `asc screenshots validate` | 中英各 4 张，1440 × 900，sRGB，无透明通道。SwiftUI 商店配置的独立窗口拍摄，内置样片，明暗两种外观。 / Four real editor captures per locale with the bundled sample rendered in an isolated store-configured SwiftUI window. |
+| `./scripts/build_mac_store.sh archive` and `export` | 核验归档和解包后分发签名，单个应用，读取用户选择的文件与书签，无网络权限。无外部传输库特征，未使用非豁免加密。 / The archive and extracted distribution app passed the signature, architecture, resource and entitlement checks. No network or CLI helpers. Export declaration follows the offline build, which uses hashes for integrity. |
+| `xcrun altool --validate-app` | 发行包通过，零错误。此步骤只验证安装包。 / Apple reported no errors. This validates the package without uploading a build. |
+
+The sandbox tests did not exercise every external drive or every RAW decoder, TestFlight, a clean second Mac, or a production store receipt. No iPhone build was submitted or replaced. 商店配置未验证所有外接盘、RAW 变体、TestFlight、第二台全新 Mac 或正式商店收据。本次未提交或替换 iPhone 构建。
+
+## 商店与网站 / Store and site
+
+- Mac version ID `da58c57a-46a1-44f6-8012-e11e864b7ea7`. English and Simplified Chinese text, support links, reviewer notes and eight APP_DESKTOP screenshots matched on read-back. Every screenshot reached COMPLETE and matched the local checksum. The existing private reviewer contact was retained. Release type AFTER_APPROVAL. Free price and existing 175 territories including China mainland left unchanged. macOS 与 iOS 版本分别管理。当前应用的价格、地区、隐私标签和 iOS 构建未更改。
+- Pages branch `codex/lumasway-support-pages` commit `b3773a666f72f9a57b5ef4ae85ca4f4f38e1d2b8`. Four new Mac pages and four iPhone pages with platform links returned HTTP 200 and matched their staged files. The local resolver uses a reserved IP, so the asc URL checker raised four warnings. A second HTTPS check to the public GitHub Pages address returned the same bytes on all eight routes. 本机代理域名解析触发网址预警，另用公开 DNS 返回的站点地址逐项核验通过。
+- 无 Apple 网页登录会话，无法复核仅网页可见的隐私发布状态、协议和监管许可。上次 [iOS 备案记录](ios-verification.md#app-store-local-advisor) 显示办理中。未代填备案号或签署协议。 / No active Apple web session was available to reconfirm website-only privacy, agreement and permit fields. The earlier filing record is not evidence of a current approval.
+- 2026-12-12 18:09:29（北京时间），确认共用商品并保留销售地区后，执行 `python3 distribution/mac-app-store/publish.py --app 6844073233 --version 0.2.3 --build 2 --submit`。上传状态 COMPLETE，构建 VALID，Mac 版本已关联构建 2，审核状态 WAITING_FOR_REVIEW，发布方式 AFTER_APPROVAL。审核单只有 macOS 一项。免费，175 个地区均保留，含中国大陆。iOS 0.1.0 (4) 仍为 PREPARE_FOR_SUBMISSION，手动发布。此处记录的是销售范围选择，实际可下载地区以获批后的商店为准。
+- Apple accepted the Mac submission at 10:09:29 UTC on December 12, 2026. The submission was waiting for review at verification time. Automatic release is configured for the Mac version. The existing iPhone draft and territory settings are unchanged. The submission receipt does not establish approval or storefront availability.
+- [App Store Connect](https://appstoreconnect.apple.com/apps/6844073233) · Build `f22b46d0-bee5-4aa7-98cb-0c5480eb3df6` · Review submission `33048dde-5ecf-468e-a023-4f1e14e5587e`. Receipt in `target/mac-store/0.2.3-2/submission-receipt.json`. Verified using the version’s build relationship and the review submission’s sole item. Checked the upload retry guard against five simulated states and the live processing upload.
+
+
+## 本机安装 / Local installation
+
+2026-12-12，执行 `./scripts/build_macos_app.sh`，正常退出旧进程，完整替换 `/Applications/LumaSway.app`。运行 `codesign --verify --deep --strict /Applications/LumaSway.app` 和 `open /Applications/LumaSway.app`，校验通过并确认进程已启动。直接发行版 0.2.3 保留外部模型和命令行工具，已实跑 `--version`、`schema`、`mcp --print-config` 与 `licenses`。/ Rebuilt the full direct-download edition, quit the previous instance and replaced the entire app bundle. Its executable matched the local build. Strict signature verification, launch and CLI smoke tests passed. The separately signed Mac App Store package remains in the release directory.
