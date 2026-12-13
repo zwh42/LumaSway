@@ -24,10 +24,10 @@ lumasway ingest filter --catalog scan.json --filter 'iso=200' --filter 'orientat
 
 1. 在 Agent 中选[参考图对色](portable-looks.zh-CN.md)，选择色彩、影调或两者。先看候选和逐项变化，再应用。肤色保护通过暖色样本估计，需人工核对。明确说「只把曝光提高 0.3 EV」或「不要改变白平衡」可限定被识别的参数。对参数的限制不能保证物体的外观不变。
 2. 在颜色面板（⌘4）选择「点颜色」的一个位置并取色。取样基于 HSL 之后、点颜色和分级之前的画面。调整色相、彩度和明度范围，再调偏移。最多三个取样点。色彩值使用 sRGB 0–255，色相以度为单位。低彩度保护会减弱接近灰色区域的变化。
-3. 在专业模式的「局部调整」启用一层。选择线性、径向、亮度或色相，把第二个选区相加、减去或相交，分别调整羽化与反相。灰度预览中白色表示选中，预览显示合成选区，忽略图层开关和不透明度。最多三层，每层独立控制曝光、暖度、饱和度和不透明度。坐标相对方向已校正、尚未裁切的原片。
+3. 在专业模式的「蒙版与局部调整」启用一层。选择线性、径向、矩形、亮度或色相，把第二个选区相加、减去或相交，分别调整羽化与反相。灰度预览中白色表示选中，预览显示合成选区，忽略图层开关和不透明度。最多三层，每层独立控制曝光、暖度、饱和度和不透明度。坐标相对方向已校正、尚未裁切的原片。
 4. 在预设面板使用本机 Vision 生成主体或人物选区。可用画笔和橡皮擦修整，也可以直接从空白蒙版开始。确认前可撤销最近 12 笔。应用或保存 PNG 后保留最长边 1600 像素的灰度图，重开后只能撤销整项编辑。它使用现有的整体调整蒙版 `look.mask`，不是新增的第 4 层。CLI 和 MCP 可用 `mask import` 和 `import_mask` 导入已保存的灰度图，重现项目无需再次运行 Vision。
 5. 用镜头工具调整边缘曝光（±2 EV）、畸变、水平和垂直透视（±100%）。核对画面边缘，再做旋转与裁切。部分 XMP 手动校正仅近似转换，不能据此断定镜头型号已经匹配。
-6. 画布底栏的打印机按钮可打开软打样。选择通用 CMYK、sRGB、Display P3 或本地 ICC/ICM（不超过 32 MiB），再比较相对色度、绝对色度和感知意图。洋红色可提示超色域。相对色度模式下，若 ColorSync 未标记该像素，任一 8 位通道往返偏差超过 16 级时会用洋红色提示可能的色域损失。该功能只模拟当前 8 位 sRGB 预览，不改变取色、直方图、配方和导出。高光输出另见[浮点 TIFF](extended-range.zh-CN.md)。
+6. 画布底栏的打印机按钮可打开软打样。选择通用 CMYK、sRGB、Display P3 或本地 ICC/ICM（不超过 32 MiB），再比较相对色度、绝对色度和感知意图。洋红色可提示超色域。各渲染意图统一用相对色度估计风险，任一 8 位通道往返偏差超过 16 级时会用洋红色提示可能的色域损失。该功能只模拟当前 8 位 sRGB 预览，不改变取色、直方图、配方和导出。高光输出另见[浮点 TIFF](extended-range.zh-CN.md)。
 
 ## 复用配方
 
@@ -36,14 +36,22 @@ lumasway ingest filter --catalog scan.json --filter 'iso=200' --filter 'orientat
 ```json
 [
   {"op":"set","id":"local.1.enabled","value":1},
-  {"op":"set","id":"local.1.a.kind","value":1},
+  {"op":"set","id":"local.1.a.kind","value":4},
+  {"op":"set","id":"local.1.a.stretch","value":1.2},
+  {"op":"set","id":"local.1.a.angle","value":12},
   {"op":"set","id":"local.1.a.radius","value":0.35},
   {"op":"set","id":"local.1.exposure","value":0.4},
   {"op":"set","id":"point.1.chroma","value":-20},
-  {"op":"set","id":"lens.vertical","value":8}
+  {"op":"set","id":"lens.vertical","value":8},
+  {"op":"set","id":"frame.style","value":2},
+  {"op":"set","id":"frame.inset","value":5},
+  {"op":"set","id":"frame.tone","value":25}
 ]
 ```
 
-这里在中央径向选区提亮 0.4 EV，降低默认红色取样点的彩度并校正垂直透视。调色内核依次执行边缘曝光与全局光线、细节、局部调整、显示变换、HSL、点颜色、分级、曲线、LUT、效果、整体调整蒙版和几何处理。Mac 可选用 [GPU 细节计算](../planning/gpu-detail-verification.md)。默认使用 CPU。
+这里在中央矩形选区提亮 0.4 EV，降低默认红色取样点的彩度并校正垂直透视。调色内核依次执行边缘曝光与全局光线、细节、局部调整、显示变换、HSL、点颜色、分级、曲线、LUT、效果、整体调整蒙版和几何处理。Mac 可选用 [GPU 细节计算](../planning/gpu-detail-verification.md)。默认使用 CPU。
 
 可用 `lumasway mask preview --project scene.photoproj --slot 1 --out selection.png --json` 导出选区，或调用 MCP 的 `preview_local_mask`。16 位灰度 PNG 默认最长边 384，`--max-edge` 可设 1–8000。目标文件必须是项目外的新文件。Mac 使用交互预览图，CLI 使用完整解码，细小边缘可能存在差异。仅有平台解码器能打开的项目需在对应平台操作。
+
+
+矩形的 `kind` 为 4，径向为 1。两者均可设 `stretch`（0.1–3，默认 1），按归一化坐标缩放高度后顺时针旋转 `angle`（−180° 至 180°）。示例最后加入浅灰方框。按顺序，`frame.style` 的整数 0–7 对应关闭、等宽、1:1、4:5、5:4、9:16、2:1、16:9。`frame.inset` 是最窄边距占输出短边的百分比（0–30），`frame.tone` 从白到黑（0–100）。三项默认 0。相框与最终缩放合并处理，带框画布上限为 1.28 亿像素。

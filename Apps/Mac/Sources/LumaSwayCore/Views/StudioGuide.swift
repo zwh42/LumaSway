@@ -14,7 +14,7 @@ public struct StudioGuide: View {
     private var zh: Bool { vm.language == .zhCN }
 
     static func results(_ controls: [ControlSpec], query: String, raw: Bool?) -> [ControlSpec] {
-        let terms = query.split(whereSeparator: \.isWhitespace)
+        let terms = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         let featured = ["local.1.enabled", "point.1.hue", "look.mask", "light.rolloff", "lens.vertical"]
         if terms.isEmpty {
             return featured.compactMap { id in controls.first { $0.id == id } }
@@ -24,7 +24,7 @@ public struct StudioGuide: View {
             if let raw, spec.applicability == (raw ? "rasterOnly" : "rawOnly") { return false }
             let fields = [spec.id, spec.label.en, spec.label.zhCn, spec.plainLabel.en,
                           spec.plainLabel.zhCn, spec.hint.en, spec.hint.zhCn]
-            return terms.allSatisfy { term in fields.contains { $0.localizedStandardContains(String(term)) } }
+            return terms.allSatisfy { term in fields.contains { $0.lowercased().contains(term) } }
         }
     }
 

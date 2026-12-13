@@ -60,6 +60,10 @@ private func channels(_ image: CGImage) throws -> [UInt8] {
         #expect(Array(output[i*3 ..< i*3+3]) == [255, 0, 255])
     }
     #expect(Array(output[15..<18]) != [255, 0, 255])
+    settings.intent = .perceptual
+    let perceptual = await engine.render(SoftProofRequest(image: source, settings: settings))
+    let alternative = try channels(#require(perceptual))
+    #expect(Array(alternative[9..<12]) == [255, 0, 255])
     #expect(try channels(source) == original)
 }
 

@@ -38,3 +38,8 @@ GPU 只覆盖细节增益。DCP 只转主曲线，镜头配置需手动调整。
 
 GitHub Xcode 27.2 在 v0.3.0 未能稳定生成 sRGB 原样结果及 CMYK 绿色警告。SoftProof.swift 对内置 sRGB 直接返回原图，相对色度模式下用 16 级通道偏差补充未标记像素的风险提示。该估计不代表印刷校准。LibraryImportTests.swift 将异步等待上限从 5 秒调至 30 秒，保留结果检查。本机 macOS 26.7.3 运行 `swift test --package-path Apps/Mac --filter 'softProof|directImport'`，合成 RGBX、系统 CMYK、项目导出与临时图库共 6 项通过。
 The Mac preview bypasses sRGB identity conversion and supplements missing relative gamut flags with an estimated warning. Six local proof and import tests passed. This display-only change has no CLI or MCP export effect.
+
+## v0.3.2 · 2026-12-13
+
+v0.3.1 的托管 Swift 测试进程异常退出，串行日志最后显示工具搜索开始，无法据此确定根因。移除 SoftProof.swift 的 ColorSync 单比特输出，统一根据相对色度 RGB 往返偏差估计风险。增加感知意图覆盖，StudioGuide.swift 改为小写子串搜索。macOS 26.7.3 上运行 `swift test --package-path Apps/Mac --filter 'softProof|guideSearch'`，5 项通过。
+Hosted Swift testing terminated unexpectedly on v0.3.1. Five local tests passed after replacing the one-bit gamut output with a relative RGB comparison and simplifying bilingual search. The magenta overlay is an estimate and does not alter image exports.

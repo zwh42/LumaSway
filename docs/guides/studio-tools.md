@@ -24,10 +24,10 @@ Press ⇧⌘K or choose Help → Find Studio Tools. Search in English, Chinese o
 
 1. In Agent Studio choose [Match Reference](portable-looks.md), then choose color, tone or both. Review the candidate before applying. Skin protection uses a warm-color heuristic. Explicit instructions such as “Only raise exposure by 0.3 EV” or “Keep white balance unchanged” restrict recognized parameters. Parameter locks cannot guarantee a subject’s appearance.
 2. In Color (⌘4), choose one of three Point Color slots and sample the image. The sample comes after HSL and before point adjustments and grading. Set the hue, chroma and lightness ranges before adjusting their offsets. RGB uses 0–255 sRGB and hue uses degrees. Near-neutral tones receive less adjustment.
-3. In Pro mode, enable a layer under Local Adjustments. Choose linear, radial, luminance or hue. Add, subtract or intersect a second selection. Set feathering and inversion independently. White in the combined mask preview indicates selection, independent of layer power and opacity. Each of three layers has exposure, warmth, saturation and opacity. Coordinates refer to the oriented source before cropping.
+3. In Pro mode, enable a layer under Masks & Local Adjustments. Choose linear, radial, rectangle, luminance or hue. Add, subtract or intersect a second selection. Set feathering and inversion independently. White in the combined mask preview indicates selection, independent of layer power and opacity. Each of three layers has exposure, warmth, saturation and opacity. Coordinates refer to the oriented source before cropping.
 4. Under Presets, use on-device Vision to find subjects or people. Paint or erase on the selection, or start with a blank mask. Undo up to 12 strokes before applying or saving a PNG. The saved mask is rasterized at up to 1600 pixels on the long edge. A reopened project can undo the whole edit. The resulting overall `look.mask` is separate from the three local layers. Import the saved grayscale asset with `mask import` or MCP `import_mask`. Replaying the project does not need Vision.
 5. Adjust lens edge exposure (±2 EV), distortion and horizontal or vertical perspective (±100%). Check edges before rotating and cropping. XMP manual lens adjustments are approximations. They do not identify a calibrated lens profile.
-6. Use the printer control below the canvas to soft proof against generic CMYK, sRGB, Display P3 or a local ICC/ICM profile up to 32 MiB. Compare relative, absolute and perceptual intents. Turn on the magenta gamut warning to inspect problem areas. If ColorSync leaves a pixel unflagged in relative mode, magenta estimates risk from a round-trip shift above 16 codes in any 8-bit channel. Proofing affects only the 8-bit sRGB preview. Sampling, histograms, saved recipes and exports remain unchanged. See [floating-point TIFF](extended-range.md) for highlight delivery.
+6. Use the printer control below the canvas to soft proof against generic CMYK, sRGB, Display P3 or a local ICC/ICM profile up to 32 MiB. Compare relative, absolute and perceptual intents. Turn on the magenta gamut warning to inspect problem areas. For all intents, magenta estimates risk from a relative-colorimetric round-trip shift above 16 codes in any 8-bit channel. Proofing affects only the 8-bit sRGB preview. Sampling, histograms, saved recipes and exports remain unchanged. See [floating-point TIFF](extended-range.md) for highlight delivery.
 
 ## Reuse adjustments
 
@@ -36,14 +36,22 @@ Insert this `operations` array into an EditPlan for your project. Check with `pr
 ```json
 [
   {"op":"set","id":"local.1.enabled","value":1},
-  {"op":"set","id":"local.1.a.kind","value":1},
+  {"op":"set","id":"local.1.a.kind","value":4},
+  {"op":"set","id":"local.1.a.stretch","value":1.2},
+  {"op":"set","id":"local.1.a.angle","value":12},
   {"op":"set","id":"local.1.a.radius","value":0.35},
   {"op":"set","id":"local.1.exposure","value":0.4},
   {"op":"set","id":"point.1.chroma","value":-20},
-  {"op":"set","id":"lens.vertical","value":8}
+  {"op":"set","id":"lens.vertical","value":8},
+  {"op":"set","id":"frame.style","value":2},
+  {"op":"set","id":"frame.inset","value":5},
+  {"op":"set","id":"frame.tone","value":25}
 ]
 ```
 
-This brightens a centered radial selection by 0.4 EV, reduces the default red sample’s chroma, and applies vertical perspective correction. Processing order is edge exposure and global light, detail, local adjustments, display transform, HSL, point colors, grading, curves, LUT, effects, overall mask and geometry. The CPU is the default. Mac users can opt into [GPU detail processing](../planning/gpu-detail-verification.md).
+This brightens a centered rectangle by 0.4 EV, reduces the default red sample’s chroma, and applies vertical perspective correction. Processing order is edge exposure and global light, detail, local adjustments, display transform, HSL, point colors, grading, curves, LUT, effects, overall mask and geometry. The CPU is the default. Mac users can opt into [GPU detail processing](../planning/gpu-detail-verification.md).
 
 Export coverage with `lumasway mask preview --project scene.photoproj --slot 1 --out selection.png --json` or MCP `preview_local_mask`. The 16-bit grayscale PNG defaults to a maximum edge of 384. Set `--max-edge` from 1 to 8000. Choose a new file outside the project. The Mac interactive proxy and the CLI full decode can differ on fine edges. A project requiring a platform-specific decoder needs that platform.
+
+
+Use `kind` 4 for a rectangle or 1 for a radial mask. Both accept `stretch` (0.1–3, default 1) for vertical scale in normalized coordinates before clockwise rotation by `angle` (−180° to 180°). The example finishes with a light gray square frame. Integer `frame.style` values 0–7 select off, even, 1:1, 4:5, 5:4, 9:16, 2:1 and 16:9 in order. The minimum margin `frame.inset` uses 0–30% of the output short edge. Set `frame.tone` from white (0) to black (100). All three default to zero. Framing shares the final resize pass and limits the framed canvas to 128 million pixels.
