@@ -1,80 +1,40 @@
-<p align="center">
-  <img src="assets/brand/lumasway-icon.png" width="144" height="144" alt="弄影 LumaSway macOS 应用图标" />
-</p>
-
 <h1 align="center">弄影 · LumaSway</h1>
 
 <p align="center">
-  <strong>基于纯 Rust 跨平台内核的非破坏性 RAW 与多格式照片编辑器：内置可解释独立 Agent Studio、原生 macOS SwiftUI 暗房与《调色第一性原理指南》。</strong>
+  <strong>在 Mac 上挑出连拍里最清晰的一张，把喜欢的色调带到整组照片。</strong><br>
+  弄影是一款开源的 RAW 与 JPEG 照片编辑器。选片和调色都能离线完成，调整单独保存，原片保持不变。
+</p>
+
+<p align="center">
+  <a href="https://github.com/zwh42/LumaSway/releases/latest"><strong>下载 Mac 版</strong></a> · <a href="#try">试修示例照片</a> · <a href="docs/guides/mac-darkroom.zh-CN.md">暗房指南</a> · <a href="README.md">English</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/zwh42/LumaSway/releases"><img src="https://img.shields.io/github/v/release/zwh42/LumaSway?include_prereleases&style=flat-square&color=F59E0B&label=Release" alt="Latest Release" /></a>
-  <a href="https://github.com/zwh42/LumaSway/actions/workflows/ci.yml"><img src="https://github.com/zwh42/LumaSway/actions/workflows/ci.yml/badge.svg" alt="macOS CI" /></a>
-  <a href="https://github.com/zwh42/LumaSway/actions/workflows/release-macos.yml"><img src="https://github.com/zwh42/LumaSway/actions/workflows/release-macos.yml/badge.svg" alt="Release macOS App" /></a>
   <img src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-111114?style=flat-square&logo=apple&logoColor=white" alt="macOS 15+ Apple Silicon" />
-  <img src="https://img.shields.io/badge/Core-Pure%20Rust%20%2B%20SwiftUI-EA580C?style=flat-square&logo=rust&logoColor=white" alt="Pure Rust + SwiftUI" />
-  <img src="https://img.shields.io/badge/Automation-CLI%20%2B%20MCP%20%2B%20Skill-0D9488?style=flat-square" alt="CLI + MCP + Agent Skill" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="Apache-2.0 License" /></a>
-  <a href="https://github.com/zwh42/LumaSway/stargazers"><img src="https://img.shields.io/github/stars/zwh42/LumaSway?style=flat-square&color=2DD4BF" alt="GitHub Stars" /></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/zwh42/LumaSway/releases/latest"><strong>下载 macOS 应用 (.dmg)</strong></a>
-  &nbsp;·&nbsp;
-  <a href="docs/guides/color-grading-first-principles.zh-CN.md"><strong>调色第一性原理指南</strong></a>
-  &nbsp;·&nbsp;
-  <a href="README.md"><strong>English (default)</strong></a>
-  &nbsp;·&nbsp;
-  <a href="docs/architecture/architecture.zh-CN.md"><strong>软件架构设计</strong></a>
-</p>
+![弄影暗房中，同一张街景左侧为彩色原片，右侧为黑白预设效果，旁边可预览其他风格](distribution/mac-app-store/screenshots/zh-Hans/02-presets.png)
 
----
+## 选片、调色与导出
 
-## 面向摄影爱好者
+- **连拍里，哪张对焦最准？** 导入时按连拍分组，RAW + JPEG 配对只算一张。在图库里并排放大 2–4 张，同步查看同一处细节，按 `P` 留下喜欢的画面。[选片与比较](docs/guides/studio-tools.zh-CN.md)
+- **想让整组街拍有相似的色调？** 挑一张满意的照片作参考，选择只匹配色彩，或连同影调一起匹配。也可以用同一张照片的修前、修后版本估算出一套可编辑预设，下次拍摄接着用。[制作自己的预设](docs/guides/portable-looks.zh-CN.md)
+- **想压暗天空，又怕前景太暗？** 用线性渐变蒙版单独调整天空，再用曲线或 HSL 微调明暗和颜色。也可以[让 AI 提建议](docs/guides/ai-providers-and-subscriptions.zh-CN.md)，逐项查看参数后再决定是否应用。[局部调整](docs/guides/studio-tools.zh-CN.md)
+- **同一张照片，发到网上还是留给后期？** 从保存的版本导出 sRGB JPEG 分享，或导出 16 位 TIFF 继续精修。回到 `.photoproj` 项目还能重新调整。[裁切与构图](docs/guides/crop-and-photo-info.zh-CN.md) · [导出设置](docs/guides/mac-darkroom.zh-CN.md)
 
-弄影服务介于随手拍用户和职业摄影师之间的摄影爱好者。从一批照片中挑出想修的几张，按需精调，再导出成片。旅行、风光、街景、建筑与静物是主要场景。职业图库管理与人像精修在产品范围之外。 [产品范围](docs/planning/project-plan.zh-CN.md#scope)
+<a id="try"></a>
 
-| 快速调整 | 按需精调 | Agent 入口（CLI & MCP） |
-| :--- | :--- | :--- |
-| 白话画面诊断（曝光、高光、偏色一目了然） | 共享 **63 项控件**，涵盖调色、几何和 EXIF | 确定性 `lumasway --json` CLI 与稳定退出码 `0..8` |
-| **48 套附来源的摄影风格**（0–100% 强度） | 8 色 HSL 混色器、三段色彩分级、4 通道单调曲线 | 原生 `lumasway mcp`（stdio JSON-RPC 2.0） |
-| 独立 **Agent Studio**（展示意图理解、理由与逐项开关） | 去雾、清晰度、纹理、1D/3D LUT、灰度蒙版、颗粒、褪色、拉直 | 内置遵循第一性原理协议的 [Agent Skill](skills/lumasway/SKILL.md) |
-| 非破坏性 `.photoproj` 工程包（原片永不改动） | 32 格 RGB+亮度波形直方图与 16 位 TIFF 导出 | `requestId` 幂等重放 + CAS 并发保护 |
+## 用《雨后街角》试一次调色
 
----
+1. 在「打开」菜单选择「打开示例照片」，无需导入自己的图库。
+2. 按 ⌘3，在 48 套预设中搜索「经典纪实」（Classic Chrome）。点缩略图，把强度从 100% 降到 50%，观察墙面和树叶的颜色变化。
+3. 按住照片对比原片。满意后应用预设，按 ⌘E 导出 JPEG。
 
-## 核心亮点
-
-[从选片到交付](docs/guides/studio-tools.zh-CN.md)涵盖 EXIF 筛选、多图对比、对色、点颜色、局部调整、光学校正和 ICC 软打样。
-
-- **《调色第一性原理指南》（人类教材 + Agent 决策协议）**：告别盲目套预设，从光学线性与人眼对数感知、亚当斯分区、主色调/聚焦色/辅助色功能理论出发，一路抽丝剥茧映射到精确 LumaSway 参数与防翻车护栏（[简体中文](docs/guides/color-grading-first-principles.zh-CN.md) · [English](docs/guides/color-grading-first-principles.md)）。
-- **导入照片。** Mac 图库默认显示「所有照片」。点「导入照片…」或拖入照片、文件夹，原片留在原处。按 ⇧⌘L 查看「已导入照片」。Apple Vision 在本机后台分类，一张照片可同时出现在「街景」和「建筑」等题材下。
-- **选片精修。** 点「选片」（⇧⌘I），用 ← / → 浏览当前分类或搜索结果，按 Esc 返回原网格并展开左栏。点爱心或按 `P` 把照片加入「已选照片」，再点一次即可移出。在任意分类中双击可用的照片都能进入暗房。从「已选照片」进入时，缩略图带只显示挑出的照片。
-- **比较照片。** 勾选底栏「对焦点与 RGB 直方图」，每张预览图左下角会显示红、绿、蓝三通道的分布。能读到相机对焦点时，画面上还会出现方框。大图另有清晰度和拍摄参数。同组有至少两张可实测的照片时，弄影会标出推荐帧并说明理由。
-- **[多选和快捷键](docs/guides/mac-darkroom.zh-CN.md#selection)。** 在图库网格按 Shift 点按连续选择，⌘ 点按逐张增减，⌘A 或 Ctrl+A 全选当前筛选结果。按 4 统一评四星，按 ⌘D 取消选择。单选时按 ⇧P 加爱心并跳到下一张。菜单栏「选片」和「暗房」列出相应快捷键。
-- **放大和标记。** 按住 ⌘ 或 Control 滚动缩放，⌘0 复原。照片上方的垃圾桶、五颗星和爱心随图缩放。点星星或按 `1–5` 评星，按 `0` 清除星级。左栏可按确切星级筛选。按 `Delete` 或 `X` 切换待删除，标记只在本次运行有效。「待删除」常驻左栏，清空后显示 0。点「删除全部」或按 ⌘Delete，核对全部原片和配对文件后再确认。[选片与文件操作](docs/guides/mac-darkroom.zh-CN.md#review)
-- **「打开照片」**（⌘O）可直接编辑单张照片。「未导入」中的照片首次加爱心、评星或标记删除时，弄影会把照片位置加入图库，保留已有调整。也可直接点「加入图库」开始分类。
-- **从存储卡导入。** 从「打开」或「文件」菜单进入「存储卡与文件夹导入」，可按连拍或相似画面分组，配对 RAW 和 JPEG，按 `C` 同组对比并固定参考帧。`P` 保留、`X` 跳过、`U` 待定只决定导入范围。要拔卡后继续修，点「确认导入…」选择复制到本地。导入后再用爱心选片。CLI 和 MCP 也支持分组与复制。[调研与快捷键](docs/planning/batch-import-culling-design.zh-CN.md#capture-one-culling)
-- **macOS 照片暗房**支持拖放和最近项目。从「打开」菜单选「打开示例照片」试用《雨后街角》，按 ⌘1 / ⌘2 在基础与专业之间切换，⌘3 用自己的照片预览和收藏风格。按住照片看原片，双击定点缩放，按 ⌥⌘I 收起检查器。点右侧「历史」下方的 Agent 或按 ⌘L 打开 AI 调色师，⌘, 接入模型。候选方案可调强度、选择调整项、应用或放弃。⌘8 回看历史，⌘E 导出已保存版本。更多菜单可选语言和明暗外观。[操作与导出示例](docs/guides/mac-darkroom.zh-CN.md) · [调研与计划](docs/planning/macos-studio-plan.zh-CN.md)
-- 在画布下方点 **裁剪** 可按比例重新取景、旋转 90°，并切换三分或黄金构图辅助线。点大图左下角的**拍摄信息**，查看测光、曝光和可读取的相机对焦点。点照片名称旁的 **ⓘ** 可查看、编辑 EXIF。[操作与点位示例](docs/guides/crop-and-photo-info.zh-CN.md)
-- **零卡顿实时渲染管线**：后台合并渲染队列（`CoalescingRenderWorker`）、画布状态隔离（`CanvasFrameStore`）、FFI 零拷贝 `CGDataProvider`、4096 项 sRGB LUT 与三级分辨率金字塔，在 Apple Silicon 上实测 **`768px` 拖动 p50 约 `4.8 ms`**、**`1200px` 精修 p50 约 `11.5 ms`**，主线程零阻塞。
-- **48 套内置预设**分为胶片、电影、日系、风光、单色、街头建筑、旅行、人像、夜景和美食静物十类。可以从[蓝调时刻、窗边食光或蓝晒印相](docs/guides/color-grading-first-principles.zh-CN.md#scene-presets)开始。预设库与 AI 顾问共用同一份[配方与来源记录](knowledge/grading-styles.json)。点预设详情可查阅参考教程和摄影社区原文。配方由弄影独立编写。
-- **制作自己的预设**。按 ⌘L 打开机器人图标的 Agent，拖入同一张照片的修前与修后版本，或粘贴中英文调色步骤。在本机预览估算结果，选择调整项，存入「我的预设」。应用后点调整项旁的「手动微调」可继续编辑。
-- **导入外部风格**。在 ⌘3 预设面板导入 XMP、ACV、PP3 的兼容全局调整，或选择 CUBE、3DL、CSP、Hald CLUT PNG 和灰度 PNG/TIFF 蒙版。[格式限制和实操示例](docs/guides/portable-looks.zh-CN.md)
-- **[接入大模型与外部 Agent](docs/guides/ai-providers-and-subscriptions.zh-CN.md)**。Mac 按 ⌘L 可选本机模型、官方 API、OpenRouter 网页授权或兼容服务。使用 CC Switch 等宿主时，可复制只读的 MCP 目录配置。离线 ACP 入口可解析文字教程。社区 OAuth 和缺少调色授权依据的编程套餐仅作政策提示。
-
----
+想知道下一张该怎么调？从[调色案例练习](docs/guides/grading-examples.zh-CN.md)挑一个相似场景，或读[调色第一性原理指南](docs/guides/color-grading-first-principles.zh-CN.md)。
 
 ## 安装与快速开始（macOS 15+ Apple Silicon）
-
-[Mac 商店版配置](distribution/mac-app-store/README.md#zh)使用本机顾问和沙盒文件授权。以下直接下载版提供外部模型接入和命令行工具。
-
-每个版本提供 DMG 安装包、App 的 ZIP 压缩包、独立 CLI 和 SHA-256 校验文件。[版本更新记录](CHANGELOG.md)
-
-用 `gh workflow run release-macos.yml --ref main -f verify_only=true` 可在 GitHub 的 macOS 15 环境构建并校验发行包，此模式无需创建 Release。
-
-### 方式一：直接下载 GitHub Releases 安装包
 
 1. 前往 [GitHub Releases](https://github.com/zwh42/LumaSway/releases/latest) 下载 `LumaSway-<version>-macos-arm64.dmg`。
 2. 将 `LumaSway.app` 拖入「应用程序（`/Applications`）」。
@@ -82,12 +42,20 @@
    ```sh
    xattr -cr /Applications/LumaSway.app
    ```
-4. 可选：将内置 CLI 软链接到 `PATH`：
+
+<details>
+<summary>构建源码与验证发行包</summary>
+
+可选：将内置 CLI 软链接到 `PATH`：
    ```sh
    ln -sf /Applications/LumaSway.app/Contents/Helpers/lumasway /usr/local/bin/lumasway
    ```
 
-### 方式二：从源码本地构建
+[Mac 商店版配置](distribution/mac-app-store/README.md#zh)使用本机顾问和沙盒文件授权。GitHub 直接下载版提供外部模型接入和命令行工具。
+
+每个版本提供 DMG 安装包、App 的 ZIP 压缩包、独立 CLI 和 SHA-256 校验文件。[版本更新记录](CHANGELOG.md)
+
+用 `gh workflow run release-macos.yml --ref main -f verify_only=true` 可在 GitHub 的 macOS 15 环境构建并校验发行包，此模式无需创建 Release。
 
 需要 macOS 15+、Rust 工具链（`cargo`、`rustc`）与 Xcode / Swift 6。
 
@@ -102,6 +70,8 @@ cargo test --workspace
 swift test --package-path Apps/Mac
 open build/LumaSway.app
 ```
+
+</details>
 
 ---
 

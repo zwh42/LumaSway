@@ -1,80 +1,40 @@
-<p align="center">
-  <img src="assets/brand/lumasway-icon.png" width="144" height="144" alt="LumaSway macOS App Icon" />
-</p>
-
 <h1 align="center">LumaSway · 弄影</h1>
 
 <p align="center">
-  <strong>Non-destructive RAW &amp; raster photo editor powered by a pure-Rust engine, an explainable Agent Studio, and a First-Principles Color Grading Handbook.</strong>
+  <strong>Pick the sharpest frame from a burst and give the whole shoot a consistent look.</strong><br>
+  LumaSway is an open-source RAW and JPEG editor for Mac. Cull and edit offline. Your edits live in a separate project, leaving the original untouched.
+</p>
+
+<p align="center">
+  <a href="https://github.com/zwh42/LumaSway/releases/latest"><strong>Download for Mac</strong></a> · <a href="#try">Try a sample edit</a> · <a href="docs/guides/mac-darkroom.md">Darkroom guide</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/zwh42/LumaSway/releases"><img src="https://img.shields.io/github/v/release/zwh42/LumaSway?include_prereleases&style=flat-square&color=F59E0B&label=Release" alt="Latest Release" /></a>
-  <a href="https://github.com/zwh42/LumaSway/actions/workflows/ci.yml"><img src="https://github.com/zwh42/LumaSway/actions/workflows/ci.yml/badge.svg" alt="macOS CI" /></a>
-  <a href="https://github.com/zwh42/LumaSway/actions/workflows/release-macos.yml"><img src="https://github.com/zwh42/LumaSway/actions/workflows/release-macos.yml/badge.svg" alt="Release macOS App" /></a>
   <img src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-111114?style=flat-square&logo=apple&logoColor=white" alt="macOS 15+ Apple Silicon" />
-  <img src="https://img.shields.io/badge/Core-Pure%20Rust%20%2B%20SwiftUI-EA580C?style=flat-square&logo=rust&logoColor=white" alt="Pure Rust + SwiftUI" />
-  <img src="https://img.shields.io/badge/Automation-CLI%20%2B%20MCP%20%2B%20Skill-0D9488?style=flat-square" alt="CLI + MCP + Agent Skill" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="Apache-2.0 License" /></a>
-  <a href="https://github.com/zwh42/LumaSway/stargazers"><img src="https://img.shields.io/github/stars/zwh42/LumaSway?style=flat-square&color=2DD4BF" alt="GitHub Stars" /></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/zwh42/LumaSway/releases/latest"><strong>Download macOS App (.dmg)</strong></a>
-  &nbsp;·&nbsp;
-  <a href="docs/guides/color-grading-first-principles.md"><strong>First-Principles Grading Guide</strong></a>
-  &nbsp;·&nbsp;
-  <a href="README.zh-CN.md"><strong>简体中文</strong></a>
-  &nbsp;·&nbsp;
-  <a href="docs/architecture/architecture.md"><strong>Architecture</strong></a>
-</p>
+![LumaSway showing a street scene with the color original on the left, a monochrome preview on the right and alternative presets alongside](distribution/mac-app-store/screenshots/en-US/02-presets.png)
 
----
+## From a burst to a finished set
 
-## Built for photography enthusiasts
+- **Which frame is sharpest?** Group bursts on import and count each RAW + JPEG pair once. Compare 2–4 photos side by side in the library. Zoom in on the same detail across frames, then press `P` to keep your favorites in Picks. [Culling and comparison](docs/guides/studio-tools.md)
+- **Want the same palette across a series?** Choose a favorite shot as a reference and match its color, tone or both. You can also use a before-and-after pair of the same photo to estimate an editable preset for your next shoot. [Create your own presets](docs/guides/portable-looks.md)
+- **Need a darker sky without losing the foreground?** Apply a gradient mask to the sky, then fine-tune contrast with curves or individual colors with HSL. For a second opinion, [ask AI for a suggestion](docs/guides/ai-providers-and-subscriptions.md) and review each adjustment before applying it. [Local adjustments](docs/guides/studio-tools.md)
+- **Sharing today and refining later?** Export an sRGB JPEG for the web or a 16-bit TIFF for further editing. Reopen the `.photoproj` project to revisit your adjustments. [Cropping and composition](docs/guides/crop-and-photo-info.md) · [Export settings](docs/guides/mac-darkroom.md)
 
-LumaSway is designed for people between casual shooters and working photographers. Review a shoot, choose what to edit, and refine the result with optional detailed controls. Travel, landscape, street, architecture, and still life guide the design. Professional catalog management and portrait retouching are outside product scope. [Product scope](docs/planning/project-plan.zh-CN.md#scope)
+<a id="try"></a>
 
-| Quick adjustments | Detailed controls | Agent access (CLI & MCP) |
-| :--- | :--- | :--- |
-| Plain-language exposure & color diagnosis | **63 shared controls** for grading, geometry and EXIF | Deterministic `lumasway --json` CLI with exit codes `0..8` |
-| **48 source-attributed styles** with 0–100% strength dial | 8-band HSL mixer, 3-way Color Grading, 4-channel monotonic curves | Native `lumasway mcp` stdio JSON-RPC 2.0 server |
-| Dedicated **Agent Studio** (BYOK) with intent, rationale & toggles | Dehaze, Clarity, Texture, 1D/3D LUTs, grayscale masks, Film Grain, Fade, Straighten | Bundled [Agent Skill](skills/lumasway/SKILL.md) grounded in First Principles |
-| Non-destructive `.photoproj` bundles (originals never touched) | 32-bin RGB+Luma wave histogram & lossless 16-bit TIFF export | Idempotent `requestId` commits + CAS concurrency protection |
+## Try an edit with *After the Rain*
 
----
+1. Choose **Open → Open Sample Photo**. You can start without importing a library.
+2. Press ⌘3 and search the 48 presets for **Classic Chrome**. Click its thumbnail and lower the strength from 100% to 50%. Watch how the colors of the walls and foliage change.
+3. Hold the photo to compare it with the original. Apply the preset when you’re happy with it, then press ⌘E to export a JPEG.
 
-## Core Highlights
-
-[Studio tools](docs/guides/studio-tools.md) covers EXIF filtering, comparison, reference matching, point colors, local layers, optics and ICC proofing.
-
-- **First-Principles Color Grading Guide (Humans + Agents):** Moves beyond blind presets by decomposing light physics, Weber-Fechner perception, Ansel Adams Zones, and Dominant/Focal/Subordinate color roles directly into exact LumaSway controls and guardrails ([English](docs/guides/color-grading-first-principles.md) · [简体中文](docs/guides/color-grading-first-principles.zh-CN.md)).
-- **Import photos on Mac.** The library opens in **All Photos**. Choose **Import Photos…** or drop photos or folders into the library. Originals stay in place. Press ⇧⌘L for **Imported Photos**. Apple Vision groups photos by subject on this Mac. A photo can appear in both Street and Architecture.
-- **Pick photos to edit.** Choose **Review** (⇧⌘I) to browse the current collection or search results with ← / →. Press Esc to return to the same grid and show the sidebar. Click the heart or press `P` to add a photo to **Picks** or remove it. Double-click an available photo in any collection to edit it. Enter from **Picks** to limit the filmstrip to your picks.
-- **Compare shots.** Check **Focus & RGB Histogram** at the bottom to see each preview’s red, green and blue channels at the lower left and a square at the recorded camera focus point, if available. Large previews also show sharpness and camera settings. When at least two frames in a group have measurements, LumaSway suggests a frame and explains why.
-- **[Select multiple photos and use shortcuts.](docs/guides/mac-darkroom.md#selection)** In the library grid, Shift-click for a range, ⌘-click to add or remove a photo, or use ⌘A or Ctrl+A for all filtered results. Press 4 to give the selection four stars, then ⌘D to deselect. With one photo selected, ⇧P picks it and advances. See the **Review** and **Studio** menus for shortcuts.
-- **Zoom and mark.** Hold Command or Control and scroll to zoom. Press ⌘0 to reset. The trash button, five stars and heart scale with the photos. Click a star or press `1–5` to rate. Press `0` to clear ratings. The sidebar filters by exact rating. Press `Delete` or `X` to toggle a deletion mark for this session. **Marked for Deletion** stays in the sidebar with a count of 0 when empty. Click **Delete All** or press ⌘Delete to review all originals and paired files before confirming. [Review and file actions](docs/guides/mac-darkroom.md#review)
-- **Open Photo** (⌘O) lets you edit a single photo without importing it. For a photo in **Not Imported**, the first pick, rating or deletion mark adds its location to the library and preserves your edits. You can also choose **Add to Library** to start classification.
-- **Import from a card.** Choose **Card & Folder Import** from **Open** or **File** to group bursts and similar photos, pair RAW and JPEG files, or press `C` to compare shots with a pinned reference. Use `P` (Keep), `X` (Skip) and `U` (Pending) to decide what to import. To work after ejecting a card, choose the local copy option in **Review Import…**. Use hearts in the library to pick photos for editing. CLI and MCP also support grouping and copying. [Research and shortcuts](docs/planning/batch-import-culling-design.md#capture-one-culling)
-- **The macOS photo darkroom** supports drag and drop and recent projects. Choose **Open → Open Sample Photo** to try *After the Rain*, switch between Basic and Pro with ⌘1 / ⌘2, or press ⌘3 to preview and favorite looks on your photo. Hold to see the original, double-click to zoom into a detail and use ⌥⌘I to hide the inspector. Click **Agent** below History on the right or press ⌘L to open AI Studio. Use ⌘, to connect a model. Adjust strength and review operations before applying or discarding a proposal. ⌘8 previews history and ⌘E exports a saved revision. Choose appearance and language from More. [Controls and export examples](docs/guides/mac-darkroom.md) · [Research and plan](docs/planning/macos-studio-plan.md)
-- Click **Crop** below the canvas to reframe, rotate in quarter turns and switch composition guides. Open **Photo Info** at the bottom left of the large view for metering, exposure and camera AF coordinates when available. Click **ⓘ** above the canvas to read or edit EXIF. [Controls and framing examples](docs/guides/crop-and-photo-info.md)
-- **Zero-Lag Interactive Pipeline:** Off-main-thread `CoalescingRenderWorker`, isolated `CanvasFrameStore`, zero-copy `CGDataProvider` FFI transfer, 4096-entry sRGB LUT, and a 3-tier resolution pyramid deliver **`~4.8 ms` p50** (`768px` interactive scrub) and **`~11.5 ms` p50** (`1200px` hi-res) on Apple Silicon.
-- **48 built-in presets** cover film, cinema, Japanese styles, landscapes, monochrome, streets and architecture, travel, portraits, night scenes, and food and still life. Try [Blue Hour, Window Table or Cyanotype](docs/guides/color-grading-first-principles.md#scene-presets). The gallery and AI advisor use the same [recipes and references](knowledge/grading-styles.json). Click a preset’s info button for tutorials and community sources. LumaSway developed the settings independently.
-- **Make a preset** with the Agent robot (⌘L). Drop in two versions of one photo or paste editing steps in Chinese or English. Preview the estimate locally, choose adjustments and save to My Presets. After applying, click **Fine-tune** next to an adjustment to edit its value.
-- **Import looks** in Presets (⌘3). Convert compatible global settings from XMP, ACV or PP3. Use a CUBE, 3DL, CSP or Hald CLUT PNG table and a grayscale PNG/TIFF mask. [Format limits and hands-on examples](docs/guides/portable-looks.md)
-- **[Models and external agents](docs/guides/ai-providers-and-subscriptions.md)**. Press ⌘L on Mac to choose a local model, provider API, OpenRouter sign-in or compatible endpoint. Copy a limited MCP configuration for CC Switch or use the offline ACP tutorial parser. Community OAuth and coding plans without established rights for photo editing are advisory entries only.
-
----
+For your own photos, find a similar scene in the [grading exercises](docs/guides/grading-examples.md) or explore the [color grading guide](docs/guides/color-grading-first-principles.md).
 
 ## Install & Quick Start (macOS 15+ Apple Silicon)
-
-The [Mac App Store configuration](distribution/mac-app-store/README.md) uses the offline photo advisor and sandboxed files. The following downloads include external model connections and the CLI.
-
-Release downloads include the app in DMG and ZIP formats, a standalone CLI, and SHA-256 checksums. [Release history and changes](CHANGELOG.md)
-
-To test the release build on GitHub, run `gh workflow run release-macos.yml --ref main -f verify_only=true`. This builds and checks the packages on the macOS 15 runner without publishing a release.
-
-### Option 1: Download Prebuilt macOS Release
 
 1. Download `LumaSway-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/zwh42/LumaSway/releases/latest).
 2. Drag `LumaSway.app` into `/Applications`.
@@ -82,12 +42,20 @@ To test the release build on GitHub, run `gh workflow run release-macos.yml --re
    ```sh
    xattr -cr /Applications/LumaSway.app
    ```
-4. Optional: link the bundled CLI into your `PATH`:
+
+<details>
+<summary>Build from source and verify release packages</summary>
+
+Optional: link the bundled CLI into your `PATH`:
    ```sh
    ln -sf /Applications/LumaSway.app/Contents/Helpers/lumasway /usr/local/bin/lumasway
    ```
 
-### Option 2: Build from Source
+The [Mac App Store configuration](distribution/mac-app-store/README.md) uses the offline photo advisor and sandboxed files. GitHub downloads include external model connections and the CLI.
+
+Release downloads include the app in DMG and ZIP formats, a standalone CLI, and SHA-256 checksums. [Release history and changes](CHANGELOG.md)
+
+To test the release build on GitHub, run `gh workflow run release-macos.yml --ref main -f verify_only=true`. This builds and checks the packages on the macOS 15 runner without publishing a release.
 
 Requires Rust (`cargo`, `rustc`) and Xcode / Swift 6 on macOS 15+.
 
@@ -102,6 +70,8 @@ cargo test --workspace
 swift test --package-path Apps/Mac
 open build/LumaSway.app
 ```
+
+</details>
 
 ---
 
