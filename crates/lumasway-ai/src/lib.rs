@@ -14,6 +14,7 @@ pub mod tutorial;
 pub mod oauth;
 pub mod transport;
 mod security;
+mod edit_scope;
 
 pub use auth_store::{AuthStore, ConnectionProfile, ProviderAuthStatus, StoredCredential};
 pub use catalog::{
@@ -509,9 +510,10 @@ fn build_first_principles_prompts(
     req: &AiPlanRequest,
     matched_styles: &[SmartPreset],
 ) -> (String, String) {
+    let scope = edit_scope::EditScope::parse(req);
     let applicable_controls: Vec<String> = control_catalog()
         .into_iter()
-        .filter(|c| req.classification.allows(c.applicability))
+        .filter(|c| req.classification.allows(c.applicability) && scope.allows(&c.id))
         .filter_map(|c| {
             let value = match (c.kind, c.min, c.max) {
                 (ControlValueKind::Number, Some(min), Some(max)) => {
@@ -540,7 +542,7 @@ fn build_first_principles_prompts(
                 "colorRoles": s.color_roles,
                 "guidance": s.guidance,
                 "pitfalls": s.pitfalls,
-                "referenceOperations": s.operations,
+                "referenceOperations": s.operations.iter().filter(|op| scope.allows(op.control_id())).collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -550,6 +552,7 @@ fn build_first_principles_prompts(
         // LUT names and titles are user- or file-controlled. Never promote
         // their text, local filenames or paths into provider instructions.
         .enumerate()
+        .filter(|_| scope.allows("look.lut"))
         .filter(|(_, lut)| lut.sha256.len() == 64 && lut.sha256.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(|(index, lut)| serde_json::json!({ "number": index + 1, "sha256": lut.sha256 }))
         .collect();
@@ -569,6 +572,7 @@ fn build_first_principles_prompts(
          {{\"intentUnderstanding\": \"<1 or 2 short sentences on the measured issue, goal and what stays protected>\", \
            \"summary\": \"<short title>\", \
            \"operations\": [{{\"op\": \"set\", \"id\": \"...\", \"value\": ..., \"reason\": \"<one short phrase naming the visible effect or protected detail>\"}}]}}. \
+         The following list is exhaustive and overrides all examples and automatic resets. Never set or reset omitted controls. Return an empty operations array if no allowed edit is appropriate. \
          Allowed controls for {:?} (id: value or inclusive range):\n{}\n\
          Imported LUTs: {}\n\
          Relevant Photography Knowledge Base references (adapt to this photo's telemetry rather than blindly copying): {}.",
@@ -604,6 +608,8 @@ fn build_first_principles_prompts(
     let mut grading_recipe = req.current_recipe.clone();
     grading_recipe.metadata_exif = None;
     grading_recipe.look_mask = None;
+    grading_recipe.point_colors = Default::default();
+    grading_recipe.local_layers = Default::default();
     let user_text = format!(
         "User request: {}\nDecoded first-principles axes hint: {}\nCurrent recipe: {}\nPhoto statistics & diagnoses: {}\n3-band tonal/hue GradingScope: {}\nPhotographic PhotoAnalysis summary: {}",
         req.prompt,
@@ -648,6 +654,9 @@ pub fn parse_model_plan_json(raw: &str, req: &AiPlanRequest) -> Result<EditPlan,
     }
     if parsed.operations.iter().any(|op| op.control_id() == "metadata.exif") {
         return Err(AiError::InvalidModelOutput("EXIF is edited locally".into()));
+    }
+    if parsed.operations.iter().any(|op| edit_scope::is_local_control(op.control_id())) {
+        return Err(AiError::InvalidModelOutput("Local adjustments and sampled colors are edited locally".into()));
     }
     Ok(EditPlan {
         schema_version: SCHEMA_VERSION,
@@ -725,6 +734,86 @@ mod tests {
     }
 
     #[test]
+    fn offline_numeric_scope_resolves_against_current_recipe() {
+        for (prompt, id, target) in [
+            ("只把曝光提高 0.3 EV，不要动其他参数", "light.exposure", 0.8),
+            ("Only lower exposure by 0.4 stops", "light.exposure", 0.1),
+            ("Only set exposure to -0.2 EV.", "light.exposure", -0.2),
+            ("只将对比度设为 30", "light.contrast", 30.0),
+            ("Only increase vibrance by 10", "color.vibrance", 10.0),
+            ("只把自然饱和度加 10", "color.vibrance", 10.0),
+        ] {
+            let mut req = base_req(prompt, AiInputMode::Summary);
+            req.current_recipe.light_exposure = 0.5;
+            req.stats.highlight_clip_ratio = 0.0;
+            let response = propose_local_plan_streaming(&req, None).unwrap();
+            assert!(matches!(response.plan.operations.as_slice(), [
+                EditOperation::Set { id: actual, value, .. }
+            ] if actual == id && (value.as_f64().unwrap() - target).abs() < 1e-8), "{prompt}: {:?}", response.plan.operations);
+        }
+    }
+
+    #[test]
+    fn scoped_model_prompt_and_reply_share_the_same_controls() {
+        let plan = serde_json::json!({"operations": [
+            {"op": "set", "id": "light.exposure", "value": 0.15},
+            {"op": "set", "id": "color.temperature", "value": 30},
+            {"op": "reset", "id": "curve.green"},
+            {"op": "reset", "id": "geometry.crop"}
+        ]});
+        let reply = serde_json::json!({"choices":[{"message":{"content":plan.to_string()}}]});
+        let (url, _) = spawn_one_shot_http_server("application/json", reply.to_string());
+        let mut req = base_req("Only adjust exposure. Keep white balance unchanged.", AiInputMode::Summary);
+        req.profile = "lmstudio".into();
+        req.base_url_override = Some(url);
+        let (system, _) = build_first_principles_prompts(&req, &[]);
+        for c in control_catalog() {
+            assert_eq!(system.contains(&format!("\n{}: ", c.id)), c.id == "light.exposure", "{}", c.id);
+        }
+        let result = propose_plan(&req).unwrap();
+        assert_eq!(result.plan.operations.len(), 1);
+        assert_eq!(result.plan.operations[0].control_id(), "light.exposure");
+    }
+
+    #[test]
+    fn explicit_locks_cover_aliases_resets_and_automatic_monochrome_edits() {
+        for prompt in [
+            "黑白，锁定曲线、HSL、色彩分级和白平衡，不动裁切",
+            "Monochrome. Preserve curves, HSL, color grading, and white balance. Keep crop unchanged.",
+        ] {
+            let req = base_req(prompt, AiInputMode::Summary);
+            let mut plan = parse_model_plan_json(r#"{"operations":[
+                {"op":"set","id":"colorSaturation","value":-100},
+                {"op":"set","id":"color.temperature","value":40},
+                {"op":"reset","id":"grading.shadows.sat"},
+                {"op":"reset","id":"curve.red"},
+                {"op":"reset","id":"hsl.green.hue"},
+                {"op":"reset","id":"geometry.crop"}
+            ]}"#, &req).unwrap();
+            let intent = first_principles::parse_subjective_intent(prompt);
+            first_principles::sanitize_and_enforce_guardrails(&mut plan, &req, &intent);
+            assert_eq!(plan.operations.len(), 1, "{prompt}: {:?}", plan.operations);
+            assert_eq!(plan.operations[0].control_id(), "color.saturation");
+        }
+    }
+
+    #[test]
+    fn read_only_controls_and_locked_desaturation_cannot_create_resets() {
+        let req = base_req("饱和度不变，压低高光", AiInputMode::Summary);
+        for id in ["local.1.exposure", "point.1.hue"] {
+            assert!(parse_model_plan_json(&format!(r#"{{"operations":[{{"op":"reset","id":"{id}"}}]}}"#), &req).is_err());
+        }
+        let mut plan = parse_model_plan_json(r#"{"operations":[
+            {"op":"set","id":"colorSaturation","value":-100},
+            {"op":"set","id":"light.highlights","value":-12}
+        ]}"#, &req).unwrap();
+        let intent = first_principles::parse_subjective_intent(&req.prompt);
+        first_principles::sanitize_and_enforce_guardrails(&mut plan, &req, &intent);
+        assert_eq!(plan.operations.len(), 1);
+        assert_eq!(plan.operations[0].control_id(), "light.highlights");
+    }
+
+    #[test]
     fn compact_model_prompt_keeps_applicable_controls_without_lut_paths() {
         let mut req = base_req(
             "Give it a Cinematic Teal & Orange look.",
@@ -750,7 +839,7 @@ mod tests {
         for control in &controls {
             assert_eq!(
                 system.contains(&format!("\n{}: ", control.id)),
-                req.classification.allows(control.applicability) && !matches!(control.kind, ControlValueKind::Exif | ControlValueKind::MaskRef)
+                req.classification.allows(control.applicability) && !edit_scope::is_local_control(&control.id)
             );
         }
         assert!(!user.contains(&"b".repeat(64)));

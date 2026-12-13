@@ -78,7 +78,7 @@ pub(super) fn to_linear_rec2020(
     Ok(pixels)
 }
 
-pub(super) fn output_profile(space: TargetColorSpace) -> Result<Vec<u8>, ImagingError> {
+pub(super) fn output_profile(space: TargetColorSpace, linear: bool) -> Result<Vec<u8>, ImagingError> {
     let (mut profile, name) = match space {
         TargetColorSpace::Srgb => (ColorProfile::new_srgb(), "sRGB"),
         TargetColorSpace::DisplayP3 => (ColorProfile::new_display_p3(), "Display P3"),
@@ -89,7 +89,16 @@ pub(super) fn output_profile(space: TargetColorSpace) -> Result<Vec<u8>, Imaging
     // approximation differs in fixed point, causing libpng to flag the profile.
     profile.white_point = Xyzd::new(0.9642, 1.0, 0.8249);
     profile.media_white_point = Some(profile.white_point);
-    profile.description = Some(ProfileText::PlainString(name.into()));
+    let name = if linear {
+        let identity = Some(ToneReprCurve::Parametric(vec![1.0]));
+        profile.red_trc = identity.clone();
+        profile.green_trc = identity.clone();
+        profile.blue_trc = identity;
+        format!("Linear {name}")
+    } else {
+        name.to_owned()
+    };
+    profile.description = Some(ProfileText::PlainString(name));
     profile.copyright = Some(ProfileText::PlainString("Public domain.".into()));
     let mut bytes = profile
         .encode()
@@ -149,4 +158,21 @@ pub(super) fn write_tiff16(
         );
         image.write_strip(&strip)?;
     }
+}
+
+pub(super) fn write_tiff32(
+    writer: impl Write + Seek,
+    rendered: &RenderedImage,
+    profile: &[u8],
+    metadata: Option<&lumasway_contract::ExifFields>,
+) -> tiff::TiffResult<()> {
+    use tiff::encoder::colortype::RGB32Float;
+    let mut encoder = TiffEncoder::new(writer)?;
+    let capture = metadata.map(|fields| super::exif::write_capture(&mut encoder, fields)).transpose()?.flatten();
+    let mut image = encoder.new_image::<RGB32Float>(rendered.width, rendered.height)?;
+    if let Some(fields) = metadata {
+        super::exif::write_root(image.encoder(), fields, capture)?;
+    }
+    image.encoder().write_tag(Tag::IccProfile, IccTag(profile))?;
+    image.write_data(rendered.pixels.as_flattened())
 }

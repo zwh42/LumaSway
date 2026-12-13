@@ -3,9 +3,11 @@
 use crate::CliErr;
 use clap::{Args, ValueEnum};
 use lumasway_ai::tutorial::{MAX_TUTORIAL_BYTES, parse_tutorial};
-use lumasway_contract::{EditPlan, ErrorCode, SCHEMA_VERSION, canonical_plan_hash, validate_plan};
+use lumasway_contract::{
+    EditOperation, EditPlan, ErrorCode, SCHEMA_VERSION, canonical_plan_hash, validate_plan,
+};
 use lumasway_imaging::learn_look::learn_look;
-use lumasway_store::{ProjectStore, StoreError};
+use lumasway_store::{ProjectInspect, ProjectStore, StoreError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -124,34 +126,52 @@ pub(crate) fn learn_preset(args: LearnPreset, out: Option<PathBuf>) -> Result<Va
     let store = ProjectStore::open(&args.project).map_err(store_error)?;
     let info = store.inspect().map_err(store_error)?;
     let zh = matches!(args.lang, Language::Zh);
-    let (mut report, summary, operations) =
-        match (args.before, args.after, args.text, args.text_file) {
-            (Some(before), Some(after), None, None) => {
-                let result =
-                    learn_look(&before, &after, info.classification, zh).map_err(invalid)?;
-                (json!(result), result.summary, result.operations)
-            }
-            (None, None, text, path) if text.is_some() != path.is_some() => {
-                let text = match path {
-                    Some(path) => read_tutorial_path(&path)?,
-                    None => text.unwrap_or_default(),
-                };
-                let result =
-                    parse_tutorial(text.trim_start_matches('\u{feff}'), info.classification, zh)
-                        .map_err(invalid)?;
-                (json!(result), result.summary, result.operations)
-            }
-            _ => {
-                return Err(invalid(if zh {
-                    "请选择一组修前与修后照片，或提供一份文字教程。"
-                } else {
-                    "Choose a before/after pair, text, or a text file."
-                }));
-            }
-        };
+    let (report, summary, operations) = match (args.before, args.after, args.text, args.text_file) {
+        (Some(before), Some(after), None, None) => {
+            let result = learn_look(&before, &after, info.classification, zh).map_err(invalid)?;
+            (json!(result), result.summary, result.operations)
+        }
+        (None, None, text, path) if text.is_some() != path.is_some() => {
+            let text = match path {
+                Some(path) => read_tutorial_path(&path)?,
+                None => text.unwrap_or_default(),
+            };
+            let result =
+                parse_tutorial(text.trim_start_matches('\u{feff}'), info.classification, zh)
+                    .map_err(invalid)?;
+            (json!(result), result.summary, result.operations)
+        }
+        _ => {
+            return Err(invalid(if zh {
+                "请选择一组修前与修后照片，或提供一份文字教程。"
+            } else {
+                "Choose a before/after pair, text, or a text file."
+            }));
+        }
+    };
     if operations.is_empty() {
         return Err(invalid("No compatible adjustments were found"));
     }
+    with_plan(
+        report,
+        &info,
+        summary,
+        operations,
+        "learn",
+        store.root(),
+        out,
+    )
+}
+
+fn with_plan(
+    mut report: Value,
+    info: &ProjectInspect,
+    summary: String,
+    operations: Vec<EditOperation>,
+    prefix: &str,
+    root: &Path,
+    out: Option<PathBuf>,
+) -> Result<Value, CliErr> {
     let mut plan = EditPlan {
         schema_version: SCHEMA_VERSION,
         asset_id: info.asset_id.clone(),
@@ -161,12 +181,104 @@ pub(crate) fn learn_preset(args: LearnPreset, out: Option<PathBuf>) -> Result<Va
         intent_understanding: None,
         operations,
     };
-    plan.request_id = format!("learn-{}", canonical_plan_hash(&plan, 1.0));
+    plan.request_id = format!("{prefix}-{}", canonical_plan_hash(&plan, 1.0));
     validate_plan(&plan, info.classification, &info.known_assets())
         .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
     if let Some(path) = out {
-        save_plan(&path, store.root(), &plan)?;
+        save_plan(&path, root, &plan)?;
     }
     report["plan"] = json!(plan);
     Ok(report)
+}
+
+#[derive(Default, Deserialize, ValueEnum, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum MatchMode {
+    Color,
+    Tone,
+    #[default]
+    Full,
+}
+
+fn full_strength() -> f64 {
+    1.0
+}
+
+#[derive(Args, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct MatchArgs {
+    #[arg(long)]
+    project: PathBuf,
+    /// A local raster reference. No alignment with the original is required.
+    #[arg(long)]
+    reference: PathBuf,
+    #[arg(long, value_enum, default_value_t = MatchMode::Full)]
+    #[serde(default)]
+    mode: MatchMode,
+    /// Fraction of the fitted adjustments to include in the returned targets (0..1).
+    #[arg(long, default_value_t = 1.0)]
+    #[serde(default = "full_strength")]
+    strength: f64,
+    /// Penalize shifts in skin-like colors.
+    #[arg(long)]
+    #[serde(default)]
+    protect_skin: bool,
+    #[arg(long, value_enum, default_value_t = Language::En)]
+    #[serde(default)]
+    lang: Language,
+}
+
+pub(crate) fn match_reference(args: MatchArgs, out: Option<PathBuf>) -> Result<Value, CliErr> {
+    if !(0.0..=1.0).contains(&args.strength) {
+        return Err(invalid("Expected strength between 0 and 1"));
+    }
+    if !args.reference.is_file() {
+        return Err(invalid("Expected a regular reference image file"));
+    }
+    let store = ProjectStore::open(&args.project).map_err(store_error)?;
+    let info = store.inspect().map_err(store_error)?;
+    let original = store.resolve_original_path().map_err(store_error)?;
+    let source = lumasway_imaging::decode_file(&original, None)
+        .map_err(|err| CliErr::new(ErrorCode::ErrIoOrRender, err.to_string()))?;
+    if source.classification != info.classification {
+        return Err(invalid(
+            "This project requires the original platform decoder",
+        ));
+    }
+    let assets = store.render_assets(&info.recipe).map_err(store_error)?;
+    let mode = match args.mode {
+        MatchMode::Color => "color",
+        MatchMode::Tone => "tone",
+        MatchMode::Full => "full",
+    };
+    let result = lumasway_imaging::match_look::match_look(
+        &source,
+        &info.recipe,
+        Some(&assets),
+        &args.reference,
+        mode,
+        args.strength,
+        args.protect_skin,
+        matches!(args.lang, Language::Zh),
+    )
+    .map_err(invalid)?;
+    let mut report = json!(result);
+    report["classification"] = json!(source.classification);
+    report["mode"] = json!(mode);
+    report["strength"] = json!(args.strength);
+    report["protectSkin"] = json!(args.protect_skin);
+    report["metric"] = json!("oklab-distribution");
+    if result.operations.is_empty() {
+        report["plan"] = Value::Null;
+        return Ok(report);
+    }
+    with_plan(
+        report,
+        &info,
+        result.summary,
+        result.operations,
+        "match",
+        store.root(),
+        out,
+    )
 }

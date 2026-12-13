@@ -1277,6 +1277,11 @@ pub fn sanitize_and_enforce_guardrails(
             .is_some_and(|c| req.classification.allows(c.applicability))
     });
 
+    let scope = crate::edit_scope::EditScope::parse(req);
+    // Locked operations must not trigger other adjustments (e.g. a denied
+    // desaturation must not generate downstream monochrome resets).
+    let scope_note = scope.enforce(&mut plan.operations, is_zh);
+
     // 2. Monochrome cleanliness guardrail:
     //    `color.saturation = -100` runs in Stage A BEFORE Display HSL, 3-Way Grading, Curves, and LUT.
     //    Drop no-op HSL ops and reset downstream colorizers so pure B&W stays genuinely neutral.
@@ -1309,7 +1314,7 @@ pub fn sanitize_and_enforce_guardrails(
         ] {
             let previously_set = req.current_recipe.get(id) != neutral.get(id);
             let proposed = plan.operations.iter().any(|o| o.control_id() == id);
-            if previously_set || proposed {
+            if (previously_set || proposed) && scope.allows(id) {
                 plan.operations.retain(|o| o.control_id() != id);
                 plan.operations.push(EditOperation::Reset {
                     id: id.into(),
@@ -1461,6 +1466,10 @@ pub fn sanitize_and_enforce_guardrails(
         notes.push(reason);
     }
 
+    // Automatic guardrails may also synthesize operations. Keep the final
+    // plan inside the same allowlist without undoing numerical safety caps.
+    plan.operations.retain(|op| scope.allows(op.control_id()));
+    notes.extend(scope_note);
     notes
 }
 

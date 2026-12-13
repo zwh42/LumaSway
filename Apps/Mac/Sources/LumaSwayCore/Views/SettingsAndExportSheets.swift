@@ -839,14 +839,17 @@ public struct ExportSheet: View {
             Picker(vm.strings.exportFormat, selection: $format) {
                 Text("JPEG").tag("jpeg")
                 Text("PNG").tag("png")
-                Text("TIFF").tag("tiff16")
+                Text("TIFF 16").tag("tiff16")
+                Text("TIFF 32").tag("tiff32")
                 Text("WebP").tag("webp")
+                Text(zh ? "JPEG · HDR 增益图" : "JPEG · HDR gain map").tag("jpeg-hdr")
+                Text(zh ? "HEIC · HDR 增益图" : "HEIC · HDR gain map").tag("heic-hdr")
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .labelsHidden()
 
             Group {
-                if format == "jpeg" {
+                if format == "jpeg" || format.hasSuffix("-hdr") {
                     HStack(spacing: 10) {
                         Text(vm.strings.exportQuality).font(.callout)
                         Slider(value: $quality, in: 1...100, step: 1)
@@ -854,6 +857,10 @@ public struct ExportSheet: View {
                         Text(verbatim: "\(Int(quality))").monospacedDigit()
                             .frame(width: 28, alignment: .trailing)
                     }
+                } else if format == "tiff32" {
+                    Text(zh ? "32 位线性浮点 · 保留超白数据" : "32-bit linear float · extended range")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 } else {
                     let depth = format == "tiff16" ? 16 : 8
                     Text(zh ? "\(depth) 位无损" : "\(depth)-bit lossless")

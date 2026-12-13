@@ -17,6 +17,20 @@
 - **雨窗街景**参考 [500px 雨天摄影练习](https://iso.500px.com/10-rainy-day-photo-tricks/)。高光 −26 保留亮点层次，纹理 +17 强调雨滴。如果远景的电线也变得扎眼，先回调纹理。
 - **反转负冲**参考 [Fuji X Weekly 的交叉冲洗示例](https://fujixweekly.com/2018/10/15/my-fujifilm-x100f-cross-process-film-simulation-recipe/)。绿通道曲线抬起暗部，蓝通道曲线压低亮部，让反光偏琥珀色。如果人物肤色偏绿，可先减小整体强度。
 
+## 从另一张照片匹配风格
+
+在 Mac 暗房打开目标照片，按 **⌘L**，选**参考图对色**。拖入一张本地 JPEG 或 PNG，构图和场景都可以不同。如果已经在分析面板选了参考图，也可以从文件名旁的按钮进入。
+
+想保留当前曝光，选**色彩**。只想借鉴明暗关系，选**影调**。默认的**色彩和影调**同时拟合两者。可勾选**减小近似肤色区域的偏色**，限制采样中近似肤色的颜色变化。该选项不识别人脸。点**本机拆解并预览**，逐项检查参数、调节强度，再选择应用或存为预设。
+
+引擎在当前配方基础上比较 OKLab 亮度分位和分区色彩。分布差距下降表示两张照片的统计特征更相似。不同场景中的物体比例也会影响分数，请检查肤色和中性色。若没有改善，项目保持原样，CLI 和 MCP 返回 `plan: null`。
+
+```sh
+lumasway match --project street.photoproj --reference film.jpg --mode full --strength 1 --protect-skin --lang zh --out match.json --json
+```
+
+MCP 工具 `match_reference` 接受 `project`、`reference`、`mode`（`color`、`tone` 或默认的 `full`）、`strength`（0 到 1，默认 1）、`protectSkin`（默认关闭）和 `lang`。生成候选不会提交修改。文件中的目标值已经包含指定强度，应用时无需再次缩放。
+
 ## 把教程或两张照片变成可调参数
 
 先打开**要应用风格的目标照片**，按 **⌘L** 打开机器人图标的 Agent。下面两种本地拆解都可以离线进行。
@@ -43,12 +57,19 @@
 | Lightroom / Camera Raw [XMP](https://developer.adobe.com/xmp/docs/xmp-namespaces/crs/) | 普通显影预设或边车文件中的兼容全局调整，如曝光、明暗、白平衡、HSL、分级、细节和点曲线 | 不重建[自适应蒙版](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/masking.html)、相机配置文件或嵌入式外观。局部参数不会套到全图。 |
 | Photoshop [ACV](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) | v1、v4 的主曲线和 RGB 分通道曲线，每条 2–19 个点 | 使用弄影的曲线插值。 |
 | RawTherapee [PP3](https://github.com/RawTherapee/RawTherapee/blob/dev/rtdata/profiles/Unclipped.pp3) | `[Exposure]` 区段的曝光补偿、对比度、饱和度及第一条标准模式点曲线 | 不加载其他区段引用的外部文件。 |
+| DCP [ProfileToneCurve](https://exiftool.org/TagNames.pdf#page=18) | 将独立相机配置中的影调曲线近似转换为主曲线，超过 32 个节点会简化。 | 跳过相机矩阵、色相饱和度映射和颜色查找表。无曲线时拒绝导入，线性曲线会复原现有主曲线。 |
 | [CUBE、3DL、CSP](https://helpx.adobe.com/photoshop/desktop/save-and-export/export-files-to-different-formats/export-color-lookup-tables.html) 或 [Hald CLUT PNG](https://usage.imagemagick.org/color_mods/#hald-clut) | 独立 1D 表 2–65,536 点，3D 表每边 2–65 点。3DL 用等距整数网格，[CSP](https://aswf-openrv.readthedocs.io/en/latest/rv-manuals/rv-user-manual/rv-user-manual-chapter-g.html) 用线性预映射，Hald 用不透明的 2–8 级方图。 | 每个文件最多 32 MiB。应匹配显示域色彩空间。无自动 Log 转换，不支持复合 1D + 3D 表。未声明位深的 3DL 按最大值推断，极暗的表可能偏差较大。 |
 | 灰度 PNG / TIFF | 单张不透明 8 或 16 位覆盖图。白色应用整套调色，黑色保留原片，灰色混合。可反相。 | 对齐按方向转正、尚未裁切的原片，宽高比允许约 1% 误差。最大 6400 万像素、128 MiB。几何调整作用于混合后的整幅画面。 |
 
-前三类预设文件各限 2 MiB，XMP 与 PP3 需 UTF-8。请检查转换详情和跳过项，跨软件渲染会有差异。若无兼容全局参数，导入会失败。可从原软件单独导出一张灰度蒙版。每张照片可同时启用一张 LUT 和一张蒙版，蒙版也会影响此前已应用的调色。
+XMP、ACV、PP3 和 DCP 文件各限 2 MiB，XMP 与 PP3 需 UTF-8。请检查转换详情和跳过项，跨软件渲染会有差异。若无兼容全局参数，导入会失败。可从原软件单独导出一张灰度蒙版。每张照片可同时启用一张 LUT 和一张蒙版，蒙版也会影响此前已应用的调色。
 
 App 的本机预设库存放转换后的调整。项目另存 LUT 原文件及去除元数据的标准化蒙版 PNG。导入蒙版或扩展 LUT 格式会将项目升级为格式 2，即使随后丢弃预览，项目资源仍会保留。若要用旧版打开，请先复制项目。分享项目之前检查 LUT 的分发许可。
+
+## 手动校正镜头与透视
+
+Mac 暗房打开**几何 → 镜头与透视**。先用“镜头畸变”扶直弯曲的线条，正值校正桶形，负值校正枕形。再用水平和垂直透视校正汇聚线。三项范围均为 −100 到 +100，按原片方向合并采样，自动放大以避免黑边，然后再旋转和裁切。暗角补偿在调色前以线性光调整四角曝光，范围 ±2 EV，中心不变。四项默认值均为 0。
+
+例如在 CLI 或 MCP 的计划中设置 `{"op":"set","id":"lens.vertical","value":-10}`，其余参数名为 `lens.horizontal`、`lens.distortion` 和 `lens.vignette`。导入 XMP 时，弄影近似转换 [Camera Raw 的手动校正字段](https://exiftool.org/TagNames/XMP.html) `LensManualDistortionAmount`、`PerspectiveHorizontal`、`PerspectiveVertical`，跳过外部镜头配置文件。应用前请检查画面边缘和裁切。
 
 ## 跟着样片跑一次 CLI
 

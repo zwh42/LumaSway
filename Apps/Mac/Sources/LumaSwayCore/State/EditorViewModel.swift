@@ -171,6 +171,7 @@ public final class EditorViewModel {
     // Canvas interaction state
     public var showExifEditor = false
     var cropEditor: CropEditSession?
+    var pointColorSlot: Int?
     public var showSplitCompare: Bool = false
     public var splitPosition: CGFloat = 0.5
     public var peekingOriginal: Bool = false
@@ -313,7 +314,14 @@ public final class EditorViewModel {
 
     // MARK: - Opening / Creating Projects
 
-    public var isImporting: Bool { library.importer.isRunning || batchImport.isSettling || batchImport.isCopying || deletion.isRunning }
+    private var updatingLibraryMarks = false
+    public var isImporting: Bool {
+        updatingLibraryMarks || library.importer.isRunning || batchImport.isSettling || batchImport.isCopying || deletion.isRunning
+    }
+
+    public var canReviewPhotos: Bool {
+        !isOpening && !isImporting && !library.loading && !library.visible.isEmpty
+    }
 
     public var canZoom: Bool {
         isEditing || (!showBatchImport && !isOpening && !isImporting && !showDeletionSheet &&
@@ -342,7 +350,7 @@ public final class EditorViewModel {
     }
 
     public func reviewPhotos() {
-        guard !isOpening, !isImporting else { return }
+        guard canReviewPhotos else { return }
         showLibrary()
         library.startReview()
     }
@@ -355,25 +363,70 @@ public final class EditorViewModel {
         library.choose(.picked)
     }
 
+    /// Imported photos stay on the immediate keyboard path. Project-only
+    /// photos need a persistent reference before the first mark can be saved.
+    private func withReviewPhoto(_ photo: LibraryPhoto, action: @escaping (LibraryPhoto) -> Void) {
+        guard !isOpening, !isImporting, photo.canReview else { return }
+        if photo.imported != nil {
+            action(photo)
+            return
+        }
+        updatingLibraryMarks = true
+        Task {
+            defer { updatingLibraryMarks = false }
+            do { action(try await library.referenceProjectPhoto(photo)) }
+            catch {
+                errorMessage = (language == .zhCN ? "无法将照片加入图库。" : "Couldn’t add the photo to the library. ") +
+                    LibraryDeletion.message(for: error, language: language)
+            }
+        }
+    }
+
+    func applyLibraryMark(_ action: LibraryMarkAction, to photos: [LibraryPhoto]) {
+        guard !isOpening, !isImporting, !showDeletionSheet, let first = photos.first else { return }
+        if photos.count == 1 {
+            switch action {
+            case .pick: togglePick(first)
+            case .deletion: toggleDeletion(first)
+            case .clearFlags:
+                if library.isPicked(first) { togglePick(first) }
+                else if library.isMarked(first) { toggleDeletion(first) }
+            case .rating, .adjustRating:
+                if let stars = action.newRating(from: library.rating(for: first)) { setRating(stars, for: first) }
+            }
+            return
+        }
+        updatingLibraryMarks = true
+        Task {
+            defer { updatingLibraryMarks = false }
+            do { try await library.applyMark(action, to: photos) }
+            catch { errorMessage = LibraryDeletion.message(for: error, language: language) }
+        }
+    }
+
     func togglePick(_ photo: LibraryPhoto) {
-        guard !isOpening, !isImporting else { return }
-        do {
-            try library.togglePick(photo)
-        } catch {
-            errorMessage = (language == .zhCN ? "无法保存选片。 " : "Couldn’t save picks. ") + error.localizedDescription
+        withReviewPhoto(photo) { [self] photo in
+            do { try library.togglePick(photo) }
+            catch {
+                errorMessage = (language == .zhCN ? "无法保存选片。" : "Couldn’t save picks. ") + error.localizedDescription
+            }
         }
     }
 
     func setRating(_ stars: UInt8, for photo: LibraryPhoto) {
-        guard !isOpening, !isImporting else { return }
-        do { try library.setRating(stars, for: photo) }
-        catch { errorMessage = (language == .zhCN ? "无法保存星级。" : "Couldn’t save rating. ") + error.localizedDescription }
+        guard stars <= 5, stars != library.rating(for: photo) else { return }
+        withReviewPhoto(photo) { [self] photo in
+            do { try library.setRating(stars, for: photo) }
+            catch { errorMessage = (language == .zhCN ? "无法保存星级。" : "Couldn’t save rating. ") + error.localizedDescription }
+        }
     }
 
     func toggleDeletion(_ photo: LibraryPhoto) {
-        guard !isOpening, !isImporting else { return }
-        do { try library.toggleDeletion(photo) }
-        catch { errorMessage = LibraryDeletion.message(for: error, language: language) }
+        guard photo.canMarkForDeletion || library.isMarked(photo) else { return }
+        withReviewPhoto(photo) { [self] photo in
+            do { try library.toggleDeletion(photo) }
+            catch { errorMessage = LibraryDeletion.message(for: error, language: language) }
+        }
     }
 
     func finishReview() {
@@ -393,12 +446,7 @@ public final class EditorViewModel {
     }
 
     func addToLibrary(_ photo: LibraryPhoto) {
-        guard !isImporting, !isOpening, photo.imported == nil, photo.isAvailable else { return }
-        // A portable project's working copy may have a different URL. Index
-        // the source identity so joining the project won't create a second tile.
-        let source = URL(fileURLWithPath: photo.id, isDirectory: false)
-        library.sidebarVisible = true
-        library.importer.start(urls: [source], library: favoriteLibrary, language: language)
+        withReviewPhoto(photo) { _ in }
     }
 
     func editPhoto(_ photo: LibraryPhoto) {
@@ -648,6 +696,7 @@ public final class EditorViewModel {
         self.agentTurns = []
         self.activeTurnId = nil
         self.zoomScale = 1.0
+        self.pointColorSlot = nil
         self.showSplitCompare = false
         self.peekingOriginal = false
         self.canvas.originalImage = original
@@ -807,6 +856,44 @@ public final class EditorViewModel {
         commitPlan(plan, strength: 1.0, session: session)
     }
 
+    /// A drag on the uncropped source updates both mask coordinates in one revision.
+    func commitMaskCenter(slot: Int, second: Bool, x: Double, y: Double) {
+        guard let session, let project = inspect, canAdjust, LocalAdjustmentLayer.slots.contains(slot) else { return }
+        let prefix = "local.\(slot).\(second ? "b" : "a")."
+        let plan = EditPlanPayload(
+            schemaVersion: 1, assetId: project.assetId, baseRevision: project.currentRevision,
+            requestId: nextRequestId(prefix: "mask-position"),
+            summary: language == .zhCN ? "移动局部蒙版" : "Move local mask",
+            intentUnderstanding: nil,
+            operations: [
+                EditOperationPayload(op: "set", id: prefix + "x", value: .number(x)),
+                EditOperationPayload(op: "set", id: prefix + "y", value: .number(y))
+            ]
+        )
+        commitPlan(plan, strength: 1.0, session: session)
+    }
+
+    /// The three channels of an eyedropper sample form one undoable edit.
+    func acceptPointColor(_ sample: PointColor, slot: Int) {
+        guard let session, let project = inspect, canAdjust, PointColor.slots.contains(slot) else { return }
+        pointColorSlot = nil
+        let current = draftRecipe[point: slot]
+        guard sample.red != current.red || sample.green != current.green || sample.blue != current.blue else { return }
+        let prefix = "point.\(slot)."
+        let plan = EditPlanPayload(
+            schemaVersion: 1, assetId: project.assetId, baseRevision: project.currentRevision,
+            requestId: nextRequestId(prefix: "point"),
+            summary: language == .zhCN ? "取样点颜色 \(slot)" : "Sample point color \(slot)",
+            intentUnderstanding: nil,
+            operations: [
+                .init(op: "set", id: prefix + "red", value: .number(sample.red)),
+                .init(op: "set", id: prefix + "green", value: .number(sample.green)),
+                .init(op: "set", id: prefix + "blue", value: .number(sample.blue))
+            ]
+        )
+        commitPlan(plan, strength: 1, session: session)
+    }
+
     /// Commits both hue and saturation of a 3-way color grading wheel in a single atomic revision.
     public func commitColorGradingWheel(zone: GradingZone, hue: Double, sat: Double) {
         guard let session, let project = inspect else { return }
@@ -927,6 +1014,14 @@ public final class EditorViewModel {
             draftRecipe.geometryFlipV.toggle()
             commitScalarChange(id: "geometry.flipV", value: draftRecipe.geometryFlipV ? 1.0 : 0.0, summary: "Flip V")
         }
+    }
+
+    func localMaskPreview(recipe: EditRecipe, slot: Int) async -> CGImage? {
+        guard let session else { return nil }
+        let image = await Task.detached(priority: .utility) {
+            try? session.localMaskCoverage(recipe: recipe, slot: slot)
+        }.value
+        return self.session === session && !Task.isCancelled ? image : nil
     }
 
     func comparisonPreview(geometry: EditRecipe) async -> CGImage? {
@@ -1450,6 +1545,15 @@ public final class EditorViewModel {
         }
     }
 
+    func edrPreview(revision: UInt64) async throws -> EDRFrame {
+        guard let session, activeTurnId == nil, !isExporting, inspect?.currentRevision == revision
+        else { throw HDRGainMap.Failure.changedRevision }
+        let frame = try await EDRInspection.shared.render(session: session, revision: revision)
+        guard session === self.session, inspect?.currentRevision == revision
+        else { throw HDRGainMap.Failure.changedRevision }
+        return frame
+    }
+
     public func exportPhoto(
         format: String,
         colorSpace: String,
@@ -1459,7 +1563,13 @@ public final class EditorViewModel {
         guard let session, let project = inspect, isEditing, activeTurnId == nil, !isExporting else { return }
         exportError = nil
         let panel = NSSavePanel()
-        let ext = format == "tiff16" ? "tif" : (format == "jpeg" ? "jpg" : format)
+        let gainMap = format == "jpeg-hdr" || format == "heic-hdr"
+        let ext = switch format {
+        case "tiff16", "tiff32": "tif"
+        case "jpeg", "jpeg-hdr": "jpg"
+        case "heic-hdr": "heic"
+        default: format
+        }
         let source = URL(fileURLWithPath: project.originalPath)
         panel.nameFieldStringValue = source.deletingPathExtension().lastPathComponent + "-LumaSway.\(ext)"
         if panel.runModal() == .OK, let url = panel.url {
@@ -1468,7 +1578,7 @@ public final class EditorViewModel {
             let allowed = StoreExport.allows(url, project: URL(fileURLWithPath: project.projectPath), originals: originals)
             if !allowed { url.stopAccessingSecurityScopedResource() }
             #else
-            let allowed = url.resolvingSymlinksInPath() != source.resolvingSymlinksInPath()
+            let allowed = StoreExport.allows(url, project: URL(fileURLWithPath: project.projectPath), originals: [source])
             #endif
             guard allowed else {
                 exportError = language == .zhCN ? "请选择其他文件名以保留原片。" : "Choose another name to preserve the original."
@@ -1480,13 +1590,18 @@ public final class EditorViewModel {
                 do {
                     let report = try await Task.detached(priority: .userInitiated) {
                         func render(_ destination: URL) throws -> ExportReport {
-                            try session.export(to: destination, format: format, colorSpace: colorSpace,
+                            if gainMap {
+                                return try session.exportGainMap(to: destination, format: format, colorSpace: colorSpace,
+                                                                 quality: quality, maxEdge: maxEdge)
+                            }
+                            return try session.export(to: destination, format: format, colorSpace: colorSpace,
                                                quality: quality, maxEdge: maxEdge)
                         }
                         #if LUMASWAY_MAC_APP_STORE
                         defer { url.stopAccessingSecurityScopedResource() }
                         return try StoreExport.write(to: url, render: render)
                         #else
+                        if gainMap { return try StoreExport.write(to: url, render: render) }
                         return try render(url)
                         #endif
                     }.value
@@ -1497,6 +1612,14 @@ public final class EditorViewModel {
                             ? "已导出 \(report.width)×\(report.height)（\(kb) KB）"
                             : "Exported \(report.width)×\(report.height) (\(kb) KB)"
                     )
+                } catch HDRGainMap.Failure.noHeadroom {
+                    exportError = language == .zhCN
+                        ? "当前版本没有超出白点的高光。请使用普通 JPEG，或检查曝光。"
+                        : "This revision has no highlights above white. Use standard JPEG or check exposure."
+                } catch is HDRGainMap.Failure {
+                    exportError = language == .zhCN
+                        ? "无法生成并验证 HDR 增益图，未写入文件。请检查当前版本或改用 TIFF 32。"
+                        : "Could not verify an HDR gain map. No file was written. Check the revision or choose TIFF 32."
                 } catch {
                     exportError = error.localizedDescription
                 }
@@ -1518,6 +1641,7 @@ public final class EditorViewModel {
 extension EditorViewModel {
     enum Lesson: Sendable {
         case pair(before: URL, after: URL)
+        case match(reference: URL, mode: RustSession.MatchMode, protectSkin: Bool)
         case tutorial(String)
         case external(String)
     }
@@ -1536,6 +1660,8 @@ extension EditorViewModel {
                 try ExternalAgentBridge.readProposal(json, controls: catalog, language: lang)
             case let .pair(before, after):
                 try session.learnLook(before: before, after: after, language: lang)
+            case let .match(reference, mode, protectSkin):
+                try session.matchLook(reference: reference, mode: mode, protectSkin: protectSkin, language: lang)
             case let .tutorial(text):
                 try session.parseTutorial(text, language: lang)
             }
@@ -1543,8 +1669,14 @@ extension EditorViewModel {
         try Task.checkCancellation()
         guard self.session === session, inspect?.currentRevision == project.currentRevision,
               canAdjust, !isGeneratingAI else { throw unavailable }
+        if case .match = lesson, result.operations.isEmpty {
+            throw BridgeError.rustError(zh
+                ? "未找到更接近参考图的调整。可更换匹配模式或参考图。"
+                : "No adjustment improved the match. Try another mode or reference photo.")
+        }
         let (kind, title) = switch lesson {
         case .pair: ("pair", zh ? "修前修后" : "Before & After")
+        case .match: ("match", zh ? "参考图对色" : "Match reference")
         case .tutorial: ("tutorial", zh ? "文字教程" : "Tutorial")
         case .external: ("external", zh ? "外部 Agent 方案" : "External proposal")
         }
@@ -1556,6 +1688,10 @@ extension EditorViewModel {
         )
         // Validate before replacing any UI state or dismissing the sheet.
         _ = try session.previewPlan(plan, strength: 1)
+        if case let .match(reference, _, _) = lesson {
+            referencePhotoURL = reference
+            analysisMode = .compare
+        }
         showAgentStudio = true
         appendAndPreviewTurn(AgentTurn(
             id: id, userPrompt: title, providerLabel: zh ? "本机拆解" : "On device",
@@ -1571,7 +1707,7 @@ extension EditorViewModel {
     }
 
     private func snapshot(for turn: AgentTurn, name: String) throws -> LocalPreset {
-        let format = turn.id.hasPrefix("pair-") ? "pair" : turn.id.hasPrefix("tutorial-") ? "tutorial" : "agent"
+        let format = ["pair", "tutorial", "match"].first { turn.id.hasPrefix($0 + "-") } ?? "agent"
         guard let recipe = turn.id == activeTurnId ? draftRecipe : turn.appliedRecipe else {
             throw BridgeError.rustError(language == .zhCN ? "预览已结束" : "Preview ended")
         }

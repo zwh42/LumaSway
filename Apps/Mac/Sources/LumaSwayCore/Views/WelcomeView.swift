@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The library is the home workspace, including when it has no photos yet.
 struct WelcomeView: View {
+    @FocusState private var gridFocused: Bool
     @Bindable var vm: EditorViewModel
     let isDropTargeted: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -19,7 +20,7 @@ struct WelcomeView: View {
                                  revision: library.revision)
         HSplitView {
             if library.sidebarVisible {
-                LibrarySidebar(vm: vm)
+                LibrarySidebar(vm: vm, focusGrid: { gridFocused = true })
                     .frame(minWidth: 240, idealWidth: 254, maxWidth: 310, maxHeight: .infinity)
                     .disabled(library.importer.isRunning)
             }
@@ -43,7 +44,7 @@ struct WelcomeView: View {
                 } else if library.visible.isEmpty {
                     emptyState.disabled(library.importer.isRunning)
                 } else {
-                    LibraryGrid(vm: vm).disabled(library.importer.isRunning)
+                    LibraryGrid(vm: vm, focused: $gridFocused).disabled(library.importer.isRunning)
                 }
             }
             .frame(minWidth: 476, maxWidth: .infinity, maxHeight: .infinity)
@@ -55,7 +56,14 @@ struct WelcomeView: View {
                 Rectangle().strokeBorder(StudioStyle.tint, lineWidth: 4).allowsHitTesting(false)
             }
         }
+        .modifier(StudioShortcutScope())
+        .onKeyPress(.escape, phases: .down) { _ in
+            guard library.isPreviewing || !library.sidebarVisible else { return .ignored }
+            library.exitPreview()
+            return .handled
+        }
         .task(id: input) { await library.reload(imports: input.imports, recent: input.recent) }
+        .task(id: library.exifRequest) { await library.indexEXIF() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { library.revision += 1 }
         }
@@ -94,7 +102,7 @@ struct WelcomeView: View {
             Spacer()
             if result.added + result.updated > 0 {
                 Button(zh ? "开始选片" : "Start Review", systemImage: "rectangle.stack") {
-                    if library.query.isEmpty, let batch = library.lastImport { library.choose(batch) }
+                    if !library.hasFilters, let batch = library.lastImport { library.choose(batch) }
                     vm.reviewPhotos()
                 }
                     .labelStyle(.titleAndIcon).fixedSize()
@@ -110,32 +118,45 @@ struct WelcomeView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if !library.query.isEmpty {
+        if library.hasFilters && library.exifLoading {
+            ProgressView(zh ? "正在读取拍摄信息…" : "Reading camera information…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if library.hasFilters {
             ContentUnavailableView {
                 Label(zh ? "没有匹配的照片" : "No Matching Photos", systemImage: "magnifyingglass")
             } actions: {
-                Button(zh ? "清除搜索" : "Clear Search") { library.query = "" }
+                Button(zh ? "清除搜索和筛选" : "Clear Search and Filters") { library.clearFilters() }
             }
         } else if library.collection == .picked {
             ContentUnavailableView {
                 Label(zh ? "还没有已选照片" : "No Picks Yet", systemImage: "heart")
             } description: {
-                Text(zh ? "在已导入的照片上点爱心，或按 P，把想精修的照片放到这里。" :
-                        "Click the heart on an imported photo or press P to collect photos for editing.")
+                Text(zh ? "在照片上点爱心，或按 P，把想精修的照片放到这里。" :
+                        "Click the heart on a photo or press P to collect photos for editing.")
             } actions: {
-                if vm.favoriteLibrary.count == 0 {
+                if library.photos.isEmpty {
                     Button(vm.strings.importPhotos, systemImage: "square.and.arrow.down") { vm.importPhotos() }
                 } else {
-                    Button(zh ? "去选片" : "Review Imports", systemImage: "rectangle.stack") { vm.reviewPhotos() }
+                    Button(zh ? "去选片" : "Review Photos", systemImage: "rectangle.stack") {
+                        library.choose(.all)
+                        vm.reviewPhotos()
+                    }
                 }
             }
-        } else if library.collection == .marked || library.collection.isRating {
+        } else if library.collection == .marked || library.collection == .unimported || library.collection.isRating {
             ContentUnavailableView {
                 Label(library.collection.title(vm.language), systemImage: library.collection.symbol)
             } description: {
-                Text(zh ? "当前分类中没有照片。" : "No photos in this collection.")
+                if library.collection == .marked {
+                    Text(zh ? "点照片左上角的红色垃圾桶，或按 Delete 标记。小钟表示等待确认，再点一次可撤销。" :
+                            "Click the red bin or press Delete. A clock means deletion is pending. Click again to undo the mark.")
+                } else {
+                    Text(zh ? "当前分类中没有照片。" : "No photos in this collection.")
+                }
             } actions: {
-                Button(vm.strings.viewImports, systemImage: StudioStyle.importedPhotosSymbol) { vm.showLibrary(imported: true) }
+                Button(LibraryCollection.all.title(vm.language), systemImage: LibraryCollection.all.symbol) {
+                    library.choose(.all)
+                }
             }
         } else if library.collection == .edited {
             ContentUnavailableView(zh ? "还没有编辑过的照片" : "No Edited Photos", systemImage: "pencil",
@@ -165,7 +186,9 @@ struct WelcomeView: View {
 }
 
 private struct LibrarySidebar: View {
+    @FocusState private var searchFocused: Bool
     let vm: EditorViewModel
+    let focusGrid: () -> Void
     private var library: LibraryBrowser { vm.library }
     private var zh: Bool { vm.language == .zhCN }
 
@@ -173,8 +196,18 @@ private struct LibrarySidebar: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(zh ? "搜索照片或文件夹" : "Search photos or folders", text: Bindable(library).query)
+                TextField(zh ? "照片、题材或 EXIF" : "Photos, subjects or EXIF", text: Bindable(library).query)
                     .textFieldStyle(.plain)
+                    .help(zh ? "按文件名、文件夹、题材或拍摄信息搜索，例如“街景 35mm”" :
+                            "Search names, folders, subjects or EXIF. Try “street 35mm”.")
+                    .focused($searchFocused)
+                    .task(id: library.searchRequested) {
+                        guard library.searchRequested else { return }
+                        searchFocused = true
+                        library.searchRequested = false
+                    }
+                    .onSubmit { searchFocused = false; focusGrid() }
+                    .onExitCommand { searchFocused = false; focusGrid() }
                 if !library.query.isEmpty {
                     Button(zh ? "清除搜索" : "Clear Search", systemImage: "xmark.circle.fill") { library.query = "" }
                         .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
@@ -186,6 +219,9 @@ private struct LibrarySidebar: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    if !library.photos.isEmpty || library.hasFilters {
+                        LibraryEXIFFilters(library: library, language: vm.language)
+                    }
                     row(.all)
                         .help(zh ? "已导入照片和项目中的照片" : "Imported photos and photos from projects")
                     row(.imported)
@@ -193,16 +229,14 @@ private struct LibrarySidebar: View {
                     row(.picked)
                         .help(zh ? "点爱心挑出的精修照片。移出已选会保留导入记录和原片。" :
                                 "Photos you picked for editing. Removing a pick keeps the import and original.")
-                    if !vm.deletion.markedPaths.isEmpty || library.collection == .marked {
-                        row(.marked)
-                            .help(zh ? "按 Delete 切换标记。在这里按 ⌘⌫ 核对全部待删除文件。" :
-                                    "Press Delete to toggle a mark. Press ⌘⌫ here to review all marked files.")
-                    }
+                    row(.marked)
+                        .help(zh ? "按 Delete 切换标记。在这里按 ⌘⌫ 核对全部待删除文件。" :
+                                "Press Delete to toggle a mark. Press ⌘⌫ here to review all marked files.")
                     if let last = library.lastImport { row(last) }
-                    if library.counts[.unimported] != nil {
+                    if library.counts[.unimported] != nil || library.collection == .unimported {
                         row(.unimported)
-                            .help(zh ? "只有编辑项目的照片。加入图库后自动分类。" :
-                                    "These photos have projects only. Add them to the library to classify them.")
+                            .help(zh ? "只有编辑项目的照片。首次选片标记会将照片加入图库并分类，保留已有调整。" :
+                                    "Photos with projects only. The first review mark adds the photo to the library and keeps existing edits.")
                     }
                     row(.edited)
                     if library.counts[.offline] != nil { row(.offline) }
@@ -341,6 +375,17 @@ private struct LibrarySidebar: View {
             .buttonStyle(LibraryRowStyle(selected: false))
             .help(item.url.path)
             .contextMenu {
+                Button(vm.strings.enterDarkroom, systemImage: StudioStyle.darkroomSymbol) {
+                    vm.openExistingProject(at: item.url)
+                }
+                if let photo = library.photos.first(where: { $0.projectURL == item.url }) {
+                    Button(zh ? "在图库中选片" : "Review in Library", systemImage: "rectangle.stack") {
+                        if !library.visible.contains(where: { $0.id == photo.id }) { library.choose(.all) }
+                        library.selection = photo.id
+                        vm.reviewPhotos()
+                    }
+                }
+                Divider()
                 Button(zh ? "从列表移除" : "Remove from Recents", systemImage: "minus.circle") {
                     vm.recentProjects.remove(item)
                 }

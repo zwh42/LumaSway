@@ -10,9 +10,9 @@ use crate::{CliErr, imports, learn};
 use lumasway_color::TargetColorSpace;
 use lumasway_contract::{EditPlan, find_preset, validate_plan};
 use lumasway_imaging::{
-    BatchCopyRequest, CullDecision, ExportFormat, ExportOptions, GroupingOptions, GroupingPreset,
+    BatchCopyRequest, CullDecision, ExportOptions, GroupingOptions, GroupingPreset,
     ImportLayout, ImportScope, IngestCatalog, RenderOptions, ScanOptions, analyze_image,
-    decode_file, execute_batch_copy, refresh_catalog_review, regroup_catalog, render_cpu,
+    decode_file, execute_batch_copy, refresh_catalog_review, regroup_catalog,
     scan_and_group_directory,
 };
 use lumasway_store::ProjectStore;
@@ -181,6 +181,24 @@ fn project_tool_definitions() -> Value {
             }
         },
         {
+            "name": "preview_local_mask",
+            "description": "Save combined local mask coverage before geometry, ignoring enabled and opacity. Uses the current recipe or an optional unapplied plan. Requires a new grayscale PNG path outside the project.",
+            "annotations": {"readOnlyHint": false, "destructiveHint": false},
+            "inputSchema": {
+                "type": "object",
+                "required": ["project", "slot", "out"],
+                "properties": {
+                    "project": {"type":"string", "minLength":1},
+                    "slot": {"type":"integer", "minimum":1, "maximum":3},
+                    "out": {"type":"string", "minLength":1},
+                    "maxEdge": {"type":"integer", "minimum":1, "maximum":8000, "default":384},
+                    "plan": {"type":"object"},
+                    "strength": {"type":"number", "minimum":0, "maximum":1, "default":1}
+                },
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "list_masks",
             "description": "List imported masks in this project and their SHA-256 identifiers.",
             "annotations": {"readOnlyHint": true},
@@ -188,6 +206,24 @@ fn project_tool_definitions() -> Value {
                 "type": "object",
                 "required": ["project"],
                 "properties": {"project": {"type": "string"}},
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "match_reference",
+            "description": "Fit an editable local plan to a reference image from another scene. Returns a null plan when no improvement is found. Strength is baked into targets, apply the plan at strength 1.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["project", "reference"],
+                "properties": {
+                    "project": {"type": "string", "minLength": 1},
+                    "reference": {"type": "string", "minLength": 1},
+                    "mode": {"type": "string", "enum": ["color","tone","full"], "default": "full"},
+                    "strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+                    "protectSkin": {"type": "boolean", "default": false},
+                    "lang": {"type": "string", "enum": ["en","zh"], "default": "en"}
+                },
                 "additionalProperties": false
             }
         },
@@ -217,7 +253,7 @@ fn project_tool_definitions() -> Value {
         },
         {
             "name": "import_preset",
-            "description": "Convert supported XMP, ACV or PP3 settings. Review the plan, skipped fields and warnings. To commit use dryRun=false with requestId and the reviewed baseRevision.",
+            "description": "Convert supported XMP, ACV, PP3 or DCP (tone curve only) settings. Review the plan, skipped fields and warnings. To commit use dryRun=false with requestId and the reviewed baseRevision.",
             "annotations": {"readOnlyHint": false},
             "inputSchema": {
                 "type": "object",
@@ -371,7 +407,7 @@ fn project_tool_definitions() -> Value {
         },
         {
             "name": "export_image",
-            "description": "Render and export a .photoproj bundle to jpeg, png, tiff16, or webp without modifying the original.",
+            "description": "Render and export a .photoproj bundle to jpeg, png, tiff16, tiff32 (linear float), webp, or verified macOS jpeg-hdr / heic-hdr without modifying the original.",
             "annotations": {"readOnlyHint": false},
             "inputSchema": {
                 "type": "object",
@@ -379,7 +415,7 @@ fn project_tool_definitions() -> Value {
                 "properties": {
                     "project": {"type": "string"},
                     "out": {"type": "string"},
-                    "format": {"type": "string", "enum": ["jpeg", "png", "tiff16", "webp"], "default": "jpeg"},
+                    "format": {"type": "string", "enum": ["jpeg", "png", "tiff16", "tiff32", "webp", "jpeg-hdr", "heic-hdr"], "default": "jpeg"},
                     "quality": {"type": "integer", "minimum": 1, "maximum": 100, "default": 92},
                     "maxEdge": {"type": "integer", "minimum": 16, "maximum": 4294967295_u64},
                     "colorSpace": {"type": "string", "enum": ["srgb", "display-p3"], "default": "srgb"}
@@ -416,6 +452,21 @@ fn project_tool_definitions() -> Value {
                     "detectBrackets": {"type": "boolean", "default": true},
                     "preserveShootingOrder": {"type": "boolean", "default": true},
                     "respectCameraBurstSequences": {"type": "boolean"}
+                }
+            }
+        },
+        {
+            "name": "ingest_filter_catalog",
+            "description": "Filter a scan in memory and return ordered item IDs and facet counts. Same field OR, different fields AND. 按拍摄信息筛选已有目录，不读取原片。",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["catalog"],
+                "additionalProperties": false,
+                "properties": {
+                    "catalog": {"type": "object"},
+                    "query": {"type": "string", "description": "All words in name, folder, camera data or scene labels."},
+                    "filters": {"type": "array", "items": {"type": "string"}, "description": "field=value using camera, lens, focalLength, aperture, shutter, iso, date or orientation. Example: iso=200, orientation=Portrait."}
                 }
             }
         },
@@ -512,6 +563,8 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
         "list_luts" => typed_tool(args, imports::list_luts),
         "import_mask" => typed_tool(args, imports::import_mask),
         "list_masks" => typed_tool(args, imports::list_masks),
+        "preview_local_mask" => typed_tool(args, crate::mask_preview::save),
+        "match_reference" => typed_tool(args, |input| learn::match_reference(input, None)),
         "learn_preset" => typed_tool(args, learn::via_mcp),
         "import_preset" => typed_tool(args, |parsed: imports::ImportPreset| {
             if !parsed.dry_run && parsed.request_id.is_none() {
@@ -643,13 +696,9 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
                 .get("out")
                 .and_then(|v| v.as_str())
                 .ok_or("missing out path")?;
-            let fmt = match args.get("format").and_then(|v| v.as_str()).unwrap_or("jpeg") {
-                "jpeg" | "jpg" => ExportFormat::Jpeg,
-                "png" => ExportFormat::Png,
-                "tiff16" | "tiff" => ExportFormat::Tiff16,
-                "webp" => ExportFormat::Webp,
-                other => return Err(format!("unsupported export format `{other}`")),
-            };
+            let format = args.get("format").and_then(|v| v.as_str()).unwrap_or("jpeg");
+            let target = <crate::CliFormat as clap::ValueEnum>::from_str(format, false)
+                .map_err(|_| format!("unsupported export format `{format}`"))?.target();
             let target_color_space = args
                 .get("colorSpace")
                 .map(|value| serde_json::from_value::<TargetColorSpace>(value.clone()))
@@ -666,6 +715,13 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
                     .ok_or("maxEdge must be an integer from 16 to 4294967295")
             }).transpose()?;
             let store = ProjectStore::open(Path::new(proj)).map_err(|e| e.to_string())?;
+            let fmt = match target {
+                crate::ExportTarget::Standard(fmt) => fmt,
+                crate::ExportTarget::GainMap(native) => return crate::hdr::export(
+                    &store, Path::new(out_str), native, RenderOptions { target_color_space, max_edge },
+                    quality, false,
+                ).map_err(|e| e.to_string()),
+            };
             let info = store.inspect().map_err(|e| e.to_string())?;
             let orig = store.resolve_original_path().map_err(|e| e.to_string())?;
             let out_path = Path::new(out_str);
@@ -674,7 +730,7 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             }
             let decoded = decode_file(&orig, None).map_err(|e| e.to_string())?;
             let assets = store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
-            let rendered = render_cpu(
+            let report = lumasway_imaging::render_and_export(
                 &decoded,
                 &info.recipe,
                 Some(&assets),
@@ -682,16 +738,11 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
                     target_color_space,
                     max_edge,
                 },
-            )
-            .map_err(|e| e.to_string())?;
-            let report = lumasway_imaging::export_image_with_metadata(
-                &rendered,
                 out_path,
                 ExportOptions {
                     format: fmt,
                     jpeg_quality: quality,
                 },
-                info.recipe.metadata_exif.as_ref(),
                 &|| false,
             )
             .map_err(|e| e.to_string())?;
@@ -722,6 +773,9 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             let catalog = crate::scan_ingest_source(Path::new(source), &opts, selected_files, classify)?;
             serde_json::to_value(catalog).map_err(|e| e.to_string())
         })(),
+        "ingest_filter_catalog" => serde_json::from_value(args)
+            .map_err(|e| format!("invalid catalog query: {e}"))
+            .and_then(crate::ingest_filter::run),
         "ingest_regroup_catalog" => (|| {
             let catalog_val = args.get("catalog").cloned().ok_or("missing catalog")?;
             let mut catalog: IngestCatalog = serde_json::from_value(catalog_val)

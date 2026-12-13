@@ -132,3 +132,50 @@ private func reviewJPEG() throws -> Data {
         #expect(result?.isRecommended != true)
     }
 }
+
+@Test @MainActor func explicitPairDoesNotMergeIndependentNamesakesInTheSameFolder() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    let jpeg = try reviewJPEG()
+    let aRaw = root.appendingPathComponent("01.ARW")
+    let aPreview = root.appendingPathComponent("01.JPG")
+    let bRaw = root.appendingPathComponent("02.ARW")
+    let bRaster = root.appendingPathComponent("02.JPG")
+    let peer = root.appendingPathComponent("03.JPG")
+    for url in [aRaw, bRaw] { try Data("RAW without an embedded preview".utf8).write(to: url) }
+    for url in [aPreview, bRaster, peer] { try jpeg.write(to: url) }
+
+    let paired = try RustSession.ingestScan(
+        sourceDir: root, options: ScanOptions(recursive: false), selectedFiles: [aRaw, aPreview, peer]
+    )
+    let singles = try RustSession.ingestScan(
+        sourceDir: root, options: ScanOptions(recursive: false, pairRawJpeg: false), selectedFiles: [bRaw, bRaster]
+    )
+    let expected = paired.items + singles.items
+    let imports = FavoritePhotoLibrary(storageURL: root.appendingPathComponent("library.json"))
+    try await imports.importFavorites(items: expected, decisions: [:], sourceDir: nil, groups: [])
+    let photos = await PhotoLibraryIndex.load(imports: imports.entries, recent: [], projectsRoot: root)
+    try #require(photos.count == 4)
+    let analysis = LibraryReviewAnalysis()
+    await analysis.analyze(photos, startingAt: bRaw.path)
+    for photo in photos {
+        let result = try #require(analysis.result(for: photo))
+        let reference = try #require(expected.first { $0.primaryPath == photo.primaryURL.path })
+        #expect(result.item.previewURL == photo.previewURL)
+        #expect(result.item.companionPath == reference.companionPath)
+        #expect(result.item.metadata == reference.metadata)
+        #expect(result.item.fingerprint == reference.fingerprint)
+        if photo.primaryURL == aRaw {
+            #expect(Set(result.groupPhotos.map(\.id)) == [aRaw.path, peer.path])
+            // A different filter or a missing companion can show the same primary by itself.
+            let standalone = LibraryPhoto(
+                id: photo.id, primaryURL: aRaw, previewURL: aRaw, displayName: "01.ARW", isRaw: true,
+                isRawJpegPair: false, imported: nil, projectURL: nil, isEdited: false, isAvailable: true,
+                folderURL: root
+            )
+            #expect(analysis.result(for: standalone) == nil)
+        }
+    }
+}

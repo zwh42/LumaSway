@@ -138,11 +138,13 @@ Run the full `lumasway mcp` server only in a trusted environment with authorized
 | Task | MCP tools |
 | --- | --- |
 | Inspect or compare | `list_controls`, `photo_info`, `inspect_project`, `analyze_photo`, `compare_grading` |
-| Work with looks | `list_presets`, `learn_preset`, `import_preset`, `apply_preset`, `import_lut`, `list_luts`, `import_mask`, `list_masks` |
+| Work with looks | `match_reference`, `list_presets`, `learn_preset`, `import_preset`, `apply_preset`, `import_lut`, `list_luts`, `import_mask`, `list_masks`, `preview_local_mask` |
 | Edit or export | `validate_plan`, `apply_plan`, `undo_project`, `redo_project`, `export_image` |
-| Review a shoot | `ingest_scan_and_group`, `ingest_regroup_catalog`, `ingest_copy_batch` |
+| Review a shoot | `ingest_scan_and_group`, `ingest_filter_catalog`, `ingest_regroup_catalog`, `ingest_copy_batch` |
 
 `photo_info` takes `file`. Use `project` and `file` for `import_lut`, `import_mask` and `import_preset`. MCP `import_preset` defaults to `dryRun:true`. To commit with that tool, pass `dryRun:false`, a stable `requestId`, the reviewed `baseRevision` and the same `strength`.
+
+Use `lumasway match --project scene.photoproj --reference film.jpg --mode color --protect-skin --json` or MCP `match_reference` for another scene. Review the returned plan at strength 1. A null plan means no useful change. The score measures OKLab distributions. See [studio tools](../../docs/guides/studio-tools.md) for manual controls and catalog filters.
 
 `learn_preset` accepts `project` with `before` and `after`, or with `text` or `textFile`. MCP does not accept stdin as lesson text or write a plan file. Pass `structuredContent.plan` to `analyze_photo`, `compare_grading` or `apply_plan`. To review the diff without committing, set `dryRun:true` in `apply_plan`.
 

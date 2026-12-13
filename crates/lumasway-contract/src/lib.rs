@@ -9,6 +9,9 @@
 
 pub mod exif;
 pub mod import_preset;
+pub mod local;
+mod point_color;
+pub use point_color::{PointColor, PointColors, POINT_COLOR_COUNT};
 pub use exif::ExifFields;
 
 use serde::{Deserialize, Serialize};
@@ -58,6 +61,7 @@ pub enum ControlGroup {
     Effects,
     Detail,
     Look,
+    Local,
     Geometry,
     Metadata,
 }
@@ -327,6 +331,22 @@ fn default_render_version() -> u32 {
     RENDER_VERSION
 }
 
+/// Manual optical corrections in the EXIF-oriented frame, before rotation or crop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LensCorrections {
+    pub vignette: f64,
+    pub distortion: f64,
+    pub horizontal: f64,
+    pub vertical: f64,
+}
+
+impl LensCorrections {
+    fn is_neutral(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 /// Complete non-destructive edit recipe persisted inside `.photoproj`.
 /// All newly added pro fields use `#[serde(default)]` for v1 backward compatibility.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -350,6 +370,8 @@ pub struct EditRecipe {
     pub light_blacks: f64,
     #[serde(default)]
     pub light_dehaze: f64,
+    #[serde(default, skip_serializing_if = "zero_rolloff")]
+    pub light_rolloff: f64,
     #[serde(default)]
     pub wb_kelvin: Option<f64>,
     #[serde(default)]
@@ -364,6 +386,8 @@ pub struct EditRecipe {
     pub color_saturation: f64,
     #[serde(default)]
     pub hsl: HslMixer,
+    #[serde(default, skip_serializing_if = "point_color::is_default", deserialize_with = "point_color::deserialize")]
+    pub point_colors: PointColors,
     #[serde(default)]
     pub grading: ColorGrading,
     #[serde(default = "default_identity_curve")]
@@ -392,8 +416,12 @@ pub struct EditRecipe {
     pub look_lut: Option<LutRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look_mask: Option<MaskRef>,
+    #[serde(default, skip_serializing_if = "local::is_default", deserialize_with = "local::deserialize")]
+    pub local_layers: local::LocalLayers,
     #[serde(default)]
     pub geometry_rotate90: u16,
+    #[serde(default, skip_serializing_if = "LensCorrections::is_neutral")]
+    pub lens: LensCorrections,
     #[serde(default)]
     pub geometry_straighten: f64,
     #[serde(default)]
@@ -405,6 +433,8 @@ pub struct EditRecipe {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_exif: Option<ExifFields>,
 }
+
+fn zero_rolloff(value: &f64) -> bool { *value == 0.0 }
 
 impl Default for EditRecipe {
     fn default() -> Self {
@@ -418,6 +448,7 @@ impl Default for EditRecipe {
             light_whites: 0.0,
             light_blacks: 0.0,
             light_dehaze: 0.0,
+            light_rolloff: 0.0,
             wb_kelvin: None,
             wb_tint: None,
             color_warmth: 0.0,
@@ -425,6 +456,7 @@ impl Default for EditRecipe {
             color_vibrance: 0.0,
             color_saturation: 0.0,
             hsl: HslMixer::default(),
+            point_colors: PointColors::default(),
             grading: ColorGrading::default(),
             curve_master: default_identity_curve(),
             curve_red: default_identity_curve(),
@@ -439,7 +471,9 @@ impl Default for EditRecipe {
             effects_fade: 0.0,
             look_lut: None,
             look_mask: None,
+            local_layers: local::LocalLayers::default(),
             geometry_rotate90: 0,
+            lens: LensCorrections::default(),
             geometry_straighten: 0.0,
             geometry_flip_h: false,
             geometry_flip_v: false,
@@ -477,6 +511,7 @@ impl EditRecipe {
             "light.whites" => Some(ControlValue::Number(self.light_whites)),
             "light.blacks" => Some(ControlValue::Number(self.light_blacks)),
             "light.dehaze" => Some(ControlValue::Number(self.light_dehaze)),
+            "light.rolloff" => Some(ControlValue::Number(self.light_rolloff)),
             "wb.kelvin" => Some(ControlValue::Number(self.wb_kelvin.unwrap_or(5500.0))),
             "wb.tint" => Some(ControlValue::Number(self.wb_tint.unwrap_or(0.0))),
             "color.warmth" => Some(ControlValue::Number(self.color_warmth)),
@@ -502,13 +537,19 @@ impl EditRecipe {
             "effects.grain" => Some(ControlValue::Number(self.effects_grain)),
             "effects.fade" => Some(ControlValue::Number(self.effects_fade)),
             "look.mask" => Some(ControlValue::MaskRef(self.look_mask.clone())),
+            _ if id.starts_with("local.") => local::get(&self.local_layers, id),
             "look.lut" => Some(ControlValue::LutRef(self.look_lut.clone())),
             "geometry.rotate90" => Some(ControlValue::Number(f64::from(self.geometry_rotate90))),
+            "lens.vignette" => Some(ControlValue::Number(self.lens.vignette)),
+            "lens.distortion" => Some(ControlValue::Number(self.lens.distortion)),
+            "lens.horizontal" => Some(ControlValue::Number(self.lens.horizontal)),
+            "lens.vertical" => Some(ControlValue::Number(self.lens.vertical)),
             "geometry.straighten" => Some(ControlValue::Number(self.geometry_straighten)),
             "geometry.flipH" => Some(ControlValue::Number(if self.geometry_flip_h { 1.0 } else { 0.0 })),
             "geometry.flipV" => Some(ControlValue::Number(if self.geometry_flip_v { 1.0 } else { 0.0 })),
             "metadata.exif" => Some(ControlValue::Exif(self.metadata_exif.clone().unwrap_or_default())),
             "geometry.crop" => Some(ControlValue::CropRect(self.geometry_crop)),
+            _ if id.starts_with("point.") => point_color::get(&self.point_colors, id).map(ControlValue::Number),
             _ => self.get_hsl(id).map(ControlValue::Number),
         }
     }
@@ -519,7 +560,7 @@ impl EditRecipe {
         let mut seen = std::collections::HashSet::new();
         edits.iter().filter_map(|edit| {
             let id = edit.control_id();
-            if id.starts_with("geometry.") || !seen.insert(id) {
+            if id.starts_with("geometry.") || id.starts_with("lens.") || !seen.insert(id) {
                 return None;
             }
             let value = self.get(id)?;
@@ -905,6 +946,14 @@ fn control_specs() -> &'static [ControlSpec] {
                     Some(("Misty", "柔雾")), Some(("Clear", "通透")),
                     "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 35,
                 ),
+                num_spec(
+                    "light.rolloff", ControlGroup::Light, AudienceLevel::Pro,
+                    "Highlight roll-off", "高光滚降", "Soften bright peaks", "柔化最亮区域",
+                    "Compress bright peaks before color grading. Zero keeps the original display transform.",
+                    "在调色前平滑压缩高光峰值。设为零保留原显示变换。",
+                    Some(("Original", "原始")), Some(("Soft shoulder", "柔和滚降")),
+                    "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 47,
+                ),
                 // Color & WB
                 num_spec(
                     "wb.kelvin", ControlGroup::Color, AudienceLevel::Pro,
@@ -1045,6 +1094,7 @@ fn control_specs() -> &'static [ControlSpec] {
                 ),
             ];
 
+            local::add_controls(&mut list);
             // 8-Band HSL Color Mixer (24 controls)
             let hsl_bands = [
                 ("red", "Red", "红色"),
@@ -1080,6 +1130,8 @@ fn control_specs() -> &'static [ControlSpec] {
                     None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 48,
                 ));
             }
+
+            point_color::add_controls(&mut list);
 
             // 4-Channel Tone Curves (Master + R/G/B)
             for (id, en, zh, order) in [
@@ -1157,6 +1209,27 @@ fn control_specs() -> &'static [ControlSpec] {
                 default_value: ControlValue::MaskRef(None),
                 render_order: 79,
             });
+            list.push(num_spec(
+                "lens.vignette", ControlGroup::Geometry, AudienceLevel::Pro,
+                "Corner exposure", "暗角补偿", "Brighten corners", "提亮边角",
+                "Adjust corner exposure in linear light before grading. The center stays unchanged.",
+                "在调色前对线性图像的边角进行曝光补偿，中心亮度保持不变。",
+                None, None, "EV", InputApplicability::All, -2.0, 2.0, 0.05, 0.0, 1,
+            ));
+            for (id, en, zh, hint, hint_zh) in [
+                ("lens.distortion", "Lens distortion", "镜头畸变",
+                 "Straighten bowed lines. The frame zooms to keep edges filled.",
+                 "校正向内或向外弯曲的线条，自动缩放以填满画面。"),
+                ("lens.horizontal", "Horizontal perspective", "水平透视",
+                 "Align converging horizontal lines before rotation.", "在旋转前校正向左右汇聚的水平线。"),
+                ("lens.vertical", "Vertical perspective", "垂直透视",
+                 "Align converging vertical lines before rotation.", "在旋转前校正向上下汇聚的垂直线。"),
+            ] {
+                list.push(num_spec(
+                    id, ControlGroup::Geometry, AudienceLevel::Pro, en, zh, en, zh, hint, hint_zh,
+                    None, None, "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 80,
+                ));
+            }
             list.push(ControlSpec {
                 id: "geometry.rotate90".into(),
                 group: ControlGroup::Geometry,
@@ -1177,18 +1250,18 @@ fn control_specs() -> &'static [ControlSpec] {
                 max: Some(270.0),
                 step: Some(90.0),
                 default_value: ControlValue::Number(0.0),
-                render_order: 80,
+                render_order: 81,
             });
             list.push(num_spec(
                 "geometry.straighten", ControlGroup::Geometry, AudienceLevel::Pro,
                 "Straighten", "水平校正", "Horizon Angle", "旋转扶正",
                 "Fine rotation (-45° to +45°) to level tilted horizons.", "精细旋转（-45° 至 +45°）扶正倾斜地平线。",
                 Some(("-45°", "左倾")), Some(("+45°", "右倾")),
-                "degrees", InputApplicability::All, -45.0, 45.0, 0.5, 0.0, 83,
+                "degrees", InputApplicability::All, -45.0, 45.0, 0.5, 0.0, 84,
             ));
             for (id, en, zh, order) in [
-                ("geometry.flipH", "Flip Horizontal", "水平翻转", 81),
-                ("geometry.flipV", "Flip Vertical", "垂直翻转", 82),
+                ("geometry.flipH", "Flip Horizontal", "水平翻转", 82),
+                ("geometry.flipV", "Flip Vertical", "垂直翻转", 83),
             ] {
                 list.push(ControlSpec {
                     id: id.into(),
@@ -1230,7 +1303,7 @@ fn control_specs() -> &'static [ControlSpec] {
                 max: Some(1.0),
                 step: None,
                 default_value: ControlValue::CropRect(CropRect::default()),
-                render_order: 84,
+                render_order: 85,
             });
             list.push(ControlSpec {
                 id: "metadata.exif".into(),
@@ -1310,6 +1383,14 @@ fn parse_and_validate_value(
                 return Err(ContractError::InvalidValue {
                     id: spec.id.clone(),
                     reason: "value must be finite".into(),
+                });
+            }
+            if spec.group == ControlGroup::Local && spec.interpolation == InterpolationMode::Discrete
+                && v.fract() != 0.0
+            {
+                return Err(ContractError::InvalidValue {
+                    id: spec.id.clone(),
+                    reason: "local choice must be an integer".into(),
                 });
             }
             if let Some(min) = spec.min
@@ -1527,6 +1608,7 @@ fn apply_default(recipe: &mut EditRecipe, id: &str) {
         "light.whites" => recipe.light_whites = def.light_whites,
         "light.blacks" => recipe.light_blacks = def.light_blacks,
         "light.dehaze" => recipe.light_dehaze = def.light_dehaze,
+        "light.rolloff" => recipe.light_rolloff = def.light_rolloff,
         "wb.kelvin" => recipe.wb_kelvin = None,
         "wb.tint" => recipe.wb_tint = None,
         "color.warmth" => recipe.color_warmth = def.color_warmth,
@@ -1540,6 +1622,7 @@ fn apply_default(recipe: &mut EditRecipe, id: &str) {
         "grading.highlights.hue" => recipe.grading.highlights.hue = 0.0,
         "grading.highlights.sat" => recipe.grading.highlights.sat = 0.0,
         "grading.balance" => recipe.grading.balance = 0.0,
+        _ if id.starts_with("local.") => local::set(&mut recipe.local_layers, id, None),
         "curve.master" => recipe.curve_master = def.curve_master,
         "curve.red" => recipe.curve_red = def.curve_red,
         "curve.green" => recipe.curve_green = def.curve_green,
@@ -1554,11 +1637,16 @@ fn apply_default(recipe: &mut EditRecipe, id: &str) {
         "look.lut" => recipe.look_lut = None,
         "look.mask" => recipe.look_mask = None,
         "geometry.rotate90" => recipe.geometry_rotate90 = 0,
+        "lens.vignette" => recipe.lens.vignette = 0.0,
+        "lens.distortion" => recipe.lens.distortion = 0.0,
+        "lens.horizontal" => recipe.lens.horizontal = 0.0,
+        "lens.vertical" => recipe.lens.vertical = 0.0,
         "geometry.straighten" => recipe.geometry_straighten = 0.0,
         "geometry.flipH" => recipe.geometry_flip_h = false,
         "geometry.flipV" => recipe.geometry_flip_v = false,
         "metadata.exif" => recipe.metadata_exif = None,
         "geometry.crop" => recipe.geometry_crop = def.geometry_crop,
+        _ if id.starts_with("point.") => point_color::reset(&mut recipe.point_colors, id),
         _ => recipe.set_hsl(id, 0.0),
     }
 }
@@ -1572,6 +1660,7 @@ fn apply_value(recipe: &mut EditRecipe, id: &str, value: ControlValue) {
         ("light.whites", ControlValue::Number(v)) => recipe.light_whites = v,
         ("light.blacks", ControlValue::Number(v)) => recipe.light_blacks = v,
         ("light.dehaze", ControlValue::Number(v)) => recipe.light_dehaze = v,
+        ("light.rolloff", ControlValue::Number(v)) => recipe.light_rolloff = v,
         ("wb.kelvin", ControlValue::Number(v)) => recipe.wb_kelvin = Some(v),
         ("wb.tint", ControlValue::Number(v)) => recipe.wb_tint = Some(v),
         ("color.warmth", ControlValue::Number(v)) => recipe.color_warmth = v,
@@ -1585,6 +1674,7 @@ fn apply_value(recipe: &mut EditRecipe, id: &str, value: ControlValue) {
         ("grading.highlights.hue", ControlValue::Number(v)) => recipe.grading.highlights.hue = v,
         ("grading.highlights.sat", ControlValue::Number(v)) => recipe.grading.highlights.sat = v,
         ("grading.balance", ControlValue::Number(v)) => recipe.grading.balance = v,
+        (id, ControlValue::Number(v)) if id.starts_with("local.") => local::set(&mut recipe.local_layers, id, Some(v)),
         ("curve.master", ControlValue::CurvePoints(pts)) => recipe.curve_master = pts,
         ("curve.red", ControlValue::CurvePoints(pts)) => recipe.curve_red = pts,
         ("curve.green", ControlValue::CurvePoints(pts)) => recipe.curve_green = pts,
@@ -1599,11 +1689,18 @@ fn apply_value(recipe: &mut EditRecipe, id: &str, value: ControlValue) {
         ("look.lut", ControlValue::LutRef(lut)) => recipe.look_lut = lut,
         ("look.mask", ControlValue::MaskRef(mask)) => recipe.look_mask = mask,
         ("geometry.rotate90", ControlValue::Number(deg)) => recipe.geometry_rotate90 = deg as u16,
+        ("lens.vignette", ControlValue::Number(v)) => recipe.lens.vignette = v,
+        ("lens.distortion", ControlValue::Number(v)) => recipe.lens.distortion = v,
+        ("lens.horizontal", ControlValue::Number(v)) => recipe.lens.horizontal = v,
+        ("lens.vertical", ControlValue::Number(v)) => recipe.lens.vertical = v,
         ("geometry.straighten", ControlValue::Number(v)) => recipe.geometry_straighten = v,
         ("geometry.flipH", ControlValue::Number(v)) => recipe.geometry_flip_h = v >= 0.5,
         ("geometry.flipV", ControlValue::Number(v)) => recipe.geometry_flip_v = v >= 0.5,
         ("metadata.exif", ControlValue::Exif(fields)) => recipe.metadata_exif = (!fields.0.is_empty()).then_some(fields),
         ("geometry.crop", ControlValue::CropRect(rect)) => recipe.geometry_crop = rect,
+        (other, ControlValue::Number(v)) if other.starts_with("point.") => {
+            point_color::set(&mut recipe.point_colors, other, v);
+        }
         (other, ControlValue::Number(v)) => recipe.set_hsl(other, v),
         _ => {}
     }
@@ -1723,12 +1820,14 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
         light_whites: lerp(base.light_whites, target.light_whites, t),
         light_blacks: lerp(base.light_blacks, target.light_blacks, t),
         light_dehaze: lerp(base.light_dehaze, target.light_dehaze, t),
+        light_rolloff: lerp(base.light_rolloff, target.light_rolloff, t),
         wb_kelvin,
         wb_tint,
         color_warmth: lerp(base.color_warmth, target.color_warmth, t),
         color_tint: lerp(base.color_tint, target.color_tint, t),
         color_vibrance: lerp(base.color_vibrance, target.color_vibrance, t),
         color_saturation: lerp(base.color_saturation, target.color_saturation, t),
+        point_colors: std::array::from_fn(|i| base.point_colors[i].blend(target.point_colors[i], t)),
         hsl: HslMixer {
             red: blend_band(base.hsl.red, target.hsl.red, t),
             orange: blend_band(base.hsl.orange, target.hsl.orange, t),
@@ -1758,7 +1857,14 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
         effects_fade: lerp(base.effects_fade, target.effects_fade, t),
         look_lut,
         look_mask: if t >= 0.5 { &target.look_mask } else { &base.look_mask }.clone(),
+        local_layers: local::blend(&base.local_layers, &target.local_layers, t),
         geometry_rotate90: if t >= 0.5 { target.geometry_rotate90 } else { base.geometry_rotate90 },
+        lens: LensCorrections {
+            vignette: lerp(base.lens.vignette, target.lens.vignette, t),
+            distortion: lerp(base.lens.distortion, target.lens.distortion, t),
+            horizontal: lerp(base.lens.horizontal, target.lens.horizontal, t),
+            vertical: lerp(base.lens.vertical, target.lens.vertical, t),
+        },
         geometry_straighten: lerp(base.geometry_straighten, target.geometry_straighten, t),
         geometry_flip_h: if t >= 0.5 { target.geometry_flip_h } else { base.geometry_flip_h },
         geometry_flip_v: if t >= 0.5 { target.geometry_flip_v } else { base.geometry_flip_v },
@@ -1874,9 +1980,9 @@ mod tests {
     fn mask_requires_project_coverage_and_follows_the_display_grade() {
         let order = |id| control_spec(id).unwrap().render_order;
         let stages = [
-            "detail.sharpness", "hsl.green.hue", "grading.shadows.sat", "curve.master",
+            "detail.sharpness", "hsl.green.hue", "point.1.hue", "grading.shadows.sat", "curve.master",
             "look.lut", "effects.fade", "effects.vignette", "effects.grain", "look.mask",
-            "geometry.rotate90", "geometry.flipH", "geometry.straighten", "geometry.crop",
+            "lens.distortion", "geometry.rotate90", "geometry.flipH", "geometry.straighten", "geometry.crop",
         ];
         assert!(stages.windows(2).all(|w| order(w[0]) < order(w[1])));
         let hash = "a".repeat(64);

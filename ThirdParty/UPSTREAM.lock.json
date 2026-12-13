@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-12-06",
+  "verifiedOn": "2026-12-13",
   "importedSourceFiles": [
     {
       "project": "lightcraft",
@@ -273,6 +273,83 @@
         {
           "upstreamPath": "design-md/apple/DESIGN.md",
           "gitBlob": "0d37e1e5f6b621ccbdc666f6d9c82f2ada26208b",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "Phos",
+      "repository": "https://github.com/Zenodeng/Phos",
+      "revision": "fe4c247cd8590e5e3888d677f7a58e2cbeb17d04",
+      "use": "Workflow and algorithm design reference only. Independent implementations in Rust, WGSL and Swift.",
+      "licenseAtRoot": "MIT",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Mac maintainers",
+      "files": [
+        {
+          "upstreamPath": "Sources/Phos/WorkspaceThumbnailScheduler.swift",
+          "gitBlob": "9e266e6284db1acf126504a1d092041443c80ec3",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Sources/Phos/XMPSidecar.swift",
+          "gitBlob": "38e31211732e77c6c7b247cdea777c43873d72f4",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Sources/Phos/ColorMatchEngine.swift",
+          "gitBlob": "fbffe6fe5403da81605b3bdb0c0aacc6e83c8242",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Sources/Phos/MetalShaders.swift",
+          "gitBlob": "05c0c268413973c5759460b3529fb852d80aa925",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Sources/Phos/MaskEngine.swift",
+          "gitBlob": "de3131d2c1285a79c1eb89e533cd86577782a37d",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Sources/Phos/PhotoAIIntentPolicy.swift",
+          "gitBlob": "3eb811e7c9c7c8573b89822efc12ef3a0f903d35",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Sources/Phos/SoftProofEngine.swift",
+          "gitBlob": "b325aaa2dbc1fad304f88397d8e8e33f6edb3c26",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Sources/Phos/LensProfileEngine.swift",
+          "gitBlob": "1cf4ad5aec52c86f409127ca7faa0a84cd4263e9",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Sources/Phos/WorkspaceReviewBench.swift",
+          "gitBlob": "bf8ac665be75fc9928b01c2f7de6647b24c258e0",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Benchmarks/README.md",
+          "gitBlob": "790440b6b4a5d9e22887abb4e550ea86fcd7ff34",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "269c94af46f3098650f10e90f7b2ecf68e601f15",
           "role": "design-reference",
           "localPath": null
         }

@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct LumaSwayApp: App {
     @State private var vm = EditorViewModel()
+    @State private var showGuide = false
     #if LUMASWAY_LOCAL_ADVISOR_ONLY
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -13,10 +14,17 @@ struct LumaSwayApp: App {
             MainWorkspaceView(vm: vm)
                 .navigationTitle(vm.showBatchImport ? vm.strings.batchImport : (vm.hasProject && !vm.showHome ? vm.strings.darkroomTitle : vm.strings.photoLibrary))
                 .frame(minWidth: 880, minHeight: 580)
+                .sheet(isPresented: $showGuide) { StudioGuide(vm: vm) }
         }
         .windowStyle(.automatic)
         .defaultSize(width: 1220, height: 770)
         .commands {
+            CommandGroup(before: .help) {
+                Button(vm.language == .zhCN ? "查找暗房工具…" : "Find Studio Tools…", systemImage: "book") {
+                    showGuide = true
+                }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+            }
             CommandGroup(replacing: .appInfo) {
                 Button(vm.language == .zhCN ? "关于弄影" : "About LumaSway", systemImage: "info.circle") {
                     NSApp.orderFrontStandardAboutPanel(options: [.applicationName: vm.strings.appTitle])
@@ -47,7 +55,7 @@ struct LumaSwayApp: App {
 
                 Button(vm.strings.reviewPhotos, systemImage: "rectangle.stack") { vm.reviewPhotos() }
                     .keyboardShortcut("i", modifiers: [.command, .shift])
-                    .disabled(vm.isImporting || vm.isOpening || vm.favoriteLibrary.count == 0)
+                    .disabled(!vm.canReviewPhotos)
 
                 Button(vm.strings.importedPhotos, systemImage: "photo.on.rectangle.angled") {
                     vm.showLibrary(imported: true)
@@ -100,6 +108,11 @@ struct LumaSwayApp: App {
                 .disabled(!vm.canAdjust || vm.inspect?.canRedo != true)
             }
 
+            CommandMenu(vm.language == .zhCN ? "选片" : "Review") {
+                if vm.showBatchImport { ImportReviewCommands(vm: vm) }
+                else { LibraryReviewItems(vm: vm) }
+            }
+
             CommandMenu(vm.language == .zhCN ? "暗房" : "Studio") {
                 Button { vm.showAgentStudio.toggle() } label: {
                     Label { Text(vm.strings.agentPanelToggle) } icon: { Image(nsImage: AgentRobotIcon.menuImage) }
@@ -116,17 +129,7 @@ struct LumaSwayApp: App {
                         .disabled(!vm.isEditing)
                 }
                 Divider()
-                Button(vm.strings.cropPhoto, systemImage: "crop") { vm.startCropping() }
-                    .disabled(!vm.canAdjust)
-                Button(vm.strings.photoInfo, systemImage: "info.circle") { vm.showExifEditor = true }
-                    .keyboardShortcut("i", modifiers: .command)
-                    .disabled(!vm.isEditing || vm.activeTurnId != nil)
-                Button(vm.strings.compareSplit, systemImage: "rectangle.split.2x1") {
-                    vm.showSplitCompare = vm.peekingOriginal || !vm.showSplitCompare
-                    vm.peekingOriginal = false
-                }
-                .keyboardShortcut("\\", modifiers: [])
-                .disabled(!vm.isEditing)
+                StudioShortcutItems(vm: vm)
             }
 
             CommandGroup(after: .toolbar) {

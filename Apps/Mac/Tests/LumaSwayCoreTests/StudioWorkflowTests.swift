@@ -201,6 +201,36 @@ private func awaitFrame(_ vm: EditorViewModel, matching predicate: () -> Bool) a
     #expect(vm.errorMessage == nil)
 }
 
+@Test @MainActor func referenceMatchPreviewsBeforeApplyAndUndo() async throws {
+    let vm = EditorViewModel()
+    vm.loadBuiltInDemo()
+    try await awaitFrame(vm) { !vm.isOpening && vm.canvas.renderedImage != nil }
+    let project = try #require(vm.inspect)
+    let demo = URL(fileURLWithPath: project.projectPath).deletingLastPathComponent()
+    try #require(demo.lastPathComponent.hasPrefix("LumaSwayDemo-"))
+    defer { try? FileManager.default.removeItem(at: demo) }
+    var root = URL(fileURLWithPath: #filePath)
+    for _ in 0..<5 { root.deleteLastPathComponent() }
+    let reference = root.appending(path: "docs/planning/ios-prototype/rainy-street.jpg")
+    vm.localPresets = LocalPresetLibrary(directory: demo.appending(path: "presets"))
+    try await vm.learnPreset(.match(reference: reference, mode: .full, protectSkin: true))
+    let turn = try #require(vm.activeTurn)
+    #expect(vm.referencePhotoURL == reference)
+    #expect(turn.id.hasPrefix("match-"))
+    #expect(vm.showAgentStudio && !vm.canAdjust)
+    #expect(vm.inspect?.currentRevision == 0)
+    let full = vm.draftRecipe
+    vm.updateTurnStrength(turnId: turn.id, strength: 0.5)
+    let half = vm.draftRecipe
+    #expect(half != full && half != project.recipe)
+    try vm.savePreset(turnID: turn.id, name: "Street")
+    #expect(vm.localPresets.items.first?.adjustments.format == "match")
+    vm.applyTurn(id: turn.id)
+    #expect(vm.inspect?.currentRevision == 1 && vm.inspect?.recipe == half)
+    vm.undo()
+    #expect(vm.draftRecipe == project.recipe)
+}
+
 @Test @MainActor func tutorialPreviewSaveApplyRefineAndUndoUseIdenticalValues() async throws {
     let vm = EditorViewModel()
     vm.loadBuiltInDemo()

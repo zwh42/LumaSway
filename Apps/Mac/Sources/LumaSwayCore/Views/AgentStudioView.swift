@@ -28,12 +28,11 @@ public struct AgentStudioView: View {
             #else
             AgentConnectionNotice(vm: vm)
             #endif
-            HStack(spacing: 10) {
-                ForEach(LessonMode.allCases) { mode in
-                    Button { lesson = mode } label: {
-                        Label(mode.title(vm.language == .zhCN), systemImage: mode.symbol)
-                            .frame(maxWidth: .infinity)
-                    }
+            VStack(spacing: 8) {
+                lessonButton(.match)
+                HStack(spacing: 10) {
+                    lessonButton(.pair)
+                    lessonButton(.tutorial)
                 }
             }
             .controlSize(.regular)
@@ -70,6 +69,13 @@ public struct AgentStudioView: View {
             composerArea
         }
         .background(StudioStyle.panel)
+    }
+
+    private func lessonButton(_ mode: LessonMode) -> some View {
+        Button { lesson = mode } label: {
+            Label(mode.title(vm.language == .zhCN), systemImage: mode.symbol)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private var studioHeader: some View {
@@ -366,7 +372,7 @@ private struct AgentTurnCard: View {
                     HStack {
                         SaveLookButton(vm: vm, turn: turn)
                         #if !LUMASWAY_LOCAL_ADVISOR_ONLY
-                        if turn.id.hasPrefix("pair-") || turn.id.hasPrefix("tutorial-") {
+                        if turn.id.hasPrefix("pair-") || turn.id.hasPrefix("tutorial-") || turn.id.hasPrefix("match-") {
                             Button(vm.language == .zhCN ? "AI 细化…" : "Refine with AI…", systemImage: "text.bubble") {
                                 vm.prepareAIRefinement(turn)
                             }

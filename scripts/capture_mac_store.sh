@@ -31,7 +31,7 @@ PLIST
 swiftc -parse-as-library -swift-version 6 -I "$products" -I crates/lumasway-ffi/include \
     -L "$products" -lLumaSwayCore -L "$engine/release" -llumasway_ffi \
     -framework Security -framework CoreGraphics -framework CoreImage -framework ImageIO \
-    -framework Vision -framework AppKit -framework ScreenCaptureKit \
+    -framework Vision -framework AppKit -framework ScreenCaptureKit -framework Metal -framework QuartzCore \
     scripts/capture_mac_store.swift -o "$binary"
 codesign --force --sign - "$app"
 

@@ -213,7 +213,7 @@ private func libraryProject(
     #expect(browser.collection == .all)
 }
 
-@Test @MainActor func reviewUsesFilteredImportsAndKeepsEditedPicksAcrossRelaunch() async throws {
+@Test @MainActor func reviewKeepsTheFilteredCollectionAndEditedPicksAcrossRelaunch() async throws {
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true).standardizedFileURL
     defer { try? fm.removeItem(at: root) }
@@ -233,13 +233,11 @@ private func libraryProject(
     browser.choose(.type("JPEG"))
     browser.query = "frame"
     browser.alphabetical = true
-    let standalone = try #require(photos.first { $0.imported == nil })
-    try browser.togglePick(standalone)
-    #expect(browser.counts[.picked] == 0)
     browser.selection = paths[1].path
     browser.startReview()
     #expect(browser.presentation == .review && browser.selection == paths[1].path)
-    #expect(browser.visible.map(\.id) == [paths[0].path, paths[1].path])
+    #expect(browser.visible.map(\.id) == paths.prefix(3).map(\.path))
+    #expect(imports.count == 3 && browser.visible.last?.imported == nil)
     let second = try #require(browser.selected)
     try browser.setRating(5, for: second)
     #expect(!browser.isPicked(second))
@@ -272,8 +270,169 @@ private func libraryProject(
     reloaded.replace(with: photos)
     #expect(reloaded.collection == .picked && reloaded.visible.isEmpty && !reloaded.isPreviewing)
     reloaded.startReview()
-    #expect(reloaded.collection == .imported && reloaded.visible.count == 3)
+    #expect(reloaded.collection == .picked && reloaded.visible.isEmpty && !reloaded.isPreviewing)
     #expect(reloaded.project(for: second)?.path == editedProject.path)
+}
+
+@Test @MainActor func projectReviewKeepsTheScopeAndReferencesOnlyTheMarkedFrame() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let source = root.appendingPathComponent("frame.png")
+    let project = try libraryProject(root, name: "linked", path: source.path, revision: 2)
+    try RustSession.createDemoPhoto(at: source)
+    let original = try Data(contentsOf: source)
+    let unlisted = root.appendingPathComponent("frame.ARW")
+    try Data("unlisted".utf8).write(to: unlisted)
+    let file = root.appendingPathComponent("library.json")
+    let browser = LibraryBrowser(imports: FavoritePhotoLibrary(storageURL: file))
+    browser.replace(with: await PhotoLibraryIndex.load(imports: [], recent: [], projectsRoot: root))
+    let standalone = try #require(browser.selected)
+    #expect(standalone.canReview && standalone.canMarkForDeletion)
+    for scope in [LibraryCollection.all, .edited, .type("PNG"), .folder(standalone.folderURL), .unimported] {
+        browser.choose(scope)
+        browser.query = "frame"
+        browser.startReview()
+        #expect(browser.presentation == .review && browser.collection == scope)
+        #expect(browser.query == "frame" && browser.visible == [standalone])
+        browser.showGrid()
+    }
+    await browser.analysis.analyze(browser.visible, startingAt: source.path)
+    #expect(browser.analysis.result(for: standalone)?.item.primaryPath == source.path)
+    #expect(browser.imports.entries.isEmpty)
+    let referenced = try await browser.referenceProjectPhoto(standalone)
+    try browser.toggleDeletion(referenced)
+    #expect(browser.collection == .unimported && browser.visible.isEmpty)
+    #expect(browser.imports.entries.map(\.primaryPath) == [source.path])
+    #expect(browser.deletion.pending.flatMap(\.files) == standalone.sourceFiles)
+    browser.replace(with: await PhotoLibraryIndex.load(imports: browser.imports.entries, recent: [], projectsRoot: root))
+    #expect(browser.collection == .unimported && browser.query == "frame")
+    let street = LibraryTopic.scene(.street)
+    browser.updateClassification(.init(topics: [source.path: [street]]))
+    browser.choose(.marked)
+    browser.startReview()
+    let current = try #require(browser.selected)
+    #expect(browser.project(for: current)?.path == project.path)
+    try browser.setRating(5, for: current)
+    try browser.togglePick(current)
+    #expect(browser.deletion.markedPaths.isEmpty && browser.visible.isEmpty)
+    let reloaded = LibraryBrowser(imports: FavoritePhotoLibrary(storageURL: file))
+    reloaded.replace(with: await PhotoLibraryIndex.load(imports: reloaded.imports.entries, recent: [], projectsRoot: root))
+    reloaded.updateClassification(.init(topics: [source.path: [street]]))
+    for scope in [LibraryCollection.topic(street), .rated, .stars(5), .picked, .imported, .edited] {
+        reloaded.choose(scope)
+        reloaded.startReview()
+        #expect(reloaded.collection == scope && reloaded.selected?.id == source.path)
+        #expect(reloaded.project(for: current)?.path == project.path)
+    }
+    reloaded.query = "no-match"
+    reloaded.startReview()
+    #expect(!reloaded.isPreviewing && reloaded.query == "no-match" && reloaded.collection == .edited)
+    #expect(try Data(contentsOf: source) == original)
+    #expect(try Data(contentsOf: unlisted) == Data("unlisted".utf8))
+}
+
+@Test @MainActor func projectReviewRejectsStaleOrOfflineFilesBeforeReferencing() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let source = root.appendingPathComponent("frame.jpg")
+    try libraryProject(root, name: "linked", path: source.path)
+    let browser = LibraryBrowser(imports: FavoritePhotoLibrary(storageURL: root.appendingPathComponent("library.json")))
+    browser.replace(with: await PhotoLibraryIndex.load(imports: [], recent: [], projectsRoot: root))
+    let offline = try #require(browser.selected)
+    #expect(!offline.canReview && !offline.canMarkForDeletion)
+    try Data("before".utf8).write(to: source)
+    browser.replace(with: await PhotoLibraryIndex.load(imports: [], recent: [], projectsRoot: root))
+    let stale = try #require(browser.selected)
+    try Data("change".utf8).write(to: source, options: .atomic)
+    await #expect(throws: (any Error).self) { try await browser.referenceProjectPhoto(stale) }
+    #expect(browser.imports.entries.isEmpty && browser.deletion.markedPaths.isEmpty)
+}
+
+@Test @MainActor func portableProjectCanBeRatedAndPickedWithoutExposingItsCopyForDeletion() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let relative = "assets/original/photo.jpg"
+    let source = root.appendingPathComponent("offline/photo.jpg")
+    let project = try libraryProject(root, name: "portable", path: relative, portable: true)
+    let copy = project.appendingPathComponent(relative)
+    try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("copy".utf8).write(to: copy)
+    let browser = LibraryBrowser(imports: FavoritePhotoLibrary(storageURL: root.appendingPathComponent("library.json")))
+    browser.replace(with: await PhotoLibraryIndex.load(imports: [], recent: [], originals: [project: source], projectsRoot: root))
+    let standalone = try #require(browser.selected)
+    #expect(standalone.canReview && !standalone.canMarkForDeletion)
+    #expect(standalone.sourceFiles.isEmpty && standalone.previewFiles.first?.id == copy.path)
+    browser.choose(.folder(standalone.folderURL))
+    let referenced = try await browser.referenceProjectPhoto(standalone)
+    #expect(browser.selection == copy.path && referenced.imported?.primaryPath == copy.path)
+    try browser.setRating(4, for: referenced)
+    try browser.togglePick(referenced)
+    #expect(browser.imports.pruneMissing() == 0)
+    browser.replace(with: await PhotoLibraryIndex.load(imports: browser.imports.entries, recent: [],
+                                                        originals: [project: source], projectsRoot: root))
+    let current = try #require(browser.selected)
+    #expect(browser.collection == .folder(standalone.folderURL))
+    #expect(browser.visible.count == 1 && current.id == copy.path && current.primaryURL.path == copy.path)
+    #expect(browser.rating(for: current) == 4 && browser.isPicked(current) && !current.canMarkForDeletion)
+    #expect(throws: (any Error).self) { try browser.toggleDeletion(current) }
+    #expect(browser.deletion.markedPaths.isEmpty && browser.isPicked(current))
+    #expect(try Data(contentsOf: copy) == Data("copy".utf8))
+    try Data("next".utf8).write(to: copy, options: .atomic)
+    let refreshed = await PhotoLibraryIndex.load(imports: browser.imports.entries, recent: [],
+                                                  originals: [project: source], projectsRoot: root)
+    let replacement = try #require(refreshed.first)
+    #expect(replacement.previewFiles != current.previewFiles && replacement.sourceFiles.isEmpty)
+    #expect(!replacement.canMarkForDeletion)
+}
+
+@Test @MainActor func portablePicksSurviveRelaunchAndNeverFollowAReusedCardPath() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let relative = "assets/original/photo.jpg"
+    let source = root.appendingPathComponent("card/photo.jpg")
+    let project = try libraryProject(root, name: "portable", path: relative, portable: true)
+    let copy = project.appendingPathComponent(relative)
+    try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("copy".utf8).write(to: copy)
+    let storage = root.appendingPathComponent("library.json")
+    let browser = LibraryBrowser(imports: FavoritePhotoLibrary(storageURL: storage))
+    browser.replace(with: await PhotoLibraryIndex.load(imports: [], recent: [], originals: [project: source], projectsRoot: root))
+    let reference = try await browser.referenceProjectPhoto(try #require(browser.selected))
+    try browser.togglePick(reference)
+    try browser.setRating(5, for: reference)
+
+    // The project is external and no longer in Recents. The card is still offline.
+    let otherRoot = root.appendingPathComponent("Projects")
+    let restored = LibraryBrowser(imports: FavoritePhotoLibrary(storageURL: storage))
+    #expect(restored.imports.pruneMissing() == 0)
+    #expect(restored.imports.pickedPaths == [copy.path])
+    try fm.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+    for contents in ["new!", "another photo"] {
+        try Data(contents.utf8).write(to: source, options: .atomic)
+        let scan = try RustSession.ingestScan(sourceDir: source.deletingLastPathComponent(),
+                                              options: ScanOptions(metadataOnly: true), selectedFiles: [source])
+        try await restored.imports.importFavorites(items: scan.items, decisions: [:], sourceDir: nil, groups: [])
+        let reopened = LibraryBrowser(imports: FavoritePhotoLibrary(storageURL: storage))
+        reopened.replace(with: await PhotoLibraryIndex.load(imports: reopened.imports.entries, recent: [],
+                                                             originals: [project: source], projectsRoot: otherRoot))
+        #expect(reopened.visible.count == 2)
+        let saved = try #require(reopened.photos.first { $0.id == copy.path })
+        let card = try #require(reopened.photos.first { $0.id == source.path })
+        #expect(saved.projectURL?.path == project.path && saved.sourceFiles.isEmpty && !saved.canMarkForDeletion)
+        #expect(reopened.isPicked(saved) && reopened.rating(for: saved) == 5)
+        #expect(!reopened.isPicked(card) && reopened.rating(for: card) == 0 && card.projectURL == nil)
+        #expect(throws: (any Error).self) { try reopened.toggleDeletion(saved) }
+        #expect(reopened.deletion.markedPaths.isEmpty)
+        #expect(try Data(contentsOf: source) == Data(contents.utf8))
+    }
+    try fm.removeItem(at: source)
+    #expect(restored.imports.pruneMissing() == 1)
+    #expect(restored.imports.entries.map(\.primaryPath) == [copy.path] && restored.imports.pickedPaths == [copy.path])
+    #expect(try Data(contentsOf: copy) == Data("copy".utf8))
 }
 
 @Test @MainActor func manualDeletionAndPicksCannotOverlapOrRemoveAnythingOnMark() async throws {
@@ -298,8 +457,40 @@ private func libraryProject(
     #expect(browser.visible == [photo])
     try browser.togglePick(photo)
     #expect(browser.isPicked(photo) && browser.deletion.markedPaths.isEmpty && browser.visible.isEmpty)
+    #expect(browser.collection == .marked && browser.counts[.marked] == 0)
+    browser.choose(.all)
+    try browser.toggleDeletion(photo)
+    browser.choose(.marked)
+    browser.startReview()
+    try browser.toggleDeletion(photo)
+    #expect(browser.collection == .marked && browser.counts[.marked] == 0)
+    #expect(browser.visible.isEmpty && browser.selection == nil && browser.presentation == .grid)
+    browser.replace(with: photos)
+    #expect(browser.collection == .marked && browser.counts[.marked] == 0 && browser.visible.isEmpty)
     #expect(try Data(contentsOf: source) == bytes)
     #expect(imports.entries.count == 1)
+}
+
+@Test @MainActor func exitPreviewRestoresSidebarAndGridWithoutLosingTheReviewScope() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    let imports = FavoritePhotoLibrary(storageURL: root.appendingPathComponent("library.json"))
+    let browser = LibraryBrowser(imports: imports)
+    let entries = ["frame1.jpg", "frame2.jpg", "other.jpg"].map { libraryEntry(root.appendingPathComponent($0)) }
+    browser.replace(with: await PhotoLibraryIndex.load(imports: entries, recent: [], projectsRoot: root))
+    browser.choose(.type("JPEG"))
+    browser.query = "frame"
+    browser.selection = entries[1].primaryPath
+    for reviewing in [false, true] {
+        browser.sidebarVisible = false
+        if reviewing { browser.startReview() } else { browser.togglePreview() }
+        browser.zoom(by: 1)
+        #expect(browser.isPreviewing && browser.previewScale > 1)
+        browser.exitPreview()
+        #expect(browser.presentation == .grid && browser.sidebarVisible && browser.previewScale == 1)
+        #expect(browser.collection == .type("JPEG") && browser.query == "frame")
+        #expect(browser.visible.map(\.id) == entries.prefix(2).map(\.primaryPath))
+        #expect(browser.selected?.id == entries[1].primaryPath)
+    }
 }
 
 @Test @MainActor func libraryZoomSeparatesPreviewFromSavedGridSize() async throws {

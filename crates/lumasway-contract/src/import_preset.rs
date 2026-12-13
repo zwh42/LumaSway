@@ -2,7 +2,9 @@
 //! References: Adobe's XMP Camera Raw namespace and Photoshop File Formats
 //! Specification (Curves), and RawTherapee's public PP3 processing profiles.
 //! No profile payload, local correction, file reference or metadata value is executed
-//! or copied to the recipe. All three conversions use LumaSway's own pixel pipeline.
+//! or copied to the recipe. All conversions use LumaSway's own pixel pipeline.
+
+mod dcp;
 
 use super::{
     EditOperation, InputClassification, MAX_CURVE_POINTS, control_spec, parse_and_validate_value,
@@ -174,7 +176,8 @@ pub fn parse_preset(
         "xmp" => xmp(text_file(bytes)?, classification),
         "pp3" => pp3(text_file(bytes)?, classification),
         "acv" => acv(bytes),
-        _ => Err("Expected a .xmp, .acv or .pp3 preset.".into()),
+        "dcp" => dcp::parse(bytes),
+        _ => Err("Expected a .xmp, .acv, .pp3 or .dcp preset.".into()),
     }
 }
 
@@ -433,6 +436,9 @@ fn xmp_control(key: &str) -> Option<String> {
         "Sharpness" => "detail.sharpness",
         "LuminanceSmoothing" => "detail.denoise",
         "GrainAmount" => "effects.grain",
+        "LensManualDistortionAmount" => "lens.distortion",
+        "PerspectiveHorizontal" => "lens.horizontal",
+        "PerspectiveVertical" => "lens.vertical",
         "PostCropVignetteAmount" | "VignetteAmount" => "effects.vignette",
         "SplitToningShadowHue" => "grading.shadows.hue",
         "SplitToningShadowSaturation" => "grading.shadows.sat",
@@ -646,6 +652,21 @@ mod tests {
         apply_plan_with_strength(&EditRecipe::default(), &plan, class, &[], strength)
             .unwrap()
             .0
+    }
+
+    #[test]
+    fn lens_xmp_import_validates_manual_calibration_and_skips_external_profiles() {
+        let bytes = xmp_bytes(
+            r#"c:LensManualDistortionAmount="42" c:PerspectiveVertical="-24"
+               c:PerspectiveHorizontal="8" c:LensProfileName="not loaded""#, "");
+        let result = parse_preset(&bytes, ".xmp", Raster).unwrap();
+        let lens = apply(&result, Raster, 0.5).lens;
+        assert_eq!((lens.distortion, lens.vertical, lens.horizontal), (21.0, -12.0, 4.0));
+        assert_eq!(result.skipped, ["LensProfileName"]);
+        for value in ["500", "NaN", "-101"] {
+            let invalid = xmp_bytes(&format!(r#"c:LensManualDistortionAmount="{value}""#), "");
+            assert!(parse_preset(&invalid, "xmp", MosaicRaw).is_err());
+        }
     }
 
     #[test]

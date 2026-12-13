@@ -32,6 +32,12 @@ Ported/derived components:
 - 3D .cube LUT parser and trilinear reference sampler derived from
   crates/develop/src/lut.rs.
 
+Phos (design reference only / 仅作为设计参考)
+Source: https://github.com/Zenodeng/Phos
+Revision: fe4c247cd8590e5e3888d677f7a58e2cbeb17d04
+Root license: MIT, Copyright (c) 2026 Zeno
+No Phos source files, pretrained weights or media are distributed here.
+
 CLI-Anything
 Project: HKUDS/CLI-Anything
 Source: https://github.com/HKUDS/CLI-Anything

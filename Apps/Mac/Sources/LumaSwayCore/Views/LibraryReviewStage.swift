@@ -2,14 +2,16 @@ import SwiftUI
 
 /// Keep the review selection in the library so filters, the grid and the darkroom
 /// filmstrip all refer to the same photos, including selections across folders.
-struct LibraryReviewStage<MarkControls: View>: View {
+struct LibraryReviewStage<MarkControls: View, PhotoMenu: View>: View {
     let vm: EditorViewModel
     let photo: LibraryPhoto
     @Binding var showFocus: Bool
     @Binding var showInfo: Bool
-    let markControls: MarkControls
+    let showDiagnostics: Bool
+    let markControls: (PhotoMarkLayout) -> MarkControls
+    let photoMenu: (LibraryPhoto) -> PhotoMenu
     let focusStage: () -> Void
-    @State private var capture: (url: URL, metadata: IngestPhotoMetadata?)?
+    @State private var capture: (source: ReviewSource, metadata: IngestPhotoMetadata?)?
     @State private var detection: (photo: LibraryPhoto, triage: QualityTriage)?
     @State private var offset = CGSize.zero
     @GestureState private var drag = CGSize.zero
@@ -28,7 +30,8 @@ struct LibraryReviewStage<MarkControls: View>: View {
         let measured = library.analysis.result(for: photo)
         let result = measured?.displayingFocus(detection?.photo == photo ? detection?.triage : nil)
         let detailSource = measured?.item.fingerprint.hasVisualFeatures == true ? photo : nil
-        let metadata = result?.item.metadata ?? (capture?.url == photo.primaryURL ? capture?.metadata : nil)
+        let source = ReviewSource.capture(of: photo)
+        let metadata = result?.item.metadata ?? (capture?.source == source ? capture?.metadata : nil)
         // Space is a quick look at just this frame. Only Review compares the whole filter.
         let scope = Scope(photos: library.presentation == .review ? library.visible : [photo],
                           snapshot: library.snapshotID)
@@ -60,6 +63,19 @@ struct LibraryReviewStage<MarkControls: View>: View {
         .task(id: scope) {
             await library.analysis.analyze(scope.photos, startingAt: photo.id)
         }
+        .task(id: photo.id) {
+            let photos = library.visible
+            guard let index = photos.firstIndex(where: { $0.id == photo.id }) else { return }
+            for adjacent in [index + 1, index - 1, index + 2, index - 2] where photos.indices.contains(adjacent) {
+                guard !Task.isCancelled else { return }
+                let neighbor = photos[adjacent]
+                guard neighbor.isAvailable else { continue }
+                _ = await IngestThumbnailCache.shared.loadImage(
+                    url: neighbor.previewURL, maxEdge: 1600,
+                    sourceVersion: neighbor.previewFiles.last?.cacheVersion ?? "", priority: .prefetch
+                )
+            }
+        }
         .task(id: detailSource) {
             guard let detailSource, let item = measured?.item else { return }
             // Let fast arrow-key navigation settle before running Apple Vision.
@@ -72,11 +88,10 @@ struct LibraryReviewStage<MarkControls: View>: View {
             offset = .zero
             capture = nil
             guard photo.isAvailable, result == nil else { return }
-            let url = photo.primaryURL
             try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled, library.analysis.result(for: photo) == nil else { return }
-            let info = await Task.detached(priority: .userInitiated) { try? RustSession.photoMetadata(at: url) }.value
-            if !Task.isCancelled { capture = (url, info) }
+            let info = await source.metadata()
+            if !Task.isCancelled { capture = (source, info) }
         }
         .onChange(of: zoomed) { offset = .zero }
     }
@@ -137,7 +152,7 @@ struct LibraryReviewStage<MarkControls: View>: View {
             if photo.isAvailable {
                 AsyncIngestThumbnail(
                     url: photo.previewURL, maxEdge: zoomed ? 4800 : 3200,
-                    sourceVersion: photo.sourceFiles.last?.cacheVersion ?? "", progressiveHighRes: true,
+                    sourceVersion: photo.previewFiles.last?.cacheVersion ?? "", progressiveHighRes: true,
                     triage: measured?.triage, cameraFocusPoint: metadata?.cameraFocusPoint,
                     showFocusOverlay: showFocus,
                     focusPoint: metadata?.cameraFocusPoint ?? measured?.focusInspectPoint ?? CGPoint(x: 0.5, y: 0.5),
@@ -146,10 +161,7 @@ struct LibraryReviewStage<MarkControls: View>: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) {
-                    if library.collection == .marked { library.toggleFocusZoom() }
-                    else { vm.editPhoto(photo) }
-                }
+                .onTapGesture(count: 2) { vm.editPhoto(photo) }
                 .simultaneousGesture(TapGesture().onEnded { focusStage() })
                 .gesture(DragGesture().updating($drag) { value, state, _ in
                     if zoomed { state = value.translation }
@@ -164,18 +176,28 @@ struct LibraryReviewStage<MarkControls: View>: View {
             }
         }
         .clipped()
+        .contextMenu { photoMenu(photo) }
         .libraryZoomWheel { vm.zoom(by: $0) }
-        .overlay(alignment: .top) { markControls.padding(12) }
-        .overlay(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 6) {
-                if result?.isRecommended == true {
-                    badge(recommendation, symbol: "crown.fill")
+        .overlay(alignment: .bottomLeading) {
+            if showDiagnostics && photo.isAvailable {
+                ReviewHistogramOverlay(source: .preview(of: photo), language: vm.language)
+            }
+        }
+        .overlay {
+            GeometryReader { geometry in
+                let layout = PhotoMarkLayout(width: geometry.size.width, previewScale: library.previewScale)
+                VStack(alignment: .leading, spacing: 6) {
+                    markControls(layout)
+                    if result?.isRecommended == true {
+                        badge(recommendation, symbol: "crown.fill").padding(.leading, layout.inset)
+                    }
+                    if let issue = measured?.triage.primaryIssue {
+                        badge(issue.kind.shortLabel(vm.language), symbol: "exclamationmark.triangle")
+                            .help(issue.reason(vm.language))
+                            .padding(.leading, layout.inset)
+                    }
                 }
-                if let issue = measured?.triage.primaryIssue {
-                    badge(issue.kind.shortLabel(vm.language), symbol: "exclamationmark.triangle")
-                        .help(issue.reason(vm.language))
-                }
-            }.padding(12).padding(.top, photo.imported == nil ? 0 : 32)
+            }
         }
         .environment(\.colorScheme, .dark)
     }
@@ -196,20 +218,29 @@ struct LibraryReviewStage<MarkControls: View>: View {
                     LazyHStack(spacing: 6) {
                         ForEach(result.groupPhotos) { member in
                             let recommended = member.id == result.recommendedID
+                            let marked = library.isMarked(member)
                             Button { select(member.id) } label: {
                                 LibraryThumbnail(photo: member, language: vm.language, edge: 52, selected: member.id == photo.id)
                                     .frame(width: 52, height: 52)
                                     .overlay(alignment: .topLeading) {
-                                        if library.isMarked(member) || recommended {
-                                            Image(systemName: library.isMarked(member) ? "trash.fill" : "crown.fill")
-                                                .font(.caption2).padding(3).foregroundStyle(.white)
-                                                .background(.black.opacity(0.76), in: Circle())
+                                        if marked {
+                                            Image(systemName: "trash.fill")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(PhotoMarkInk.red)
+                                                .overlay(alignment: .bottomTrailing) { PendingDeletionClock(size: 12) }
+                                                .frame(width: 22, height: 22)
+                                                .photoControlSurface(height: 22)
+                                        } else if recommended {
+                                            Image(systemName: "crown.fill").font(.caption2).padding(3)
+                                                .foregroundStyle(.white).background(.black.opacity(0.76), in: Circle())
                                         }
                                     }
                             }
                             .buttonStyle(.plain).id(member.id)
+                            .contextMenu { photoMenu(member) }
                             .accessibilityAddTraits(member.id == photo.id ? .isSelected : [])
                             .accessibilityLabel(member.displayName + (recommended ? " · " + recommendation : ""))
+                            .accessibilityValue(marked ? LibraryCollection.marked.title(vm.language) : "")
                             .help(member.displayName)
                         }
                     }

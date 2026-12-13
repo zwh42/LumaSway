@@ -78,7 +78,12 @@ final class LibraryDeletion {
             unmark(entry.primaryPath)
             return
         }
-        guard photo.primaryURL.path == photo.id else { throw Problem.portable }
+        marks[entry.primaryPath] = try Self.verifiedMark(for: photo)
+    }
+
+    nonisolated static func verifiedMark(for photo: LibraryPhoto) throws -> Mark {
+        guard let entry = photo.imported else { throw Problem.unsafe }
+        guard !photo.isPortableCopy, photo.primaryURL.path == photo.id else { throw Problem.portable }
         guard photo.id == entry.primaryURL.standardizedFileURL.path else { throw Problem.unsafe }
         // A path may now refer to different bytes than the photo the user reviewed.
         // Do not acquire a fresh identity here. Use the one from the library snapshot.
@@ -95,7 +100,16 @@ final class LibraryDeletion {
             }
         }
         for file in files { try file.verify() }
-        marks[entry.primaryPath] = Mark(entry: entry, files: files)
+        return Mark(entry: entry, files: files)
+    }
+
+    /// Rebuild the observed set of paths just once after a selection change.
+    func updateMarks(removing paths: Set<String>, adding additions: [Mark]) {
+        guard !isRunning, !markedPaths.isDisjoint(with: paths) || !additions.isEmpty else { return }
+        var next = marks
+        for path in paths { next.removeValue(forKey: path) }
+        for mark in additions { next[mark.id] = mark }
+        marks = next
     }
 
     func unmark(_ path: String) {

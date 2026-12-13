@@ -45,6 +45,7 @@ public struct ProPanelView: View {
                     ManualSlider(vm: vm, id: "light.highlights")
                     ManualSlider(vm: vm, id: "light.shadows")
                     ManualSlider(vm: vm, id: "light.whites")
+                    ManualSlider(vm: vm, id: "light.rolloff")
                     ManualSlider(vm: vm, id: "light.blacks")
                 }
             }
@@ -240,6 +241,7 @@ public struct ProPanelView: View {
     private var geometryContent: some View {
         VStack(alignment: .leading, spacing: 11) {
             ManualSlider(vm: vm, id: "geometry.straighten")
+            LensCorrectionControls(vm: vm)
 
             HStack(spacing: 6) {
                 Button(vm.strings.rotateLeft, systemImage: "rotate.left") { vm.rotate(deltaClockwise: 270) }

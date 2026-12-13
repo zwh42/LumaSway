@@ -14,9 +14,10 @@
 | Polarr Pro Photo Editor | 本机 5.11.11，从打开样本进入 1466 × 2000 竖图，观察中性画布、右侧按色彩/光效/质感折叠的数值条、两翼工具、底部缩略图。切到左侧胶片分类后看到滤镜网格。[官方说明](https://support.polarr.com/hc/en-us/articles/10464583915917-What-is-Polarr-Pro-Photo-Editor)用于区分 Pro 产品。 | 借鉴分组和直接调值。冷暖、色偏采用单色细轨道和方向明确的图标，文字放在稳定背景上。预设用当前照片与真实参数出图。避免让大块彩色背景影响判断。 |
 | Luminar | [中国区 Mac 商店](https://apps.apple.com/cn/app/id1584373150?mt=12)、[桌面编辑手册](https://support.skylum.com/editing-tools/start-editing-with-edit-view)、[预设](https://support.skylum.com/presets/browsing-and-applying-presets)、[Mac 键盘](https://support.skylum.com/something-useful/keyboard-shortcut-keys)说明工具收藏、回访调整、预设分类与收藏、按住比较和顶部导出。 | 预设支持搜索和单独收藏，已改工具有标记。保留预览、调强度、确认提交三步。保留弄影已有反斜杠分割比较，避免快捷键迁移成本。 |
 | Nitro Photo | [Mac 商店](https://apps.apple.com/cn/app/nitro-photo/id1591292532?platform=mac)、[开发者手册](https://www.gentlemencoders.com/nitro/user-manual/index.html)提供大图复核、直方图显隐、滑块复位与数字输入、双图比较等路径。[新版说明](https://support.gentlemencoders.com/2026/11/)记录了为纵向空间调整底栏的决定。后二款以官方资料为据。 | 直方图高度设上限并可折叠，优先让首屏容纳基础调节。区分同一张图的前后对比和选片时两张照片的对比。不引入专业目录或笔刷系统。 |
+| [Phos 5.0.2](https://github.com/Zenodeng/Phos/tree/fe4c247cd8590e5e3888d677f7a58e2cbeb17d04) | 核对了缩略图调度、XMP 写回、参考图匹配、点颜色、蒙版和 ICC 软打样的源码。 | 调色与配方由 Rust 统一执行，Mac 负责交互与系统色彩管理。见[联合验收](studio-parity-verification.md)。 |
 | Apple | [工具栏](https://developer.apple.com/design/human-interface-guidelines/toolbars)、[无障碍](https://developer.apple.com/design/human-interface-guidelines/accessibility)、[色彩](https://developer.apple.com/design/human-interface-guidelines/color)、[布局](https://developer.apple.com/design/human-interface-guidelines/layout)。 | 原生窗口和菜单保留系统层级。图标有名称、提示与选中反馈，数值用等宽数字，目标至少 24 pt。兼顾明暗外观、减少透明度与动态效果，警告要有文字。 |
 
-仅参考公开行为和已安装应用的界面层级，不导入竞品代码、图标、样片或配方。样片沿用仓库授权的《雨后街角》。风格名、归属和参数由现有知识库与契约提供。
+调研覆盖公开行为、已安装应用的界面层级和 Phos 的公开源码，不导入竞品代码、图标、样片或配方。样片沿用仓库授权的《雨后街角》。风格名、归属和参数由现有知识库与契约提供。
 
 <a id="import-model"></a>
 
@@ -71,6 +72,7 @@
 | --- | --- | --- |
 | 文字、图标和背景 | 浅色用黑字，深色用白字。次要说明、禁用项和悬停反馈只调明度。检查器和弹窗底色保持不透明中性灰。 | 切换明暗外观后，标题、输入值、背景、图标和按钮都不带绿色或其他品牌色。 |
 | 选中、修改与警告 | 工具栏和基础／专业切换用黑白反转。改动用圆点和复原图标标识。焦点用描边，错误用符号配合文字说明。 | 从专业切到基础时，曝光值仍可读，当前模式与已改动标记可分别辨认。 |
+| 照片上的选片标记 | 评分用金黄色实心星，已选照片用红心。红色空心垃圾桶在标记后变为实心并带时钟角标。缩小图标时保留点击范围。 | 在网格和大图中点爱心或垃圾桶，检查短暂动效。开启系统「减弱动态效果」后，仍可凭实心图形和时钟辨认标记。 |
 | 照片及测量结果 | 保留照片、RGB 直方图、提取色板和冷暖分析的颜色。注明测量对应的原片、当前预览或候选。 | 改变曝光后，当前预览直方图随画面更新，原片诊断仍指向原片。 |
 | 调色工具与照片标签 | HSL 色样、曲线通道、色轮和照片色标可以呈色。选中状态另用中性描边、形状或勾选表示。 | 选中绿色 HSL 通道时，色样保持绿色，外围用黑环或白环，标签和背景保持中性。 |
 | 滑轨与光晕 | 当前色温、饱和度等滑轨使用灰阶。固定渐变和跟随选中通道的同色光晕不代表图像数据。 | 只切换 HSL 通道时，滑轨和面板不染色，照片不产生新版本。 |

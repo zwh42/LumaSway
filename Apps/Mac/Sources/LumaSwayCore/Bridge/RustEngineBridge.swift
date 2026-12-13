@@ -432,6 +432,19 @@ public final class RustSession: @unchecked Sendable {
         return (try Self.makeZeroCopyCGImage(takingOwnershipOf: buf), stats)
     }
 
+    func localMaskCoverage(recipe: EditRecipe, slot: Int) throws -> CGImage {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        guard let index = UInt32(exactly: slot) else { throw BridgeError.rustError("Invalid mask index") }
+        var buf = LumaSwayRgbaBuffer(width: 0, height: 0, data: nil, len: 0)
+        var error: UnsafeMutablePointer<CChar>?
+        let encoded = try JSONEncoder().encode(recipe)
+        let ok = String(decoding: encoded, as: UTF8.self).withCString {
+            lumasway_session_local_mask_rgba(handle, $0, index, &buf, &error)
+        }
+        guard ok else { throw BridgeError.rustError(Self.takeError(error)) }
+        return try Self.makeZeroCopyCGImage(takingOwnershipOf: buf)
+    }
+
     public func renderOriginal(maxEdge: UInt32 = 1600) throws -> CGImage {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         var buf = LumaSwayRgbaBuffer(width: 0, height: 0, data: nil, len: 0)
@@ -503,6 +516,20 @@ public final class RustSession: @unchecked Sendable {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         return try Self.readFileJSON(before) { path, error in
             after.path.withCString { lumasway_session_learn_look_json(handle, path, $0, language == .zhCN, error) }
+        }
+    }
+
+    public enum MatchMode: String, Sendable, CaseIterable {
+        case color, tone, full
+    }
+
+    public func matchLook(reference: URL, mode: MatchMode, strength: Double = 1,
+                          protectSkin: Bool, language: AppLanguage) throws -> LearnedLook {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        return try Self.readFileJSON(reference) { path, error in
+            mode.rawValue.withCString {
+                lumasway_session_match_look_json(handle, path, $0, strength, protectSkin, language == .zhCN, error)
+            }
         }
     }
 

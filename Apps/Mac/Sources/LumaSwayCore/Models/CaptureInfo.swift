@@ -159,6 +159,11 @@ extension EditRecipe {
               sourceSize.width >= 1, sourceSize.height >= 1 else { return nil }
         var x = point.x, y = point.y
         var w = sourceSize.width, h = sourceSize.height
+        if let lens, lens.horizontal != 0 || lens.vertical != 0 || lens.distortion != 0 {
+            guard let mapped = lens.project(point, size: sourceSize) else { return nil }
+            x = mapped.x
+            y = mapped.y
+        }
         switch geometryRotate90 % 360 {
         case 90: (x, y) = (1 - y, x); swap(&w, &h)
         case 180: (x, y) = (1 - x, 1 - y)
@@ -182,5 +187,33 @@ extension EditRecipe {
         y = (y * h - top) / min(h - top, max(1, (crop.height * h).rounded()))
         guard (0...1).contains(x), (0...1).contains(y) else { return nil }
         return CGPoint(x: x, y: y)
+    }
+}
+
+extension LensCorrections {
+    /// Invert the Rust source lookup for overlays. The radial map is monotonic
+    /// for the contract's distortion range, so bisection needs no root choice.
+    fileprivate func project(_ point: CGPoint, size: CGSize) -> CGPoint? {
+        let w = size.width, h = size.height
+        let cx = (w - 1) * 0.5, cy = (h - 1) * 0.5
+        let u = (point.x - 0.5) * w, v = (point.y - 0.5) * h
+        let k = -distortion * 0.0025
+        let px = horizontal * 0.003, py = vertical * 0.003
+        let radius = sqrt((u * u + v * v) / max(0.25, cx * cx + cy * cy))
+        let target = radius * (1 + max(k, 0))
+        guard target <= 1 + k + 1e-9 else { return nil }
+        var lo = 0.0, hi = 1.0
+        for _ in 0..<32 {
+            let r = (lo + hi) * 0.5
+            if r * (1 + k * r * r) < target { lo = r } else { hi = r }
+        }
+        let inverse = (1 + max(k, 0)) / (1 + k * hi * hi)
+        let tilt = px * u / max(0.5, cx) + py * v / max(0.5, cy)
+        let denominator = 1 - inverse * tilt
+        guard denominator > 0 else { return nil }
+        let scale = inverse * (1 + abs(px) + abs(py)) / denominator
+        let result = CGPoint(x: 0.5 + u * scale / w, y: 0.5 + v * scale / h)
+        guard (0...1).contains(result.x), (0...1).contains(result.y) else { return nil }
+        return result
     }
 }

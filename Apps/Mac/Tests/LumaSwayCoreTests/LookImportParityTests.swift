@@ -191,3 +191,141 @@ func lookImportCameraMetadataMatchesCC0Samples() throws {
         }
     }
 }
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: cli.path)))
+@MainActor func extendedTIFFBridgeMatchesCLIAndPreservesRolloffHistory() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "LumaSway-float-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let project = root.appending(path: "float.photoproj")
+    let source = repoRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg")
+    let session = try RustSession.create(inputURL: source, projectDir: project)
+    let initial = try session.inspect(includeStats: false).project
+    let plan = EditPlanPayload(
+        schemaVersion: 1, assetId: initial.assetId, baseRevision: 0, requestId: "rolloff",
+        summary: nil, intentUnderstanding: nil, operations: [
+            EditOperationPayload(op: "set", id: "light.exposure", value: .number(3)),
+            EditOperationPayload(op: "set", id: "light.rolloff", value: .number(60))
+        ]
+    )
+    let applied = try session.applyPlan(plan, strength: 0.5)
+    #expect(applied.recipe.rolloffAmount == 30)
+    #expect(ManualAdjustment.isModified("light.rolloff", in: applied.recipe))
+    #expect(try session.undo().recipe == initial.recipe)
+    #expect(try session.redo().recipe == applied.recipe)
+    let bridgeFile = root.appending(path: "bridge.tif")
+    let cliFile = root.appending(path: "cli.tif")
+    _ = try session.export(to: bridgeFile, format: "tiff32", colorSpace: "display-p3", quality: 92, maxEdge: 240)
+    _ = try runCLI(ExportReport.self, "export", "--project", project.path, "--out", cliFile.path,
+                   "--format", "tiff32", "--color-space", "display-p3", "--max-edge", "240")
+    let bridgeHash = try digest(bridgeFile)
+    #expect(try digest(cliFile) == bridgeHash)
+    print("Matched linear Display P3 float TIFF SHA-256 \(bridgeHash)")
+}
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: cli.path)))
+func studioCompositeRecipeMatchesCLIAndMCPAfterReopen() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appending(path: "LumaSway-composite-\(UUID())")
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: root) }
+    let source = root.appending(path: "subject.jpg")
+    try files.copyItem(at: repoRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg"), to: source)
+    let original = try digest(source)
+    let project = root.appending(path: "studio.photoproj")
+    let session = try RustSession.create(inputURL: source, projectDir: project)
+    let initial = try session.inspect(includeStats: false).project
+    let changes: [(String, Double)] = [
+        ("light.rolloff", 30), ("light.exposure", 0.4), ("detail.texture", 8),
+        ("point.1.red", 210), ("point.1.green", 90), ("point.1.blue", 20),
+        ("point.1.hue", -15), ("point.1.chroma", 15), ("point.1.hueRange", 62),
+        ("local.1.enabled", 1), ("local.1.exposure", -0.75), ("local.1.combine", 2),
+        ("local.1.b.kind", 2), ("local.1.b.center", 0.3),
+        ("local.2.enabled", 1), ("local.2.a.kind", 0), ("local.2.warmth", 12),
+        ("lens.vertical", 8), ("lens.distortion", 12), ("lens.vignette", 0.4)
+    ]
+    let plan = EditPlanPayload(
+        schemaVersion: 1, assetId: initial.assetId, baseRevision: 0, requestId: "studio-composite",
+        summary: nil, intentUnderstanding: nil,
+        operations: changes.map { EditOperationPayload(op: "set", id: $0.0, value: .number($0.1)) }
+    )
+    let preview = try session.previewPlan(plan, strength: 1).recipe
+    #expect(preview.pointColors?.first?.hue == -15)
+    #expect(preview.localLayers?.first?.combine == 2)
+    #expect(preview.lens?.vertical == 8)
+    #expect(preview.lightRolloff == 30)
+    #expect(try session.applyPlan(plan).recipe == preview)
+    #expect(try session.undo().recipe == initial.recipe)
+    #expect(try session.redo().recipe == preview)
+    let reopened = try RustSession.open(projectDir: project)
+    #expect(try reopened.inspect(includeStats: false).project.recipe == preview)
+    let mac = root.appending(path: "mac.png")
+    _ = try reopened.export(to: mac, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 0)
+    let second = root.appending(path: "terminal.photoproj")
+    let planURL = root.appending(path: "plan.json")
+    try JSONEncoder().encode(plan).write(to: planURL)
+    _ = try runCLI(ProjectInspect.self, "project", "create", "--input", source.path, "--project", second.path)
+    let applied = try runCLI(ApplyPlanResult.self, "recipe", "apply", "--project", second.path, "--plan", planURL.path)
+    #expect(applied.recipe == preview)
+    let terminal = root.appending(path: "terminal.png")
+    _ = try runCLI(ExportReport.self, "export", "--project", second.path, "--out", terminal.path, "--format", "png")
+    let mcp = root.appending(path: "mcp.png")
+    let process = Process()
+    let input = Pipe(), output = Pipe()
+    process.executableURL = cli
+    process.arguments = ["mcp"]
+    process.standardInput = input
+    process.standardOutput = output
+    let request: [String: Any] = [
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": ["name": "export_image", "arguments": ["project": second.path, "out": mcp.path, "format": "png"]]
+    ]
+    try process.run()
+    try input.fileHandleForWriting.write(contentsOf: JSONSerialization.data(withJSONObject: request) + Data([10]))
+    try input.fileHandleForWriting.close()
+    let bytes = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    try #require(process.terminationStatus == 0 && files.fileExists(atPath: mcp.path), "\(String(decoding: bytes, as: UTF8.self))")
+    let expected = try digest(mac)
+    #expect(try digest(terminal) == expected)
+    #expect(try digest(mcp) == expected)
+    #expect(try digest(source) == original)
+    print("Studio Mac / CLI / MCP PNG SHA-256 \(expected)")
+}
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: cli.path)))
+@MainActor func lensCorrectionBridgeMatchesCLI() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "LumaSway-lens-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let project = root.appending(path: "corrected.photoproj")
+    let source = repoRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg")
+    let session = try RustSession.create(inputURL: source, projectDir: project)
+    let initial = try session.inspect(includeStats: false).project
+    let preset = root.appending(path: "manual.xmp")
+    let xmp = """
+    <rdf:Description xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+        xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+        crs:LensManualDistortionAmount="20" crs:PerspectiveVertical="-10" crs:PerspectiveHorizontal="5"/>
+    """
+    try Data(xmp.utf8).write(to: preset)
+    let imported = try session.importPreset(at: preset)
+    let plan = EditPlanPayload(
+        schemaVersion: 1, assetId: initial.assetId, baseRevision: 0, requestId: "lens",
+        summary: nil, intentUnderstanding: nil, operations: imported.operations + [
+            EditOperationPayload(op: "set", id: "lens.vignette", value: .number(0.5))
+        ]
+    )
+    let applied = try session.applyPlan(plan, strength: 0.5)
+    #expect(applied.recipe.optics == LensCorrections(vignette: 0.25, distortion: 10, horizontal: 2.5, vertical: -5))
+    #expect(try session.undo().recipe == initial.recipe)
+    #expect(try session.redo().recipe == applied.recipe)
+    let bridgeFile = root.appending(path: "bridge.png")
+    let cliFile = root.appending(path: "cli.png")
+    _ = try session.export(to: bridgeFile, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 240)
+    _ = try runCLI(ExportReport.self, "export", "--project", project.path, "--out", cliFile.path,
+                   "--format", "png", "--color-space", "srgb", "--max-edge", "240")
+    let bridgeHash = try digest(bridgeFile)
+    #expect(try digest(cliFile) == bridgeHash)
+    print("Matched lens correction PNG SHA-256 \(bridgeHash)")
+}

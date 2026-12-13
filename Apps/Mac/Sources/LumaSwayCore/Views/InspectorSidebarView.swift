@@ -38,6 +38,9 @@ public struct InspectorSidebarView: View {
     @State private var expandLightSection = true
     @State private var expandPresenceSection = true
     @State private var expandDetailSection = false
+    @State private var expandLocalSection = false
+    @State private var localSlot = 1
+    @State private var editSecondMask = false
     @State private var selectedHslBand: HslBandKey = .orange
     @State private var selectedCurveChannel: CurveChannel = .master
     @State private var selectedZone: GradingZone = .shadows
@@ -390,6 +393,11 @@ public struct InspectorSidebarView: View {
         if ManualAdjustment.color(raw: vm.inspect?.isRaw == true).contains(id) { expandColorSection = true }
         if ManualAdjustment.effects.contains(id) { expandPresenceSection = true }
         if ManualAdjustment.detail.contains(id) { expandDetailSection = true }
+        if id.hasPrefix("local."), let slot = Int(id.split(separator: ".")[1]) {
+            localSlot = slot
+            editSecondMask = id.contains(".b.")
+            expandLocalSection = true
+        }
         if let band = HslBandKey.allCases.first(where: { id.hasPrefix("hsl.\($0.rawValue).") }) {
             selectedHslBand = band
         }
@@ -406,6 +414,11 @@ public struct InspectorSidebarView: View {
     /// Preserve the photographer's chosen channel when it still carries edits.
     private func selectEditedChannels() {
         let recipe = vm.draftRecipe
+        if recipe[local: localSlot] == .init(),
+           let slot = LocalAdjustmentLayer.slots.first(where: { recipe[local: $0] != .init() }) {
+            localSlot = slot
+            editSecondMask = false
+        }
         if !recipe.hsl[selectedHslBand].isModified,
            let band = HslBandKey.allCases.first(where: { recipe.hsl[$0].isModified }) { selectedHslBand = band }
         if recipe.grading[selectedZone] == GradingWheel(),
@@ -463,6 +476,10 @@ public struct InspectorSidebarView: View {
                         ManualSlider(vm: vm, id: id)
                     }
                 }
+            }
+
+            compactSection(zh ? "局部调整" : "Local Adjustments", icon: "square.on.circle", isExpanded: $expandLocalSection) {
+                LocalLayersPanel(vm: vm, slot: $localSlot, second: $editSecondMask)
             }
 
             // Presence & Effects
@@ -553,6 +570,10 @@ public struct InspectorSidebarView: View {
                     ManualSlider(vm: vm, id: "\(prefix).lum", shortTitle: zh ? "明度" : "Luminance")
                 }
             }
+
+            Divider().opacity(0.45)
+
+            PointColorPanel(vm: vm)
 
             Divider().opacity(0.45)
 
@@ -696,6 +717,7 @@ public struct InspectorSidebarView: View {
             }
 
             ManualSlider(vm: vm, id: "geometry.straighten")
+            LensCorrectionControls(vm: vm)
         }
     }
 

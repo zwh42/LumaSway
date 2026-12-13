@@ -17,6 +17,20 @@ Press **⌘3** to search or filter the 48 built-in recipes by Film, Cinema, Japa
 - **Rain on Glass** draws on [500px’s rainy-day photography ideas](https://iso.500px.com/10-rainy-day-photo-tricks/). Highlights −26 retains detail in reflections. Texture +17 brings out the edges of drops. Lower texture first if distant wires become distracting.
 - **Cross Process** draws on [Fuji X Weekly’s cross-processing example](https://fujixweekly.com/2018/10/15/my-fujifilm-x100f-cross-process-film-simulation-recipe/). The green curve lifts shadows and the blue curve falls in the highlights, giving reflections an amber cast. Reduce overall strength if faces start to look green.
 
+## Match a reference from a different scene
+
+Open the target in the Mac darkroom, press **⌘L** and choose **Match Reference**. Drop in a local JPEG or PNG. The scenes and framing can differ. If you already chose a reference in Analysis, use the button beside its filename.
+
+Choose **Color** to keep the exposure setting, **Tone** to fit the lightness distribution, or **Color and tone** to fit both by default. **Limit color shifts in skin-like tones** restricts changes to sampled colors without identifying faces. Click **Preview on Mac** to review individual edits, adjust strength and apply or save a preset.
+
+The engine starts from your current recipe and compares OKLab lightness percentiles and colors across tonal ranges. A smaller distribution distance indicates closer statistics. Objects occupying different amounts of the frame can affect the score, so check skin and neutral surfaces. Without an improvement, the project stays unchanged and the CLI and MCP return `plan: null`.
+
+```sh
+lumasway match --project street.photoproj --reference film.jpg --mode full --strength 1 --protect-skin --lang en --out match.json --json
+```
+
+The MCP tool `match_reference` accepts `project`, `reference`, `mode` (`color`, `tone` or the default `full`), `strength` (0 to 1, default 1), `protectSkin` (off by default) and `lang`. Proposing a match leaves history unchanged. The returned targets already include the requested strength, so apply them at full strength.
+
 ## Turn two photos or a tutorial into settings
 
 Open the **target photo** first. Click the Agent robot or press **⌘L**. Both workflows below work offline.
@@ -43,12 +57,19 @@ In **⌘3**, choose **Preset**, **LUT** or **Mask** in the import area. For PNGs
 | Lightroom / Camera Raw [XMP](https://developer.adobe.com/xmp/docs/xmp-namespaces/crs/) | Compatible global settings from normal develop presets or sidecars, including exposure, tone, white balance, HSL, grading, detail and point curves | [Adaptive masks](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/masking.html), camera profiles and embedded looks cannot be reconstructed. Local settings are skipped to prevent them from affecting the whole photo. |
 | Photoshop [ACV](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) | Version 1 or 4 composite and RGB channel curves, 2–19 points per curve | Uses LumaSway curve interpolation. |
 | RawTherapee [PP3](https://github.com/RawTherapee/RawTherapee/blob/dev/rtdata/profiles/Unclipped.pp3) | Exposure compensation, contrast, saturation and first standard-mode point curve in `[Exposure]` | External files referenced by other sections are ignored. |
+| DCP [ProfileToneCurve](https://exiftool.org/TagNames.pdf#page=18) | Approximate a standalone camera profile’s tone curve as a master curve, reducing dense curves to at most 32 points. | Camera matrices, hue/saturation maps and look tables are skipped. Missing curves are rejected. A linear curve resets the existing master curve. |
 | [CUBE, 3DL, CSP](https://helpx.adobe.com/photoshop/desktop/save-and-export/export-files-to-different-formats/export-color-lookup-tables.html) or [Hald CLUT PNG](https://usage.imagemagick.org/color_mods/#hald-clut) | Standalone 1D tables with 2–65,536 points or 3D tables with 2–65 points per side. 3DL requires a uniform integer mesh, [CSP](https://aswf-openrv.readthedocs.io/en/latest/rv-manuals/rv-user-manual/rv-user-manual-chapter-g.html) a linear input mapping and Hald an opaque level 2–8 square. | Maximum 32 MiB each. Match the display color space. There is no automatic Log conversion or combined 1D + 3D table support. An undeclared 3DL bit depth is inferred from the peak, which may misrepresent very dark tables. |
 | Grayscale PNG / TIFF | One opaque 8- or 16-bit coverage map. White applies the complete grade, black preserves the original and gray blends. Invert to swap them. | Match the oriented, uncropped original within about 1% in aspect ratio. Maximum 64 MP and 128 MiB. Geometry applies to the whole blended image. |
 
-XMP, ACV and PP3 files are limited to 2 MiB each. Use UTF-8 for XMP and PP3. Check the conversion report and skipped fields because editors render differently. Import fails if there are no compatible global adjustments. If possible, export a separate grayscale mask from the source editor. A photo can have one active LUT and one active mask. The mask affects earlier adjustments too.
+XMP, ACV, PP3 and DCP files are limited to 2 MiB each. Use UTF-8 for XMP and PP3. Check the conversion report and skipped fields because editors render differently. Import fails if there are no compatible global adjustments. If possible, export a separate grayscale mask from the source editor. A photo can have one active LUT and one active mask. The mask affects earlier adjustments too.
 
 The local app library stores converted preset adjustments. The project stores the original LUT file and a normalized PNG mask stripped of metadata. Importing a mask or an extended LUT format upgrades the project to format 2. Assets remain even if you discard the preview. Copy the project first if you need an older version of the app. Check the LUT’s redistribution terms before sharing a project.
+
+## Correct lens distortion and perspective
+
+On Mac, open **Crop → Lens & Perspective**. Use positive distortion values to correct barrel distortion and negative values for pincushion. Adjust horizontal and vertical perspective to straighten converging lines. These three controls range from −100 to +100. The renderer combines them in one resampling step in the original orientation, zooms to fill the frame, then rotates and crops. Corner exposure adjusts the corners by up to ±2 EV in linear light before grading and keeps the center unchanged. All four controls default to zero.
+
+For example, add `{"op":"set","id":"lens.vertical","value":-10}` to a CLI or MCP plan. The other controls are `lens.horizontal`, `lens.distortion` and `lens.vignette`. XMP import approximates the [Camera Raw fields](https://exiftool.org/TagNames/XMP.html) `LensManualDistortionAmount`, `PerspectiveHorizontal` and `PerspectiveVertical`. It skips external lens profiles. Review the image edges and framing before applying.
 
 ## Run a CLI exercise with the sample photo
 

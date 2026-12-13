@@ -9,35 +9,48 @@
 | Goal | Action | What LumaSway keeps |
 | --- | --- | --- |
 | Add a shoot to the library | Choose **Import Photos…** or drop photos or folders into the library | Paths, pairings, capture details, import batch and a local cache of subjects. Originals stay in place. Keep the source connected. |
-| Pick photos to edit | Click the heart on an imported photo or press P in the library | **Picks** is a virtual folder in the sidebar. It stores paths on this Mac and survives a restart. |
-| Edit one photo right away | Choose **Open Photo** (⌘O) | A recognized project resumes, otherwise a new `.photoproj` stores adjustments. Photos with a project alone appear in **Not Imported**. Choose **Add to Library** to classify and pick them. Existing imports stay imported. |
+| Pick photos to edit | Click the heart on a photo or press P in the library | **Picks** is a virtual folder in the sidebar. It stores paths on this Mac and survives a restart. |
+| Edit one photo right away | Choose **Open Photo** (⌘O) | Resume a known project or save adjustments in a new `.photoproj`. Project-only photos appear in **Not Imported**. The first pick, rating or deletion mark adds the photo’s location to the library and keeps the project intact. You can also choose **Add to Library** to start classification. |
 | Work after ejecting a card | Choose **Card & Folder Import** from **Open** or **File**. Open the folder, press P to keep photos and choose the local copy option in **Review Import…** | The library references successful local copies. **Keep** sets the import scope. Use hearts after import to pick photos for editing. Check the results before ejecting the card. |
 
 **Pick photos from a shoot.** Direct imports open **Imported Photos** (⇧⌘L). After several imports, choose **Last Import** for the latest batch. You can also click **Start Review** in the import result. Classification runs in the background and also covers existing imports.
 
 1. **Subjects** shows matching collections for landscapes, street, architecture, people, animals, plants, food and still life. Apple Vision analyzes thumbnails on this Mac without an account, network or external model. A street photo can also appear in Architecture. Both views share one edit history, so the counts can overlap.
-2. Filter by subject, type or folder, or search by filename. Click **Review** (⇧⌘I) to see large previews of the imported photos in the current filter. If the filter contains no imports, Review opens **Imported Photos**. Browse with ← / → and press Space or Esc to return to the grid.
-3. A single click selects the current photo. Space previews it. Click the heart on the thumbnail or **Add to Picks** below the preview. Click **Remove from Picks** to undo the choice. You can also press P to toggle a pick when the grid or preview has focus. The sidebar count updates immediately. The photo stays in **Imported Photos** and its original and project remain intact.
-4. Open **Picks** in the sidebar or the toolbar above the preview. Double-click a photo or select it and click **Enter Darkroom**. If you have multiple picks, the left filmstrip shows only those in the current view. The back arrow preserves the collection, search and selection.
+2. Filter by subject, photo type, folder or rating, or open **Not Imported** or **Marked for Deletion**. Choose **Review** (⇧⌘I) to browse the current results with ← / →. For a matching project in **Recent Projects**, right-click and choose **Review in Library**. In Review or a large preview, press Esc to return to the same filtered grid and show the sidebar.
+3. Click a thumbnail to select it and press Space to preview it. Click the heart at the top right or press P to add a photo to **Picks**. Repeat to remove the pick. The original, import record and editing project stay intact.
+4. In any collection, double-click an available photo or select it and click **Enter Darkroom**. Enter from **Picks** to limit the left filmstrip to the picks in the current view. The back arrow preserves the collection, search and selection.
 5. Click the robot below History on the right or press ⌘L to open **Agent**. Press again to return to adjustments.
 
 <a id="review"></a>
 
-## Review large previews
+## Review the grid and large previews
+
+<a id="selection"></a>
+
+**Mark several photos at once.** Choose **RAW** under **Photo Types**. Click photo 2, Shift-click photo 6, then ⌘-click photo 4. The bottom bar shows four selected photos, numbers 2, 3, 5 and 6. Press 4 to give them all four stars. Press ⌘D to deselect them. The ratings remain.
+
+Checkmarks show the scope of the current selection. A red heart adds a photo to **Picks**. Use ⌘A or Ctrl+A to select the entire filtered result, including photos offscreen. Use a shortcut, the **Review** menu or the heart, bin or stars on any selected photo to apply a change to the selection. A mark on a photo outside the selection affects only that photo. Opening the large preview returns to single-photo review.
+
+- Press P to pick all eligible photos in the selection. If they are all picked, P removes the picks. X and Delete follow the same rule for deletion marks. U clears both flags and leaves ratings intact. Press 0 to clear ratings.
+- For one photo at a time, use **Review → Mark and Advance**. For example, ⇧4 assigns four stars and advances. ⇧P picks the photo and advances, keeping an existing pick. Multi-photo changes do not advance automatically.
+
+**Compare focus and exposure at a glance.** Check **Focus & RGB Histogram** in the bottom bar. The setting applies to the grid and large previews across collections. Each readable preview shows a histogram at the lower left. The red, green and blue channels run from dark on the left to bright on the right. A square marks the recorded camera focus point. If no coordinates are available, the histogram still appears.
+
+For example, choose **RAW** under **Photo Types**, turn on the checkbox and compare where the camera focused in several shots of the same subject. Click the fourth star, then press Space for a closer look. Press P to add the shot to **Picks**.
 
 - **Check focus.** Space analyzes the current frame. Review compares the group. The large view shows the preview histogram, near-black and near-white percentages, local sharpness, motion blur risk and camera settings by default. A square marks the recorded camera focus point, a circle marks a detected eye and a dashed box outlines the subject. The inspector indicates missing AF data. Press I to toggle information, F to toggle overlays and Z to zoom in. Exposure in a camera preview can differ from a RAW render in the darkroom.
-- **Compare similar shots.** LumaSway groups similar shots within each folder in the current filter. When at least two imported frames have measurements, click **View Recommendation** to see the suggested frame marked with a crown. The explanation draws on focus-area sharpness, overall detail, exposure and warnings. Suggestions leave your picks and ratings unchanged.
-- **Filter by rating.** Press 1–5 to rate the photo or 0 to clear the rating. Choosing four stars in the sidebar shows only four-star photos. Ratings and hearts work independently.
+- **Compare similar shots.** LumaSway groups available shots within each folder in the current filter. When at least two frames in a group have measurements, click **View Recommendation** to see the suggested frame marked with a crown. The explanation draws on focus-area sharpness, overall detail, exposure and warnings. Suggestions leave your picks and ratings unchanged.
+- **Filter by rating.** Click one of the five stars between the trash button and the heart or press 1–5 to rate the photo. Clicking the fourth star turns the first four stars gold. Click the current star again to clear a single rating, or press 0 to clear ratings across the selection. Choosing four stars in the sidebar shows only four-star photos. Ratings and hearts work independently.
 
 **Inspect details.** Hold Command or Control and scroll over the grid or photo. Scroll up or right to zoom in, down or left to zoom out. You can also press ⌘+ (or ⌘=) and ⌘−. The grid changes by one column at a time, down to a single column. Press Space for a large preview, zoom up to 6× the fitted size and drag to pan. Press ⌘0 to reset the grid or fit the preview. This Mac remembers the grid size.
 
-**Mark photos.** On imported photos, the trash button is at the top left and the heart at the top right. Press Delete or X to toggle a deletion mark, or P to toggle a pick. Each replaces the other. Deletion marks leave files intact and last until the app quits. In the search field, Delete edits text.
+**Mark photos.** In the grid and large preview, the controls have a light translucent background and grow as you zoom in. Click the heart at the top right or press P to pick a photo. The heart turns solid red. Click the red trash icon at the top left or press Delete or X to mark a photo for deletion. The bin fills in and a clock badge shows that deletion awaits confirmation. Click again to undo either mark. Each mark replaces the other. Deletion marks leave files intact and last until the app quits. In the search field, Delete edits text.
 
-**Review files marked for deletion.** Open **Marked for Deletion** in the sidebar and double-click any photo to preview it. Click **Delete All (N)…** at the bottom right or press ⌘Delete to review every marked photo, including those hidden by search. **Finish Review** opens the same list. A RAW+JPEG pair counts as one photo and includes both files. **Continue Review** preserves the marks. **Keep Originals** clears the marks. **Move to Trash** moves the listed files. **Permanent deletion requires a second confirmation, bypasses the Trash and cannot be undone.**
+**Marked for Deletion** stays in the sidebar and shows 0 when empty. Open it and press Space to preview a photo or double-click it to edit. Click **Delete All (N)…** at the bottom right or press ⌘Delete to review every marked photo, including those hidden by search. **Finish Review** opens the same list. A RAW+JPEG pair counts as one photo and includes both files. **Continue Review** preserves the marks. **Keep Originals** clears the marks. **Move to Trash** moves the listed files. **Permanent deletion requires a second confirmation, bypasses the Trash and cannot be undone.**
 
-When viewing a portable project copy, you cannot mark the external original for deletion. If a file changes before marking or confirmation, refresh the library and check it again. Deleting a linked original can prevent its project from opening.
+You cannot mark an offline original for deletion or mark it from a portable project copy. For a project-only photo, the first pick or rating on a portable copy stays with that copy, even if another card uses the same filename. If a file changes before marking or confirmation, refresh the library and check it again. Deleting a linked original can prevent its project from opening.
 
-**Check capture details.** In the darkroom, click **Photo Info** at the bottom left for shutter speed, aperture, ISO, metering, lens and other original settings. If the file has readable camera coordinates, turn on **Show camera AF point** to see a square. Hold the photo to see a point outside the crop. In **Card & Folder Import**, use I for information, F for overlays and Z to zoom. Eye and subject detections have separate markers. Check sharpness visually even if the square is in the right place.
+**Check capture details.** In the darkroom, click **Photo Info** at the bottom left for shutter speed, aperture, ISO, metering, lens and other original settings. If the file has readable camera coordinates, turn on **Show camera AF point** to see a square. Hold the photo to see a point outside the crop. In **Card & Folder Import**, open **Preselection Options** to toggle **Focus & RGB Histogram** for the group grid, single preview and comparison. Press I for information, F to temporarily toggle focus marks and Z to zoom. Esc shows the group grid and the source sidebar. Eye and subject detections have separate markers. Check sharpness visually even if the square is in the right place.
 
 **Results and originals.** A RAW+JPEG pair counts once. Recognition tries the JPEG first. The darkroom opens the primary file. Labels can be wrong. **Uncategorized** means no confident match. **Analysis Unavailable** means the preview could not be read or analyzed. Refresh at bottom left to retry and check for changed originals or companions. Known subjects remain when a drive disconnects. Removing an import also removes it from **Picks** and keeps the original and any projects. Photos with projects remain in **Not Imported**.
 
@@ -70,15 +83,50 @@ When viewing a portable project copy, you cannot mark the external original for 
 
 ## Controls
 
+The **Review** menu follows the library or the import workspace. The **Studio** menu lists editing shortcuts. After typing in a search field, a numeric field or the Agent prompt, click the photo to use single-key commands again.
+
+### Library and review
+
+| Action | Shortcut or gesture |
+| --- | --- |
+| Select a range / add or remove one photo | Shift-click or Shift with arrow keys / ⌘-click |
+| Select all results / deselect / invert selection | ⌘A or Ctrl+A / ⌘D or ⇧⌘A / ⌘I |
+| Select only the active photo / remove it from the selection / select picks | ⇧⌘D / `/` / ⌥⌘A |
+| Move / first / last | Arrow keys / Home / End. Hold Shift to extend the selection in the grid |
+| Search photos or folders / toggle sidebar / show in Finder | ⌘F / ⌃⌘S / ⌘R |
+| Open large preview / restore grid and sidebar / toggle preview | E / G or Esc / Space |
+| Zoom / detail zoom / toggle focus or info | `=` or `-` / Z / F or I in large preview |
+| Pick / mark for deletion / clear both flags | P / X or Delete / U |
+| Rate / clear rating / decrease or increase by one star | 1–5 / 0 / `[` or `]` |
+| Mark and advance with one photo selected | Hold Shift and press P, X, U or 0–5 |
+| Review all marked files | ⌘Delete in **Marked for Deletion** includes every mark |
+| Edit the active photo in the darkroom | D or Return |
+
+### Card & Folder Import
+
+Press G to open **Groups**. Shift-click or press ⇧← or ⇧→ to select a range. ⌘-click to add or remove one photo. ⌘A or Ctrl+A selects the filtered photos in expanded groups only. ⌘D or ⇧⌘A deselects all. ⌘I inverts the selection. See **Review → Shortcuts and Selection Gestures…**.
+
+| Action | Shortcut |
+| --- | --- |
+| Keep / skip / return to pending | P or ↑ / X or ↓ / U for import decisions only |
+| Toggle kept photos only / rate or clear / color labels | ⇧P / 1–5 or 0 / 6–9 |
+| Previous or next photo / previous or next group | ← or → / `[` or `]` |
+| Loupe / groups / compare / toggle loupe and groups | E / G / C / Space |
+| Toggle source sidebar / return to groups with sidebar | S / Esc |
+| Loupe filmstrip / info / focus overlay / focus zoom | T / I / F / Z |
+
+### Darkroom
+
 | Action | Shortcut or gesture |
 | --- | --- |
 | Basic, Pro, Presets | ⌘1, ⌘2, ⌘3 |
 | Color, Curves, Crop, Scopes, History | ⌘4 through ⌘8, in order |
 | Toggle the right panel / switch to or from Agent | ⌥⌘I / ⌘L |
 | Reset zoom / zoom in / zoom out | ⌘0 / ⌘= / ⌘−. In the library, scroll with Command or Control |
-| Toggle a pick / deletion mark | P / Delete or X in the library |
-| Review all marked files | ⌘Delete in Marked for Deletion |
-| Split comparison | Click the split button below the photo or use the Studio menu’s backslash shortcut |
+| Return to library / toggle fit and 2× / split comparison | G / Z / backslash `\` |
+| Photo info / crop / rotate left or right | ⌘I / R / ⌘[ or ⌘] |
+| Undo / redo / reset all adjustments | ⌘Z / ⇧⌘Z / ⇧⌘R |
+| Open export panel | ⌘E or ⇧⌘E |
 | Fine adjustments and reset | With a slider focused, use arrows for one step or Shift and arrows for ten. Double-click its title or track to reset |
 | Color wheels | Drag to adjust hue and amount together, or enter degrees and percentages below the wheel. Double-click to reset the selected zone |
 

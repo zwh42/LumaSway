@@ -399,10 +399,13 @@ pub fn srgb_to_lab_d65(srgb: [f32; 3]) -> [f64; 3] {
 /// Convert display sRGB `[0, 1]` to Björn Ottosson's perceptual OKLab `[L, a, b]`.
 #[inline]
 pub fn srgb_to_oklab(srgb: [f32; 3]) -> [f64; 3] {
-    let r = f64::from(srgb_to_linear(srgb[0].clamp(0.0, 1.0)));
-    let g = f64::from(srgb_to_linear(srgb[1].clamp(0.0, 1.0)));
-    let b = f64::from(srgb_to_linear(srgb[2].clamp(0.0, 1.0)));
+    linear_srgb_to_oklab(srgb.map(|v| srgb_to_linear(v.clamp(0.0, 1.0))))
+}
 
+/// Preserve negative and above-unity components when converting Display P3 via sRGB primaries.
+#[inline]
+pub fn linear_srgb_to_oklab(rgb: [f32; 3]) -> [f64; 3] {
+    let [r, g, b] = rgb.map(f64::from);
     let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
     let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
     let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
@@ -417,6 +420,12 @@ pub fn srgb_to_oklab(srgb: [f32; 3]) -> [f64; 3] {
 /// Convert perceptual OKLab `[L, a, b]` back to clamped display sRGB `[0, 1]`.
 #[inline]
 pub fn oklab_to_srgb(lab: [f64; 3]) -> [f32; 3] {
+    oklab_to_linear_srgb(lab).map(linear_to_srgb_exact)
+}
+
+/// Unclipped linear sRGB. Convert to destination primaries before applying the transfer curve.
+#[inline]
+pub fn oklab_to_linear_srgb(lab: [f64; 3]) -> [f32; 3] {
     let (big_l, a, b) = (lab[0], lab[1], lab[2]);
     let l_ = big_l + 0.396_337_777_4 * a + 0.215_803_757_3 * b;
     let m_ = big_l - 0.105_561_345_8 * a - 0.063_854_172_8 * b;
@@ -426,14 +435,10 @@ pub fn oklab_to_srgb(lab: [f64; 3]) -> [f32; 3] {
     let m = m_ * m_ * m_;
     let s = s_ * s_ * s_;
 
-    let r = (4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s).clamp(0.0, 1.0);
-    let g = (-1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s).clamp(0.0, 1.0);
-    let b_out = (-0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701_0 * s).clamp(0.0, 1.0);
-
     [
-        linear_to_srgb_exact(r as f32),
-        linear_to_srgb_exact(g as f32),
-        linear_to_srgb_exact(b_out as f32),
+        (4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s) as f32,
+        (-1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s) as f32,
+        (-0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701_0 * s) as f32,
     ]
 }
 

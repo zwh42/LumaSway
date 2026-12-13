@@ -20,10 +20,10 @@ struct LibraryDeletionSheet: View {
             Text(zh ? "\(items.count) 张照片 · \(files) 个文件（含配对文件）" :
                     "Photos: \(items.count)  ·  Files including companions: \(files)")
                 .font(.headline.monospacedDigit())
-            if vm.library.collection == .marked, !vm.library.query.isEmpty, items.count > vm.library.visible.count {
+            if vm.library.collection == .marked, vm.library.hasFilters, items.count > vm.library.visible.count {
                 let hidden = items.count - vm.library.visible.count
-                Label(zh ? "清单包含搜索结果之外的 \(hidden) 张照片。" :
-                        "Includes \(hidden) outside the current search results.",
+                Label(zh ? "清单包含筛选结果之外的 \(hidden) 张照片。" :
+                        "Includes \(hidden) outside the filtered results.",
                       systemImage: "magnifyingglass")
             }
             Text(zh ? "移到废纸篓或永久删除会移除下列磁盘原片和导入记录。项目文件保留，依赖原片的项目可能无法打开。" :

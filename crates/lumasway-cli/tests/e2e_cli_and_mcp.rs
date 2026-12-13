@@ -1934,3 +1934,185 @@ fn cli_and_mcp_batch_ingest_scan_regroup_and_copy() {
     assert_eq!(empty["summary"]["totalItems"], 0);
     assert_eq!(lines[7]["result"]["isError"], true);
 }
+
+#[test]
+fn match_reference_is_read_only_and_identical_over_mcp() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("subject.png");
+    let reference = dir.path().join("reference.png");
+    write_test_png(&source);
+    let image = lumasway_imaging::RenderedImage {
+        width: 40,
+        height: 64,
+        target_color_space: lumasway_color::TargetColorSpace::Srgb,
+        pixels: (0..40 * 64).map(|i| {
+            let t = (i % 40) as f32 / 40.;
+            [0.55 + 0.4 * t, 0.5 + 0.3 * t, 0.46 + 0.4 * t]
+        }).collect(),
+    };
+    lumasway_imaging::export_image(&image, &reference, lumasway_imaging::ExportOptions {
+        format: lumasway_imaging::ExportFormat::Png, jpeg_quality: 95,
+    }).unwrap();
+    let project = dir.path().join("image.photoproj");
+    let saved = dir.path().join("candidate.json");
+    let (p, r, out) = (project.to_str().unwrap(), reference.to_str().unwrap(), saved.to_str().unwrap());
+    cli_result(&["project", "create", "--project", p, "--input", source.to_str().unwrap()]);
+    let manifest = project.join("manifest.json");
+    let original = fs::read(&manifest).unwrap();
+    let result = cli_result(&["match", "--project", p, "--reference", r,
+        "--mode", "tone", "--protect-skin", "--strength", "0.7", "--out", out]);
+    let reply = mcp_call("match_reference", json!({
+        "project": p, "reference": r, "mode": "tone", "protectSkin": true, "strength": 0.7
+    }));
+    assert_eq!(reply["structuredContent"], result);
+    assert!(result["errorAfter"].as_f64().unwrap() < result["errorBefore"].as_f64().unwrap());
+    assert_eq!(result["plan"], serde_json::from_slice::<Value>(&fs::read(&saved).unwrap()).unwrap());
+    assert_eq!(result["plan"]["operations"], result["operations"]);
+    cli_result(&["preview", "--project", p, "--plan", out, "--out", dir.path().join("preview.png").to_str().unwrap()]);
+    let zero = cli_result(&["match", "--project", p, "--reference", r, "--strength", "0"]);
+    assert!(zero["plan"].is_null());
+    for extra in [json!({"mode":"guess"}), json!({"strength":1.01}), json!({"out":out})] {
+        let mut args = json!({"project":p, "reference":r});
+        args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        assert_eq!(mcp_call("match_reference", args)["isError"], true);
+    }
+    assert_eq!(fs::read(&manifest).unwrap(), original);
+}
+
+#[test]
+fn tiff32_cli_and_mcp_preserve_the_same_highlight_range() {
+    let dir = tempdir().unwrap();
+    let project = dir.path().join("photo.photoproj");
+    let source = dir.path().join("source.png");
+    let p = project.to_str().unwrap();
+    write_test_png(&source);
+    let created = cli_result(&["project", "create", "--project", p, "--input", source.to_str().unwrap()]);
+    let plan = json!({
+        "schemaVersion": 1, "assetId": created["assetId"], "baseRevision": 0, "requestId": "superwhite",
+        "operations": [
+            {"op":"set","id":"light.exposure","value":3},
+            {"op":"set","id":"light.rolloff","value":60}
+        ]
+    });
+    let applied = mcp_call("apply_plan", json!({"project":p,"plan":plan}));
+    assert_eq!(applied["structuredContent"]["committedRevision"], 1, "{applied}");
+    let cli_output = dir.path().join("cli.tif");
+    let mcp_output = dir.path().join("mcp.tif");
+    let report = cli_result(&["export", "--project", p, "--format", "tiff32",
+        "--out", cli_output.to_str().unwrap()]);
+    assert_eq!(report["format"], "tiff32");
+    let reply = mcp_call("export_image", json!({"project":p,"format":"tiff32","out":mcp_output}));
+    assert_eq!(reply["isError"], false);
+    assert_eq!(fs::read(&cli_output).unwrap(), fs::read(&mcp_output).unwrap());
+    let reopened = lumasway_imaging::decode_file(&cli_output, None).unwrap();
+    assert!(reopened.pixels.iter().any(|p| p[0] > 2.0));
+}
+
+#[test]
+fn exif_filter_catalog_is_read_only_and_matches_mcp() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("Library");
+    fs::create_dir(&source).unwrap();
+    for n in 1..=4 {
+        write_test_png(&source.join(format!("trip-{n}.png")));
+    }
+    let mut catalog = cli_result(&["ingest", "scan", "--source", source.to_str().unwrap(), "--fast"]);
+    // Data is synthetic. No EXIF is read after the original scan.
+    for (i, item) in catalog["items"].as_array_mut().unwrap().iter_mut().enumerate() {
+        item["scenes"] = json!(["landscape"]);
+        let m = &mut item["metadata"];
+        m["cameraModel"] = json!(if i == 1 { "Camera B" } else { "Camera A" });
+        m["iso"] = json!(if i == 2 { 400 } else { 200 });
+        m["lensModel"] = json!("Prime");
+        m["fNumber"] = json!(2.8);
+        m["focalLengthMm"] = json!(35);
+        m["width"] = json!(48);
+        m["height"] = json!(36);
+        m["orientation"] = json!(if i == 3 { 1 } else { 6 });
+        m["captureTimeIso"] = json!("2026-08-01T13:00:00");
+        m["timeSource"] = json!("file");
+    }
+    fs::rename(&source, dir.path().join("offline")).unwrap();
+    let path = dir.path().join("catalog.json");
+    let original = serde_json::to_vec(&catalog).unwrap();
+    fs::write(&path, &original).unwrap();
+    let path = path.to_str().unwrap();
+    let query = "风景 trip 35mm Prime";
+    let cli = cli_result(&[
+        "ingest", "filter", "--catalog", path, "--query", query,
+        "--filter", "相机=Camera A", "--filter", "画幅方向=竖幅",
+        "--filter", "iso=200", "--filter", "光圈=2.8",
+    ]);
+    let mcp = mcp_call("ingest_filter_catalog", json!({
+        "catalog": catalog, "query": query,
+        "filters":["camera=Camera A", "orientation=Portrait","iso=ISO 200","aperture=f/2.8"]
+    }));
+    assert_eq!(cli, mcp["structuredContent"]);
+    assert_eq!(cli["itemIds"], json!([catalog["items"][0]["id"]]));
+    assert_eq!(cli["counts"]["camera"], json!({"Camera A":1,"Camera B":1}));
+    assert_eq!(cli["counts"]["iso"], json!({"ISO 200":1,"ISO 400":1}));
+    assert_eq!(cli["counts"]["orientation"], json!({"Portrait":1,"Landscape":1}));
+    assert!(cli["counts"].get("date").is_none());
+    let both = cli_result(&["ingest", "filter", "--catalog", path,
+        "--filter", "iso=200", "--filter", "iso=400"]);
+    assert_eq!(both["matchedCount"], 4);
+    assert_ne!(run_json(&["ingest", "filter", "--catalog", path, "--filter", "bad=1", "--json"]).0, 0);
+    let error = mcp_call("ingest_filter_catalog", json!({"catalog":catalog,"filters":["iso="]}));
+    assert_eq!(error["isError"], true);
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn local_mask_preview_cli_and_mcp_match_and_never_replace_files() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("test.png");
+    write_test_png(&source);
+    let project = dir.path().join("image.photoproj");
+    let p = project.to_str().unwrap();
+    let created = cli_result(&["project", "create", "--project", p, "--input", source.to_str().unwrap()]);
+    let manifest = project.join("manifest.json");
+    let saved = fs::read(&manifest).unwrap();
+    let candidate = json!({
+        "schemaVersion": 1, "assetId": created["assetId"], "baseRevision": 0, "requestId": "mask-test",
+        "operations": [
+            {"op": "set", "id": "local.2.a.kind", "value": 0},
+            {"op": "set", "id": "local.2.a.feather", "value": 0},
+            {"op": "set", "id": "local.2.b.kind", "value": 1},
+            {"op": "set", "id": "local.2.combine", "value": 2}
+        ]
+    });
+    let plan = dir.path().join("candidate.json");
+    fs::write(&plan, candidate.to_string()).unwrap();
+    let a = dir.path().join("a.png");
+    let b = dir.path().join("b.png");
+    let args = ["mask", "preview", "--project", p, "--out", a.to_str().unwrap(),
+        "--slot", "2", "--max-edge", "24", "--plan", plan.to_str().unwrap()];
+    let result = cli_result(&args);
+    let request = json!({"project":p,"slot":2,"out":b,"maxEdge":24,"plan":candidate});
+    let reply = mcp_call("preview_local_mask", request.clone());
+    assert_eq!(reply["isError"], false, "{reply}");
+    assert_eq!(result["width"], 24);
+    assert_eq!(result["height"], 18);
+    assert_eq!(result["candidate"], true);
+    let bytes = fs::read(&a).unwrap();
+    assert_eq!(bytes, fs::read(&b).unwrap());
+    assert_eq!(&bytes[24..26], &[16,0]); // IHDR depth and grayscale color type
+    let mask = lumasway_imaging::mask::Mask::decode(&bytes).unwrap();
+    assert!(mask.sample(0.05, 0.5) < 0.01);
+    assert!(mask.sample(0.6, 0.5) < 0.1);
+    assert!(mask.sample(0.95, 0.5) > 0.99);
+    assert_ne!(run_json(&[args.as_slice(), &["--json"]].concat()).0, 0);
+    assert_eq!(mcp_call("preview_local_mask", request)["isError"], true);
+    assert_eq!(fs::read(&a).unwrap(), bytes);
+    assert_eq!(fs::read(&b).unwrap(), bytes);
+    for (slot, edge, file) in [
+        (0, 384, dir.path().join("invalid.png")),
+        (2, 8001, dir.path().join("oversized.png")),
+        (3, 384, project.join("private.png")),
+    ] {
+        let failed = mcp_call("preview_local_mask", json!({"project":p,"slot":slot,"out":file,"maxEdge":edge}));
+        assert_eq!(failed["isError"], true);
+        assert!(!file.exists());
+    }
+    assert_eq!(fs::read(manifest).unwrap(), saved);
+}

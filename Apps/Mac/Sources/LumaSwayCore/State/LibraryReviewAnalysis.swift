@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+private extension LibraryPhoto {
+    func displays(_ item: IngestPhotoItem) -> Bool {
+        item.primaryPath == primaryURL.path && (item.companionPath ?? item.primaryPath) == previewURL.path
+    }
+}
+
 /// Paths identify library photos. The Rust scan's item and group IDs are local to one folder.
 struct LibraryReviewResult: Sendable {
     let item: IngestPhotoItem
@@ -97,7 +103,7 @@ struct LibraryReviewResult: Sendable {
     }
 }
 
-/// Review the imported subset without creating a card-import session or changing any marks.
+/// Review only the current collection without creating a card-import session or changing any marks.
 @MainActor @Observable
 final class LibraryReviewAnalysis {
     private(set) var running = false
@@ -109,8 +115,7 @@ final class LibraryReviewAnalysis {
     @ObservationIgnored private var measurements = [String: IngestPhotoItem]()
 
     func result(for photo: LibraryPhoto) -> LibraryReviewResult? {
-        guard photo.imported != nil, photo.isAvailable, let result = results[photo.id],
-              result.item.primaryPath == photo.primaryURL.path else { return nil }
+        guard photo.isAvailable, let result = results[photo.id], photo.displays(result.item) else { return nil }
         return result
     }
 
@@ -134,7 +139,7 @@ final class LibraryReviewAnalysis {
         running = true
         let task = Task.detached(priority: .utility) { [measurements] in
             // Match the actual preview source, including portable project copies.
-            let available = photos.filter { $0.imported != nil && $0.isAvailable }
+            let available = photos.filter(\.isAvailable)
             let byFolder = Dictionary(grouping: available) { $0.primaryURL.deletingLastPathComponent() }
             var folders = byFolder.keys.sorted { $0.path < $1.path }
             if let start = available.first(where: { $0.id == selection }),
@@ -163,7 +168,7 @@ final class LibraryReviewAnalysis {
     }
 
     private nonisolated func review(_ photos: [LibraryPhoto], in folder: URL, startingAt selection: String?,
-                                    token: Int, cached: [String: IngestPhotoItem]) async {
+                                    token: Int, cached: [String: IngestPhotoItem], retryConflicts: Bool = true) async {
         var files = [URL]()
         var byPath = [String: LibraryPhoto]()
         for photo in photos {
@@ -180,6 +185,28 @@ final class LibraryReviewAnalysis {
         let options = ScanOptions(recursive: false, pairRawJpeg: files.count > byPath.count, metadataOnly: true)
         guard var catalog = try? RustSession.ingestScan(sourceDir: folder, options: options, selectedFiles: files),
               !Task.isCancelled, !catalog.items.isEmpty else { return }
+
+        // Pairing applies to the entire Rust scan. One explicit RAW + JPEG can
+        // inadvertently combine two other, independently imported namesakes.
+        let scanned = catalog.items.count
+        catalog.items.removeAll { byPath[$0.primaryPath]?.displays($0) != true }
+        if retryConflicts, options.pairRawJpeg, catalog.items.count < byPath.count {
+            let matched = Set(catalog.items.map(\.primaryPath))
+            let missing = photos.filter { !matched.contains($0.primaryURL.path) }
+            // Keep standalone photos together with pairing off. Retry each
+            // unmatched explicit pair in isolation, without scanning its folder.
+            let scopes = Dictionary(grouping: missing) { $0.primaryURL == $0.previewURL ? nil : $0.id }
+            for scope in scopes.values {
+                guard !Task.isCancelled else { return }
+                await review(scope, in: folder, startingAt: selection, token: token, cached: cached, retryConflicts: false)
+            }
+        }
+        guard !Task.isCancelled, !catalog.items.isEmpty else { return }
+        if catalog.items.count != scanned {
+            // Discard group members and cover hints from the mismatched scan.
+            guard let filtered = try? RustSession.ingestRegroup(catalog: catalog, grouping: catalog.grouping) else { return }
+            catalog = filtered
+        }
 
         for index in catalog.items.indices {
             let item = catalog.items[index]

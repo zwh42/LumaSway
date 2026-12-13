@@ -8,8 +8,9 @@ use lumasway_contract::{EditOperation, EditRecipe, InputClassification, diff_rec
 use serde::Serialize;
 use std::path::Path;
 
-/// Absolute slider values from a neutral recipe. Errors are mean absolute
-/// channel differences in 8-bit sRGB on the sampled reference pair.
+/// Absolute slider values. For aligned pairs the errors are 8-bit sRGB mean
+/// absolute channel differences. Cross-scene matching uses OKLab distribution
+/// distances ×100 from the current edit to the chosen reference.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LearnedLook {
@@ -27,9 +28,10 @@ fn local(zh: bool, cn: &str, en: &str) -> String {
     if zh { cn } else { en }.into()
 }
 
-// Both inputs use the same normalized grid. Resize before float conversion
-// to avoid retaining two full-size RGB float buffers for a pair of exports.
-fn sample(path: &Path, zh: bool) -> Result<(DecodedImage, f64), String> {
+pub(crate) fn read_reference(
+    path: &Path,
+    zh: bool,
+) -> Result<(image::DynamicImage, Option<Vec<u8>>), String> {
     let unsupported = || {
         local(
             zh,
@@ -56,11 +58,24 @@ fn sample(path: &Path, zh: bool) -> Result<(DecodedImage, f64), String> {
     if w.min(h) < 24 || u64::from(w) * u64::from(h) > 48_000_000 {
         return Err(size_error());
     }
-    let (img, profile) = read_raster(path, Some(1536 * 1024 * 1024)).map_err(|_| unsupported())?;
-    let aspect = f64::from(img.width()) / f64::from(img.height());
-    let small = img.resize_exact(EDGE, EDGE, FilterType::Triangle);
+    read_raster(path, Some(1536 * 1024 * 1024)).map_err(|_| unsupported())
+}
+
+pub(crate) fn linear_samples(
+    small: image::DynamicImage,
+    profile: Option<&[u8]>,
+    zh: bool,
+) -> Result<DecodedImage, String> {
+    let (width, height) = (small.width(), small.height());
+    let unsupported = || {
+        local(
+            zh,
+            "请使用可读取的 JPEG、PNG、TIFF、WebP、BMP 或 QOI 照片。",
+            "Use a readable JPEG, PNG, TIFF, WebP, BMP or QOI photo.",
+        )
+    };
     let pixels: Pixels = if let Some(profile) = profile {
-        icc::to_linear_rec2020(small, &profile).map_err(|_| unsupported())?
+        icc::to_linear_rec2020(small, profile).map_err(|_| unsupported())?
     } else {
         small
             .into_rgb32f()
@@ -71,18 +86,24 @@ fn sample(path: &Path, zh: bool) -> Result<(DecodedImage, f64), String> {
     if !pixels.iter().flatten().all(|v| v.is_finite()) {
         return Err(unsupported());
     }
-    Ok((
-        DecodedImage {
-            width: EDGE,
-            height: EDGE,
-            pixels,
-            classification: InputClassification::Raster,
-            decoder: "reference-pair".into(),
-            scene_referred: false,
-            source_icc_bytes: None,
-        },
-        aspect,
-    ))
+    Ok(DecodedImage {
+        width,
+        height,
+        pixels,
+        classification: InputClassification::Raster,
+        decoder: "reference-pair".into(),
+        scene_referred: false,
+        source_icc_bytes: None,
+    })
+}
+
+// Both inputs use the same normalized grid. Resize before float conversion
+// to avoid retaining two full-size RGB float buffers for a pair of exports.
+fn sample(path: &Path, zh: bool) -> Result<(DecodedImage, f64), String> {
+    let (img, profile) = read_reference(path, zh)?;
+    let aspect = f64::from(img.width()) / f64::from(img.height());
+    let small = img.resize_exact(EDGE, EDGE, FilterType::Triangle);
+    Ok((linear_samples(small, profile.as_deref(), zh)?, aspect))
 }
 
 // A sky and a foreground can produce a high full-frame correlation even in

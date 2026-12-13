@@ -88,7 +88,7 @@ enum ExternalAgentBridge {
         var ids = Set<String>()
         let edits = try envelope.operations.map { op -> EditOperationPayload in
             guard op.op == "set", let value = op.value, ids.insert(op.controlId).inserted,
-                  !op.controlId.hasPrefix("geometry."),
+                  !op.controlId.hasPrefix("geometry."), !op.controlId.hasPrefix("lens."),
                   let spec = controls.first(where: { $0.id == op.controlId }) else { throw invalid }
             switch (spec.kind, value) {
             case ("number", .number): break

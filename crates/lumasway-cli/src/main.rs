@@ -2,8 +2,11 @@
 
 mod acp;
 mod compare;
+mod hdr;
 mod imports;
+mod ingest_filter;
 mod learn;
+mod mask_preview;
 mod mcp;
 mod photo_metadata;
 mod scene_classifier;
@@ -92,6 +95,14 @@ enum Commands {
         #[arg(long)]
         include_scopes: bool,
     },
+    /// Fit an editable local candidate to a reference photo, even from a different scene.
+    Match {
+        #[command(flatten)]
+        args: learn::MatchArgs,
+        /// Save the candidate to a new file outside the project. No file if no improvement.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Compare the current render and optional unapplied plan with a local reference photo.
     Compare {
         #[arg(long)]
@@ -112,7 +123,7 @@ enum Commands {
         #[command(subcommand)]
         action: LutCmd,
     },
-    /// Import or list grayscale PNG or TIFF adjustment masks.
+    /// Import or list grayscale adjustment masks, or preview local layer coverage.
     Mask {
         #[command(subcommand)]
         action: MaskCmd,
@@ -302,6 +313,19 @@ enum IngestCmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Find catalog item IDs and facet counts without opening photos / 按拍摄信息筛选目录
+    Filter {
+        /// Catalog from ingest scan --out / 已扫描的目录 JSON
+        #[arg(long)]
+        catalog: PathBuf,
+        /// Repeat field=value. OR within a field, AND across fields / 同字段取并集，不同字段取交集
+        /// Fields: camera, lens, focalLength, aperture, shutter, iso, date, orientation
+        #[arg(long = "filter", value_name = "FIELD=VALUE")]
+        filters: Vec<String>,
+        /// Match every word across names, folders, metadata and available scenes / 按名称、拍摄信息和题材搜索
+        #[arg(long, default_value = "")]
+        query: String,
+    },
     /// Instantly re-group an already-scanned ingest catalog JSON in memory without re-reading photos.
     Regroup {
         /// Input catalog JSON written by `lumasway ingest scan --out`.
@@ -409,6 +433,24 @@ enum LutCmd {
 
 #[derive(Subcommand)]
 enum MaskCmd {
+    /// Save a local layer's combined coverage as a new 16-bit grayscale PNG.
+    Preview {
+        #[arg(long)]
+        project: PathBuf,
+        /// Layer number (1 through 3).
+        #[arg(long)]
+        slot: usize,
+        #[arg(long)]
+        out: PathBuf,
+        /// Maximum output edge in pixels. Does not enlarge the input.
+        #[arg(long, default_value_t = mask_preview::DEFAULT_EDGE)]
+        max_edge: u32,
+        /// Optional unapplied EditPlan file, or - for stdin.
+        #[arg(long)]
+        plan: Option<String>,
+        #[arg(long, requires = "plan")]
+        strength: Option<f64>,
+    },
     /// Register a mask for look.mask. White applies adjustments, black protects the original.
     Import(imports::ImportMask),
     List(imports::Project),
@@ -425,7 +467,7 @@ enum PresetCmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Convert and apply XMP, ACV or PP3 settings. Use --dry-run to inspect skipped fields first.
+    /// Convert and apply XMP, ACV, PP3 or DCP (tone curve only) settings. Use --dry-run to inspect skipped fields first.
     Import(imports::ImportPreset),
     Apply {
         #[arg(long)]
@@ -597,20 +639,36 @@ enum AiCmd {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum CliFormat {
+    #[value(alias = "jpg")]
     Jpeg,
     Png,
+    #[value(alias = "tiff")]
     Tiff16,
+    /// Extended-range 32-bit float TIFF with linear ICC.
+    Tiff32,
+    /// macOS verified HDR gain map in JPEG.
+    JpegHdr,
+    /// macOS verified HDR gain map in HEIC.
+    HeicHdr,
     Webp,
 }
 
-impl From<CliFormat> for ExportFormat {
-    fn from(f: CliFormat) -> Self {
-        match f {
+enum ExportTarget {
+    Standard(ExportFormat),
+    GainMap(&'static str),
+}
+
+impl CliFormat {
+    fn target(self) -> ExportTarget {
+        ExportTarget::Standard(match self {
+            Self::JpegHdr => return ExportTarget::GainMap("jpeg-hdr"),
+            Self::HeicHdr => return ExportTarget::GainMap("heic-hdr"),
             CliFormat::Jpeg => ExportFormat::Jpeg,
             CliFormat::Png => ExportFormat::Png,
             CliFormat::Tiff16 => ExportFormat::Tiff16,
+            CliFormat::Tiff32 => ExportFormat::Tiff32,
             CliFormat::Webp => ExportFormat::Webp,
-        }
+        })
     }
 }
 
@@ -917,8 +975,11 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 "os": std::env::consts::OS,
                 "arch": std::env::consts::ARCH,
                 "rasterFormats": ["jpeg", "png", "tiff", "webp", "bmp", "qoi"],
+                "gainMapFormats": if hdr::helper().is_ok() { vec!["jpeg-hdr", "heic-hdr"] } else { vec![] },
+                "exportFormats": ["jpeg", "png", "tiff16", "tiff32", "webp"],
                 "lutFormats": ["cube", "3dl", "csp", "hald-png"],
-                "presetImportFormats": ["xmp", "acv", "pp3"],
+                "presetImportFormats": ["xmp", "acv", "pp3", "dcp"],
+                "matchModes": ["color", "tone", "full"],
                 "presetLearningInputs": ["before-after", "text", "text-file"],
                 "maskFormats": ["png", "tiff"],
                 "offline": true,
@@ -1008,6 +1069,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             strength,
             include_scopes,
         }),
+        Commands::Match { args, out } => learn::match_reference(args, out),
         Commands::Compare {
             project,
             reference,
@@ -1028,6 +1090,12 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
         Commands::Mask { action } => match action {
             MaskCmd::Import(args) => imports::import_mask(args),
             MaskCmd::List(args) => imports::list_masks(args),
+            MaskCmd::Preview { project, slot, out, max_edge, plan, strength } => {
+                mask_preview::save(mask_preview::Args {
+                    project, slot, out, max_edge, strength,
+                    plan: plan.as_deref().map(read_plan_input).transpose()?,
+                })
+            }
         },
         Commands::Preset { action } => match action {
             PresetCmd::Learn { args, out } => learn::learn_preset(args, out),
@@ -1202,12 +1270,18 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
             ensure_safe_output_path(&out, store.root(), &orig, overwrite)?;
 
+            let format = match format.target() {
+                ExportTarget::Standard(fmt) => fmt,
+                ExportTarget::GainMap(native) => return hdr::export(&store, &out, native, RenderOptions {
+                    target_color_space: color_space.into(), max_edge,
+                }, quality, overwrite).map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string())),
+            };
             let decoded = decode_file(&orig, None)
                 .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
             let assets = store
                 .render_assets(&info.recipe)
                 .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-            let rendered = render_cpu(
+            let report = lumasway_imaging::render_and_export(
                 &decoded,
                 &info.recipe,
                 Some(&assets),
@@ -1215,16 +1289,11 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     target_color_space: color_space.into(),
                     max_edge,
                 },
-            )
-            .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-            let report = lumasway_imaging::export_image_with_metadata(
-                &rendered,
                 &out,
                 ExportOptions {
-                    format: format.into(),
+                    format,
                     jpeg_quality: quality,
                 },
-                info.recipe.metadata_exif.as_ref(),
                 &|| false,
             )
             .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
@@ -1577,6 +1646,15 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                         .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
                 }
                 Ok(serde_json::to_value(catalog).unwrap_or(Value::Null))
+            }
+            IngestCmd::Filter { catalog, filters, query } => {
+                let bytes = fs::read(catalog)
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                let catalog = serde_json::from_slice(&bytes).map_err(|e| {
+                    CliErr::new(ErrorCode::ErrInvalidInput, format!("invalid catalog JSON: {e}"))
+                })?;
+                ingest_filter::run(ingest_filter::Request { catalog, filters, query })
+                    .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
             }
             IngestCmd::Regroup {
                 catalog,

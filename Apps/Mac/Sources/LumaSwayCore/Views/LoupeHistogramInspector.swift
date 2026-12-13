@@ -15,9 +15,8 @@ public func colorLabelTint(_ label: ColorLabel) -> Color {
     }
 }
 
-/// Fast 64-bin RGB + Luma histogram computed in ~1 ms from a 256px hardware thumbnail
-/// so Pixea/ApolloOne-style histograms render immediately during Phase 1 before Rust
-/// background fingerprinting completes.
+/// The grid and inspectors use the same 64 bins from a small ImageIO preview.
+/// For RAW, prefer the embedded thumbnail to avoid a full decode per grid cell.
 struct QuickHistogramData: Sendable {
     let red: [Float]
     let green: [Float]
@@ -28,8 +27,10 @@ struct QuickHistogramData: Sendable {
 
     static func compute(url: URL) -> QuickHistogramData? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let thumbnail = MacAppleImageDecoder.isRaw(url)
+            ? kCGImageSourceCreateThumbnailFromImageIfAbsent : kCGImageSourceCreateThumbnailFromImageAlways
         let opts: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            thumbnail: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: 256,
             kCGImageSourceShouldCacheImmediately: false
@@ -96,56 +97,28 @@ struct QuickHistogramData: Sendable {
     }
 }
 
-/// Both import preview and library review use the current preview file. A card may
-/// be reused with the same filenames, so a path alone is not a cache key.
-private actor QuickHistogramCache {
-    static let shared = QuickHistogramCache()
-    private struct Entry {
-        let inode: UInt64
-        let modified: Date
-        let data: QuickHistogramData
-    }
-    private var storage: [URL: Entry] = [:]
-
-    func histogram(for url: URL) -> QuickHistogramData? {
-        guard !Task.isCancelled else { return nil }
-        guard let info = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let inode = (info[.systemFileNumber] as? NSNumber)?.uint64Value,
-              let modified = info[.modificationDate] as? Date else {
-            return QuickHistogramData.compute(url: url)
-        }
-        if let entry = storage[url], entry.inode == inode, entry.modified == modified {
-            return entry.data
-        }
-        guard let data = QuickHistogramData.compute(url: url) else { return nil }
-        if storage.count >= 240 { storage.removeAll(keepingCapacity: true) }
-        storage[url] = Entry(inode: inode, modified: modified, data: data)
-        return data
-    }
-}
-
 struct ReviewPreviewHistogram: View {
-    let url: URL
+    let source: ReviewSource
     let lang: AppLanguage
-    @State private var measurement: (url: URL, data: QuickHistogramData?)?
+    @State private var measurement: (source: ReviewSource, data: QuickHistogramData?)?
     private var zh: Bool { lang == .zhCN }
 
     var body: some View {
-        let histogram = measurement?.url == url ? measurement?.data : nil
+        let histogram = measurement?.source == source ? measurement?.data : nil
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label(zh ? "预览直方图" : "Preview Histogram", systemImage: "chart.bar.xaxis")
                     .font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Text(url.pathExtension.uppercased()).font(.caption).foregroundStyle(.secondary)
+                Text(source.url.pathExtension.uppercased()).font(.caption).foregroundStyle(.secondary)
             }
             ZStack {
                 RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.13))
                 if let histogram {
-                    histogramCanvas(histogram)
+                    PreviewHistogramPlot(data: histogram, showLuma: true)
                         .padding(.horizontal, 4).padding(.top, 6).padding(.bottom, 2)
                         .accessibilityHidden(true)
-                } else if measurement?.url == url {
+                } else if measurement?.source == source {
                     Text(zh ? "暂无预览数据" : "Preview unavailable").font(.caption).foregroundStyle(.white)
                 } else {
                     ProgressView().controlSize(.mini).environment(\.colorScheme, .dark)
@@ -167,33 +140,40 @@ struct ReviewPreviewHistogram: View {
                 .help(zh ? "预览图中接近纯黑和纯白的像素比例" : "Share of near-black and near-white pixels in the preview")
             }
         }
-        .task(id: url) {
-            let data = await QuickHistogramCache.shared.histogram(for: url)
+        .task(id: source) {
+            let data = await source.histogram()
             guard !Task.isCancelled else { return }
-            measurement = (url, data)
+            measurement = (source, data)
         }
     }
+}
 
-    private func histogramCanvas(_ data: QuickHistogramData) -> some View {
+struct PreviewHistogramPlot: View {
+    let data: QuickHistogramData
+    let showLuma: Bool
+
+    var body: some View {
         Canvas { ctx, size in
-            let channels: [([Float], Color, Double)] = [
-                (data.red, .red, 0.42),
-                (data.green, .green, 0.42),
-                (data.blue, .blue, 0.42),
-                (data.luma, .white, 0.28)
+            // Additive blending keeps overlapping channels visible, even in a small plot.
+            ctx.blendMode = .plusLighter
+            var channels: [([Float], Color)] = [
+                (data.red, Color(red: 1, green: 0.2, blue: 0.14)),
+                (data.green, Color(red: 0.1, green: 0.92, blue: 0.25)),
+                (data.blue, Color(red: 0.2, green: 0.48, blue: 1))
             ]
-            for (bins, color, opacity) in channels where bins.count > 1 {
+            if showLuma { channels.append((data.luma, .white.opacity(0.45))) }
+            for (bins, color) in channels where bins.count > 1 {
                 var path = Path()
-                path.move(to: CGPoint(x: 0, y: size.height))
                 let step = size.width / CGFloat(bins.count - 1)
-                for (i, v) in bins.enumerated() {
-                    let x = CGFloat(i) * step
-                    let y = size.height * (1.0 - CGFloat(v))
-                    path.addLine(to: CGPoint(x: x, y: y))
+                for (i, value) in bins.enumerated() {
+                    let point = CGPoint(x: CGFloat(i) * step, y: size.height * (1 - CGFloat(value)))
+                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
+                ctx.stroke(path, with: .color(color.opacity(0.9)), lineWidth: 1)
                 path.addLine(to: CGPoint(x: size.width, y: size.height))
+                path.addLine(to: CGPoint(x: 0, y: size.height))
                 path.closeSubpath()
-                ctx.fill(path, with: .color(color.opacity(opacity)))
+                ctx.fill(path, with: .color(color.opacity(0.48)))
             }
         }
     }
@@ -216,7 +196,7 @@ struct LoupeHistogramInspectorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ReviewPreviewHistogram(url: item.previewURL, lang: lang)
+                ReviewPreviewHistogram(source: ReviewSource(url: item.previewURL), lang: lang)
 
                 Divider()
 

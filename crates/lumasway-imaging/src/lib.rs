@@ -8,15 +8,21 @@
 //!   Basic & Pro controls (Light, Dehaze, WB, 8-Band HSL, 3-Way Grading, 4-Channel Curves,
 //!   Clarity, Texture, Sharpness, Denoise, Vignette, Grain, Fade, LUT, Mask, Straighten, Flip, Crop).
 
+mod detail;
 mod exif;
 mod grading_scope;
+mod local;
 mod icc;
+mod highlights;
+mod lens;
 pub mod ingest;
 pub mod maker_note;
 pub mod mask;
 pub mod learn_look;
+pub mod match_look;
 pub mod photo_analysis;
 mod photo_metadata;
+mod point_color;
 
 pub use photo_metadata::read_photo_metadata;
 
@@ -546,7 +552,7 @@ fn grain_hash(x: u32, y: u32) -> f32 {
     ((bits & 0xFFFF) as f32 / 32767.5) - 1.0
 }
 
-/// Fast deterministic CPU reference renderer supporting all 58 Basic & Pro controls.
+/// Deterministic CPU reference renderer for the shared Basic and Pro controls.
 pub fn render_cpu(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
@@ -562,6 +568,33 @@ pub fn render_cpu_with_cancel(
     recipe: &EditRecipe,
     assets: Option<&RenderAssets>,
     options: RenderOptions,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<RenderedImage, ImagingError> {
+    render_pixels(decoded, recipe, assets, options, false, None, is_cancelled)
+}
+
+/// Grayscale coverage in oriented source coordinates, before layer opacity,
+/// optical warp, crop and display transform. The slot number is one-based.
+pub fn render_local_mask(
+    decoded: &DecodedImage,
+    recipe: &EditRecipe,
+    slot: usize,
+    max_edge: u32,
+) -> Result<RenderedImage, ImagingError> {
+    if !(1..=recipe.local_layers.len()).contains(&slot) || max_edge == 0 {
+        return Err(ImagingError::InvalidDimensions);
+    }
+    render_pixels(decoded, recipe, None, RenderOptions::default(), false,
+        Some((&recipe.local_layers[slot - 1], max_edge)), &|| false)
+}
+
+fn render_pixels(
+    decoded: &DecodedImage,
+    recipe: &EditRecipe,
+    assets: Option<&RenderAssets>,
+    options: RenderOptions,
+    extended: bool,
+    mask_preview: Option<(&lumasway_contract::local::LocalLayer, u32)>,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<RenderedImage, ImagingError> {
     check_cancelled(is_cancelled)?;
@@ -602,14 +635,17 @@ pub fn render_cpu_with_cancel(
         || (wb_gains[0] - 1.0).abs() > 1e-6
         || (wb_gains[1] - 1.0).abs() > 1e-6
         || (wb_gains[2] - 1.0).abs() > 1e-6;
-    let has_linear_adjustment = has_wb_or_exp || has_tone || has_chroma;
+    let lens_frame = lens::Frame::new(decoded.width, decoded.height);
+    let corner_ev = recipe.lens.vignette as f32;
+    let has_linear_adjustment = has_wb_or_exp || has_tone || has_chroma || corner_ev != 0.0;
     let gamma = (1.0 + contrast * 0.65 + dehaze * 0.35).clamp(0.35, 2.2);
 
     // Stage A: Linear Rec.2020 tone + WB + exposure + dehaze + chroma.
-    let adjust_linear = |px: [f32; 3]| {
+    let adjust_linear = |(idx, px): (usize, [f32; 3])| {
         if !has_linear_adjustment {
             return px;
         }
+        let px = lens_frame.compensate(idx, px, corner_ev);
         let mut rgb = [
             (px[0] * wb_gains[0] * exp_mult).max(0.0),
             (px[1] * wb_gains[1] * exp_mult).max(0.0),
@@ -682,6 +718,7 @@ pub fn render_cpu_with_cancel(
                 .pixels
                 .par_iter()
                 .copied()
+                .enumerate()
                 .map(adjust_linear)
                 .collect()
         } else {
@@ -690,71 +727,19 @@ pub fn render_cpu_with_cancel(
     });
     check_cancelled(is_cancelled)?;
     if let Some(linear_buf) = spatial_pixels.as_mut() {
-        let w = decoded.width as usize;
-        let h = decoded.height as usize;
-        let lumas: Vec<f32> = linear_buf.par_iter().map(|&p| rec2020_luma(p)).collect();
+        let detail = detail::Detail::new(sharpness, texture, denoise, clarity);
+        detail.apply(decoded.width as usize, linear_buf, is_cancelled)?;
+    }
 
-        // Single fast 3x3 luminance filter powers sharpness/texture/denoise, plus 5x5 stride-2 for clarity.
-        let fine_gain = sharpness * 1.15 + texture * 0.75 - denoise * 0.55;
-        let clarity_gain = clarity * 0.55;
-
-        linear_buf.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-            let y0 = y.saturating_sub(1);
-            let y1 = (y + 1).min(h - 1);
-            let cy0 = y.saturating_sub(3);
-            let cy1 = (y + 3).min(h - 1);
-            for (x, px) in row.iter_mut().enumerate() {
-                let center = lumas[y * w + x];
-                if center <= 1e-6 {
-                    continue;
-                }
-                let x0 = x.saturating_sub(1);
-                let x1 = (x + 1).min(w - 1);
-                let blur3 = (lumas[y0 * w + x0]
-                    + lumas[y0 * w + x]
-                    + lumas[y0 * w + x1]
-                    + lumas[y * w + x0]
-                    + center
-                    + lumas[y * w + x1]
-                    + lumas[y1 * w + x0]
-                    + lumas[y1 * w + x]
-                    + lumas[y1 * w + x1])
-                    * (1.0 / 9.0);
-
-                let mut delta = 0.0_f32;
-                if fine_gain.abs() > 1e-5 {
-                    let diff = center - blur3;
-                    // Edge-preserving threshold for denoise so edges stay sharp.
-                    if denoise > 1e-5 && diff.abs() > 0.08 {
-                        delta += diff * (sharpness * 1.15 + texture * 0.75);
-                    } else {
-                        delta += diff * fine_gain;
-                    }
-                }
-                if clarity_gain.abs() > 1e-5 {
-                    let cx0 = x.saturating_sub(3);
-                    let cx1 = (x + 3).min(w - 1);
-                    let blur_wide = (lumas[cy0 * w + cx0]
-                        + lumas[cy0 * w + cx1]
-                        + lumas[cy1 * w + cx0]
-                        + lumas[cy1 * w + cx1]
-                        + blur3)
-                        * 0.2;
-                    // Midtone mask keeps clarity from crushing deep shadows or blowing highlights.
-                    let mid_mask = (4.0 * center.min(1.0) * (1.0 - center.min(1.0))).max(0.15);
-                    delta += (center - blur_wide) * clarity_gain * mid_mask;
-                }
-
-                let new_luma = (center + delta).max(0.0);
-                let scale = (new_luma / center).clamp(0.0, 4.0);
-                px[0] *= scale;
-                px[1] *= scale;
-                px[2] *= scale;
-            }
-        });
+    if let Some((layer, edge)) = mask_preview {
+        return Ok(local::preview(decoded, layer, edge, |idx| match &spatial_pixels {
+            Some(buf) => buf[idx],
+            None => adjust_linear((idx, decoded.pixels[idx])),
+        }));
     }
 
     // Prepare display-domain stages.
+    let point_colors = point_color::compile(&recipe.point_colors);
     let hsl_active = !recipe.hsl.is_neutral();
     let hsl_bands: [[f32; 3]; 8] = if hsl_active {
         let arr = recipe.hsl.bands_array();
@@ -813,16 +798,29 @@ pub fn render_cpu_with_cancel(
     let inv_h = 2.0 / decoded.height.max(1) as f32;
 
     check_cancelled(is_cancelled)?;
-    // Stage C: Display transform -> HSL -> 3-Way Grading -> 4-Channel Curves -> 3D LUT -> Effects.
+    // Stage C: Local masks -> Display transform -> HSL -> OKLCH points -> 3-Way Grading -> 4-Channel Curves -> 3D LUT -> Effects.
+    let local_pass = local::LocalPass::compile(&recipe.local_layers, decoded.scene_referred);
+    let display = highlights::DisplayTransform {
+        scene: decoded.scene_referred,
+        target: options.target_color_space,
+        extended,
+        rolloff: (recipe.light_rolloff / 100.0).clamp(0.0, 1.0) as f32,
+    };
     let to_display = |idx: usize, pixel: [f32; 3]| {
-        let mut c = linear_rec2020_to_display(
-            pixel,
-            decoded.scene_referred,
-            options.target_color_space,
-        );
+        let pixel = if let Some(pass) = &local_pass {
+            let x = ((idx % w_usize) as f32 + 0.5) * (inv_w * 0.5);
+            let y = ((idx / w_usize) as f32 + 0.5) * (inv_h * 0.5);
+            pass.apply(x, y, pixel)
+        } else {
+            pixel
+        };
+        let (mut c, gain) = display.prepare(pixel);
 
         if hsl_active {
             c = apply_hsl_mixer(c, &hsl_bands);
+        }
+        if !point_colors.is_empty() {
+            c = point_color::apply(c, options.target_color_space, &point_colors);
         }
         if grading_active {
             c = apply_color_grading(c, gr_sh, gr_mid, gr_hi, gr_bal);
@@ -868,16 +866,16 @@ pub fn render_cpu_with_cancel(
             }
         }
 
-        let graded = c.map(|v| v.clamp(0.0, 1.0));
+        let graded = display.finish(c, gain);
         // Coverage is anchored to the oriented original, before any shared geometry.
         // Sample at pixel centers even when rendering a lower resolution proxy.
         if let Some((map, inverted)) = mask {
             let sample = map.sample_pixel(idx, decoded.width, decoded.height);
             let coverage = if inverted { 1.0 - sample } else { sample };
             if coverage < 1.0 {
-                let original = linear_rec2020_to_display(
-                    decoded.pixels[idx], decoded.scene_referred, options.target_color_space,
-                ).map(|v| v.clamp(0.0, 1.0));
+                let neutral = highlights::DisplayTransform { rolloff: 0.0, ..display };
+                let (base, base_gain) = neutral.prepare(decoded.pixels[idx]);
+                let original = neutral.finish(base, base_gain);
                 return std::array::from_fn(|i| original[i] + (graded[i] - original[i]) * coverage);
             }
         }
@@ -894,12 +892,14 @@ pub fn render_cpu_with_cancel(
             .pixels
             .par_iter()
             .enumerate()
-            .map(|(idx, &pixel)| to_display(idx, adjust_linear(pixel)))
+            .map(|(idx, &pixel)| to_display(idx, adjust_linear((idx, pixel))))
             .collect()
     };
 
     check_cancelled(is_cancelled)?;
-    // Stage D: Geometry — rotate90 -> flip -> straighten -> crop -> optional resize.
+    // Stage D: optical warp -> rotate90 -> flip -> straighten -> crop -> optional resize.
+    let display_pixels = lens_frame.warp(display_pixels, recipe.lens);
+    check_cancelled(is_cancelled)?;
     let (mut width, mut height, mut pixels) = rotate_buffer(
         decoded.width,
         decoded.height,
@@ -930,7 +930,17 @@ pub fn render_cpu_with_cancel(
             let scale = f64::from(max_edge) / f64::from(longest);
             let nw = ((f64::from(width) * scale).round() as u32).max(1);
             let nh = ((f64::from(height) * scale).round() as u32).max(1);
+            // The image crate resamples float images in the unit range.
+            let peak = if extended {
+                pixels.iter().flatten().copied().fold(1.0, f32::max)
+            } else { 1.0 };
+            if peak > 1.0 {
+                pixels.par_iter_mut().for_each(|p| *p = p.map(|v| v / peak));
+            }
             pixels = resize_buffer(width, height, &pixels, nw, nh);
+            if peak > 1.0 {
+                pixels.par_iter_mut().for_each(|p| *p = p.map(|v| v * peak));
+            }
             width = nw;
             height = nh;
         }
@@ -1100,6 +1110,7 @@ pub enum ExportFormat {
     Jpeg,
     Png,
     Tiff16,
+    Tiff32,
     Webp,
 }
 
@@ -1210,7 +1221,40 @@ pub fn export_image_with_cancel(
     export_image_with_metadata(rendered, out_path, options, None, is_cancelled)
 }
 
+/// Render directly to the requested transfer function. TIFF32 keeps extended
+/// linear samples private so they never enter UI/analysis as encoded SDR.
+pub fn render_and_export(
+    decoded: &DecodedImage,
+    recipe: &EditRecipe,
+    assets: Option<&RenderAssets>,
+    render: RenderOptions,
+    out_path: &Path,
+    options: ExportOptions,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<ExportReport, ImagingError> {
+    let extended = options.format == ExportFormat::Tiff32;
+    let frame = render_pixels(decoded, recipe, assets, render, extended, None, is_cancelled)?;
+    write_rendered(&frame, out_path, options, recipe.metadata_exif.as_ref(), is_cancelled)
+}
+
 pub fn export_image_with_metadata(
+    rendered: &RenderedImage,
+    out_path: &Path,
+    options: ExportOptions,
+    metadata: Option<&ExifFields>,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<ExportReport, ImagingError> {
+    if options.format == ExportFormat::Tiff32 {
+        // Existing callers supply display-encoded samples without headroom.
+        check_cancelled(is_cancelled)?;
+        let mut linear = rendered.clone();
+        linear.pixels.par_iter_mut().for_each(|p| *p = p.map(lumasway_color::srgb_to_linear));
+        return write_rendered(&linear, out_path, options, metadata, is_cancelled);
+    }
+    write_rendered(rendered, out_path, options, metadata, is_cancelled)
+}
+
+fn write_rendered(
     rendered: &RenderedImage,
     out_path: &Path,
     options: ExportOptions,
@@ -1221,7 +1265,7 @@ pub fn export_image_with_metadata(
         fields.validate().map_err(|e| ImagingError::Encode(e.to_string()))?;
     }
     check_cancelled(is_cancelled)?;
-    let profile = icc::output_profile(rendered.target_color_space)?;
+    let profile = icc::output_profile(rendered.target_color_space, options.format == ExportFormat::Tiff32)?;
     if let Some(parent) = out_path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -1247,6 +1291,10 @@ pub fn export_image_with_metadata(
         }
         ExportFormat::Tiff16 => {
             icc::write_tiff16(&mut writer, rendered, &profile, metadata)
+                .map_err(|e| ImagingError::Encode(e.to_string()))
+        }
+        ExportFormat::Tiff32 => {
+            icc::write_tiff32(&mut writer, rendered, &profile, metadata)
                 .map_err(|e| ImagingError::Encode(e.to_string()))
         }
         ExportFormat::Webp => {

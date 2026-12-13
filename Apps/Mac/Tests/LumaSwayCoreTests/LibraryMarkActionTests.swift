@@ -1,0 +1,145 @@
+import Foundation
+import Testing
+@testable import LumaSwayCore
+
+@MainActor
+private func markBrowser(root: URL, files: [String], missing: Set<String> = []) async throws -> LibraryBrowser {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let entries = try files.enumerated().map { offset, name in
+        let url = root.appendingPathComponent(name)
+        if !missing.contains(name) { try Data([1]).write(to: url) }
+        return FavoritePhotoEntry(
+            id: url.path, primaryPath: url.path, companionPath: nil,
+            displayName: name, isRaw: false, isRawJpegPair: false, totalBytes: 1,
+            sourceFolder: root.path, groupLabel: nil, captureTimeIso: nil, telemetrySummary: "",
+            rating: UInt8(offset % 6), colorLabel: .none, addedAtIso: ""
+        )
+    }
+    let storage = root.appendingPathComponent("imports.json")
+    try JSONEncoder().encode(entries).write(to: storage)
+    let browser = LibraryBrowser(imports: FavoritePhotoLibrary(storageURL: storage))
+    browser.replace(with: await PhotoLibraryIndex.load(imports: entries, recent: [], projectsRoot: root))
+    return browser
+}
+
+@Test @MainActor func bulkFlagsStayInTheFilterAndNeverDeleteFiles() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let browser = try await markBrowser(root: root, files: ["frame1.jpg", "frame2.jpg", "other.jpg", "frame3.jpg"],
+                                        missing: ["frame3.jpg"])
+    let indexed = browser.photos
+    try browser.togglePick(indexed[0])
+    try browser.togglePick(indexed[2])
+    browser.query = "frame"
+    browser.selectAll()
+    let initial = browser.selectedPhotos
+    try #require(initial.count == 3)
+    try await browser.applyMark(.pick, to: initial)
+    #expect(browser.counts[.picked] == 4)
+    #expect(browser.selectedPhotos == initial)
+    try await browser.applyMark(.pick, to: initial)
+    #expect(browser.imports.pickedPaths == [indexed[2].id])
+    try browser.toggleDeletion(indexed[0])
+    try await browser.applyMark(.deletion, to: initial)
+    #expect(browser.deletion.markedPaths == [indexed[0].id, indexed[1].id])
+    #expect(browser.counts[.marked] == 2)
+    try await browser.applyMark(.deletion, to: initial)
+    #expect(browser.deletion.markedPaths.isEmpty)
+    try await browser.applyMark(.deletion, to: initial)
+    try browser.togglePick(indexed[3])
+    try await browser.applyMark(.clearFlags, to: initial)
+    #expect(browser.imports.pickedPaths == [indexed[2].id])
+    #expect(browser.deletion.markedPaths.isEmpty)
+    try await browser.applyMark(.deletion, to: initial)
+    browser.choose(.marked)
+    browser.selectAll()
+    try await browser.applyMark(.pick, to: browser.selectedPhotos)
+    #expect(browser.visible.isEmpty && browser.deletion.markedPaths.isEmpty)
+    #expect(browser.counts[.picked] == 3)
+    let reloaded = FavoritePhotoLibrary(storageURL: root.appendingPathComponent("imports.json"))
+    #expect(reloaded.pickedPaths == [indexed[0].id, indexed[1].id, indexed[2].id])
+    for photo in indexed where photo.isAvailable { #expect(try Data(contentsOf: photo.primaryURL) == Data([1])) }
+}
+
+@Test @MainActor func relativeRatingsClampIndependentlyAndNeverApplyToNewRows() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let browser = try await markBrowser(root: root, files: (0..<6).map { "\($0).jpg" })
+    let all = browser.photos
+    try await browser.applyMark(.adjustRating(1), to: all)
+    #expect(all.map { browser.rating(for: $0) } == [1, 2, 3, 4, 5, 5])
+    browser.choose(.stars(5))
+    browser.selectAll()
+    try await browser.applyMark(.rating(0), to: browser.selectedPhotos)
+    #expect(browser.visible.isEmpty)
+    #expect(browser.counts[.rated] == 4)
+    #expect(all.map { browser.rating(for: $0) } == [1, 2, 3, 4, 0, 0])
+    browser.choose(.all)
+    try await browser.applyMark(.adjustRating(-1), to: all)
+    #expect(all.map { browser.rating(for: $0) } == [0, 1, 2, 3, 0, 0])
+    let reloaded = FavoritePhotoLibrary(storageURL: root.appendingPathComponent("imports.json"))
+    #expect(reloaded.entries.map { reloaded.rating(for: $0) } == [0, 1, 2, 3, 0, 0])
+}
+
+@Test @MainActor func bulkDeletionRejectsStaleFilesAndFailedPicksWritesWithoutPartialFlags() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let browser = try await markBrowser(root: root, files: ["one.jpg", "two.jpg"])
+    let photos = browser.photos
+    try await browser.applyMark(.pick, to: photos)
+    let marks = root.appendingPathComponent("imports.picks.json")
+    try fm.removeItem(at: marks)
+    try fm.createDirectory(at: marks, withIntermediateDirectories: false)
+    await #expect(throws: (any Error).self) { try await browser.applyMark(.deletion, to: photos) }
+    #expect(browser.deletion.markedPaths.isEmpty && browser.imports.pickedPaths.count == 2)
+    try fm.removeItem(at: marks)
+    try Data("new file".utf8).write(to: photos[1].primaryURL, options: .atomic)
+    await #expect(throws: (any Error).self) { try await browser.applyMark(.deletion, to: photos) }
+    #expect(browser.deletion.markedPaths.isEmpty && browser.imports.pickedPaths.count == 2)
+    #expect(try Data(contentsOf: photos[1].primaryURL) == Data("new file".utf8))
+}
+
+@Test @MainActor func bulkFirstMarkReferencesOnlyChangedProjects() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    for name in ["frame1", "frame2", "other"] {
+        let project = root.appendingPathComponent("\(name).photoproj")
+        try fm.createDirectory(at: project, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("\(name).png")
+        try RustSession.createDemoPhoto(at: file)
+        let manifest: [String: Any] = ["originalPath": file.path, "portable": false, "currentRevision": 1]
+        try JSONSerialization.data(withJSONObject: manifest).write(to: project.appendingPathComponent("manifest.json"))
+    }
+    let browser = try await markBrowser(root: root, files: ["frame3.jpg"])
+    browser.choose(.unimported)
+    browser.query = "frame"
+    browser.selectAll()
+    try #require(browser.selectedPhotos.count == 2)
+    try await browser.applyMark(.adjustRating(-1), to: browser.selectedPhotos)
+    try await browser.applyMark(.clearFlags, to: browser.selectedPhotos)
+    #expect(browser.imports.count == 1)
+    try await browser.applyMark(.rating(5), to: browser.selectedPhotos)
+    #expect(browser.visible.isEmpty)
+    #expect(browser.imports.count == 3 && browser.counts[.unimported] == 1)
+    browser.choose(.stars(5))
+    #expect(browser.visible.count == 2 && browser.visible.allSatisfy(\.isEdited))
+}
+
+@Test func reviewShortcutsResolveBeforeTheRatingMenuIsOpened() {
+    for advance in [false, true] {
+        for value in 0...5 {
+            #expect(LibraryMarkAction.shortcut(String(value), advancing: advance) == .rating(UInt8(value)))
+        }
+        #expect(LibraryMarkAction.shortcut("p", advancing: advance) == .pick)
+        #expect(LibraryMarkAction.shortcut("x", advancing: advance) == .deletion)
+        #expect(LibraryMarkAction.shortcut("u", advancing: advance) == .clearFlags)
+        #expect(LibraryMarkAction.shortcut("6", advancing: advance) == nil)
+    }
+    #expect(LibraryMarkAction.shortcut("]", advancing: false) == .adjustRating(1))
+    #expect(LibraryMarkAction.shortcut("[", advancing: false) == .adjustRating(-1))
+    #expect(LibraryMarkAction.shortcut("[", advancing: true) == nil)
+}

@@ -70,6 +70,34 @@ public struct CanvasView: View {
     let canvas: CanvasFrameStore
     @State private var comparison: (request: ComparisonRequest, image: CGImage)?
     @State private var guide: CompositionGuide = .hidden
+    @State private var showingProof = false
+    @State private var showingEDR = false
+    @State private var proofSettings = SoftProofSettings()
+    @State private var proofFrame: (request: SoftProofRequest, image: CGImage)?
+
+    @State private var pointFrame: (request: ComparisonRequest, image: CGImage)?
+
+    private var pointRequest: ComparisonRequest? {
+        guard vm.pointColorSlot != nil, vm.canAdjust, let project = vm.inspect else { return nil }
+        return ComparisonRequest(project: project.projectPath, geometry: vm.draftRecipe.pointSamplingRecipe)
+    }
+
+    private var canvasImage: CGImage? {
+        if vm.peekingOriginal { return canvas.originalImage }
+        guard let request = pointRequest else { return canvas.renderedImage }
+        return pointFrame?.request == request ? pointFrame?.image : nil
+    }
+
+    private var proofRequest: SoftProofRequest? {
+        guard proofSettings.enabled, vm.pointColorSlot == nil, !vm.peekingOriginal,
+              let image = canvas.renderedImage else { return nil }
+        return SoftProofRequest(image: image, settings: proofSettings)
+    }
+
+    private var proofImage: CGImage? {
+        guard let request = proofRequest, let proofFrame, proofFrame.request == request else { return nil }
+        return proofFrame.image
+    }
     @State private var pan = CGSize.zero
     @GestureState private var dragging: DragGesture.Value?
     @GestureState private var pinching: MagnifyGesture.Value?
@@ -82,9 +110,11 @@ public struct CanvasView: View {
     }
 
     private var comparisonRequest: ComparisonRequest? {
-        guard vm.showSplitCompare, let project = vm.inspect else { return nil }
+        guard vm.pointColorSlot == nil, vm.showSplitCompare, let project = vm.inspect else { return nil }
         var geometry = EditRecipe.neutral
         let draft = canvas.renderedRecipe
+        geometry.optics = draft.optics
+        geometry.optics.vignette = 0
         geometry.geometryRotate90 = draft.geometryRotate90
         geometry.geometryFlipH = draft.geometryFlipH
         geometry.geometryFlipV = draft.geometryFlipV
@@ -95,14 +125,16 @@ public struct CanvasView: View {
     }
 
     private var comparisonImage: CGImage? {
-        guard vm.showSplitCompare, !vm.peekingOriginal else { return nil }
+        guard vm.pointColorSlot == nil, vm.showSplitCompare, !vm.peekingOriginal else { return nil }
         guard let request = comparisonRequest else { return canvas.originalImage }
         return comparison?.request == request ? comparison?.image : nil
     }
 
     private var zh: Bool { vm.language == .zhCN }
     private var editLabel: String {
-        vm.activeTurnId == nil ? (zh ? "当前编辑" : "Current edit") : (zh ? "候选预览" : "Proposal")
+        if pointRequest != nil { return zh ? "点颜色 · HSL 后取样" : "Point color · After HSL" }
+        if proofImage != nil { return zh ? "软打样" : "Soft proof" }
+        return vm.activeTurnId == nil ? (zh ? "当前编辑" : "Current edit") : (zh ? "候选预览" : "Proposal")
     }
 
     public init(vm: EditorViewModel) {
@@ -112,12 +144,12 @@ public struct CanvasView: View {
 
     public var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < (zh ? 550 : 628)
+            let compact = proxy.size.width < (zh ? 582 : 660)
             let inset: CGFloat = compact ? 12 : 18
             let footer: CGFloat = compact ? 74 : 56
             let bounds = CGSize(width: max(1, proxy.size.width - 2 * inset),
                                 height: max(1, proxy.size.height - footer - inset))
-            let image = vm.peekingOriginal ? canvas.originalImage : canvas.renderedImage
+            let image = canvasImage
             let pixels = CGSize(width: image?.width ?? 1, height: image?.height ?? 1)
             let layout = CanvasViewport(bounds: bounds, image: pixels, scale: vm.zoomScale, pan: pan)
 
@@ -148,7 +180,7 @@ public struct CanvasView: View {
                 } else {
                     HStack(spacing: 8) {
                         status.frame(maxWidth: .infinity, alignment: .leading)
-                        controls(layout, slider: proxy.size.width >= (zh ? 660 : 728))
+                        controls(layout, slider: proxy.size.width >= (zh ? 692 : 760))
                         dimensions.frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .frame(height: footer)
@@ -174,6 +206,33 @@ public struct CanvasView: View {
             }
         }
         .onDisappear { finishPeek() }
+        .task(id: pointRequest) {
+            pointFrame = nil
+            guard let request = pointRequest else { return }
+            let image = await vm.comparisonPreview(geometry: request.geometry)
+            guard !Task.isCancelled, request == pointRequest else { return }
+            if let image {
+                pointFrame = (request, image)
+            } else {
+                vm.pointColorSlot = nil
+                vm.errorMessage = zh ? "无法生成点颜色取样预览。" : "Couldn’t render the point color sample preview."
+            }
+        }
+        .sheet(isPresented: $showingEDR) { EDRInspectionSheet(vm: vm) }
+        .task(id: proofRequest) {
+            proofFrame = nil
+            guard let request = proofRequest else { return }
+            let frame = await SoftProofRenderer.shared.render(request)
+            guard !Task.isCancelled, request == proofRequest else { return }
+            if let frame {
+                proofFrame = (request, frame)
+            } else {
+                proofSettings.enabled = false
+                showingProof = false
+                vm.errorMessage = zh ? "无法使用当前配置进行软打样。请更换 ICC 或关闭色域警告。"
+                                     : "Soft proof failed. Choose another profile or turn off the gamut warning."
+            }
+        }
         .task(id: comparisonRequest) {
             comparison = nil
             guard let request = comparisonRequest else { return }
@@ -204,7 +263,7 @@ public struct CanvasView: View {
         let x = view.divider(at: position)
 
         return ZStack {
-            Image(decorative: image, scale: 1)
+            Image(decorative: proofImage ?? image, scale: 1)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: rect.width, height: rect.height)
@@ -243,6 +302,12 @@ public struct CanvasView: View {
             .onEnded { event in
                 setView(transformed(layout, split: split, drag: nil, pinch: event))
             })
+        .simultaneousGesture(SpatialTapGesture().onEnded { event in
+            guard let slot = vm.pointColorSlot, !vm.peekingOriginal,
+                  let request = pointRequest, request == pointFrame?.request,
+                  let sample = view.pointColor(at: event.location, in: image) else { return }
+            vm.acceptPointColor(sample, slot: slot)
+        })
         .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { event in
             guard layout.visible.contains(event.location) else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
@@ -330,10 +395,10 @@ public struct CanvasView: View {
     }
 
     private var status: some View {
-        let split = vm.showSplitCompare && !vm.peekingOriginal
+        let split = vm.pointColorSlot == nil && vm.showSplitCompare && !vm.peekingOriginal
         let label = vm.peekingOriginal ? vm.strings.holdOriginal : split ? "\(vm.strings.holdOriginal)  |  \(editLabel)" : editLabel
         return HStack(spacing: 6) {
-            if split && comparisonImage == nil {
+            if (split && comparisonImage == nil) || (proofRequest != nil && proofImage == nil) {
                 ProgressView().controlSize(.mini)
             } else {
                 Image(systemName: vm.peekingOriginal ? "eye.fill" : split ? "rectangle.split.2x1" : "photo")
@@ -369,6 +434,20 @@ public struct CanvasView: View {
             tool("crop", title: vm.strings.cropPhoto) { vm.startCropping() }
                 .disabled(vm.inspect?.readOnly != false || vm.activeTurnId != nil || vm.peekingOriginal)
             guideMenu
+            tool("printer", title: zh ? "软打样" : "Soft proof", active: proofRequest != nil) {
+                showingProof.toggle()
+            }
+            .popover(isPresented: $showingProof) {
+                SoftProofControls(settings: $proofSettings, zh: zh,
+                                  canInspect: vm.activeTurnId == nil && !vm.isExporting && vm.hasProject,
+                                  inspectEDR: {
+                    showingProof = false
+                    showingEDR = true
+                }) { message in
+                    showingProof = false
+                    vm.errorMessage = message
+                }
+            }
             separator
             tool(vm.peekingOriginal ? "eye.fill" : "eye", title: vm.strings.holdOriginal, active: vm.peekingOriginal) {
                 vm.peekingOriginal.toggle()

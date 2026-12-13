@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 enum ManualAdjustment {
     static let light = ["light.exposure", "light.contrast", "light.highlights", "light.shadows",
-                        "light.whites", "light.blacks", "light.dehaze"]
+                        "light.whites", "light.blacks", "light.dehaze", "light.rolloff"]
     static let effects = ["detail.clarity", "detail.texture", "effects.vignette", "effects.grain", "effects.fade"]
     static let detail = ["detail.sharpness", "detail.denoise"]
     static func color(raw: Bool) -> [String] {
@@ -21,6 +21,7 @@ enum ManualAdjustment {
             "light.whites": \.lightWhites,
             "light.blacks": \.lightBlacks,
             "light.dehaze": \.lightDehaze,
+            "light.rolloff": \.rolloffAmount,
             "color.warmth": \.colorWarmth,
             "color.tint": \.colorTint,
             "color.vibrance": \.colorVibrance,
@@ -33,6 +34,10 @@ enum ManualAdjustment {
             "effects.grain": \.effectsGrain,
             "effects.fade": \.effectsFade,
             "grading.balance": \.grading.balance,
+            "lens.distortion": \.optics.distortion,
+            "lens.vignette": \.optics.vignette,
+            "lens.horizontal": \.optics.horizontal,
+            "lens.vertical": \.optics.vertical,
             "geometry.straighten": \.geometryStraighten
         ]
         for band in HslBandKey.allCases {
@@ -41,11 +46,24 @@ enum ManualAdjustment {
             paths["\(prefix).sat"] = \.hsl[band].sat
             paths["\(prefix).lum"] = \.hsl[band].lum
         }
+        for slot in PointColor.slots {
+            let prefix = "point.\(slot)."
+            paths[prefix + "red"] = \.[point: slot].red
+            paths[prefix + "green"] = \.[point: slot].green
+            paths[prefix + "blue"] = \.[point: slot].blue
+            paths[prefix + "hueRange"] = \.[point: slot].hueRange
+            paths[prefix + "chromaRange"] = \.[point: slot].chromaRange
+            paths[prefix + "lightnessRange"] = \.[point: slot].lightnessRange
+            paths[prefix + "hue"] = \.[point: slot].hue
+            paths[prefix + "chroma"] = \.[point: slot].chroma
+            paths[prefix + "lightness"] = \.[point: slot].lightness
+        }
         for zone in GradingZone.allCases {
             let prefix = "grading.\(zone.rawValue)"
             paths["\(prefix).hue"] = \.grading[zone].hue
             paths["\(prefix).sat"] = \.grading[zone].sat
         }
+        paths.merge(LocalAdjustmentLayer.paths, uniquingKeysWith: { current, _ in current })
         return paths
     }()
 
@@ -63,18 +81,27 @@ enum ManualAdjustment {
     }
 
     static func target(for id: String) -> InspectorTab? {
+        if pointToggleSlot(id) != nil { return .color }
+        if id.hasPrefix("local."), paths[id] != nil { return .pro }
         if light.contains(id) || effects.contains(id) || detail.contains(id)
             || color(raw: true).contains(id) || color(raw: false).contains(id) { return .pro }
-        if paths[id] != nil && (id.hasPrefix("hsl.") || id.hasPrefix("grading.")) { return .color }
+        if paths[id] != nil && (id.hasPrefix("point.") || id.hasPrefix("hsl.") || id.hasPrefix("grading.")) { return .color }
         if CurveChannel.allCases.contains(where: { $0.controlId == id }) { return .curves }
         switch id {
+        case "lens.distortion", "lens.vignette", "lens.horizontal", "lens.vertical": return .geometry
         case "geometry.straighten", "geometry.rotate90", "geometry.flipH", "geometry.flipV", "geometry.crop": return .geometry
         case "look.lut", "look.mask": return .presets
         default: return nil // Export EXIF uses its own sheet.
         }
     }
 
+    private static func pointToggleSlot(_ id: String) -> Int? {
+        guard id.hasPrefix("point.") else { return nil }
+        return PointColor.slots.first { id == "point.\($0).enabled" }
+    }
+
     static func isModified(_ id: String, in recipe: EditRecipe) -> Bool {
+        if let slot = pointToggleSlot(id) { return recipe[point: slot].enabled != 1 }
         if let path = paths[id] { return recipe[keyPath: path] != EditRecipe.neutral[keyPath: path] }
         if let channel = CurveChannel.allCases.first(where: { $0.controlId == id }) {
             return recipe[channel] != EditRecipe.neutral[channel]
@@ -109,8 +136,10 @@ struct ManualSlider: View {
            let value = ManualAdjustment.binding(for: id, recipe: $vm.draftRecipe) {
             let baseline: Double = if case let .number(number) = spec.defaultValue { number } else { 0 }
             let format = switch id {
-            case "light.exposure": "%+.2f"
+            case "light.exposure", "lens.vignette": "%+.2f"
+            case _ where id.hasPrefix("local.") && hi <= 3: lo < 0 ? "%+.2f" : "%.2f"
             case "geometry.straighten": "%+.1f"
+            case _ where id.hasPrefix("point.") && hi <= 1: "%.2f"
             default: lo < 0 ? "%+.0f" : "%.0f"
             }
             PrecisionSliderRow(

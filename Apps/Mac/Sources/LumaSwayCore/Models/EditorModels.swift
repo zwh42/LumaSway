@@ -499,6 +499,28 @@ public struct ColorGrading: Codable, Equatable, Sendable {
     }
 }
 
+/// Numeric control values mirror the point.1...point.3 operation catalogue.
+public struct PointColor: Codable, Equatable, Sendable {
+    static let slots = 1...3
+    public var red = 255.0
+    public var green = 0.0
+    public var blue = 0.0
+    public var hueRange = 30.0
+    public var chromaRange = 0.08
+    public var lightnessRange = 0.2
+    public var hue = 0.0
+    public var chroma = 0.0
+    public var lightness = 0.0
+    public var enabled = 1.0
+}
+
+public struct LensCorrections: Codable, Equatable, Sendable {
+    public var vignette = 0.0
+    public var distortion = 0.0
+    public var horizontal = 0.0
+    public var vertical = 0.0
+}
+
 public struct EditRecipe: Codable, Equatable, Sendable {
     public var schemaVersion: UInt32
     public var renderVersion: UInt32
@@ -509,6 +531,11 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var lightWhites: Double
     public var lightBlacks: Double
     public var lightDehaze: Double
+    public var lightRolloff: Double? = nil
+    public var rolloffAmount: Double {
+        get { lightRolloff ?? 0 }
+        set { lightRolloff = newValue == 0 ? nil : newValue }
+    }
     public var wbKelvin: Double?
     public var wbTint: Double?
     public var colorWarmth: Double
@@ -516,6 +543,22 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var colorVibrance: Double
     public var colorSaturation: Double
     public var hsl: HslMixer
+    public var pointColors: [PointColor]? = nil
+
+    /// Omit default points so existing projects retain their original representation.
+    subscript(point slot: Int) -> PointColor {
+        get {
+            guard let pointColors, pointColors.indices.contains(slot - 1) else { return PointColor() }
+            return pointColors[slot - 1]
+        }
+        set {
+            guard PointColor.slots.contains(slot) else { return }
+            var points = PointColor.slots.map { self[point: $0] }
+            points[slot - 1] = newValue
+            pointColors = points.allSatisfy { $0 == PointColor() } ? nil : points
+        }
+    }
+
     public var grading: ColorGrading
     public var curveMaster: [[Double]]
     public var curveRed: [[Double]]
@@ -530,6 +573,12 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var effectsFade: Double
     public var lookLut: LutRef?
     public var lookMask: MaskRef? = nil
+    public var localLayers: [LocalAdjustmentLayer]? = nil
+    public var lens: LensCorrections? = nil
+    public var optics: LensCorrections {
+        get { lens ?? LensCorrections() }
+        set { lens = newValue == LensCorrections() ? nil : newValue }
+    }
     public var geometryRotate90: UInt16
     public var geometryStraighten: Double
     public var geometryFlipH: Bool

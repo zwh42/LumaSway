@@ -13,6 +13,7 @@ import SwiftUI
 /// - Composition Orientation Rose, Rule-of-Thirds CoM, 3x3 brightness grid & Horizon Straighten.
 public struct AnalysisScopesView: View {
     @Bindable var vm: EditorViewModel
+    @State private var matchingReference = false
 
     public init(vm: EditorViewModel) {
         self.vm = vm
@@ -133,7 +134,12 @@ public struct AnalysisScopesView: View {
                         .foregroundStyle(.white.opacity(0.68))
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    Spacer()
+                    Button(LessonMode.match.title(vm.language == .zhCN)) { matchingReference = true }
+                        .controlSize(.small)
+                        .disabled(!vm.canAdjust || vm.isGeneratingAI || vm.readingLook)
                 }
+                .sheet(isPresented: $matchingReference) { LearnLookSheet(vm: vm, mode: .match) }
             }
         }
         .padding(11)

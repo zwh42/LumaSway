@@ -15,7 +15,8 @@ import Testing
         if spec.kind == "number" {
             let value = try #require(ManualAdjustment.binding(for: spec.id, recipe: draft))
             #expect(.number(value.wrappedValue) == spec.defaultValue)
-            value.wrappedValue = try #require(spec.max)
+            let maximum = try #require(spec.max)
+            value.wrappedValue = try value.wrappedValue == maximum ? #require(spec.min) : maximum
             #expect(ManualAdjustment.isModified(spec.id, in: editor.draftRecipe))
             #expect(schema.controls.filter { ManualAdjustment.isModified($0.id, in: editor.draftRecipe) }.map(\.id) == [spec.id])
             editor.draftRecipe = .neutral

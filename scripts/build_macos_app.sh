@@ -30,6 +30,11 @@ swiftc -parse-as-library -swift-version 6 -O -target "$(uname -m)-apple-macosx${
   "${ROOT}/Apps/Mac/Tools/LumaSwayScenes.swift" \
   -o "${ROOT}/target/release/lumasway-scenes"
 
+swiftc -parse-as-library -swift-version 6 -O -target "$(uname -m)-apple-macosx${MACOSX_DEPLOYMENT_TARGET}" \
+  "${ROOT}/Apps/Mac/Sources/LumaSwayCore/Bridge/HDRGainMap.swift" \
+  "${ROOT}/Apps/Mac/Tools/LumaSwayHDR.swift" \
+  -o "${ROOT}/target/release/lumasway-hdr"
+
 BIN_DIR="$(swift build --package-path "${ROOT}/Apps/Mac" -c release --show-bin-path)"
 
 echo "[4/4] Assembling ${APP_BUNDLE} (v${VERSION}, build ${BUILD_NUMBER})..."
@@ -40,6 +45,7 @@ mkdir -p "${APP_BUNDLE}/Contents/MacOS" \
 
 cp "${BIN_DIR}/LumaSway" "${APP_BUNDLE}/Contents/MacOS/LumaSway"
 cp "${ROOT}/target/release/lumasway" "${APP_BUNDLE}/Contents/Helpers/lumasway"
+cp "${ROOT}/target/release/lumasway-hdr" "${APP_BUNDLE}/Contents/Helpers/lumasway-hdr"
 cp "${ROOT}/target/release/lumasway-scenes" "${APP_BUNDLE}/Contents/Helpers/lumasway-scenes"
 cp "${ROOT}/THIRD_PARTY_NOTICES" "${APP_BUNDLE}/Contents/Resources/THIRD_PARTY_NOTICES"
 cp "${ROOT}/LICENSE" "${APP_BUNDLE}/Contents/Resources/LICENSE"
@@ -96,6 +102,7 @@ PLIST
 
 if command -v codesign >/dev/null 2>&1; then
   SIGN_ID="${LUMASWAY_CODESIGN_IDENTITY:--}"
+  codesign --force --sign "${SIGN_ID}" "${APP_BUNDLE}/Contents/Helpers/lumasway-hdr"
   codesign --force --deep --sign "${SIGN_ID}" "${APP_BUNDLE}"
 fi
 

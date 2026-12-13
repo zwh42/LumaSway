@@ -76,9 +76,11 @@ enum LibraryCollection: Hashable {
 /// Store a preferred tile size for window resizes, but step by whole columns.
 /// A fixed point increment can leave the same number of equally sized tiles.
 struct LibraryGridLayout {
-    static let defaultSize: CGFloat = 156
+    static let defaultSize: CGFloat = 192
     static let spacing: CGFloat = 8
-    private static let minimumSize: CGFloat = 96
+    // Reserve space for both corner actions and five independent star targets.
+    static let minimumEdge: CGFloat = 168
+    private static let minimumSize = minimumEdge + spacing
     private let available: CGFloat
     let columns: Int
     var maximumColumns: Int { max(1, Int(available / Self.minimumSize)) }
@@ -92,6 +94,82 @@ struct LibraryGridLayout {
     func size(stepping direction: Int) -> CGFloat {
         let target = min(maximumColumns, max(1, columns - direction))
         return floor(available / CGFloat(target))
+    }
+}
+
+/// The library and pre-import grids use the same range selection rules.
+/// The active end can move back across the anchor without losing the anchor.
+struct GridSelection {
+    private(set) var ids = Set<String>()
+    private var active: String?
+    private var anchor: String?
+    var primary: String? {
+        get { active }
+        set {
+            active = newValue
+            anchor = newValue
+            ids = newValue.map { [$0] } ?? []
+        }
+    }
+
+    mutating func select(_ id: String, in order: some RandomAccessCollection<String>,
+                         extending: Bool = false, toggling: Bool = false) {
+        guard let target = order.firstIndex(of: id) else { return }
+        if extending, let anchor, let start = order.firstIndex(of: anchor) {
+            let range = order[min(start, target)...max(start, target)]
+            if toggling { ids.formUnion(range) }
+            else { ids = Set(range) }
+            active = id
+        } else if toggling {
+            if ids.remove(id) != nil {
+                repair(in: order, fallback: nil)
+            } else {
+                ids.insert(id)
+                active = id
+                anchor = id
+            }
+        } else {
+            primary = id
+        }
+    }
+
+    mutating func move(by offset: Int, in order: some RandomAccessCollection<String>, extending: Bool = false) {
+        guard let active, let position = order.firstIndex(of: active) else {
+            primary = offset < 0 ? order.last : order.first
+            return
+        }
+        let limit = offset < 0 ? order.startIndex : order.endIndex
+        guard let target = order.index(position, offsetBy: offset, limitedBy: limit), target != order.endIndex else { return }
+        if extending { select(order[target], in: order, extending: true) }
+        else { primary = order[target] }
+    }
+
+    mutating func selectAll(in order: some RandomAccessCollection<String>) {
+        ids = Set(order)
+        repair(in: order, fallback: nil)
+        anchor = active
+    }
+
+    mutating func invert(in order: some RandomAccessCollection<String>) {
+        ids = Set(order).subtracting(ids)
+        repair(in: order, fallback: nil)
+    }
+
+    mutating func reconcile(in order: some RandomAccessCollection<String>, fallback: String?) {
+        ids.formIntersection(order)
+        repair(in: order, fallback: fallback)
+    }
+
+    private mutating func repair(in order: some RandomAccessCollection<String>, fallback: String?) {
+        guard !ids.isEmpty else { primary = fallback; return }
+        if active.map(ids.contains) != true { active = order.first(where: ids.contains) }
+        if anchor.map(ids.contains) != true { anchor = active }
+    }
+
+    mutating func replaceID(_ old: String, with new: String) {
+        if ids.remove(old) != nil { ids.insert(new) }
+        if active == old { active = new }
+        if anchor == old { anchor = new }
     }
 }
 
@@ -117,10 +195,76 @@ final class LibraryBrowser {
     }
     private(set) var collection: LibraryCollection = .all
     private(set) var loading = true
-    var query = "" { didSet { filter() } }
+    var query = "" { didSet { filter(resetSelection: true) } }
+    var exifExpanded = false
+    private(set) var exifSelections = LibraryEXIF.Selections()
+    private(set) var exifCounts = LibraryEXIF.Counts()
+    private(set) var exifLoading = false
+    @ObservationIgnored private var exifCache = LibraryEXIF.Cache()
+    private var searchTerms: [LibrarySearchTerm] {
+        query.split(whereSeparator: \.isWhitespace).map { LibrarySearchTerm(String($0)) }
+    }
+    var hasFilters: Bool { !query.isEmpty || !exifSelections.isEmpty }
+    var exifRequest: Int? { (exifExpanded || hasFilters) && !photos.isEmpty ? snapshotID : nil }
+
+    func toggleEXIF(_ field: LibraryEXIF.Field, value: String) {
+        if exifSelections[field]?.remove(value) != nil {
+            if exifSelections[field]?.isEmpty == true { exifSelections[field] = nil }
+        } else {
+            exifSelections[field, default: []].insert(value)
+        }
+        filter(resetSelection: true)
+    }
+
+    func clearEXIF() {
+        exifSelections.removeAll()
+        filter(resetSelection: true)
+    }
+
+    func clearFilters() {
+        exifSelections.removeAll()
+        query = ""
+    }
+
+    /// Open files on demand, serially off the main thread. Publish a complete
+    /// snapshot to avoid changing the active range repeatedly during selection.
+    func indexEXIF() async {
+        guard let request = exifRequest else { exifLoading = false; return }
+        let missing = photos.compactMap(\.exifFile).filter { exifCache[$0] == nil }
+        guard !missing.isEmpty else { exifLoading = false; return }
+        exifLoading = true
+        let worker = Task.detached(priority: .utility) {
+            var index = LibraryEXIF.Cache()
+            for file in missing {
+                guard !Task.isCancelled else { break }
+                if let data = try? RustSession.photoMetadata(at: file.url) {
+                    index[file] = LibraryEXIF(data)
+                }
+            }
+            return index
+        }
+        let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+        guard request == snapshotID, !Task.isCancelled else { return }
+        exifLoading = false
+        exifCache.merge(result) { _, new in new }
+        filter()
+    }
+
     var alphabetical = false { didSet { filter() } }
-    var selection: String?
+    private var gridSelection = GridSelection()
+    var selection: String? {
+        get { gridSelection.primary }
+        set { gridSelection.primary = newValue }
+    }
+    var selectedIDs: Set<String> { gridSelection.ids }
+    var selectedPhotos: [LibraryPhoto] {
+        let ids = selectedIDs
+        return visible.filter { ids.contains($0.id) }
+    }
     var sidebarVisible = true
+    var showFocus = true
+    var showInfo = true
+    var searchRequested = false
     enum Presentation { case grid, preview, review }
     private(set) var presentation: Presentation = .grid {
         didSet { if presentation != oldValue { previewScale = 1 } }
@@ -150,7 +294,44 @@ final class LibraryBrowser {
         self.originals = defaults.dictionary(forKey: Self.originalsKey) as? [String: String] ?? [:]
     }
 
-    var selected: LibraryPhoto? { visible.first { $0.id == selection } }
+    var selected: LibraryPhoto? {
+        guard let selection else { return nil }
+        return visible.first { $0.id == selection }
+    }
+
+    func select(_ id: String, extending: Bool = false, toggling: Bool = false) {
+        gridSelection.select(id, in: visible.lazy.map(\.id),
+                             extending: extending && !isPreviewing, toggling: toggling && !isPreviewing)
+    }
+
+    func move(by offset: Int, extending: Bool = false) {
+        gridSelection.move(by: offset, in: visible.lazy.map(\.id), extending: extending && !isPreviewing)
+    }
+
+    func selectBoundary(last: Bool, extending: Bool = false) {
+        guard let photo = last ? visible.last : visible.first else { return }
+        select(photo.id, extending: extending)
+    }
+
+    func selectAll() {
+        guard !isPreviewing else { return }
+        gridSelection.selectAll(in: visible.lazy.map(\.id))
+    }
+
+    func selectPicks() {
+        guard !isPreviewing else { return }
+        gridSelection.selectAll(in: visible.compactMap { isPicked($0) ? $0.id : nil })
+    }
+
+    func deselectAll() {
+        guard !isPreviewing else { return }
+        selection = nil
+    }
+
+    func invertSelection() {
+        guard !isPreviewing else { return }
+        gridSelection.invert(in: visible.lazy.map(\.id))
+    }
 
     func zoom(by direction: Int) {
         if isPreviewing {
@@ -181,9 +362,32 @@ final class LibraryBrowser {
         analysis.reset()
         snapshotID += 1
         photos = result
+        if !exifCache.isEmpty {
+            let current = Set(result.compactMap(\.exifFile))
+            exifCache = exifCache.filter { current.contains($0.key) }
+        }
         deletion.reconcile(imports.entries)
         // The fresh snapshot now has all projects created via the filmstrip.
         openedProjects.removeAll()
+        countPhotos()
+        folders = Set(result.map(\.folderURL)).sorted { lhs, rhs in
+            lhs.lastPathComponent == rhs.lastPathComponent ? lhs.path < rhs.path :
+                lhs.lastPathComponent.localizedStandardCompare(rhs.lastPathComponent) == .orderedAscending
+        }
+        types = Set(result.map(\.typeName)).sorted()
+        let previous = collection
+        switch collection {
+        case .all, .imported, .unimported, .picked, .marked, .edited, .stars, .rated: break
+        case .topic where classification.running: break
+        default:
+            if counts[collection] == nil { collection = .all }
+        }
+        filter(resetSelection: previous != collection)
+        loading = false
+    }
+
+    private func countPhotos() {
+        let result = photos
         var totals: [LibraryCollection: Int] = [.all: result.count, .picked: imports.pickedPaths.count,
                                                 .marked: deletion.markedPaths.count]
         for photo in result {
@@ -203,26 +407,16 @@ final class LibraryBrowser {
         }
         counts = totals
         countTopics()
-        folders = Set(result.map(\.folderURL)).sorted { lhs, rhs in
-            lhs.lastPathComponent == rhs.lastPathComponent ? lhs.path < rhs.path :
-                lhs.lastPathComponent.localizedStandardCompare(rhs.lastPathComponent) == .orderedAscending
-        }
-        types = Set(result.map(\.typeName)).sorted()
-        switch collection {
-        case .all, .imported, .picked, .marked, .edited, .stars, .rated: break
-        case .topic where classification.running: break
-        default:
-            if counts[collection] == nil { collection = .all }
-        }
-        filter()
-        loading = false
     }
 
     func updateClassification(_ snapshot: LibrarySceneIndex.Snapshot) {
         classification = snapshot
         countTopics()
         if case .topic = collection {
-            if !snapshot.running && counts[collection] == nil { collection = .imported }
+            let changed = !snapshot.running && counts[collection] == nil
+            if changed { collection = .imported }
+            filter(resetSelection: changed)
+        } else if searchTerms.contains(where: { $0.topic != nil }) {
             filter()
         }
     }
@@ -244,33 +438,37 @@ final class LibraryBrowser {
     func choose(_ category: LibraryCollection) {
         collection = category
         presentation = .grid
-        query = ""
+        clearFilters()
     }
 
-    // Review is scoped to the current imports. Never scan a parent folder to
-    // reconstruct the selection, even for a single file or a mixed collection.
+    // Review the same rows, including project-only photos in mixed collections.
+    // Never expand an empty search to unrelated photos.
     func startReview() {
+        guard !visible.isEmpty else { return }
+        selection = selected?.id ?? visible.first?.id
         importer.result = nil
-        if (collection == .all && query.isEmpty) || !visible.contains(where: { $0.imported != nil }) {
-            choose(.imported)
-        }
         presentation = .review
-        filter()
     }
 
     func togglePreview() {
         if isPreviewing {
             showGrid()
-        } else if selected != nil {
+        } else if !visible.isEmpty {
+            selection = selected?.id ?? visible.first?.id
             importer.result = nil
             presentation = .preview
         }
     }
 
     func showGrid() {
-        let wasReviewing = presentation == .review
         presentation = .grid
-        if wasReviewing { filter() }
+    }
+
+    /// Escape restores the full library layout without ending the review
+    /// session, changing the active filter or discarding marks.
+    func exitPreview() {
+        showGrid()
+        sidebarVisible = true
     }
 
     func isPicked(_ photo: LibraryPhoto) -> Bool {
@@ -283,6 +481,49 @@ final class LibraryBrowser {
 
     func rating(for photo: LibraryPhoto) -> UInt8 {
         photo.imported.map { imports.rating(for: $0) } ?? 0
+    }
+
+    /// Make the new reference usable immediately, before the asynchronous
+    /// library refresh. Keep the original file stamps for deletion checks.
+    func referenceProjectPhoto(_ photo: LibraryPhoto) async throws -> LibraryPhoto {
+        guard !deletion.isRunning else { throw CocoaError(.fileLocking) }
+        var referenced = photo
+        let entry = try await imports.referenceProjectPhoto(photo)
+        referenced.imported = entry
+        referenced.id = entry.primaryPath
+        if let index = photos.firstIndex(of: photo) {
+            remapReference(photo.id, to: referenced.id)
+            photos[index] = referenced
+            counts[.imported, default: 0] += 1
+            let remaining = counts[.unimported, default: 0] - 1
+            counts[.unimported] = remaining > 0 ? remaining : nil
+            if let index = visible.firstIndex(of: photo) { visible[index] = referenced }
+            updateMembership(of: referenced)
+        }
+        return referenced
+    }
+
+    private func remapReference(_ old: String, to new: String) {
+        guard old != new else { return }
+        gridSelection.replaceID(old, with: new)
+        if editingID == old { editingID = new }
+        if let project = openedProjects.removeValue(forKey: old) { openedProjects[new] = project }
+    }
+
+    /// All marks are committed before the filter runs. Changing a rating in a
+    /// filtered grid must never bring the next photo into the same operation.
+    func refreshAfterBulkMark(_ references: [String: FavoritePhotoEntry]) {
+        if !references.isEmpty {
+            for index in photos.indices {
+                let id = photos[index].id
+                guard let entry = references[id], photos[index].imported == nil else { continue }
+                remapReference(id, to: entry.primaryPath)
+                photos[index].id = entry.primaryPath
+                photos[index].imported = entry
+            }
+        }
+        countPhotos()
+        filter()
     }
 
     func setRating(_ stars: UInt8, for photo: LibraryPhoto) throws {
@@ -328,9 +569,19 @@ final class LibraryBrowser {
         counts[.picked] = imports.pickedPaths.count
         counts[.marked] = deletion.markedPaths.count
         if !collection.includes(photo, in: self), let index = visible.firstIndex(where: { $0.id == photo.id }) {
+            if let file = photo.exifFile, let metadata = exifCache[file] {
+                var revised = exifCounts
+                for (field, value) in metadata.values {
+                    revised[field]?[value, default: 0] -= 1
+                    if revised[field]?[value] == 0 { revised[field]?[value] = nil }
+                    if revised[field]?.isEmpty == true { revised[field] = nil }
+                }
+                exifCounts = revised
+            }
             visible.remove(at: index)
-            if selection == photo.id {
-                selection = visible.indices.contains(index) ? visible[index].id : visible.last?.id
+            if selectedIDs.contains(photo.id) {
+                let fallback = visible.indices.contains(index) ? visible[index].id : visible.last?.id
+                gridSelection.reconcile(in: visible.lazy.map(\.id), fallback: fallback)
             }
             if visible.isEmpty { presentation = .grid }
         }
@@ -348,27 +599,33 @@ final class LibraryBrowser {
         }
     }
 
-    private func filter() {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let importsOnly = presentation == .review
-        var matches = photos.filter {
-            (!importsOnly || $0.imported != nil) &&
-                collection.includes($0, in: self) &&
-                (term.isEmpty || $0.displayName.localizedStandardContains(term)
-                || $0.folderURL.lastPathComponent.localizedStandardContains(term))
+    private func filter(resetSelection: Bool = false) {
+        let terms = searchTerms
+        var counts = LibraryEXIF.Counts()
+        let constraints = exifSelections
+        var matches = photos.filter { photo in
+            guard collection.includes(photo, in: self) else { return false }
+            let metadata = exifCache.isEmpty ? nil : photo.exifFile.flatMap { exifCache[$0] }
+            guard terms.allSatisfy({ term in
+                photo.displayName.localizedStandardContains(term.text)
+                    || photo.folderURL.lastPathComponent.localizedStandardContains(term.text)
+                    || metadata?.contains(term.text) == true
+                    || term.topic.map { topics(for: photo).contains($0) } == true
+            }) else { return false }
+            return LibraryEXIF.matches(metadata, selections: constraints, counts: &counts)
         }
+        exifCounts = counts
         if alphabetical {
             matches.sort { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
         }
+        let keepEmpty = !resetSelection && !visible.isEmpty && selectedIDs.isEmpty
         visible = matches
-        if !matches.contains(where: { $0.id == selection }) { selection = matches.first?.id }
+        if resetSelection {
+            selection = selected?.id ?? matches.first?.id
+        } else {
+            gridSelection.reconcile(in: matches.lazy.map(\.id), fallback: keepEmpty ? nil : matches.first?.id)
+        }
         if matches.isEmpty { presentation = .grid }
-    }
-
-    func move(by offset: Int) {
-        guard let position = visible.firstIndex(where: { $0.id == selection }),
-              visible.indices.contains(position + offset) else { return }
-        selection = visible[position + offset].id
     }
 
     func track(_ project: ProjectInspect?, source: URL?) {
@@ -389,7 +646,7 @@ final class LibraryBrowser {
             ?? source?.standardizedFileURL.path ?? originals[url.path] ?? original.standardizedFileURL.path
         editingID = id
         openedProjects[id] = url
-        if visible.contains(where: { $0.id == id }) || (collection == .all && query.isEmpty) {
+        if visible.contains(where: { $0.id == id }) || (collection == .all && !hasFilters) {
             selection = id
         }
         showGrid()

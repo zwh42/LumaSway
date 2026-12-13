@@ -151,6 +151,15 @@ bool lumasway_session_render_rgba(
     char **err_out
 );
 
+/* Composite local mask, one-based slot, uncropped source. Free with lumasway_buffer_free. */
+bool lumasway_session_local_mask_rgba(
+    const LumaSwaySession *session,
+    const char *recipe_json,
+    uint32_t slot,
+    LumaSwayRgbaBuffer *out_buf,
+    char **err_out
+);
+
 /* Unedited original render into RGBA8 bytes for instant Before/After split view. */
 bool lumasway_session_render_original_rgba(
     const LumaSwaySession *session,
@@ -187,6 +196,7 @@ char *lumasway_session_compare_reference_json(
 char *lumasway_photo_metadata_json(const char *path, char **err_out);
 
 /* Local estimates. Read-only, no provider call or project mutation. */
+char *lumasway_session_match_look_json(const LumaSwaySession *session, const char *reference, const char *mode, double strength, bool protect_skin, bool zh, char **err_out);
 char *lumasway_session_learn_look_json(const LumaSwaySession *session, const char *before, const char *after, bool zh, char **err_out);
 char *lumasway_session_parse_tutorial_json(const LumaSwaySession *session, const char *text, bool zh, char **err_out);
 char *lumasway_preset_operations_json(const char *recipe, const char *operations, char **err_out);
@@ -260,7 +270,7 @@ char *lumasway_session_ai_plan_streaming_json(
     char **err_out
 );
 
-/* Full-resolution export (format: "jpeg"|"png"|"tiff16"|"webp", color_space: "srgb"|"display-p3"). */
+/* Full-resolution export (format: "jpeg"|"png"|"tiff16"|"tiff32"|"webp", color_space: "srgb"|"display-p3"). */
 char *lumasway_session_export_json(
     const LumaSwaySession *session,
     const char *out_path,

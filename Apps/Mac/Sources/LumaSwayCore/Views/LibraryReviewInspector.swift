@@ -18,8 +18,7 @@ struct LibraryReviewInspector: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if photo.isAvailable {
-                    ReviewPreviewHistogram(url: photo.previewURL, lang: language)
-                        .id(photo.sourceFiles)
+                    ReviewPreviewHistogram(source: .preview(of: photo), lang: language)
                     Divider()
                     if let result, result.groupCount > 1, result.recommendedID != nil {
                         recommendation(result)

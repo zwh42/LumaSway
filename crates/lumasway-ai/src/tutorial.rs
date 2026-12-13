@@ -665,7 +665,7 @@ mod tests {
             } else {
                 MosaicRaw
             };
-            let v = if spec.id == "wb.kelvin" { 5200.0 } else { 1.0 };
+            let v = 1.0_f64.clamp(spec.min.unwrap(), spec.max.unwrap());
             for name in [&spec.id, &spec.label.en, &spec.label.zh_cn] {
                 let input = format!("{name} {v}");
                 let look =

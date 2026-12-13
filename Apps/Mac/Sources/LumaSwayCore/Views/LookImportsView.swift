@@ -30,6 +30,7 @@ struct LookImportsView: View {
             .controlSize(.small)
             .disabled(!vm.canAdjust || vm.readingLook || vm.isGeneratingAI)
 
+            VisionMaskView(vm: vm)
             if let masks = vm.inspect?.masks, !masks.isEmpty {
                 maskPicker(masks).disabled(!vm.canAdjust)
             }

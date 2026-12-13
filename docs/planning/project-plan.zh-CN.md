@@ -46,6 +46,7 @@
 | `lightcraft-raw` 与 `craft-image-codecs` | 跨平台纯 Rust RAW 解码首选方案（DNG/ProRAW、ARW、CR2/CR3、NEF、RAF X-Trans、RW2、PEF、ORF），无 GPL/LGPL 污染。通过 `ImageDecoder` 抽象缝隙接入，允许在 Apple 平台为尚未支持的压缩变体挂接可选 `CIRAWFilter` 回退。 | 在多厂商 CC0 样本上区分真 RAW 与内嵌预览，输出 Linear Rec.2020 浮点缓冲。[仓库][S01] |
 | `lightcraft-develop` 与 `crates/mcp` | 借鉴稳定参数 ID 表驱动目录与无 async/C 依赖的轻量 stdio MCP 服务器设计，按 LumaSway 双层受众模型扩展中文/英文白话元数据与强度插值规则。 | `lumasway schema`、UI、AI 工具定义与 `lumasway mcp` 全部由 `lumasway-contract` 单源生成。[参数目录][S02] [上游 MCP][S13] |
 | `lightcraft-gpu`（后续阶段） | 参考其 `wgpu`（Metal/Vulkan/DX12）与 CPU 双引擎对齐模型，以“单通道误差 ≤ 1/255（显示域 sRGB ≤ 0.002）”作为 GPU 验收门槛。 | CPU 参考渲染先通过全部画质和数值测试，再开启 `wgpu` 加速并跑齐一致性回归。 |
+| [Phos 5.0.2][S30]（MIT） | 选片、XMP、对色、局部调整和软打样的设计参考。由弄影独立实现，未引入其源码、模型或素材。 | 更新参考版本时检查[固定文件清单](../../ThirdParty/UPSTREAM.lock.json)，按[联合验收](studio-parity-verification.md)复测原片保护和各入口一致性。 |
 
 <a id="raw"></a>
 
@@ -218,7 +219,7 @@ Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
 
 iOS 交互提案与原型见 [弄影 iOS 产品与交互设计](ios-app-design.zh-CN.md) / [English](ios-app-design.md)。原生首版见 [运行说明](../../Apps/iOS/README.zh-CN.md) 和 [iOS 验证记录](ios-verification.md)。
 
-T07 macOS 暗房改版（2026-12-12）从四款编辑器的操作研究出发，先解决画布、面板、候选与导出的一致性，再完善精调、预设和项目恢复。详见 [调研与实施计划](macos-studio-plan.zh-CN.md) / [English](macos-studio-plan.md)。新增或调整 Mac 控件时，按[界面设计规范](macos-studio-plan.zh-CN.md#mac-ui-rules)核对用色和图标，实测结果归入[本机验收](macos-ui-verification.md#mac-monochrome)。
+T07 macOS 暗房改版（2026-12-12）从四款编辑器的操作研究出发，后续加入 [Phos][S30] 源码调研，先解决画布、面板、候选与导出的一致性，再完善精调、预设和项目恢复。详见 [调研与实施计划](macos-studio-plan.zh-CN.md) / [English](macos-studio-plan.md)。新增或调整 Mac 控件时，按[界面设计规范](macos-studio-plan.zh-CN.md#mac-ui-rules)核对用色和图标，实测结果归入[本机验收](macos-ui-verification.md#mac-monochrome)。
 
 macOS 主流程为先导入，再从图库挑出要精修的照片。大图默认显示直方图、清晰度、对焦信息和拍摄参数，提供有实测依据的同组推荐。按星级筛选，点爱心加入「已选照片」，从该虚拟文件夹进入暗房。待删除标记只在本次运行有效，完成选片时单独核对原片和配对文件。存储卡和文件夹的导入前预筛另有入口，可分组对照并确认复制。结合 Capture One 的 Importer、Cull 和主 Viewer 研究，具体决策、平台边界与实现验收见 [批量导入与选片设计](batch-import-culling-design.zh-CN.md#capture-one-culling) / [English](batch-import-culling-design.md#capture-one-culling)。
 
@@ -261,6 +262,7 @@ iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C
 以下源码链接全部锁定至固定 commit SHA：
 
 - **源码与授权**　[LightCraft v0.22.0][S01] · [LightCraft · controls.rs][S02] · [LightCraft · spline.rs][S03] · [LightCraft · Workspace][S04] · [craft-libs · lut.rs][S05] · [craft-libs · Cargo.toml][S06] · [LightCraft · NOTICE][S07] · [ArtCraft · Brand license][S08] · [Apache License 2.0][S09] · [LightCraft · LUT re-export][S26]
+- **摄影工作流与暗房**　[Phos 5.0.2][S30] · [官网](https://zenodeng.com/)
 - **RAW 与评测**　[LightCraft · RAW sample manifest][S10] · [Apple · CIRAWFilter][S11] · [MIT-Adobe FiveK][S27] · [raw.pixls.us][S29]
 - **CLI 与 MCP**　[CLI-Anything][S25] · [CLI-Anything / HARNESS.md][S12] · [LightCraft · MCP][S13]
 - **模型平台**　[Z.ai / BigModel][S14] · [BigModel API][S15] · [DeepSeek API][S16] · [MiniMax API][S17] · [Kimi API][S19] · [Apple Keychain][S21] · [App Review][S22] · [Notarizing macOS][S23]
@@ -290,3 +292,4 @@ iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C
 [S26]: https://github.com/storytold/lightcraft/blob/84fad67b66816941bd8b35adf86f60ec5155413c/crates/pipeline/src/lut.rs
 [S27]: https://data.csail.mit.edu/graphics/fivek/
 [S29]: https://raw.pixls.us/
+[S30]: https://github.com/Zenodeng/Phos/tree/fe4c247cd8590e5e3888d677f7a58e2cbeb17d04

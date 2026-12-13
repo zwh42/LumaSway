@@ -19,6 +19,26 @@ pub struct Mask {
 }
 
 impl Mask {
+    /// Preserve coverage values without applying a display transfer function.
+    pub fn from_coverage(frame: &crate::RenderedImage) -> Result<Self, String> {
+        let count = u64::from(frame.width) * u64::from(frame.height);
+        if count == 0 || count > MAX_PIXELS || count != frame.pixels.len() as u64
+            || frame.width.max(frame.height) > MAX_EDGE
+        {
+            return Err("Invalid coverage dimensions".into());
+        }
+        let mut samples = Vec::with_capacity(frame.pixels.len());
+        for &[r, g, b] in &frame.pixels {
+            if r != g || g != b || !(0.0..=1.0).contains(&r) {
+                return Err("Expected grayscale coverage in [0,1]".into());
+            }
+            samples.push((r * 65535.0).round() as u16);
+        }
+        let pixels = ImageBuffer::from_raw(frame.width, frame.height, samples)
+            .ok_or_else(|| "Invalid coverage dimensions".to_string())?;
+        Ok(Self { pixels })
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() as u64 > MAX_MASK_BYTES {
             return Err("Mask exceeds 128 MiB".into());

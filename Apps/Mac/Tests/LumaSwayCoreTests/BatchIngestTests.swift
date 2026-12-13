@@ -188,6 +188,72 @@ final class BatchIngestTests: XCTestCase {
     }
 
     @MainActor
+    func testGroupedSelectionRespectsVisibleOrderAndAppliesMarksOnce() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        for index in 1...5 {
+            try makeSyntheticJPEG(at: tmp.appendingPathComponent("IMG_00\(index).JPG"), seed: index < 4 ? 0 : 1)
+        }
+        let sessions = CullSessionStore(storageURL: tmp.appendingPathComponent("session.json"))
+        let vm = BatchImportViewModel(sessionStore: sessions)
+        vm.sourceURL = tmp
+        vm.catalog = try RustSession.ingestScan(sourceDir: tmp, options: ScanOptions())
+        vm.viewMode = .grid
+        XCTAssertEqual(vm.visibleGroups.count, 2)
+        let ids = vm.gridOrder
+        XCTAssertEqual(ids.count, 5)
+        vm.selectGridItem(ids[1], extending: false, toggling: false)
+        vm.selectGridItem(ids[3], extending: true, toggling: false)
+        XCTAssertEqual(vm.gridSelection.ids, Set(ids[1...3]))
+        vm.moveInGrid(by: -1, extending: true)
+        XCTAssertEqual(vm.gridSelection.ids, Set(ids[1...2]))
+        vm.selectGridItem(ids[4], extending: false, toggling: true)
+        vm.applyReviewFlag(.picked)
+        XCTAssertEqual(Set(vm.pickedItems.map(\.id)), [ids[1], ids[2], ids[4]])
+        XCTAssertEqual(vm.selectedItemId, ids[4])
+        vm.applyReviewRating(4, at: try XCTUnwrap(vm.itemIndex[ids[1]]))
+        XCTAssertEqual(vm.ratedCount, 3)
+        vm.applyReviewRating(1, at: try XCTUnwrap(vm.itemIndex[ids[0]]))
+        XCTAssertEqual(vm.rating(for: ids[0]), 1)
+        XCTAssertEqual(vm.rating(for: ids[4]), 4)
+        vm.applyReviewLabel(.green)
+        XCTAssertEqual(vm.colorLabel(for: ids[1]), .green)
+        vm.applyReviewLabel(.green)
+        XCTAssertEqual(vm.colorLabel(for: ids[1]), .none)
+        vm.invertGridSelection()
+        XCTAssertEqual(vm.gridSelection.ids, [ids[0], ids[3]])
+        vm.deselectAllGridItems()
+        vm.applyReviewFlag(.rejected)
+        XCTAssertEqual(vm.rejectedCount, 0)
+
+        vm.activeFilter = .picked
+        vm.toggleGroupCollapsed(try XCTUnwrap(vm.allGroups.last).id)
+        vm.selectAllGridItems()
+        XCTAssertEqual(vm.gridSelection.ids, [ids[1], ids[2]])
+        vm.applyReviewFlag(.rejected)
+        XCTAssertEqual(vm.gridSelection.ids, [])
+        XCTAssertEqual(Set(vm.rejectedItems.map(\.id)), [ids[1], ids[2]])
+        XCTAssertEqual(vm.pickedItems.map(\.id), [ids[4]])
+        XCTAssertEqual(sessions.loadSession(for: tmp.path)?.decisionsByPrimaryPath.count, 4)
+
+        vm.activeFilter = .all
+        vm.expandAllGroups()
+        vm.selectAllGridItems()
+        vm.showSettlementSheet = true
+        vm.applyReviewFlag(.unflagged)
+        XCTAssertEqual(vm.rejectedCount, 2)
+        vm.showSettlementSheet = false
+        vm.viewMode = .loupe
+        XCTAssertEqual(vm.gridSelection.ids.count, 1)
+        vm.applyReviewRating(5)
+        XCTAssertEqual(ids.filter { vm.rating(for: $0) == 5 }.count, 1)
+        vm.returnToGroups()
+        XCTAssertEqual(vm.gridSelection.ids.count, 1)
+        XCTAssertTrue(vm.showSourceSidebar)
+    }
+
+    @MainActor
     func testTwoPhotoComparisonPinsEitherSideAndStaysWithinTheGroup() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)

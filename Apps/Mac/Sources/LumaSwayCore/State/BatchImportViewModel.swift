@@ -14,6 +14,8 @@ public final class BatchImportViewModel {
     private var selectedFile: URL?
     #endif
     public var sourceDisplayName: String = ""
+    /// Another card can reuse every path from a previous scan.
+    private(set) var thumbnailVersion = UUID().uuidString
     public var isScanning: Bool = false
     private(set) var importProgress: PhotoImportProgress?
     public var scanError: String?
@@ -54,7 +56,14 @@ public final class BatchImportViewModel {
     public var canUndoBulkReject: Bool { lastBulkRejectSnapshot != nil }
 
     // View, inspection & navigation state (default to single-photo Loupe browsing!)
-    public var viewMode: CullViewMode = .loupe
+    public var viewMode: CullViewMode = .loupe {
+        didSet {
+            guard oldValue != viewMode else { return }
+            // A loupe or comparison always acts on just one photo.
+            gridSelection.primary = selectedItem?.id
+            if viewMode == .grid { reconcileGridSelection() }
+        }
+    }
     public var activeFilter: CullFilter = .all
     public var groupKindFilter: GroupKindFilter = .all
     public var triageFilter: TriageFilter = .all
@@ -62,7 +71,13 @@ public final class BatchImportViewModel {
     public var colorLabelFilter: ColorLabel? = nil
     public var sortOrder: CullSortOrder = .captureTime
     public var minStarFilter: Int = 0
-    public var selectedItemId: String?
+    private(set) var gridSelection = GridSelection()
+    public var selectedItemId: String? {
+        get { gridSelection.primary }
+        set { gridSelection.primary = newValue }
+    }
+    var showFilmstrip = false
+    var showShortcuts = false
     public var activeGroupId: String?
     public var scrollRequestGroupId: String?
     public var collapsedGroupIds: Set<String> = []
@@ -436,6 +451,7 @@ public final class BatchImportViewModel {
         let selection: [URL]? = nil
         #endif
         sourceDisplayName = displayName ?? url.lastPathComponent
+        thumbnailVersion = UUID().uuidString
         isScanning = true
         let reading = PhotoImportProgress(.reading)
         importProgress = reading
@@ -760,6 +776,130 @@ public final class BatchImportViewModel {
 
     // MARK: - Culling & Navigation Actions
 
+    // The grid sorts each group independently. Global loupe order would select
+    // unrelated photos between the ends of a range, including hidden stacks.
+    private var expandedGridItems: [IngestPhotoItem] {
+        visibleGroups.filter { !collapsedGroupIds.contains($0.group.id) }.flatMap(\.items)
+    }
+
+    var gridOrder: [String] { expandedGridItems.map(\.id) }
+
+    func reconcileGridSelection() {
+        guard viewMode == .grid else { return }
+        let order = gridOrder
+        let oldPrimary = selectedItemId
+        gridSelection.reconcile(in: order, fallback: oldPrimary == nil ? nil : order.first)
+        if selectedItemId != oldPrimary { updateGridCursor() }
+    }
+
+    private func updateGridCursor(scroll: Bool = false) {
+        reachedEndPromptVisible = false
+        activeGroupId = selectedItemId.flatMap { group(containing: $0)?.id }
+        if scroll { scrollRequestGroupId = activeGroupId }
+    }
+
+    func selectGridItem(_ id: String, extending: Bool, toggling: Bool) {
+        guard viewMode == .grid else { return }
+        let order = gridOrder
+        guard order.contains(id) else { return }
+        gridSelection.select(id, in: order, extending: extending, toggling: toggling)
+        updateGridCursor()
+    }
+
+    func selectAllGridItems() {
+        guard viewMode == .grid else { return }
+        gridSelection.selectAll(in: gridOrder)
+        updateGridCursor()
+    }
+
+    func deselectAllGridItems() {
+        guard viewMode == .grid else { return }
+        selectedItemId = nil
+        updateGridCursor()
+    }
+
+    func invertGridSelection() {
+        guard viewMode == .grid else { return }
+        gridSelection.invert(in: gridOrder)
+        updateGridCursor()
+    }
+
+    func moveInGrid(by offset: Int, extending: Bool) {
+        guard viewMode == .grid else { return }
+        gridSelection.move(by: offset, in: gridOrder, extending: extending)
+        updateGridCursor(scroll: true)
+    }
+
+    func navigateReviewPhoto(_ offset: Int) {
+        switch viewMode {
+        case .grid: moveInGrid(by: offset, extending: false)
+        case .compare: if let neighbor = comparisonNeighbor(offset) { selectItem(neighbor) }
+        case .loupe: offset < 0 ? selectPreviousPhoto() : selectNextPhoto()
+        }
+    }
+
+    func returnToGroups() {
+        viewMode = .grid
+        showSourceSidebar = true
+        loupeZoomed = false
+        compareZoomed = false
+    }
+
+    func toggleReviewZoom() {
+        switch viewMode {
+        case .loupe: loupeZoomed.toggle()
+        case .compare: compareZoomed.toggle()
+        case .grid: break
+        }
+    }
+
+    func applyReviewFlag(_ mark: CullFlag, at item: IngestPhotoItem? = nil) {
+        changeReviewDecisions(at: item, advance: mark != .unflagged) { $0.flag = mark }
+    }
+
+    func applyReviewRating(_ rating: UInt8, at item: IngestPhotoItem? = nil) {
+        changeReviewDecisions(at: item) { $0.rating = min(5, rating) }
+    }
+
+    func applyReviewLabel(_ label: ColorLabel, at item: IngestPhotoItem? = nil) {
+        // A second key press clears a uniform label. A menu explicitly sets it.
+        let clear = item == nil && reviewTargets(at: nil).allSatisfy { colorLabel(for: $0) == label }
+        changeReviewDecisions(at: item) { $0.colorLabel = clear ? .none : label }
+    }
+
+    private func reviewTargets(at item: IngestPhotoItem?) -> [String] {
+        if viewMode == .grid {
+            let order = gridOrder
+            if let item, !gridSelection.ids.contains(item.id) {
+                return order.contains(item.id) ? [item.id] : []
+            }
+            return order.filter { gridSelection.ids.contains($0) }
+        }
+        guard let target = item ?? (viewMode == .compare ? comparisonCandidate : selectedItem) else { return [] }
+        return [target.id]
+    }
+
+    private func changeReviewDecisions(
+        at item: IngestPhotoItem?, advance: Bool = false, change: (inout CullDecision) -> Void
+    ) {
+        guard !isScanning, !isCopying, !isSettling, !showImportSheet, !showSettlementSheet else { return }
+        let targets = reviewTargets(at: item)
+        guard let first = targets.first else { return }
+        if targets.count == 1 {
+            changeDecision(for: first, advanceIfEnabled: advance && item == nil && viewMode != .compare, change: change)
+            return
+        }
+        // Snapshot IDs before a flag or rating can change the current filter.
+        // Never advance through the next group or serialize once per item.
+        for id in targets {
+            var decision = decisions[id] ?? CullDecision(itemId: id)
+            change(&decision)
+            decisions[id] = decision
+        }
+        reconcileGridSelection()
+        saveSessionProgress()
+    }
+
     public func selectItem(_ item: IngestPhotoItem) {
         reachedEndPromptVisible = false
         selectedItemId = item.id
@@ -805,7 +945,8 @@ public final class BatchImportViewModel {
         for itemId: String, advanceIfEnabled: Bool, change: (inout CullDecision) -> Void
     ) {
         // Capture the visible order before a mark can remove the current photo from the filter.
-        let order = selectedItem?.id == itemId ? visibleItems : []
+        let order = selectedItemId == itemId || (viewMode != .grid && selectedItem?.id == itemId)
+            ? (viewMode == .grid ? expandedGridItems : visibleItems) : []
         let position = order.firstIndex { $0.id == itemId }
         var decision = decisions[itemId] ?? CullDecision(itemId: itemId)
         change(&decision)

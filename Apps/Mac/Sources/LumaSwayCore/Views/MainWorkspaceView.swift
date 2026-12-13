@@ -137,6 +137,7 @@ public struct MainWorkspaceView: View {
                 }
             }
         }
+        .modifier(StudioShortcutScope())
     }
 
     @ToolbarContentBuilder
@@ -153,7 +154,7 @@ public struct MainWorkspaceView: View {
                 Button(zh ? "显示或隐藏侧栏" : "Toggle Sidebar", systemImage: "sidebar.left") {
                     vm.library.sidebarVisible.toggle()
                 }
-                .help(zh ? "显示或隐藏侧栏" : "Toggle Sidebar")
+                .help(zh ? "显示或隐藏侧栏  ⌃⌘S" : "Toggle Sidebar  ⌃⌘S")
                 if vm.hasProject && vm.library.selected == nil {
                     Button(vm.strings.backToDarkroom, systemImage: "arrow.uturn.forward") { vm.showHome = false }
                         .help(vm.strings.backToDarkroom)
@@ -222,9 +223,9 @@ public struct MainWorkspaceView: View {
                 } else {
                     Button(vm.strings.reviewPhotos, systemImage: "rectangle.stack") { vm.reviewPhotos() }
                         .labelStyle(.titleAndIcon)
-                        .help(zh ? "逐张查看已导入照片，按 P 切换已选，按 Delete 切换待删除  ⇧⌘I" :
-                                "Review imports. Press P to toggle picks and Delete to toggle deletion marks  ⇧⌘I")
-                        .disabled(vm.isImporting || vm.isOpening || vm.favoriteLibrary.count == 0)
+                        .help(zh ? "逐张查看当前筛选的照片，按 P 切换已选，按 Delete 切换待删除  ⇧⌘I" :
+                                "Review the current selection. Press P to toggle picks and Delete to toggle deletion marks  ⇧⌘I")
+                        .disabled(!vm.canReviewPhotos)
                 }
                 openMenu.disabled(vm.isImporting)
             }
@@ -266,7 +267,7 @@ public struct MainWorkspaceView: View {
         } else if vm.library.presentation == .preview && vm.deletion.markedPaths.isEmpty {
             Button(vm.strings.reviewPhotos, systemImage: "rectangle.stack") { vm.reviewPhotos() }
                 .help(zh ? "对比同组照片并查看推荐  ⇧⌘I" : "Compare photos and see recommendations  ⇧⌘I")
-                .disabled(vm.isImporting || vm.isOpening || vm.favoriteLibrary.count == 0)
+                .disabled(!vm.canReviewPhotos)
         } else if vm.library.isPreviewing || !vm.deletion.markedPaths.isEmpty {
             Button(finishTitle, systemImage: "checkmark") { vm.finishReview() }
                 .disabled(vm.isImporting || vm.isOpening)
@@ -294,7 +295,7 @@ public struct MainWorkspaceView: View {
             if viewingProject {
                 Divider()
                 Button(vm.strings.reviewPhotos, systemImage: "rectangle.stack") { vm.reviewPhotos() }
-                    .disabled(vm.favoriteLibrary.count == 0)
+                    .disabled(!vm.canReviewPhotos)
                 Button(vm.strings.importedPhotos, systemImage: StudioStyle.importedPhotosSymbol) {
                     vm.showLibrary(imported: true)
                 }

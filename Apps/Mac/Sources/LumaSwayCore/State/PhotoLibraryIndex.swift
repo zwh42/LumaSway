@@ -1,14 +1,15 @@
 import Foundation
 
-/// Identity and folder follow the source even when a portable project supplies the pixels.
+/// Explicit imports retain their source identity. A project-only portable
+/// photo becomes a reference to the reviewed package copy on first mark.
 struct LibraryPhoto: Identifiable, Equatable, Sendable {
-    let id: String
+    var id: String
     let primaryURL: URL
     let previewURL: URL
     let displayName: String
     let isRaw: Bool
     let isRawJpegPair: Bool
-    let imported: FavoritePhotoEntry?
+    var imported: FavoritePhotoEntry?
     let projectURL: URL?
     let isEdited: Bool
     let isAvailable: Bool
@@ -16,6 +17,20 @@ struct LibraryPhoto: Identifiable, Equatable, Sendable {
     /// File identities at the time of indexing, in primary / companion order.
     /// A missing stamp must never authorize a later file at the same path.
     var sourceFiles: [LibraryDeletion.File] = []
+    /// A package copy has its own preview cache key, never deletion authority.
+    var portableFile: LibraryDeletion.File?
+    var isPortableCopy: Bool { portableFile != nil || imported?.portableProjectPath != nil }
+    var previewFiles: [LibraryDeletion.File] { portableFile.map { [$0] } ?? sourceFiles }
+
+    /// Existing picks and ratings remain editable while an imported volume is offline.
+    var canReview: Bool { imported != nil || (isAvailable && projectURL != nil) }
+
+    var canMarkForDeletion: Bool {
+        isAvailable && !isPortableCopy && primaryURL.path == id &&
+            sourceFiles.count == (imported?.companionPath == nil ? 1 : 2) &&
+            sourceFiles.first?.id == (imported?.primaryPath ?? id) &&
+            !primaryURL.pathComponents.contains { $0.lowercased().hasSuffix(".photoproj") }
+    }
 
     var typeName: String {
         if isRaw { return "RAW" }
@@ -57,6 +72,10 @@ enum PhotoLibraryIndex {
             let root = projectsRoot ?? manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)
                 .first?.appendingPathComponent("LumaSway/Projects", isDirectory: true)
             var urls = recent.map(\.url)
+            // Keep referenced portable projects available after they age out
+            // of Recents. Their saved copy, never a card path, owns the marks.
+            let portableProjects = Set(imports.compactMap(\.portableProjectPath))
+            urls.append(contentsOf: portableProjects.sorted().map { URL(fileURLWithPath: $0, isDirectory: true) })
             #if LUMASWAY_MAC_APP_STORE
             await StoreFileAccess.shared.restore(urls.map(\.path))
             #endif
@@ -76,8 +95,9 @@ enum PhotoLibraryIndex {
                 if Task.isCancelled { return [LibraryPhoto]() }
                 guard candidate.isFileURL else { continue }
                 let url = candidate.standardizedFileURL
+                let original = portableProjects.contains(url.path) ? nil : sources[url.path]
                 guard seenProjects.insert(url.path).inserted,
-                      let project = readProject(url, original: sources[url.path]) else { continue }
+                      let project = readProject(url, original: original) else { continue }
                 let key = project.source.path
                 // Recents are ordered most-recent-first. Other versions compete by save date.
                 if let previous = bySource[key],
@@ -159,14 +179,19 @@ enum PhotoLibraryIndex {
         // same bytes even when a card is connected at the old path.
         let primary = copy ?? source
         var sourceFiles: [LibraryDeletion.File] = []
-        if copy == nil, let entry, let original = try? LibraryDeletion.File(entry.primaryPath, checkParents: false) {
+        // Record the identity before the first review action, even for a linked
+        // project that has not been added to Imports yet.
+        if copy == nil, entry?.portableProjectPath == nil,
+           let original = try? LibraryDeletion.File(entry?.primaryPath ?? source.path, checkParents: false) {
             sourceFiles.append(original)
-            if let companion = entry.companionPath, let stamp = try? LibraryDeletion.File(companion, checkParents: false) {
+            if let companion = entry?.companionPath, let stamp = try? LibraryDeletion.File(companion, checkParents: false) {
                 sourceFiles.append(stamp)
             }
         }
         let folder: URL
-        if let project, copy == source {
+        if let entry, entry.portableProjectPath != nil {
+            folder = URL(fileURLWithPath: entry.sourceFolder, isDirectory: true)
+        } else if let project, copy == source {
             folder = project.url.deletingLastPathComponent()
         } else {
             folder = source.deletingLastPathComponent()
@@ -177,7 +202,7 @@ enum PhotoLibraryIndex {
             isRaw: entry?.isRaw == true || project?.raw == true || MacAppleImageDecoder.isRaw(primary),
             isRawJpegPair: entry?.isRawJpegPair ?? false, imported: entry, projectURL: project?.url,
             isEdited: project?.edited ?? false, isAvailable: available || copy != nil, folderURL: folder,
-            sourceFiles: sourceFiles
+            sourceFiles: sourceFiles, portableFile: copy.flatMap { try? LibraryDeletion.File($0.path, checkParents: false) }
         )
     }
 }

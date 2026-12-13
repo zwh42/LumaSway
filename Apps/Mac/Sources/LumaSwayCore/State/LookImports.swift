@@ -7,7 +7,7 @@ enum LookFile: CaseIterable, Identifiable, Sendable {
 
     var extensions: [String] {
         switch self {
-        case .preset: ["xmp", "acv", "pp3"]
+        case .preset: ["xmp", "acv", "pp3", "dcp"]
         case .lut: ["cube", "3dl", "csp", "png"]
         case .mask: ["png", "tiff", "tif"]
         }
@@ -31,8 +31,8 @@ enum LookFile: CaseIterable, Identifiable, Sendable {
     func help(_ zh: Bool) -> String {
         switch self {
         case .preset:
-            zh ? "将 XMP、ACV 或 PP3 中兼容的调整存到本机预设库，先预览再应用。"
-               : "Save compatible XMP, ACV or PP3 adjustments locally and preview before applying."
+            zh ? "导入 XMP、ACV、PP3 的兼容调整或 DCP 影调曲线，先预览再应用。"
+               : "Preview compatible XMP, ACV or PP3 adjustments or a DCP tone curve before applying."
         case .lut:
             zh ? "导入显示域 LUT，支持 CUBE、3DL、CSP 和 Hald CLUT PNG。"
                : "Import a display LUT in CUBE, 3DL, CSP or Hald CLUT PNG format."
@@ -98,11 +98,19 @@ struct LocalPreset: Codable, Identifiable, Sendable {
         guard !usable.isEmpty else { return nil }
         let format = adjustments.format.uppercased()
         let extra = skipped.joined(separator: ", ")
-        let origin = ["pair": ("修前修后", "Before & After"), "tutorial": ("文字教程", "Tutorial"), "agent": ("Agent", "Agent")][adjustments.format]
+        let origin = [
+            "pair": ("修前修后", "Before & After"), "match": ("参考图对色", "Match reference"),
+            "tutorial": ("文字教程", "Tutorial"), "agent": ("Agent", "Agent")
+        ][adjustments.format]
+        let dcp = adjustments.format == "dcp"
+        let en = dcp ? "Only the DCP tone curve replaces the master curve. Camera matrices and look tables are skipped."
+            : origin.map { "\($0.1) · \(usable.count) editable adjustments" } ?? "\(format) · \(usable.count) edits. Rendering may differ from the source app."
+        let zh = dcp ? "仅用 DCP 影调曲线替换主曲线，跳过相机矩阵和颜色查找表。"
+            : origin.map { "\($0.0) · \(usable.count) 项可调参数" } ?? "\(format) · 已转换 \(usable.count) 项调整，效果可能与原软件有差异。"
         let description = LocalizedText(
-            en: (origin.map { "\($0.1) · \(usable.count) editable adjustments" } ?? "\(format) · \(usable.count) edits. Rendering may differ from the source app.")
+            en: en
                 + (extra.isEmpty ? "" : "\nSkipped \(extra)"),
-            zhCn: (origin.map { "\($0.0) · \(usable.count) 项可调参数" } ?? "\(format) · 已转换 \(usable.count) 项调整，效果可能与原软件有差异。")
+            zhCn: zh
                 + (extra.isEmpty ? "" : "\n已跳过 \(extra)")
         )
         return SmartPreset(id: id, category: "imported", name: .init(en: name, zhCn: name),

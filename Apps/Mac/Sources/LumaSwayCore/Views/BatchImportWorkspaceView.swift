@@ -46,8 +46,7 @@ public struct BatchImportWorkspaceView: View {
     @State private var scrollMonitor: Any?
     @State private var lastSwipeTime: CFAbsoluteTime = 0
     @State private var isPointerOverLoupe = false
-    @State private var showFilmstrip = false
-    @State private var showShortcuts = false
+    @AppStorage("libraryFocusAndHistogram") private var showDiagnostics = false
     @State private var compareInfoID: String?
     @State private var viewImportsAfterDismiss = false
     @State private var loupeScale: CGFloat = 1.0
@@ -119,6 +118,7 @@ public struct BatchImportWorkspaceView: View {
         }
         .onAppear {
             sd.refresh()
+            if showDiagnostics { batch.showFocusOverlay = true }
             installKeyboardShortcuts()
         }
         .onDisappear {
@@ -693,6 +693,10 @@ public struct BatchImportWorkspaceView: View {
         VStack(spacing: 0) {
             cullingTopToolbar
             Divider()
+            if batch.viewMode == .grid && batch.gridSelection.ids.count > 1 {
+                gridSelectionBar
+                Divider()
+            }
 
             ZStack {
                 Color(nsColor: .underPageBackgroundColor)
@@ -747,6 +751,28 @@ public struct BatchImportWorkspaceView: View {
 
         }
         .onChange(of: batch.activeFilter) { batch.reachedEndPromptVisible = false }
+        .onChange(of: batch.viewMode == .grid ? batch.gridOrder : []) {
+            batch.reconcileGridSelection()
+        }
+    }
+
+    private var gridSelectionBar: some View {
+        let count = batch.gridSelection.ids.count
+        return HStack(spacing: 10) {
+            Text(zh ? "已选择 \(count) 张" : "\(count) selected").monospacedDigit()
+            Spacer(minLength: 0)
+            ForEach([CullFlag.picked, .rejected, .unflagged], id: \.self) { mark in
+                Button(mark.reviewTitle(lang), systemImage: mark.reviewSymbol) {
+                    batch.applyReviewFlag(mark)
+                }
+                .help(reviewStateHelp(for: mark))
+            }
+            Button(zh ? "取消选择" : "Deselect", systemImage: "xmark.circle") {
+                batch.deselectAllGridItems()
+            }.help(zh ? "取消选择  ⌘D" : "Deselect  ⌘D")
+        }
+        .controlSize(.small).font(.callout)
+        .padding(.horizontal, 12).padding(.vertical, 5)
     }
 
     private var cullingTopToolbar: some View {
@@ -887,6 +913,10 @@ public struct BatchImportWorkspaceView: View {
     private var reviewOptionsMenu: some View {
         let title = zh ? "预筛选项" : "Preselection Options"
         return Menu {
+            Toggle(vm.strings.reviewDiagnostics, isOn: Binding(get: { showDiagnostics }, set: { enabled in
+                showDiagnostics = enabled
+                batch.showFocusOverlay = enabled
+            }))
             Toggle(isOn: Bindable(batch).autoAdvanceOnMark) {
                 Label(zh ? "保留或跳过后下一张" : "Advance After Keep or Skip", systemImage: "arrow.right")
             }
@@ -903,7 +933,7 @@ public struct BatchImportWorkspaceView: View {
                 batch.prepareImportSheet()
             }
             Button(zh ? "快捷键" : "Keyboard Shortcuts", systemImage: "keyboard") {
-                showShortcuts = true
+                batch.showShortcuts = true
             }
         } label: {
             Label(title, systemImage: "ellipsis.circle").labelStyle(.iconOnly)
@@ -911,7 +941,7 @@ public struct BatchImportWorkspaceView: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .help(title)
-        .popover(isPresented: $showShortcuts, arrowEdge: .bottom) {
+        .popover(isPresented: Bindable(batch).showShortcuts, arrowEdge: .bottom) {
             keyboardShortcuts
         }
     }
@@ -1136,7 +1166,7 @@ public struct BatchImportWorkspaceView: View {
         return HStack(spacing: 12) {
             if let cover {
                 ZStack(alignment: .bottomLeading) {
-                    AsyncIngestThumbnail(url: cover.previewURL, maxEdge: 320)
+                    AsyncIngestThumbnail(url: cover.previewURL, maxEdge: 320, sourceVersion: batch.thumbnailVersion)
                         .frame(width: 124, height: 84)
                         .background(Color.black.opacity(0.25))
                         .clipShape(RoundedRectangle(cornerRadius: 7))
@@ -1160,7 +1190,7 @@ public struct BatchImportWorkspaceView: View {
 
             HStack(spacing: 6) {
                 ForEach(Array(peekItems)) { mini in
-                    AsyncIngestThumbnail(url: mini.previewURL, maxEdge: 160)
+                    AsyncIngestThumbnail(url: mini.previewURL, maxEdge: 160, sourceVersion: batch.thumbnailVersion)
                         .frame(width: 68, height: 52)
                         .background(Color.black.opacity(0.22))
                         .clipShape(RoundedRectangle(cornerRadius: 5))
@@ -1197,17 +1227,27 @@ public struct BatchImportWorkspaceView: View {
     }
 
     private func photoGridTile(item: IngestPhotoItem, isRecommendedCover: Bool) -> some View {
-        let isSelected = batch.selectedItemId == item.id
+        let isSelected = batch.gridSelection.ids.contains(item.id)
         let flag = batch.flag(for: item.id)
 
         return VStack(spacing: 0) {
             ZStack {
                 Color.black.opacity(0.24)
-                AsyncIngestThumbnail(url: item.previewURL, maxEdge: 560)
+                AsyncIngestThumbnail(url: item.previewURL, maxEdge: 560, sourceVersion: batch.thumbnailVersion,
+                                     cameraFocusPoint: item.metadata.cameraFocusPoint, showFocusOverlay: showDiagnostics)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
             }
             .frame(height: 150)
+            .overlay { histogram(for: item) }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                guard NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty else { return }
+                batch.selectItem(item)
+                openItemInDarkroom(item)
+            }
+            // Read modifiers on mouse-up, before the double-click timeout.
+            .simultaneousGesture(TapGesture().onEnded { selectGridTile(item) })
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {
                     if item.isRawJpegPair || item.isRaw {
@@ -1252,7 +1292,7 @@ public struct BatchImportWorkspaceView: View {
             .overlay(alignment: .bottomTrailing) {
                 if !item.triage.issues.isEmpty {
                     HStack(spacing: 3) {
-                        ForEach(Array(item.triage.issues.prefix(2)), id: \.self) { issue in
+                        ForEach(Array(item.triage.issues.prefix(showDiagnostics ? 1 : 2)), id: \.self) { issue in
                             triageIssuePill(issue)
                         }
                     }
@@ -1266,12 +1306,15 @@ public struct BatchImportWorkspaceView: View {
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectGridTile(item) }
 
                 HStack {
                     Menu {
                         ForEach([CullFlag.picked, .rejected, .unflagged], id: \.self) { mark in
                             Button(mark.reviewTitle(lang), systemImage: mark.reviewSymbol) {
-                                batch.setFlag(mark, for: item.id, advanceIfEnabled: false)
+                                batch.applyReviewFlag(mark, at: item)
                             }
                         }
                     } label: {
@@ -1282,6 +1325,21 @@ public struct BatchImportWorkspaceView: View {
                     .fixedSize()
 
                     Spacer(minLength: 4)
+                    if batch.colorLabel(for: item.id) != .none {
+                        let label = batch.colorLabel(for: item.id)
+                        Circle().fill(colorLabelTint(label)).frame(width: 9, height: 9)
+                            .accessibilityLabel(label.title(lang))
+                    }
+                    if batch.rating(for: item.id) > 0 {
+                        let stars = batch.rating(for: item.id)
+                        HStack(spacing: 2) {
+                            Image(systemName: "star.fill").foregroundStyle(PhotoMarkInk.gold)
+                            Text(String(stars))
+                        }
+                        .font(.caption.weight(.medium))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(LibraryCollection.stars(stars).title(lang))
+                    }
                     photoMetadataMenu(item, iconOnly: true)
                 }
                 .controlSize(.small)
@@ -1302,17 +1360,13 @@ public struct BatchImportWorkspaceView: View {
         )
         .shadow(color: .black.opacity(isSelected ? 0.25 : 0.08), radius: isSelected ? 8 : 3, y: 2)
         .contentShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture(count: 2) {
-            batch.selectItem(item)
-            openItemInDarkroom(item)
-        }
-        .onTapGesture {
-            batch.selectItem(item)
-        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction { batch.selectItem(item) }
         .contextMenu {
             ForEach([CullFlag.picked, .rejected, .unflagged], id: \.self) { mark in
                 Button(mark.reviewTitle(lang), systemImage: mark.reviewSymbol) {
-                    batch.setFlag(mark, for: item.id, advanceIfEnabled: false)
+                    batch.applyReviewFlag(mark, at: item)
                 }
             }
             photoMetadataOptions(item)
@@ -1330,6 +1384,11 @@ public struct BatchImportWorkspaceView: View {
                 NSWorkspace.shared.activateFileViewerSelecting([item.primaryURL])
             }
         }
+    }
+
+    private func selectGridTile(_ item: IngestPhotoItem) {
+        let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        batch.selectGridItem(item.id, extending: modifiers.contains(.shift), toggling: modifiers.contains(.command))
     }
 
     // MARK: - Single Photo Review
@@ -1368,7 +1427,7 @@ public struct BatchImportWorkspaceView: View {
 
                 Divider()
                 photoDecisionBar(item)
-                if showFilmstrip {
+                if batch.showFilmstrip {
                     Divider()
                     filmstrip(items, selectedID: item.id)
                 }
@@ -1417,8 +1476,8 @@ public struct BatchImportWorkspaceView: View {
             ) {
                 batch.loupeZoomed.toggle()
             }
-            reviewIcon(zh ? "缩略图带（T）" : "Filmstrip (T)", symbol: "film", active: showFilmstrip) {
-                showFilmstrip.toggle()
+            reviewIcon(zh ? "缩略图带（T）" : "Filmstrip (T)", symbol: "film", active: batch.showFilmstrip) {
+                batch.showFilmstrip.toggle()
             }
             Button {
                 batch.showLoupeInspector.toggle()
@@ -1444,11 +1503,17 @@ public struct BatchImportWorkspaceView: View {
         .background(StudioStyle.panel)
     }
 
+    @ViewBuilder private func histogram(for item: IngestPhotoItem) -> some View {
+        if showDiagnostics {
+            ReviewHistogramOverlay(source: ReviewSource(url: item.previewURL), language: lang)
+        }
+    }
+
     private func loupePhoto(_ item: IngestPhotoItem) -> some View {
         let desiredEdge = loupeScale > 1.2 ? 4800 : 3200
         return AsyncIngestThumbnail(
             url: item.previewURL,
-            maxEdge: desiredEdge,
+            maxEdge: desiredEdge, sourceVersion: batch.thumbnailVersion,
             progressiveHighRes: true,
             triage: item.triage,
             cameraFocusPoint: item.metadata.cameraFocusPoint,
@@ -1462,6 +1527,7 @@ public struct BatchImportWorkspaceView: View {
         .background(Color(nsColor: .underPageBackgroundColor))
         .contentShape(Rectangle())
         .clipped()
+        .overlay { histogram(for: item) }
         .onHover { isPointerOverLoupe = $0 }
         .onDisappear { isPointerOverLoupe = false }
         .gesture(
@@ -1508,7 +1574,7 @@ public struct BatchImportWorkspaceView: View {
             loupeOffset = .zero
             loupeDragStartOffset = .zero
         }
-        .task(id: "\(item.id)#\(desiredEdge)") {
+        .task(id: "\(batch.thumbnailVersion)#\(item.id)#\(desiredEdge)") {
             await preloadAdjacentLoupeFrames(around: item.id, maxEdge: desiredEdge)
         }
     }
@@ -1580,7 +1646,7 @@ public struct BatchImportWorkspaceView: View {
     private func photoMetadataOptions(_ item: IngestPhotoItem) -> some View {
         Picker(zh ? "星级" : "Rating", selection: Binding(
             get: { batch.rating(for: item.id) },
-            set: { batch.setRating($0, for: item.id) }
+            set: { batch.applyReviewRating($0, at: item) }
         )) {
             Text(zh ? "无星级" : "Unrated").tag(UInt8(0))
             ForEach(1...5, id: \.self) { rating in
@@ -1589,7 +1655,7 @@ public struct BatchImportWorkspaceView: View {
         }
         Picker(zh ? "色标" : "Color Label", selection: Binding(
             get: { batch.colorLabel(for: item.id) },
-            set: { if $0 != batch.colorLabel(for: item.id) { batch.setColorLabel($0, for: item.id) } }
+            set: { batch.applyReviewLabel($0, at: item) }
         )) {
             ForEach(ColorLabel.allCases) { label in
                 Text(label.title(lang)).tag(label)
@@ -1623,7 +1689,7 @@ public struct BatchImportWorkspaceView: View {
         return Button {
             batch.selectItem(item)
         } label: {
-            AsyncIngestThumbnail(url: item.previewURL, maxEdge: 200)
+            AsyncIngestThumbnail(url: item.previewURL, maxEdge: 200, sourceVersion: batch.thumbnailVersion)
                 .frame(width: 78, height: 56)
                 .background(.black.opacity(0.24))
                 .overlay(alignment: .bottomLeading) {
@@ -1791,7 +1857,7 @@ public struct BatchImportWorkspaceView: View {
 
             AsyncIngestThumbnail(
                 url: item.previewURL,
-                maxEdge: batch.compareZoomed ? 3600 : 2048,
+                maxEdge: batch.compareZoomed ? 3600 : 2048, sourceVersion: batch.thumbnailVersion,
                 progressiveHighRes: true,
                 triage: item.triage,
                 cameraFocusPoint: item.metadata.cameraFocusPoint,
@@ -1803,6 +1869,7 @@ public struct BatchImportWorkspaceView: View {
             .background(.black.opacity(0.24))
             .contentShape(.rect)
             .clipped()
+            .overlay { histogram(for: item) }
             .onTapGesture(count: 2) { openItemInDarkroom(item) }
             .onTapGesture {
                 if !isReference { batch.selectItem(item) }
@@ -1833,17 +1900,25 @@ public struct BatchImportWorkspaceView: View {
 
     private var keyboardShortcuts: some View {
         Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 8) {
+            shortcutRow(zh ? "⇧点按 / ⇧← →" : "⇧Click / ⇧← →", zh ? "在分组中连续选择" : "Extend a range in Groups")
+            shortcutRow(zh ? "⌘点按" : "⌘Click", zh ? "加选或移除单张" : "Add or remove a photo")
+            shortcutRow("⌘A / ⌃A", zh ? "全选筛选后已展开的照片" : "Select all expanded, filtered photos")
+            shortcutRow("⌘D / ⇧⌘A", zh ? "取消选择" : "Deselect all")
+            shortcutRow("⌘I", zh ? "反选" : "Invert selection")
             shortcutRow("← / →", zh ? "上一张 / 下一张" : "Previous / next photo")
+            shortcutRow("[ / ]", zh ? "上一组 / 下一组" : "Previous / next group")
             shortcutRow("P / ↑", zh ? "保留" : "Keep")
             shortcutRow("X / ↓", zh ? "跳过" : "Skip")
             shortcutRow("U", zh ? "改回待定" : "Clear mark")
             shortcutRow("⇧P", zh ? "切换仅看保留" : "Toggle kept photos only")
             shortcutRow("1–5 / 0", zh ? "评星 / 清除星级" : "Rate / clear rating")
             shortcutRow("6–9", zh ? "颜色标签" : "Color labels")
+            shortcutRow("Esc", zh ? "返回分组并显示照片来源" : "Show groups and source sidebar")
             shortcutRow("S", zh ? "照片来源与分组" : "Sources and grouping")
             shortcutRow("T", zh ? "缩略图带" : "Toggle filmstrip")
             shortcutRow("I / F / Z", zh ? "照片信息 / 对焦框 / 查焦" : "Info / focus overlay / focus zoom")
             shortcutRow("E / G / C", zh ? "大图 / 分组 / 对比" : "Review / groups / compare")
+            shortcutRow(zh ? "空格" : "Space", zh ? "切换大图和分组" : "Toggle review and groups")
         }
         .padding(16)
     }
@@ -1949,36 +2024,34 @@ public struct BatchImportWorkspaceView: View {
 
     // MARK: - Pro Single-Key Keyboard Shortcuts
 
-    private var currentReviewPhoto: IngestPhotoItem? {
-        batch.viewMode == .compare ? batch.comparisonCandidate : batch.selectedItem
-    }
-
-    private func navigateReviewPhoto(_ offset: Int) {
-        if batch.viewMode == .compare {
-            if let neighbor = batch.comparisonNeighbor(offset) { batch.selectItem(neighbor) }
-        } else if offset < 0 {
-            batch.selectPreviousPhoto()
-        } else {
-            batch.selectNextPhoto()
-        }
-    }
-
-    private func markCurrentReviewPhoto(_ mark: CullFlag) {
-        guard let item = currentReviewPhoto else { return }
-        batch.setFlag(mark, for: item.id, advanceIfEnabled: batch.viewMode != .compare && mark != .unflagged)
-    }
-
     private func installKeyboardShortcuts() {
         removeKeyboardShortcuts()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Ignore when a sheet is presented, modifiers are held, or user is typing in a text field.
-            guard canHandleReviewEvent(event), !showShortcuts else { return event }
-            let mods = event.modifierFlags.intersection([.command, .control, .option])
-            if !mods.isEmpty { return event }
-            if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView {
-                return event
+            guard canHandleReviewEvent(event), !batch.showShortcuts,
+                  !(event.window?.firstResponder is NSTextView) else { return event }
+            let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            if batch.viewMode == .grid && !batch.allItems.isEmpty {
+                if key == "a" && (mods == .command || mods == .control) {
+                    batch.selectAllGridItems()
+                    return nil
+                }
+                if (key == "d" && mods == .command) || (key == "a" && mods == [.shift, .command]) {
+                    batch.deselectAllGridItems()
+                    return nil
+                }
+                if key == "i" && mods == .command {
+                    batch.invertGridSelection()
+                    return nil
+                }
+                if mods == .shift && (123...126).contains(event.keyCode) {
+                    let backward = event.keyCode == 123 || event.keyCode == 126
+                    batch.moveInGrid(by: backward ? -1 : 1, extending: true)
+                    return nil
+                }
             }
-            if event.charactersIgnoringModifiers?.lowercased() == "s" {
+            guard mods.isEmpty || (mods == .shift && key == "p") else { return event }
+            if key == "s" {
                 batch.showSourceSidebar.toggle()
                 return nil
             }
@@ -1986,17 +2059,20 @@ public struct BatchImportWorkspaceView: View {
 
             // Arrow keys and Space use hardware key codes.
             switch event.keyCode {
+            case 53: // Escape
+                batch.returnToGroups()
+                return nil
             case 123: // Left Arrow
-                navigateReviewPhoto(-1)
+                batch.navigateReviewPhoto(-1)
                 return nil
             case 124: // Right Arrow
-                navigateReviewPhoto(1)
+                batch.navigateReviewPhoto(1)
                 return nil
             case 126: // Up Arrow: keep
-                markCurrentReviewPhoto(.picked)
+                batch.applyReviewFlag(.picked)
                 return nil
             case 125: // Down Arrow: skip
-                markCurrentReviewPhoto(.rejected)
+                batch.applyReviewFlag(.rejected)
                 return nil
             case 49: // Space
                 batch.viewMode = (batch.viewMode == .loupe) ? .grid : .loupe
@@ -2005,7 +2081,7 @@ public struct BatchImportWorkspaceView: View {
                 break
             }
 
-            guard let chars = event.charactersIgnoringModifiers?.lowercased(), chars.count == 1 else {
+            guard let chars = key, chars.count == 1 else {
                 return event
             }
 
@@ -2014,30 +2090,28 @@ public struct BatchImportWorkspaceView: View {
                 batch.activeFilter = batch.activeFilter == .picked ? .all : .picked
                 return nil
             case "p":
-                markCurrentReviewPhoto(.picked)
+                batch.applyReviewFlag(.picked)
                 return nil
             case "x":
-                markCurrentReviewPhoto(.rejected)
+                batch.applyReviewFlag(.rejected)
                 return nil
             case "u":
-                markCurrentReviewPhoto(.unflagged)
+                batch.applyReviewFlag(.unflagged)
                 return nil
             case "0", "1", "2", "3", "4", "5":
-                if let id = currentReviewPhoto?.id, let star = UInt8(chars) {
-                    batch.setRating(star, for: id)
-                }
+                if let star = UInt8(chars) { batch.applyReviewRating(star) }
                 return nil
             case "6":
-                if let id = currentReviewPhoto?.id { batch.setColorLabel(.red, for: id) }
+                batch.applyReviewLabel(.red)
                 return nil
             case "7":
-                if let id = currentReviewPhoto?.id { batch.setColorLabel(.yellow, for: id) }
+                batch.applyReviewLabel(.yellow)
                 return nil
             case "8":
-                if let id = currentReviewPhoto?.id { batch.setColorLabel(.green, for: id) }
+                batch.applyReviewLabel(.green)
                 return nil
             case "9":
-                if let id = currentReviewPhoto?.id { batch.setColorLabel(.blue, for: id) }
+                batch.applyReviewLabel(.blue)
                 return nil
             case "[":
                 batch.selectPreviousGroup()
@@ -2055,7 +2129,7 @@ public struct BatchImportWorkspaceView: View {
                 batch.viewMode = (batch.viewMode == .compare) ? .loupe : .compare
                 return nil
             case "t" where batch.viewMode == .loupe:
-                showFilmstrip.toggle()
+                batch.showFilmstrip.toggle()
                 return nil
             case "i" where batch.viewMode == .loupe:
                 batch.showLoupeInspector.toggle()
@@ -2063,19 +2137,9 @@ public struct BatchImportWorkspaceView: View {
             case "f":
                 batch.showFocusOverlay.toggle()
                 return nil
-            case "z":
-                if batch.viewMode == .loupe {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        batch.loupeZoomed.toggle()
-                    }
-                    return nil
-                } else if batch.viewMode == .compare {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        batch.compareZoomed.toggle()
-                    }
-                    return nil
-                }
-                return event
+            case "z" where batch.viewMode != .grid:
+                withAnimation(.easeInOut(duration: 0.16)) { batch.toggleReviewZoom() }
+                return nil
             default:
                 return event
             }
@@ -2086,7 +2150,7 @@ public struct BatchImportWorkspaceView: View {
             guard batch.viewMode == .loupe,
                   isPointerOverLoupe,
                   canHandleReviewEvent(event),
-                  !showShortcuts,
+                  !batch.showShortcuts,
                   !batch.loupeZoomed,
                   loupeScale <= 1.05,
                   !batch.allItems.isEmpty,
@@ -2112,9 +2176,10 @@ public struct BatchImportWorkspaceView: View {
     }
 
     private func canHandleReviewEvent(_ event: NSEvent) -> Bool {
-        guard let window = event.window, window.isKeyWindow, window.attachedSheet == nil else { return false }
+        guard let window = event.window, window.isKeyWindow, window.isMainWindow,
+              window.attachedSheet == nil, window.sheetParent == nil else { return false }
         return NSApp.modalWindow == nil && !batch.showImportSheet && !batch.showSettlementSheet
-            && !vm.isOpening
+            && vm.showBatchImport && !vm.isOpening && !vm.isImporting && !batch.isScanning
     }
 
     private func removeKeyboardShortcuts() {
@@ -2132,15 +2197,21 @@ public struct BatchImportWorkspaceView: View {
     private func preloadAdjacentLoupeFrames(around itemId: String, maxEdge: Int) async {
         let list = batch.visibleItems
         guard let index = list.firstIndex(where: { $0.id == itemId }) else { return }
+        let version = batch.thumbnailVersion
+        let cache = IngestThumbnailCache.shared
         for delta in [1, -1, 2, -2] {
             guard !Task.isCancelled else { return }
             let target = index + delta
             guard list.indices.contains(target) else { continue }
-            let url = list[target].previewURL
-            _ = await IngestThumbnailCache.shared.loadImage(url: url, maxEdge: 1600)
-            if abs(delta) == 1 && !Task.isCancelled {
-                _ = await IngestThumbnailCache.shared.loadImage(url: url, maxEdge: maxEdge, forceFullDecode: true)
-            }
+            _ = await cache.loadImage(url: list[target].previewURL, maxEdge: 1600,
+                                      sourceVersion: version, priority: .prefetch)
+        }
+        // Avoid decoding large RAW files while arrow keys are repeating.
+        try? await Task.sleep(for: .milliseconds(160))
+        for target in [index + 1, index - 1] where list.indices.contains(target) {
+            guard !Task.isCancelled else { return }
+            _ = await cache.loadImage(url: list[target].previewURL, maxEdge: maxEdge, forceFullDecode: true,
+                                      sourceVersion: version, priority: .prefetch)
         }
     }
 }
@@ -2217,14 +2288,14 @@ struct AsyncIngestThumbnail: View {
                     if let fastHit = IngestThumbnailCache.shared.cachedImage(for: url, maxEdge: 1600, forceFullDecode: false, sourceVersion: sourceVersion) {
                         self.image = fastHit
                         self.loadedURLPath = targetPath
-                    } else if let fastLoaded = await IngestThumbnailCache.shared.loadImage(url: url, maxEdge: 1600, forceFullDecode: false, sourceVersion: sourceVersion),
+                    } else if let fastLoaded = await IngestThumbnailCache.shared.loadImage(url: url, maxEdge: 1600, forceFullDecode: false, sourceVersion: sourceVersion, priority: .loupe),
                               !Task.isCancelled {
                         self.image = fastLoaded
                         self.loadedURLPath = targetPath
                     }
                 }
                 // Stage 2: crisp full-stream Retina 3200px–4800px decode (essential for RAW & focus zoom!)
-                if let crisp = await IngestThumbnailCache.shared.loadImage(url: url, maxEdge: maxEdge, forceFullDecode: true, sourceVersion: sourceVersion),
+                if let crisp = await IngestThumbnailCache.shared.loadImage(url: url, maxEdge: maxEdge, forceFullDecode: true, sourceVersion: sourceVersion, priority: .loupe),
                    !Task.isCancelled {
                     self.image = crisp
                     self.loadedURLPath = targetPath

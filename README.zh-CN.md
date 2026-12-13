@@ -46,12 +46,15 @@
 
 ## 核心亮点
 
+[从选片到交付](docs/guides/studio-tools.zh-CN.md)涵盖 EXIF 筛选、多图对比、对色、点颜色、局部调整、光学校正和 ICC 软打样。
+
 - **《调色第一性原理指南》（人类教材 + Agent 决策协议）**：告别盲目套预设，从光学线性与人眼对数感知、亚当斯分区、主色调/聚焦色/辅助色功能理论出发，一路抽丝剥茧映射到精确 LumaSway 参数与防翻车护栏（[简体中文](docs/guides/color-grading-first-principles.zh-CN.md) · [English](docs/guides/color-grading-first-principles.md)）。
 - **导入照片。** Mac 图库默认显示「所有照片」。点「导入照片…」或拖入照片、文件夹，原片留在原处。按 ⇧⌘L 查看「已导入照片」。Apple Vision 在本机后台分类，一张照片可同时出现在「街景」和「建筑」等题材下。
-- **选片精修。** 导入后点「选片」（⇧⌘I），在当前筛选范围内按 ← / → 看大图。点缩略图上的爱心或大图下方的「加入已选」，或按 `P`，把想修的照片加入左栏「已选照片」。再点一次即可移出。打开这个虚拟文件夹，双击一张进入暗房，就能只在已选照片间切换。
-- **挑选同组照片。** 大图默认显示直方图、清晰度、对焦信息和拍摄参数。同组有至少两张可实测的照片时，弄影会标出推荐帧并说明理由。按 `1–5` 评星，`0` 清除，在左栏按星级筛选。
-- **放大和标记。** 在网格或大图按住 ⌘ 或 Control 滚动缩放，⌘0 复原。右上角爱心加入已选，左上角垃圾桶或 `Delete`、`X` 切换待删除。标记只在本次运行有效。在「待删除」点右下角「删除全部」或按 ⌘Delete，核对全部原片和配对文件后再确认。[选片与文件操作](docs/guides/mac-darkroom.zh-CN.md#review)
-- **「打开照片」**（⌘O）可直接编辑单张照片。只有项目记录的照片列在「未导入」中，点「加入图库」后即可分类和选片，已有调整会保留。
+- **选片精修。** 点「选片」（⇧⌘I），用 ← / → 浏览当前分类或搜索结果，按 Esc 返回原网格并展开左栏。点爱心或按 `P` 把照片加入「已选照片」，再点一次即可移出。在任意分类中双击可用的照片都能进入暗房。从「已选照片」进入时，缩略图带只显示挑出的照片。
+- **比较照片。** 勾选底栏「对焦点与 RGB 直方图」，每张预览图左下角会显示红、绿、蓝三通道的分布。能读到相机对焦点时，画面上还会出现方框。大图另有清晰度和拍摄参数。同组有至少两张可实测的照片时，弄影会标出推荐帧并说明理由。
+- **[多选和快捷键](docs/guides/mac-darkroom.zh-CN.md#selection)。** 在图库网格按 Shift 点按连续选择，⌘ 点按逐张增减，⌘A 或 Ctrl+A 全选当前筛选结果。按 4 统一评四星，按 ⌘D 取消选择。单选时按 ⇧P 加爱心并跳到下一张。菜单栏「选片」和「暗房」列出相应快捷键。
+- **放大和标记。** 按住 ⌘ 或 Control 滚动缩放，⌘0 复原。照片上方的垃圾桶、五颗星和爱心随图缩放。点星星或按 `1–5` 评星，按 `0` 清除星级。左栏可按确切星级筛选。按 `Delete` 或 `X` 切换待删除，标记只在本次运行有效。「待删除」常驻左栏，清空后显示 0。点「删除全部」或按 ⌘Delete，核对全部原片和配对文件后再确认。[选片与文件操作](docs/guides/mac-darkroom.zh-CN.md#review)
+- **「打开照片」**（⌘O）可直接编辑单张照片。「未导入」中的照片首次加爱心、评星或标记删除时，弄影会把照片位置加入图库，保留已有调整。也可直接点「加入图库」开始分类。
 - **从存储卡导入。** 从「打开」或「文件」菜单进入「存储卡与文件夹导入」，可按连拍或相似画面分组，配对 RAW 和 JPEG，按 `C` 同组对比并固定参考帧。`P` 保留、`X` 跳过、`U` 待定只决定导入范围。要拔卡后继续修，点「确认导入…」选择复制到本地。导入后再用爱心选片。CLI 和 MCP 也支持分组与复制。[调研与快捷键](docs/planning/batch-import-culling-design.zh-CN.md#capture-one-culling)
 - **macOS 照片暗房**支持拖放和最近项目。从「打开」菜单选「打开示例照片」试用《雨后街角》，按 ⌘1 / ⌘2 在基础与专业之间切换，⌘3 用自己的照片预览和收藏风格。按住照片看原片，双击定点缩放，按 ⌥⌘I 收起检查器。点右侧「历史」下方的 Agent 或按 ⌘L 打开 AI 调色师，⌘, 接入模型。候选方案可调强度、选择调整项、应用或放弃。⌘8 回看历史，⌘E 导出已保存版本。更多菜单可选语言和明暗外观。[操作与导出示例](docs/guides/mac-darkroom.zh-CN.md) · [调研与计划](docs/planning/macos-studio-plan.zh-CN.md)
 - 在画布下方点 **裁剪** 可按比例重新取景、旋转 90°，并切换三分或黄金构图辅助线。点大图左下角的**拍摄信息**，查看测光、曝光和可读取的相机对焦点。点照片名称旁的 **ⓘ** 可查看、编辑 EXIF。[操作与点位示例](docs/guides/crop-and-photo-info.zh-CN.md)
@@ -196,5 +199,9 @@ macOS 的 CLI 和 MCP 默认关闭题材识别。启用时加 `--classify`，或
 ## 开源许可与版权声明
 
 - 弄影（LumaSway）自有代码采用 **Apache License 2.0** 协议开源（[LICENSE](LICENSE)）。
+
+### 参考项目
+
+- [Phos](https://zenodeng.com/)（Zeno，[5.0.2 固定源码](https://github.com/Zenodeng/Phos/tree/fe4c247cd8590e5e3888d677f7a58e2cbeb17d04)，MIT）为弄影的选片调度、XMP 合并、参考图对色、点颜色、复合蒙版和 ICC 软打样提供了设计参考。实现范围和差异见[联合验收记录](docs/planning/studio-parity-verification.md)。
 - macOS 选片工作台参考了 Anicrop Studio 的眼部特写和相机对焦框，以及 Sift 的多窗格对比和快速切换预览，并借鉴了 Flipic Lens 从单张照片开始浏览的流程。 [Anicrop Studio（R4ksh4）](https://github.com/R4ksh4/AnicropStudio) · [Sift（kinyokun）](https://github.com/kinyokun/sift) · [Flipic Lens（xmasdong）](https://github.com/xmasdong/flipic)
 - 第三方致谢、许可文件与上游溯源记录详见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)、[ThirdParty/README.md](ThirdParty/README.md) 与 [knowledge/grading-styles.json](knowledge/grading-styles.json)。

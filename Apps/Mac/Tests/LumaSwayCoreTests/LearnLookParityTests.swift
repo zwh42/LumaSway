@@ -17,6 +17,7 @@ private struct LearningPlan: Decodable {
 }
 
 private func compareLearningCLI(_ look: LearnedLook, project: URL, initial: ProjectInspect,
+                                command: [String] = ["preset", "learn"],
                                 arguments: [String]) throws {
     let cli = learningRoot.appending(path: "target/release/lumasway")
     guard FileManager.default.isExecutableFile(atPath: cli.path) else {
@@ -27,7 +28,7 @@ private func compareLearningCLI(_ look: LearnedLook, project: URL, initial: Proj
     let process = Process()
     let pipe = Pipe()
     process.executableURL = cli
-    process.arguments = ["--json", "preset", "learn", "--project", project.path, "--out", output.path] + arguments
+    process.arguments = ["--json"] + command + ["--project", project.path, "--out", output.path] + arguments
     process.standardOutput = pipe
     try process.run()
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
@@ -47,6 +48,32 @@ private func compareLearningCLI(_ look: LearnedLook, project: URL, initial: Proj
     #expect(plan.operations == look.operations)
     #expect(plan.summary == look.summary)
     #expect(try decoder.decode(EditPlanPayload.self, from: Data(contentsOf: output)) == plan)
+}
+
+@Test func matchReferenceParity() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appending(path: "LumaSway-match-\(UUID())")
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: root) }
+    let before = root.appending(path: "source.png")
+    let reference = learningRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg")
+    let project = root.appending(path: "editor.photoproj")
+    try RustSession.createDemoPhoto(at: before)
+    let session = try RustSession.create(inputURL: before, projectDir: project)
+    let initial = try session.inspect(includeStats: false).project
+    let identity = try session.matchLook(reference: before, mode: .full, protectSkin: false, language: .en)
+    #expect(identity.operations.isEmpty)
+    let look = try session.matchLook(reference: reference, mode: .full, protectSkin: true, language: .zhCN)
+    #expect(!look.operations.isEmpty)
+    let baseline = try #require(look.errorBefore)
+    let fitted = try #require(look.errorAfter)
+    #expect(fitted < baseline)
+    try compareLearningCLI(look, project: project, initial: initial, command: ["match"],
+                           arguments: ["--lang", "zh", "--reference", reference.path, "--mode", "full", "--protect-skin"])
+    #expect(throws: BridgeError.self) {
+        try session.matchLook(reference: reference, mode: .tone, strength: 2, protectSkin: false, language: .en)
+    }
+    #expect(try session.inspect(includeStats: false).project == initial)
 }
 
 private func checkPreset(_ look: LearnedLook, format: String, session: RustSession,

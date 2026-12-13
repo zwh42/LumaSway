@@ -70,6 +70,7 @@ enum AdjustmentIcon {
         case "light.whites": "circle"
         case "light.blacks": "circle.fill"
         case "light.dehaze": "sun.haze"
+        case "light.rolloff": "sun.min"
         case "wb.kelvin", "color.warmth": "thermometer.medium"
         case "wb.tint", "color.tint": "eyedropper"
         case "color.vibrance": "sparkles"
@@ -84,6 +85,32 @@ enum AdjustmentIcon {
         case "grading.balance": "scale.3d"
         case "look.lut": "cube"
         case "look.mask": "square.on.circle"
+        case _ where id.hasPrefix("point."):
+            switch id.split(separator: ".").last {
+            case "hue": "circle.hexagongrid"
+            case "chroma": "drop.halffull"
+            case "lightness": "sun.min"
+            case "hueRange", "chromaRange", "lightnessRange": "scope"
+            default: "eyedropper"
+            }
+        case _ where id.hasPrefix("local."):
+            switch id.split(separator: ".").last {
+            case "exposure": "plusminus.circle"
+            case "warmth": "thermometer.medium"
+            case "saturation": "drop.halffull"
+            case "x": "arrow.left.and.right"
+            case "y": "arrow.up.and.down"
+            case "angle": "angle"
+            case "radius": "circle.dotted"
+            case "center": "scope"
+            case "opacity": "circle.lefthalf.filled"
+            case "feather": "circle.dotted.and.circle"
+            default: "square.on.circle"
+            }
+        case "lens.distortion": "camera.aperture"
+        case "lens.vignette": "sun.max.circle"
+        case "lens.horizontal": "arrow.left.and.right"
+        case "lens.vertical": "arrow.up.and.down"
         case "geometry.straighten": "angle"
         case _ where id.hasSuffix(".hue"): "circle.hexagongrid"
         case _ where id.hasSuffix(".sat"): "drop.halffull"

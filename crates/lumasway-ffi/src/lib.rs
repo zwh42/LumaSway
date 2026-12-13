@@ -34,7 +34,7 @@ use lumasway_imaging::{
     IngestCatalog, IngestPhotoItem, IngestProgress, RenderOptions, RenderedImage, ScanOptions, analyze_image,
     analyze_items_visual_batch, analyze_preview_rgba8, analyze_srgb_render, decode_file,
     diff_photo_analyses, encode_scrubbed_preview_jpeg, execute_batch_copy_with_progress, export_image,
-    export_image_with_metadata, refresh_catalog_review, regroup_catalog, render_cpu, render_cpu_with_cancel,
+    refresh_catalog_review, regroup_catalog, render_cpu,
     render_grading_scope, render_photo_analysis, scan_and_group_directory_with_progress,
 };
 use lumasway_store::{ProjectStore, StoreError};
@@ -1215,6 +1215,41 @@ pub unsafe extern "C" fn lumasway_session_render_rgba(
     }
 }
 
+/// Grayscale coverage of one composite mask in uncropped source coordinates. The preview
+/// uses the scrub pyramid to keep inspector work bounded even for high-resolution RAWs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_local_mask_rgba(
+    session: *const LumaSwaySession,
+    recipe_json: *const c_char,
+    slot: u32,
+    out_buf: *mut LumaSwayRgbaBuffer,
+    err_out: *mut *mut c_char,
+) -> bool {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+        let s = unsafe { session.as_ref().ok_or("null session")? };
+        let out = unsafe { out_buf.as_mut().ok_or("null out_buf")? };
+        let raw = unsafe { read_c_str(recipe_json, "recipe_json")? };
+        let recipe: EditRecipe = serde_json::from_str(&raw)
+            .map_err(|e| format!("invalid recipe JSON: {e}"))?;
+        let rendered = lumasway_imaging::render_local_mask(
+            &s.images.scrub_decoded,
+            &recipe,
+            slot as usize,
+            384,
+        )
+        .map_err(|e| e.to_string())?;
+        *out = rendered_to_rgba_buffer(&rendered);
+        Ok(())
+    }));
+    let message = match result {
+        Ok(Ok(())) => return true,
+        Ok(Err(message)) => message,
+        Err(_) => "internal panic in lumasway_session_local_mask_rgba".to_owned(),
+    };
+    unsafe { set_err(err_out, message) };
+    false
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_session_render_original_rgba(
     session: *const LumaSwaySession,
@@ -1450,6 +1485,36 @@ pub unsafe extern "C" fn lumasway_session_learn_look_json(
             let info = session.store.inspect().map_err(|e| e.to_string())?;
             let after = read_c_str(after, "after")?;
             lumasway_imaging::learn_look::learn_look(before, Path::new(&after), info.classification, zh)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_match_look_json(
+    session: *const LumaSwaySession,
+    reference: *const c_char,
+    mode: *const c_char,
+    strength: f64,
+    protect_skin: bool,
+    zh: bool,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        file_json(reference, err_out, |reference| {
+            let session = session.as_ref().ok_or("null session")?;
+            let mode = read_c_str(mode, "mode")?;
+            let info = session.store.inspect().map_err(|e| e.to_string())?;
+            let assets = session.store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
+            lumasway_imaging::match_look::match_look(
+                &session.images.full_decoded,
+                &info.recipe,
+                Some(&assets),
+                reference,
+                &mode,
+                strength,
+                protect_skin,
+                zh,
+            )
         })
     }
 }
@@ -1924,6 +1989,7 @@ pub unsafe extern "C" fn lumasway_session_export_json_cancellable(
             "jpeg" | "jpg" => ExportFormat::Jpeg,
             "png" => ExportFormat::Png,
             "tiff16" | "tiff" => ExportFormat::Tiff16,
+            "tiff32" => ExportFormat::Tiff32,
             "webp" => ExportFormat::Webp,
             other => return Err(format!("unsupported export format `{other}`")),
         };
@@ -1935,7 +2001,7 @@ pub unsafe extern "C" fn lumasway_session_export_json_cancellable(
         let info = s.store.inspect().map_err(|e| e.to_string())?;
         let assets = s.store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
         let is_cancelled = || cancelled.is_some_and(|callback| unsafe { callback(context) });
-        let rendered = render_cpu_with_cancel(
+        let report = lumasway_imaging::render_and_export(
             &s.images.full_decoded,
             &info.recipe,
             Some(&assets),
@@ -1943,17 +2009,11 @@ pub unsafe extern "C" fn lumasway_session_export_json_cancellable(
                 target_color_space: cs,
                 max_edge: if max_edge > 0 { Some(max_edge) } else { None },
             },
-            &is_cancelled,
-        )
-        .map_err(|e| e.to_string())?;
-        let report = export_image_with_metadata(
-            &rendered,
             out_p,
             ExportOptions {
                 format: fmt,
                 jpeg_quality: quality,
             },
-            info.recipe.metadata_exif.as_ref(),
             &is_cancelled,
         )
         .map_err(|e| e.to_string())?;

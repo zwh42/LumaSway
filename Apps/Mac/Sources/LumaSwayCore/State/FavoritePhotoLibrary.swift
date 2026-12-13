@@ -19,6 +19,9 @@ public struct FavoritePhotoEntry: Codable, Identifiable, Equatable, Sendable {
     public let addedAtIso: String
     // Optional so that existing libraries still load without inventing a batch.
     var importBatchID: UUID?
+    // A first mark made on a project copy belongs to that copy, even if
+    // a different card later mounts at the source's former path.
+    var portableProjectPath: String?
 
     public var primaryURL: URL { URL(fileURLWithPath: primaryPath) }
     public var companionURL: URL? { companionPath.map { URL(fileURLWithPath: $0) } }
@@ -87,8 +90,98 @@ public final class FavoritePhotoLibrary {
         var next = marks
         change(&next)
         guard next != marks else { return }
-        try persistMarks(next)
+        try Self.persistMarks(next, to: marksURL)
         marks = next
+    }
+
+    /// Verify the selected import identities and save all picks/ratings in a
+    /// single atomic write. No per-photo serialization on the main thread.
+    func updateReviewMarks(for selected: [FavoritePhotoEntry], picked: Bool?, ratings: [String: UInt8]) async throws {
+        guard !isImporting else { throw CocoaError(.fileLocking) }
+        isImporting = true
+        defer { isImporting = false }
+        let next = try await Task.detached(priority: .userInitiated) { [entries, marks, marksURL] in
+            let current = Dictionary(entries.map { ($0.primaryPath, $0) }, uniquingKeysWith: { first, _ in first })
+            var next = marks
+            for entry in selected {
+                let path = entry.primaryPath
+                guard current[path] == entry else { throw CocoaError(.fileReadUnknown) }
+                if let picked {
+                    if picked { next.pickedPaths.insert(path) }
+                    else { next.pickedPaths.remove(path) }
+                }
+                if let stars = ratings[path] {
+                    guard stars <= 5 else { throw CocoaError(.coderInvalidValue) }
+                    next.ratings[path] = stars
+                }
+            }
+            if next != marks { try Self.persistMarks(next, to: marksURL) }
+            return next
+        }.value
+        marks = next
+    }
+
+    func referenceProjectPhoto(_ photo: LibraryPhoto) async throws -> FavoritePhotoEntry {
+        guard let entry = try await referenceProjectPhotos([photo])[photo.id] else { throw CocoaError(.fileReadUnknown) }
+        return entry
+    }
+
+    /// Add only the project photos being reviewed, preserving Last Import,
+    /// RAW/JPEG pairs and the identity of each file actually being reviewed.
+    func referenceProjectPhotos(_ photos: [LibraryPhoto]) async throws -> [String: FavoritePhotoEntry] {
+        guard !photos.isEmpty else { return [:] }
+        guard !isImporting else { throw CocoaError(.fileLocking) }
+        isImporting = true
+        defer { isImporting = false }
+        let additions = try await Task.detached(priority: .userInitiated) { [entries, storageURL] in
+            var paths = Set(entries.map(\.primaryPath))
+            let additions = try photos.map { photo in
+                guard photo.imported == nil, photo.projectURL != nil, photo.isAvailable,
+                      paths.insert(photo.primaryURL.path).inserted else { throw CocoaError(.fileReadUnknown) }
+                return try Self.projectEntry(photo)
+            }
+            try Self.persist(entries + additions, to: storageURL)
+            return additions
+        }.value
+        entries.append(contentsOf: additions)
+        return Dictionary(uniqueKeysWithValues: zip(photos.map(\.id), additions))
+    }
+
+    private nonisolated static func projectEntry(_ photo: LibraryPhoto) throws -> FavoritePhotoEntry {
+        let url = photo.primaryURL
+        func verifySource() throws {
+            if let copy = photo.portableFile {
+                guard try LibraryDeletion.File(url.path, checkParents: false) == copy else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+            } else {
+                guard let source = photo.sourceFiles.first, source.id == photo.id, url.path == photo.id else {
+                    throw CocoaError(.fileReadNoPermission)
+                }
+                try source.verify()
+            }
+        }
+        try verifySource()
+        let scan = try RustSession.ingestScan(
+            sourceDir: url.deletingLastPathComponent(),
+            options: ScanOptions(recursive: false, pairRawJpeg: false, metadataOnly: true),
+            selectedFiles: [url]
+        )
+        guard let item = scan.items.first, item.primaryPath == url.path else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        // A portable project supplies its own pixels even with the card
+        // disconnected. Its working copy never becomes a deletion target.
+        let entry = FavoritePhotoEntry(
+            id: url.path, primaryPath: url.path, companionPath: nil, displayName: photo.displayName,
+            isRaw: photo.isRaw, isRawJpegPair: false, totalBytes: item.totalBytes,
+            sourceFolder: photo.folderURL.path, groupLabel: nil,
+            captureTimeIso: item.metadata.captureTimeIso, telemetrySummary: item.metadata.telemetrySummary,
+            rating: 0, colorLabel: .none, addedAtIso: ISO8601DateFormatter().string(from: Date()),
+            portableProjectPath: photo.isPortableCopy ? photo.projectURL?.path : nil
+        )
+        try verifySource()
+        return entry
     }
 
     /// Keep each batch together in review order. A non-nil copy report limits the import to
@@ -244,12 +337,12 @@ public final class FavoritePhotoLibrary {
                     }
                 }
             }
-            try? persistMarks(next)
+            try? Self.persistMarks(next, to: marksURL)
         }
         marks = next
     }
 
-    private func persistMarks(_ value: Marks) throws {
+    private nonisolated static func persistMarks(_ value: Marks, to marksURL: URL) throws {
         try JSONEncoder().encode(value).write(to: marksURL, options: .atomic)
     }
 

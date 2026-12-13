@@ -3,11 +3,18 @@ import UniformTypeIdentifiers
 import ImageIO
 
 enum LessonMode: CaseIterable, Identifiable {
-    case pair, tutorial
+    case match, pair, tutorial
     var id: Self { self }
-    var symbol: String { self == .pair ? "rectangle.on.rectangle" : "text.alignleft" }
+    var symbol: String {
+        switch self {
+        case .match: "photo.on.rectangle.angled"
+        case .pair: "rectangle.on.rectangle"
+        case .tutorial: "text.alignleft"
+        }
+    }
     func title(_ zh: Bool) -> String {
         switch self {
+        case .match: zh ? "参考图对色" : "Match Reference"
         case .pair: zh ? "修前修后" : "Before & After"
         case .tutorial: zh ? "文字教程" : "Tutorial"
         }
@@ -19,11 +26,26 @@ struct LearnLookSheet: View {
     @State var mode: LessonMode
     @State private var before: URL?
     @State private var after: URL?
+    @State private var reference: URL?
+    @State private var matchMode: RustSession.MatchMode = .full
+    @State private var protectSkin = false
     @State private var text = ""
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
     private var zh: Bool { vm.language == .zhCN }
     private var cleanText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var input: EditorViewModel.Lesson? {
+        switch mode {
+        case .match:
+            guard let reference else { return nil }
+            return .match(reference: reference, mode: matchMode, protectSkin: protectSkin)
+        case .pair:
+            guard let before, let after else { return nil }
+            return .pair(before: before, after: after)
+        case .tutorial:
+            return cleanText.isEmpty ? nil : .tutorial(cleanText)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -35,7 +57,9 @@ struct LearnLookSheet: View {
                     ForEach(LessonMode.allCases) { kind in Text(kind.title(zh)).tag(kind) }
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
-            if mode == .pair {
+            if mode == .match {
+                matchSettings
+            } else if mode == .pair {
                 Text(zh ? "选择同一构图的两张照片，估算全局调色。裁剪、修饰或局部蒙版可能影响结果。"
                         : "Use two aligned versions of one photo. Cropping, retouching and local masks can affect the estimated global adjustments.")
                     .fixedSize(horizontal: false, vertical: true)
@@ -98,24 +122,55 @@ struct LearnLookSheet: View {
                 Button(zh ? "取消" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(zh ? "本机拆解并预览" : "Preview on Mac") { preview() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(mode == .pair ? before == nil || after == nil : cleanText.isEmpty)
+                    .disabled(input == nil)
             }
         }
         .padding(22).frame(width: 544, alignment: .leading)
         .disabled(vm.readingLook)
         .interactiveDismissDisabled(vm.readingLook)
+        .onAppear {
+            if let url = vm.referencePhotoURL, ReferenceSlot.formats.contains(url.pathExtension.lowercased()) {
+                reference = url
+            }
+        }
         .onChange(of: mode) { problem = nil }
         .onChange(of: before) { problem = nil }
         .onChange(of: after) { problem = nil }
+        .onChange(of: reference) { problem = nil }
+        .onChange(of: matchMode) { problem = nil }
+        .onChange(of: protectSkin) { problem = nil }
         .onChange(of: text) { problem = nil }
     }
 
+    @ViewBuilder private var matchSettings: some View {
+        Text(zh ? "可选择不同场景的参考图。在本机估算可编辑参数，预览时可调整强度或逐项关闭。"
+                : "Choose a reference from any scene. This Mac estimates editable settings. Adjust strength or disable individual edits in preview.")
+            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 16) {
+            VStack(spacing: 6) {
+                Text(zh ? "当前照片" : "Current photo").font(.headline)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.045))
+                    if let image = vm.canvas.renderedImage {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10)).frame(height: 150)
+                Text(zh ? "保留构图" : "Composition preserved").font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            ReferenceSlot(title: zh ? "参考图" : "Reference", url: $reference, zh: zh)
+        }
+        Picker(zh ? "匹配" : "Match", selection: $matchMode) {
+            Text(zh ? "色彩" : "Color").tag(RustSession.MatchMode.color)
+            Text(zh ? "影调" : "Tone").tag(RustSession.MatchMode.tone)
+            Text(zh ? "色彩和影调" : "Color and tone").tag(RustSession.MatchMode.full)
+        }.pickerStyle(.segmented)
+        Toggle(zh ? "减小近似肤色区域的偏色" : "Limit color shifts in skin-like tones", isOn: $protectSkin)
+    }
+
     private func preview() {
-        let input: EditorViewModel.Lesson
-        if mode == .pair {
-            guard let before, let after else { return }
-            input = .pair(before: before, after: after)
-        } else { input = .tutorial(cleanText) }
+        guard let input else { return }
         problem = nil
         Task {
             do {
@@ -132,7 +187,7 @@ private struct ReferenceSlot: View {
     let zh: Bool
     @State private var image: CGImage?
     @State private var targeted = false
-    private let formats = ["jpg", "jpeg", "png", "tif", "tiff", "webp", "bmp", "qoi"]
+    static let formats = ["jpg", "jpeg", "png", "tif", "tiff", "webp", "bmp", "qoi"]
 
     var body: some View {
         VStack(spacing: 6) {
@@ -140,7 +195,7 @@ private struct ReferenceSlot: View {
             Button {
                 let picker = NSOpenPanel()
                 picker.title = title
-                picker.allowedContentTypes = formats.compactMap { UTType(filenameExtension: $0) }
+                picker.allowedContentTypes = Self.formats.compactMap { UTType(filenameExtension: $0) }
                 if picker.runModal() == .OK { url = picker.url }
             } label: {
                 ZStack {
@@ -163,7 +218,7 @@ private struct ReferenceSlot: View {
             .accessibilityLabel(title)
             .accessibilityValue(url?.lastPathComponent ?? "")
             .dropDestination(for: URL.self) { urls, _ in
-                guard let file = urls.first, file.isFileURL, formats.contains(file.pathExtension.lowercased()) else { return false }
+                guard let file = urls.first, file.isFileURL, Self.formats.contains(file.pathExtension.lowercased()) else { return false }
                 url = file
                 return true
             } isTargeted: { targeted = $0 }

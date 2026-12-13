@@ -1,5 +1,6 @@
-#if LUMASWAY_MAC_APP_STORE
 import Foundation
+
+#if LUMASWAY_MAC_APP_STORE
 
 /// Keep grants in the app container, never in a project, import manifest or export.
 /// The grid, background analysis and Rust can all read the same files concurrently.
@@ -78,6 +79,8 @@ actor StoreFileAccess {
     }
 }
 
+#endif
+
 /// The save panel grants the destination file, not its parent directory.
 /// Render completely before replacing a previously exported image.
 enum StoreExport {
@@ -115,4 +118,3 @@ enum StoreExport {
                             colorSpace: result.colorSpace, bytesWritten: result.bytesWritten)
     }
 }
-#endif

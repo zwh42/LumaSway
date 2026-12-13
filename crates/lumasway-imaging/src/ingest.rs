@@ -15,6 +15,8 @@
 //! - Non-destructive batch copy with layout templates, RAW+JPEG co-copy, SHA-256 incremental
 //!   duplicate skip, optional XMP sidecars, and `lumasway-cull.json` manifest export.
 
+mod xmp;
+
 use crate::maker_note::CameraReleaseMode;
 use crate::photo_metadata::read_photo_exif;
 use crate::{ImagingError, is_raw_extension};
@@ -2485,10 +2487,14 @@ fn compute_classic_saliency(
     };
 
     let subject_box = if wsum > 1e-6 && clarity >= 26.0 {
-        let bx = min_x as f32 / G as f32;
-        let by = min_y as f32 / G as f32;
-        let bw = ((max_x - min_x + 1) as f32 / G as f32).clamp(0.10, 1.0 - bx);
-        let bh = ((max_y - min_y + 1) as f32 / G as f32).clamp(0.10, 1.0 - by);
+        // The last cell occupies only 1/16 of the frame. Expand a single
+        // edge cell inward so the minimum 10% ROI remains inside the photo.
+        let extent = |lo: usize, hi: usize| {
+            let span = ((hi - lo + 1) as f32 / G as f32).max(0.10);
+            ((lo as f32 / G as f32).min(1.0 - span), span)
+        };
+        let (bx, bw) = extent(min_x, max_x);
+        let (by, bh) = extent(min_y, max_y);
         Some([bx, by, bw, bh])
     } else {
         None
@@ -3341,6 +3347,21 @@ pub fn execute_batch_copy_with_progress(
     let mut xmp_written = 0usize;
     let mut total_bytes_copied = 0u64;
 
+    // Include upcoming imports, even if the RAW and JPEG are separate items and
+    // the first sidecar would otherwise be written before its sibling arrives.
+    let mut sidecars = xmp::SidecarNames::default();
+    if request.write_xmp_sidecars && !request.reference_only {
+        for item in &selected {
+            let group = group_by_item.get(item.id.as_str()).copied();
+            let dir = resolve_item_target_dir(&dest_root, request.layout, item, group);
+            for path in std::iter::once(&item.primary_path).chain(item.companion_path.iter()) {
+                if let Some(name) = Path::new(path).file_name() {
+                    sidecars.note(&dir.join(name));
+                }
+            }
+        }
+    }
+
     for (processed, item) in selected.iter().enumerate() {
         // Count the previous item even when its branch ended with an early continue.
         if let Some(report) = progress {
@@ -3451,28 +3472,32 @@ pub fn execute_batch_copy_with_progress(
 
         let mut xmp_path_str = None;
         if primary_ok && request.write_xmp_sidecars {
-            let decision = decision_map.get(item.id.as_str()).copied();
-            let has_cull_meta = decision.is_some_and(|d| {
-                d.flag != CullFlag::Unflagged
-                    || d.rating > 0
-                    || d.color_label != ColorLabel::None
-            });
-            if has_cull_meta {
-                let xmp_path = dst_primary.with_extension("xmp");
-                xmp_path_str = Some(xmp_path.display().to_string());
-                if !request.dry_run {
-                    let dec = decision.unwrap();
-                    let xml = build_xmp_sidecar(
-                        dec,
-                        &group_id,
-                        item.fingerprint.sharpness_score,
-                        &item.triage,
-                    );
-                    if let Err(err) = fs::write(&xmp_path, xml) {
-                        errors.push(format!("failed writing XMP `{}`: {err}", xmp_path.display()));
-                    } else {
-                        xmp_written += 1;
+            sidecars.note(&dst_primary);
+            if let Some(companion) = &dst_companion_opt {
+                sidecars.note(companion);
+            }
+            if let Some(decision) = decision_map.get(item.id.as_str()).copied()
+                && (decision.flag != CullFlag::Unflagged
+                    || decision.rating > 0
+                    || decision.color_label != ColorLabel::None)
+            {
+                let mut write = || -> std::io::Result<bool> {
+                    let path = sidecars.resolve(&dst_primary)?;
+                    if request.dry_run {
+                        xmp_path_str = Some(path.display().to_string());
+                        return Ok(false);
                     }
+                    let changed = xmp::write(&path, decision, &group_id,
+                        item.fingerprint.sharpness_score, &item.triage)?;
+                    xmp_path_str = Some(path.display().to_string());
+                    Ok(changed)
+                };
+                match write() {
+                    Ok(true) => xmp_written += 1,
+                    Ok(false) => {}
+                    Err(err) => errors.push(format!(
+                        "failed writing XMP for `{}`: {err}", dst_primary.display()
+                    )),
                 }
             }
         }
@@ -3690,73 +3715,26 @@ fn sha256_file(path: &Path) -> Result<[u8; 32], std::io::Error> {
     Ok(hasher.finalize().into())
 }
 
-fn build_xmp_sidecar(
-    decision: &CullDecision,
-    group_id: &str,
-    sharpness: f32,
-    triage: &QualityTriage,
-) -> String {
-    let rating = decision.rating.min(5);
-    let pick_val = match decision.flag {
-        CullFlag::Picked => "1",
-        CullFlag::Rejected => "-1",
-        CullFlag::Unflagged => "0",
-    };
-    let label = match decision.color_label {
-        ColorLabel::Red => "Red",
-        ColorLabel::Yellow => "Yellow",
-        ColorLabel::Green => "Green",
-        ColorLabel::Blue => "Blue",
-        ColorLabel::Purple => "Purple",
-        ColorLabel::None => match decision.flag {
-            CullFlag::Picked => "Green",
-            CullFlag::Rejected => "Red",
-            CullFlag::Unflagged => "",
-        },
-    };
-    let label_attr = if label.is_empty() {
-        String::new()
-    } else {
-        format!("\n      xmp:Label=\"{label}\"")
-    };
-    let triage_attr = if triage.issues.is_empty() {
-        String::new()
-    } else {
-        let codes: Vec<&str> = triage
-            .issues
-            .iter()
-            .map(|i| match i.kind {
-                QualityIssueKind::OutOfFocus => "out-of-focus",
-                QualityIssueKind::MotionBlur => "motion-blur",
-                QualityIssueKind::UnclearSubject => "unclear-subject",
-                QualityIssueKind::ExposureIssue => "exposure-issue",
-                QualityIssueKind::PossibleClosedEyes => "possible-closed-eyes",
-            })
-            .collect();
-        format!("\n      lumasway:TriageIssues=\"{}\"", codes.join(","))
-    };
-    format!(
-        r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
-<x:xmpmeta xmlns:x="adobe:ns:meta/">
-  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-    <rdf:Description rdf:about=""
-      xmlns:xmp="http://ns.adobe.com/xap/1.0/"
-      xmlns:lumasway="https://lumasway.app/ns/cull/1.0/"
-      xmp:Rating="{rating}"{label_attr}
-      lumasway:Flag="{pick_val}"
-      lumasway:GroupId="{group_id}"
-      lumasway:Sharpness="{sharpness:.1}"{triage_attr}/>
-  </rdf:RDF>
-</x:xmpmeta>
-<?xpacket end="w"?>
-"#
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::Rgb;
+
+    #[test]
+    fn subject_box_at_final_saliency_cell_expands_inward() {
+        for (x, y) in [(15, 15), (15, 4), (8, 15)] {
+            let mut rgb = RgbImage::new(16, 16);
+            rgb.put_pixel(x, y, Rgb([255, 255, 255]));
+            let mut luma = [0.0; 256];
+            luma[(16 * y + x) as usize] = 1.0;
+            let (_, bounds, _) = compute_classic_saliency(&rgb, &luma, 0.062);
+            let [left, top, width, height] = bounds.unwrap();
+            assert!(width >= 0.1 && height >= 0.1);
+            assert!(left + width <= 1. && top + height <= 1.);
+            if x == 15 { assert_eq!(left + width, 1.); }
+            if y == 15 { assert_eq!(top + height, 1.); }
+        }
+    }
 
     fn make_patterned_image(seed: u8, brightness_shift: i16, blur_radius: u32) -> DynamicImage {
         let mut img = RgbImage::new(160, 120);

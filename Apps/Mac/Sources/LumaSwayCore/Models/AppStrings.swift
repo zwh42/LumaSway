@@ -17,6 +17,7 @@ public struct AppStrings: Sendable {
     public var openPhoto: String { t("打开照片", "Open Photo") }
     public var openProject: String { t("打开项目", "Open Project") }
     public var batchImport: String { t("存储卡与文件夹导入", "Card & Folder Import") }
+    var reviewDiagnostics: String { t("对焦点与 RGB 直方图", "Focus & RGB Histogram") }
     public var reviewPhotos: String { t("选片", "Review") }
     public var pickedPhotos: String { t("已选照片", "Picks") }
     public var pickPhoto: String { t("加入已选", "Add to Picks") }
