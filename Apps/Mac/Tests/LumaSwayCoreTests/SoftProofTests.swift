@@ -33,6 +33,7 @@ private func channels(_ image: CGImage) throws -> [UInt8] {
     settings.gamutWarning = true
     let result = await engine.render(SoftProofRequest(image: source, settings: settings))
     let proof = try #require(result)
+    #expect(proof === source)
     #expect(try channels(proof) == original)
 }
 

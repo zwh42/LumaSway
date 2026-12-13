@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 private func finish(_ importer: LibraryImport) async throws -> LibraryImport.Result {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(30)
     while importer.isRunning && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
     }

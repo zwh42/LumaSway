@@ -33,3 +33,8 @@ GPU 只覆盖细节增益。DCP 只转主曲线，镜头配置需手动调整。
 ## 本机安装 / Installed build
 
 运行 `./scripts/build_macos_app.sh`，正常退出旧版，整包替换 `/Applications/LumaSway.app`。`codesign --verify --deep --strict /Applications/LumaSway.app`、与构建包递归比对和 `open /Applications/LumaSway.app` 均通过。在中文图库使用 ⇧⌘K，输入 `lens.vertical` 命中「垂直透视」，Esc 返回图库。安装包内 CLI 用 100 张合成图、3 次采样复验，7 项检查通过。 / Verified bundle equality, signature, launch, Chinese tool search and the installed CLI. Manual dark/light appearance, dual-language gesture coverage, HDR screen and paper proof checks are still pending.
+
+## v0.3.1 · 2026-12-13
+
+GitHub Xcode 27.2 在 v0.3.0 未能稳定生成 sRGB 原样结果及 CMYK 绿色警告。SoftProof.swift 对内置 sRGB 直接返回原图，相对色度模式下用 16 级通道偏差补充未标记像素的风险提示。该估计不代表印刷校准。LibraryImportTests.swift 将异步等待上限从 5 秒调至 30 秒，保留结果检查。本机 macOS 26.7.3 运行 `swift test --package-path Apps/Mac --filter 'softProof|directImport'`，合成 RGBX、系统 CMYK、项目导出与临时图库共 6 项通过。
+The Mac preview bypasses sRGB identity conversion and supplements missing relative gamut flags with an estimated warning. Six local proof and import tests passed. This display-only change has no CLI or MCP export effect.

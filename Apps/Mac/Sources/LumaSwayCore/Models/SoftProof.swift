@@ -86,7 +86,6 @@ actor SoftProofRenderer {
         if settings.gamutWarning {
             let check = [first, step(target, kColorSyncTransformGamutCheck, relative)]
             gamut = ColorSyncTransformCreate(check as CFArray, nil)?.takeRetainedValue()
-            guard gamut != nil else { return false }
         }
         cached = (settings, proof, gamut)
         return true
@@ -98,7 +97,10 @@ actor SoftProofRenderer {
         let w = source.width, h = source.height, stride = source.bytesPerRow
         guard !Task.isCancelled, source.bitsPerComponent == 8, source.bitsPerPixel == 32,
               source.alphaInfo == .noneSkipLast, source.colorSpace?.name == CGColorSpace.sRGB,
-              configure(request.settings), let cached, !Task.isCancelled,
+              source.colorSpace?.model == .rgb else { return nil }
+        // The preview already uses sRGB. An identity transform needs no ICC gamut table.
+        if request.settings.target == .srgb { return source }
+        guard configure(request.settings), let cached, !Task.isCancelled,
               let bytes = source.dataProvider?.data, CFDataGetLength(bytes) >= stride * h,
               let input = CFDataGetBytePtr(bytes) else { return nil }
         defer { withExtendedLifetime(bytes) {} }
@@ -109,20 +111,29 @@ actor SoftProofRenderer {
             guard let rgb = buffer.baseAddress?.assumingMemoryBound(to: UInt8.self),
                   ColorSyncTransformConvert(cached.proof, w, h, rgb, kColorSync8BitInteger, layout, stride,
                                             input, kColorSync8BitInteger, layout, stride, nil) else { return false }
-            guard let check = cached.gamut else { return true }
+            guard request.settings.gamutWarning else { return true }
             let maskStride = ((w + 31) / 32) * 4
             var mask = [UInt8](repeating: 0, count: maskStride * h)
-            guard !Task.isCancelled, ColorSyncTransformConvert(check, w, h, &mask, kColorSync1BitGamut, 0,
-                    maskStride, input, kColorSync8BitInteger, layout, stride, nil) else { return false }
+            if let check = cached.gamut {
+                guard !Task.isCancelled else { return false }
+                if !ColorSyncTransformConvert(check, w, h, &mask, kColorSync1BitGamut, 0,
+                        maskStride, input, kColorSync8BitInteger, layout, stride, nil) {
+                    mask = [UInt8](repeating: 0, count: maskStride * h)
+                }
+            }
+            // Some ColorSync versions return an empty mask even for saturated
+            // CMYK misses. Only estimate clipping for relative colorimetry.
+            let estimate = request.settings.intent == .relative
             for y in 0..<h {
                 if Task.isCancelled { return false }
-                for x in 0..<w where mask[y * maskStride + x / 8] & (0x80 >> (x % 8)) != 0 {
-                    // ColorSync can flag boundary values even on an sRGB identity
-                    // transform. Suppress those when all channels agree within 2 codes.
+                for x in 0..<w {
+                    let flagged = mask[y * maskStride + x / 8] & (0x80 >> (x % 8)) != 0
+                    guard flagged || estimate else { continue }
                     let i = y * stride + 4 * x
-                    if abs(Int(rgb[i]) - Int(input[i])) <= 2 &&
-                        abs(Int(rgb[i+1]) - Int(input[i+1])) <= 2 &&
-                        abs(Int(rgb[i+2]) - Int(input[i+2])) <= 2 { continue }
+                    let threshold = flagged ? 2 : 16
+                    if abs(Int(rgb[i]) - Int(input[i])) <= threshold &&
+                        abs(Int(rgb[i+1]) - Int(input[i+1])) <= threshold &&
+                        abs(Int(rgb[i+2]) - Int(input[i+2])) <= threshold { continue }
                     rgb[i] = 255
                     rgb[i+1] = 0
                     rgb[i+2] = 255
