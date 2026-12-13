@@ -44,4 +44,5 @@ jobs:
         run: ./scripts/build_macos_app.sh
 
       - name: Run Swift bridge tests and scrub latency benchmark
-        run: swift test --package-path Apps/Mac
+        # Avoid competing for the hosted macOS session during AppKit and ColorSync tests.
+        run: swift test --package-path Apps/Mac --no-parallel
