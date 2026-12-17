@@ -53,13 +53,39 @@ struct LookImportButton: View {
     }
 }
 
+/// The phone strip has its own display order. IDs and recipe names stay shared with the engine.
+struct FilmstripLook: Identifiable {
+    let preset: SmartPreset
+    let code: String?
+    var id: String { preset.id }
+
+    static func ordered(_ presets: [SmartPreset]) -> [FilmstripLook] {
+        // Append new series and keep catalog order within each letter so existing codes stay stable.
+        let series = ["ins", "photographers", "film", "cinematic", "japanese", "landscape",
+                      "portrait", "travel", "street", "still-life", "night", "monochrome"]
+        var groups = Dictionary(grouping: presets, by: \.category)
+        var looks = (groups.removeValue(forKey: "imported") ?? []).map { FilmstripLook(preset: $0, code: nil) }
+        for (letter, category) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", series) {
+            guard let group = groups.removeValue(forKey: category) else { continue }
+            for (index, preset) in group.enumerated() {
+                looks.append(FilmstripLook(preset: preset, code: String(letter) + String(format: "%02d", index + 1)))
+            }
+        }
+        // Keep an unfamiliar catalog entry reachable even before it has a letter.
+        for preset in presets where groups[preset.category] != nil {
+            looks.append(FilmstripLook(preset: preset, code: nil))
+        }
+        return looks
+    }
+}
+
 struct LooksPanel: View {
     @Bindable var model: EditorModel
     let language: AppLanguage
     let maximumHeight: CGFloat
-    @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .footnote) private var stripHeight: CGFloat = 118
+    @ScaledMetric(relativeTo: .footnote) private var previewControlsHeight: CGFloat = 98
     @State private var recipe: InspectedLook?
-    @State private var category = "all"
 
     private struct InspectedLook: Identifiable {
         let description: String
@@ -78,77 +104,26 @@ struct LooksPanel: View {
                              plan: plan, strength: model.presetStrength)
     }
 
-    private var categories: [String] {
-        var items = ["all"]
-        for preset in model.galleryPresets where !items.contains(preset.category) {
-            items.append(preset.category)
-        }
-        return items
-    }
-
-    private var visible: [SmartPreset] {
-        model.galleryPresets.filter { category == "all" || $0.category == category }
-    }
-
-    private var categoryMenu: some View {
-        let strings = AppStrings(language)
-        return Menu {
-            Picker(language.text("Category", "分类"), selection: $category) {
-                ForEach(categories, id: \.self) { key in
-                    Text(strings.categoryLabel(key)).tag(key)
-                        .accessibilityIdentifier("look.category.\(key)")
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "line.3.horizontal.decrease.circle")
-                if selected == nil { Text(strings.categoryLabel(category)) }
-            }
-            .font(.subheadline.weight(.medium)).frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityLabel(language.text("Category", "分类"))
-        .accessibilityValue(strings.categoryLabel(category))
-        .accessibilityIdentifier("look.category")
-    }
-
     var body: some View {
         ScrollView {
             panel
         }
-        .frame(maxHeight: selected == nil && !textSize.isAccessibilitySize ? min(166, maximumHeight) : maximumHeight)
+        .frame(maxHeight: min(maximumHeight, stripHeight + (selected == nil ? 0 : previewControlsHeight)))
     }
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                categoryMenu
-                if let selected {
-                    Text(selected.plan.summary ?? "").font(.headline).lineLimit(1)
-                    Spacer()
-                    Button { recipe = selected } label: {
-                        let skipped = selected.report?.skipped.count ?? 0
-                        Label(skipped == 0 ? language.text("Recipe", "配方") : language.text("Skipped \(skipped)", "跳过 \(skipped) 项"),
-                              systemImage: skipped == 0 ? "list.bullet" : "exclamationmark.triangle")
-                            .font(.footnote.weight(.medium)).frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("look.recipe")
-                } else {
-                    Spacer()
-                    Text(language.text("\(visible.count) looks", "\(visible.count) 款风格"))
-                        .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 9) {
                     LookImportButton(model: model, language: language, kind: .preset)
                         .buttonStyle(.bordered)
-                    ForEach(visible) { preset in
-                        LookTile(model: model, preset: preset, language: language)
+                    ForEach(FilmstripLook.ordered(model.galleryPresets)) { look in
+                        LookTile(model: model, look: look, language: language)
                             .contextMenu {
-                                if preset.category == "imported" {
-                                    Button(language.text("Remove from My Presets", "从我的预设移除"),
+                                if look.preset.category == "imported" {
+                                    Button(language.text("Remove saved look", "移除已存风格"),
                                            systemImage: "trash", role: .destructive) {
-                                        model.removeImportedPreset(preset)
+                                        model.removeImportedPreset(look.preset)
                                     }
                                 }
                             }
@@ -157,8 +132,8 @@ struct LooksPanel: View {
                 .padding(.vertical, 2)
             }
             .scrollIndicators(.hidden)
-            .id(category)
-            if selected != nil {
+            .accessibilityIdentifier("look.strip")
+            if let selected {
                 HStack {
                     Text(language.text("Strength", "强度")).font(.footnote)
                     ParameterSlider(value: Binding(get: { model.presetStrength }, set: {
@@ -178,6 +153,14 @@ struct LooksPanel: View {
                         model.comparison = .result
                     }
                     Spacer()
+                    Button { recipe = selected } label: {
+                        let skipped = selected.report?.skipped.count ?? 0
+                        Label(skipped == 0 ? language.text("Recipe", "配方") : language.text("Skipped \(skipped)", "跳过 \(skipped) 项"),
+                              systemImage: skipped == 0 ? "list.bullet" : "exclamationmark.triangle")
+                            .font(.footnote.weight(.medium)).frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("look.recipe")
+                    Spacer()
                     Button(language.text("Apply look", "应用风格")) { Task { await model.commitPreview() } }
                         .buttonStyle(.borderedProminent)
                         .disabled(!model.canApplyPreview)
@@ -195,17 +178,8 @@ struct LooksPanel: View {
         }
         .onChange(of: model.presetDraft?.requestId) {
             if let report = model.importedPreset {
-                if category != "all" { category = "imported" }
                 if !report.skipped.isEmpty || !report.warnings.isEmpty { recipe = selected }
             }
-        }
-        .onChange(of: categories) {
-            if !categories.contains(category) { category = "all" }
-        }
-        .onChange(of: category) {
-            guard let id = model.selectedPresetID, !visible.contains(where: { $0.id == id }) else { return }
-            model.presetDraft = nil
-            model.comparison = .result
         }
     }
 }
@@ -225,6 +199,7 @@ private struct LookRecipeView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let name = plan.summary { Text(name).font(.headline) }
                 Text(description)
                 if let report, !report.warnings.isEmpty {
                     Section(language.text("Conversion notes", "转换说明")) {
@@ -294,16 +269,17 @@ private struct LookRecipeView: View {
 
 private struct LookTile: View {
     let model: EditorModel
-    let preset: SmartPreset
+    let look: FilmstripLook
     let language: AppLanguage
-    @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 98
+    private var preset: SmartPreset { look.preset }
+    @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 76
     @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 62
     @State private var thumbnail: CGImage?
 
     var body: some View {
         let selected = model.selectedPresetID == preset.id
         Button { model.selectPreset(preset, name: preset.name.text(for: language)) } label: {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(spacing: 5) {
                 Color.studioSurface.overlay {
                     if let thumbnail {
                         Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
@@ -312,14 +288,15 @@ private struct LookTile: View {
                 .frame(width: width, height: min(110, height))
                 .clipShape(.rect(cornerRadius: 7))
                 .overlay { if selected { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.studioInk, lineWidth: 2) } }
-                Text(preset.name.text(for: language)).font(.caption.weight(.medium))
+                Text(look.code ?? preset.name.text(for: language)).font(.caption.weight(.medium).monospacedDigit())
                     .lineLimit(2).foregroundStyle(selected ? Color.studioInk : Color.primary)
             }
-            .frame(width: width, alignment: .leading)
+            .frame(width: width)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(preset.name.text(for: language))
+        .accessibilityLabel(look.code ?? preset.name.text(for: language))
+        .accessibilityHint(look.code == nil ? "" : preset.name.text(for: language))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("look.\(preset.id)")
         .task(id: model.info.currentRevision, priority: .utility) {

@@ -28,6 +28,7 @@ targets:
       - ../Mac/Sources/LumaSwayCore/Models/AppStrings.swift
       - ../Mac/Sources/LumaSwayCore/Models/BatchIngestModels.swift
       - ../Mac/Sources/LumaSwayCore/Models/CaptureInfo.swift
+      - ../Mac/Sources/LumaSwayCore/Models/LocalAdjustmentLayer.swift
       - ../Mac/Sources/LumaSwayCore/State/LookImports.swift
       - ../Mac/Sources/LumaSwayCore/Views/AgentRobotIcon.swift
       - path: Resources

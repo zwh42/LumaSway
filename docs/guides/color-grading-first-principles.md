@@ -327,6 +327,28 @@ Identify what the photographer captured on location, what the editor can separat
 
 For the full recipe, find its ID in `result.presets` from `lumasway preset list --json`. Follow the controls and values in `operations`. A `reset` returns a control to its default. Curves use 0–1 input and output coordinates, grading hues use degrees and exposure uses EV. Compare the preset preview with the manual result from the same starting revision.
 
+<a id="featured-looks"></a>
+
+### 8.9 Insta and Photographers
+
+Swipe through Looks on iPhone. A01–A10 are Insta looks and B01–B10 are photographer studies. Compare 50% and full strength on the same photo. Tap Recipe for the name, changes and references. LumaSway independently designed all 20 looks. Names credit photographic influences. The photographers supplied no settings or endorsements. The light, framing and timing come from your photo.
+
+| Starting light | Try | Check |
+| --- | --- | --- |
+| Soft window light or pale clothes | A01 Oat Cream, A02 Peach Veil, A03 Matcha Latte | Compare white cups, skin and leaf veins. Preserve facial contours in [pastel portraits](https://www.adobe.com/products/photoshop-lightroom/lightroom-presets/portrait.html). |
+| Sun, flash or backlight | A04 Mint Pool, A05 Honey Hour, A09 Sunwashed Roll, A10 Soda Pop | Watch reflections and hair highlights. Compare [VSCO on direct light](https://vsco.co/archive/journal/new-vsco-cam-presets-available-now) with [Adobe on faded color](https://www.adobe.com/learn/lightroom-cc/web/photo-editing-instagram-lightroom-mobile). |
+| Dark backgrounds, metal or night lights | A06 Black Cherry, A07 Silver Street, A08 Midnight Denim | Look at texture in red objects, metal edges and noise in deep blues. |
+| A small street accent or strong sun | B01 Leiter · Red Umbrella, B04 Eggleston · Dye, B05 Webb · High Sun, B06 Shore · Roadside | Compare a small accent behind wet glass in [Leiter](https://www.saulleiterfoundation.org/biography) with sun and deep shadow in [Webb](https://www.magnumphotos.com/arts-culture/las-calles-in-the-spirit-of-youth/). Check faces in shade. |
+| Reflections, dusk or environmental portraits | B02 Kawauchi · Glimmer, B07 Gruyaert · Coast, B09 Meyerowitz · Dusk, B08 McCurry · Scarlet | Compare midtones in [Illuminance](https://rinkokawauchi.com/publications/430/) and [Cape Light](https://www.joelmeyerowitz.com/publications-/cape-light-new-edition). Check for reflected reds on skin. |
+| Raking light or a quiet sea | B03 Fan Ho · Alley, B10 Sugimoto · Horizon | Separate figures from haze or soften ripples. At full strength both clear grading tints, RGB channel curves and the active LUT. Imported files remain available. |
+
+Preview both changes from the same revision without saving either.
+
+```sh
+lumasway preset apply --project study.photoproj --preset ins-oat --strength 0.5 --dry-run --json
+lumasway preset apply --project study.photoproj --preset leiter-umbrella --strength 0.5 --dry-run --json
+```
+
 ## 9. References & Copyright Attribution
 
 This handbook is an original technical synthesis by LumaSway built on optical/colorimetric first principles, drawing conceptual inspiration from the following educators, authors, and open-source projects. All rights belong to their respective creators:
@@ -337,4 +359,4 @@ This handbook is an original technical synthesis by LumaSway built on optical/co
 4. **Alexis Van Hurkman**, *Color Correction Handbook: Professional Techniques for Video and Cinema* (Peachpit Press) (Primary Contrast before Primary Color Balance, Primary vs. Secondary grading separation, scope-first grading)
 5. **Ansel Adams**, *The Negative* (Zone 0–X tonal mapping framework)
 6. **darktable Project**, *Scene-Referred Workflow Documentation*: <https://docs.darktable.org/> (Linear scene-referred vs. perceptual display-referred pipeline architecture)
-7. The [LumaSway grading knowledge base](../../knowledge/grading-styles.json) records the settings, use cases, pitfalls and references for all 48 built-in presets.
+7. The [LumaSway grading knowledge base](../../knowledge/grading-styles.json) records the settings, use cases, pitfalls and references for all 68 built-in presets.

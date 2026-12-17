@@ -2007,7 +2007,7 @@ mod tests {
         let ctrls = control_catalog();
         assert!(ctrls.len() >= 55, "got {}", ctrls.len());
         let presets = smart_presets();
-        assert_eq!(presets.len(), 48);
+        assert_eq!(presets.len(), 68);
         let mut ids = std::collections::BTreeSet::new();
         let mut recipes = Vec::new();
         let base = EditRecipe::default();

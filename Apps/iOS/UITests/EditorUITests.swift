@@ -348,7 +348,7 @@ import XCTest
         let app = launch()
         openSample(app)
         app.buttons["mode.looks"].tap()
-        app.buttons["look.kodak-portra-400"].tap()
+        app.buttons["look.ins-oat"].tap()
         let canvas = app.descendants(matching: .any)["editor.canvas"].firstMatch
         let strength = app.sliders["look.strength"]
         let apply = app.buttons["look.apply"]
@@ -1457,23 +1457,34 @@ import XCTest
         XCTAssertTrue(app.staticTexts["adjust.value"].label.contains("+0.30 EV"))
     }
 
-    func testLookCategoriesFilterTheFilmstrip() {
-        let app = launch()
+    func testContinuousLookStripUsesCodesAndKeepsTheRecipeName() {
+        let app = launch(language: "zh-CN")
         openSample(app)
         app.buttons["mode.looks"].tap()
-        let menu = app.buttons["look.category"]
-        waitEnabled(menu)
-        menu.tap()
-        let night = app.buttons.matching(NSPredicate(format: "label == %@", "Night")).firstMatch
-        waitEnabled(night)
-        night.tap()
-        XCTAssertTrue(app.buttons["import.preset"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["look.kodak-portra-400"].exists)
-        menu.tap()
-        let film = app.buttons.matching(NSPredicate(format: "label == %@", "Film")).firstMatch
-        waitEnabled(film)
-        film.tap()
-        XCTAssertTrue(app.buttons["look.kodak-portra-400"].waitForExistence(timeout: 5))
+        let first = app.buttons["look.ins-oat"]
+        waitEnabled(first)
+        XCTAssertEqual(first.label, "A01")
+        XCTAssertEqual(app.buttons["look.ins-peach"].label, "A02")
+        XCTAssertFalse(app.buttons["look.category"].exists)
+        XCTAssertFalse(app.buttons["look.featured.ins"].exists)
+        XCTAssertFalse(app.buttons["look.featured.photographers"].exists)
+        first.tap()
+        waitEnabled(app.buttons["look.apply"])
+        let strip = app.scrollViews["look.strip"]
+        let umbrella = app.buttons["look.leiter-umbrella"]
+        for _ in 0..<8 where !umbrella.isHittable {
+            let start = strip.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.38))
+            let end = strip.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.38))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertEqual(umbrella.label, "B01")
+        umbrella.tap()
+        waitEnabled(app.buttons["look.apply"])
+        app.buttons["look.recipe"].tap()
+        XCTAssertTrue(app.staticTexts["莱特·红伞"].waitForExistence(timeout: 5))
+        app.buttons["关闭"].tap()
+        app.buttons["look.apply"].tap()
+        waitForLabel("已应用", on: app.staticTexts["editor.frame-status"])
     }
 
     func testCaptureInformationAndLookImports() {
@@ -1500,7 +1511,7 @@ import XCTest
         let app = launch(language: "zh-CN")
         openSample(app)
         app.buttons["mode.looks"].tap()
-        app.buttons["look.kodak-portra-400"].tap()
+        app.buttons["look.ins-oat"].tap()
         let apply = app.buttons["look.apply"]
         waitEnabled(apply)
         app.sliders["look.strength"].adjust(toNormalizedSliderPosition: 0.5)

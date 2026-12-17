@@ -6,7 +6,7 @@ import Testing
 @Test func swiftBridgeProControlsRagAndFastScrubBenchmark() throws {
     let schema = try RustSession.loadSchema()
     #expect(schema.controls.count >= 55)
-    #expect(schema.presets.count == 48)
+    #expect(schema.presets.count == 68)
     #expect(schema.presets.allSatisfy { !$0.sources.isEmpty })
 
     let tmp = FileManager.default.temporaryDirectory

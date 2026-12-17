@@ -97,8 +97,8 @@ struct ChatPanel: View {
             }
             .disabled(lookName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
-            Text(language.text("Save the selected color and tone adjustments at this strength to Looks → My Presets.",
-                               "按当前强度将勾选的调色参数保存至「风格 → 我的预设」。"))
+            Text(language.text("Save the selected color and tone adjustments at this strength to the start of Looks.",
+                               "按当前强度将勾选的调色参数保存到「风格」最前面。"))
         }
         .sheet(isPresented: $showSendConsent, onDismiss: {
             if let request = awaitingConsent { model.discardApproval(request.id) }
@@ -191,7 +191,7 @@ struct ChatPanel: View {
                 }
             }
             if let savedName {
-                Text(language.text("Saved “\(savedName)” to My Presets.", "已将「\(savedName)」存入我的预设。"))
+                Text(language.text("Saved “\(savedName)” to Looks.", "已将「\(savedName)」存入风格。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if candidate.generatedByAI { generatedLabel }

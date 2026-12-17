@@ -104,6 +104,8 @@ public struct PresetsGalleryView: View {
     private func categorySymbol(_ category: String) -> String {
         switch category {
         case "imported": "tray.and.arrow.down"
+        case "ins": "square.grid.3x3"
+        case "photographers": "camera"
         case "film": "film"
         case "cinematic": "movieclapper"
         case "japanese": "person.crop.rectangle"

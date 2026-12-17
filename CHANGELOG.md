@@ -2,6 +2,9 @@
 
 ## Unreleased · 未发布
 
+- On iPhone, swipe through a single strip of coded thumbnails, starting with [A01–A10 and B01–B10](docs/guides/color-grading-first-principles.md#featured-looks). The 20 new editable recipes bring the shared Mac, iPhone, CLI and MCP catalog to 68.
+- iPhone 风格面板改为连续横滑，用编号区分系列，从 [A01–A10 和 B01–B10](docs/guides/color-grading-first-principles.zh-CN.md#featured-looks) 开始。两组各 10 款可编辑配方，iPhone、Mac、CLI 与 MCP 共用的目录增至 68 款。
+
 ## v0.3.2
 
 - Studio search supports case-insensitive bilingual terms. Soft proofing preserves sRGB and estimates gamut loss from a relative RGB round trip for every rendering intent. Includes all studio features from the v0.3.0 and v0.3.1 source tags.

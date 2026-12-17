@@ -12,7 +12,7 @@
 
 1. **跨平台单一内核**：首发支持 Apple Silicon macOS（macOS 15+）与原生 `lumasway` CLI/MCP，同时为 iOS 27+、Windows 11+ 与 Android 14+ 保持统一的 Rust 内核边界。色彩科学、配方契约、非破坏性工程存储、AI 编排与参数校验全部下沉到 `crates/`，各平台仅保留轻量原生 UI 壳。
 2. **深度模块优于浅包装**：每个 crate 暴露小而稳定的接口，隐藏底层复杂度。调用方（SwiftUI、CLI、MCP、未来 Kotlin/WinUI）绝不重复实现参数范围裁剪、曲线单调插值、文件锁、隐私脱敏或色彩空间矩阵。
-3. **基础与专业模式共用契约。** 48 套预设、自然语言建议和手调都写入同一份版本化 `EditRecipe`。预览时可选择调整项并控制整体强度。应用后可以继续调节 HSL、分级、曲线、1D/3D LUT、灰度蒙版等对应控件。
+3. **基础与专业模式共用契约。** 68 套预设、自然语言建议和手调都写入同一份版本化 `EditRecipe`。预览时可选择调整项并控制整体强度。应用后可以继续调节 HSL、分级、曲线、1D/3D LUT、灰度蒙版等对应控件。
 4. **模型和外部 Agent 的权限边界**
    - [服务商目录](../../knowledge/provider-catalog.json)区分可用连接和政策提示。弄影只提供目录允许的官方开放 API、OpenRouter 网页授权、本机顾问和模型、可信自定义端点。订阅授权限制见[调研报告](../research/agent-integrations.zh-CN.md)。
    - 外部宿主可用 `lumasway mcp --catalog-only` 查询参数和预设或解析文字。受限 `lumasway acp` 仅接收文字教程。二者均不需要模型密钥。完整 `lumasway mcp` 可读写项目，限可信环境。Mac 粘贴的参数先按当前照片和版本校验，预览后再提交。
@@ -42,7 +42,7 @@
 | L0: lumasway-color | L0: lumasway-contract                                |
 |  MonotoneCurve     |  63 项控件（含几何和 EXIF，中英双语）                 |
 |  1D/3D LUTs        |  EditRecipe / EditPlan / 强度混合 / 规范哈希            |
-|  4096 项 sRGB LUT  |  48 套附参考来源的摄影风格知识库                        |
+|  4096 项 sRGB LUT  |  68 套附参考来源的摄影风格知识库                        |
 |  8色HSL & 三段分级  |  ErrorCode 与 JSON Schema                             |
 |  CIEDE2000 / SSIM  |                                                      |
 +--------------------+------------------------------------------------------+
@@ -56,7 +56,7 @@
 
 ### 可编辑预设
 
-[调色知识库](../../knowledge/grading-styles.json)记录十类共 48 套独立编写的配方、场景、使用提示和参考资料。以下三种本地输入生成同一契约下的调整操作，共用预览和校验。
+[调色知识库](../../knowledge/grading-styles.json)记录十二类共 68 套独立编写的配方、场景、使用提示和参考资料。以下三种本地输入生成同一契约下的调整操作，共用预览和校验。
 
 - [预设转换](../../crates/lumasway-contract/src/import_preset.rs)读取不超过 2 MiB 的 XMP、ACV、PP3 中的兼容全局参数，跳过或拒绝无法处理的局部蒙版与配置文件。不同软件的渲染可能有差异。
 - [文字教程](../../crates/lumasway-ai/src/tutorial.rs)解析最多 16 KiB 的中英文 UTF-8 内容，按输入类型查找可用数值控件并标注估算项。

@@ -60,9 +60,9 @@ import XCTest
         save("02-agent", locale: locale)
 
         app.buttons["mode.looks"].tap()
-        let portra = app.buttons["look.kodak-portra-400"]
-        XCTAssertTrue(portra.waitForExistence(timeout: 5))
-        portra.tap()
+        let oat = app.buttons["look.ins-oat"]
+        XCTAssertTrue(oat.waitForExistence(timeout: 5))
+        oat.tap()
         let lookReady = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == YES AND enabled == YES"),
             object: app.buttons["look.apply"]

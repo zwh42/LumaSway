@@ -292,7 +292,16 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let editor = EditorModel(try library.create(from: source), schema: try RustSession.loadSchema(), library: library)
         let tools = Set(StudioTool.available(in: editor, language: .zhCN).map(\.id))
         let categories = Set(editor.schema.presets.map(\.category))
-        XCTAssertGreaterThanOrEqual(editor.schema.presets.count, 48)
+        XCTAssertEqual(editor.schema.presets.count, 68)
+        for category in ["ins", "photographers"] {
+            let collection = editor.schema.presets.filter { $0.category == category }
+            XCTAssertEqual(collection.count, 10)
+            XCTAssertNotEqual(AppStrings(.en).categoryLabel(category), category)
+            for preset in collection {
+                let thumbnail = try await editor.lookThumbnail(preset)
+                XCTAssertGreaterThan(thumbnail.width, 0, preset.id)
+            }
+        }
         XCTAssertTrue(categories.isSuperset(of: ["film", "cinematic", "japanese", "landscape", "monochrome",
                                                   "street", "travel", "portrait", "night", "still-life"]))
         editor.mode = .looks
@@ -309,6 +318,48 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             }
         }
         XCTAssertEqual(editor.info.currentRevision, 0)
+    }
+
+    func testFilmstripCodesCoverTheCatalogInSeriesOrder() throws {
+        let presets = try RustSession.loadSchema().presets
+        let strip = FilmstripLook.ordered(presets)
+        let codes = strip.compactMap(\.code)
+        XCTAssertEqual(Set(strip.map(\.id)), Set(presets.map(\.id)))
+        XCTAssertEqual(Set(codes).count, presets.count)
+        XCTAssertEqual(codes, codes.sorted())
+        XCTAssertEqual(strip.first?.code, "A01")
+        XCTAssertEqual(strip.first?.id, "ins-oat")
+        XCTAssertEqual(strip.first { $0.id == "leiter-umbrella" }?.code, "B01")
+        XCTAssertEqual(strip.first { $0.id == "kodak-portra-400" }?.code, "C01")
+    }
+
+    func testFeaturedLooksCommitHalfStrengthAndUndo() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let schema = try RustSession.loadSchema()
+        for id in ["ins-oat", "leiter-umbrella"] {
+            let project = try library.create(from: source)
+            let editor = EditorModel(project, schema: schema, library: library)
+            let initial = editor.info.recipe
+            let preset = try XCTUnwrap(editor.galleryPresets.first { $0.id == id })
+            editor.mode = .looks
+            editor.selectPreset(preset, name: preset.name.zhCn)
+            editor.presetStrength = 0.5
+            await editor.render(editor.previewRequest)
+            XCTAssertEqual(editor.info.currentRevision, 0)
+            let preview = try project.session.previewPlan(XCTUnwrap(editor.presetDraft), strength: 0.5)
+            await editor.commitPreview()
+            XCTAssertEqual(editor.info.currentRevision, 1)
+            XCTAssertEqual(editor.info.recipe, preview.recipe)
+            let output = root.appending(path: "\(id).png")
+            _ = try project.session.export(to: output, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 320)
+            let digest = SHA256.hash(data: try Data(contentsOf: output))
+            print("[preset parity] \(id) \(digest)")
+            await editor.undo()
+            XCTAssertEqual(editor.info.recipe, initial)
+            await editor.finishThumbnailUpdate()
+        }
     }
 
     func testTutorialSavesOnlySelectedAdjustmentsAtPreviewStrengthForManualEditing() async throws {
@@ -353,6 +404,10 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let next = EditorModel(try library.create(from: source), schema: editor.schema, library: library)
         let saved = try XCTUnwrap(next.galleryPresets.first { $0.name.zhCn == "半强度" })
         XCTAssertEqual(saved.category, "imported")
+        let strip = FilmstripLook.ordered(next.galleryPresets)
+        XCTAssertEqual(strip.first?.id, saved.id)
+        XCTAssertNil(strip.first?.code)
+        XCTAssertEqual(strip.first { $0.id == "ins-oat" }?.code, "A01")
         XCTAssertFalse(saved.operations.contains { $0.controlId == skip.controlId })
         next.mode = .looks
         next.selectPreset(saved, name: saved.name.zhCn)

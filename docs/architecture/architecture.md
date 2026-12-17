@@ -12,7 +12,7 @@ This document defines the cross-platform software architecture of **LumaSway (å¼
 
 1. **Cross-platform from day one.** Primary target is Apple Silicon macOS (recent OS floor: macOS 15+ / 26) and iOS (iOS 27+), with first-class architectural readiness for **Windows 11+** and **Android 14+**. Every piece of business logic, color science, project persistence, AI orchestration, and validation lives in a single **Rust workspace**. Platform apps are thin native UI shells.
 2. **Deep modules over shallow wrappers.** Each crate exposes a small, stable interface backed by substantial implementation. Callers (SwiftUI, Kotlin/Compose, WinUI/Tauri, CLI, MCP) never reimplement parameter bounds, blending math, file locking, privacy scrubbing, or color-space conversions.
-3. **Dual-audience UX built into the contract.** Enthusiasts who do not know photographic jargon adjust photos through natural-language AI intent, 48 built-in presets, human-readable bilingual hints, and an overall strength dial (`0..100%`). Pro photographers use full parametric controls, tone curves, 1D/3D LUTs, adjustment masks, clipping diagnostics, and lossless 16-bit export. Both views mutate the exact same versioned `EditRecipe`.
+3. **Dual-audience UX built into the contract.** Enthusiasts who do not know photographic jargon adjust photos through natural-language AI intent, 68 built-in presets, human-readable bilingual hints, and an overall strength dial (`0..100%`). Pro photographers use full parametric controls, tone curves, 1D/3D LUTs, adjustment masks, clipping diagnostics, and lossless 16-bit export. Both views mutate the exact same versioned `EditRecipe`.
 4. **Model and external agent permissions**
    - The [provider catalog](../../knowledge/provider-catalog.json) separates available connections from advisory entries. The editor supports catalog-approved API profiles, OpenRouter browser authorization, the offline advisor, local models and trusted custom endpoints. See [authorization research](../research/agent-integrations.md).
    - `lumasway mcp --catalog-only` exposes controls, presets and text parsing. The limited `lumasway acp` agent accepts text lessons only. Neither entry requires model credentials. The full `lumasway mcp` service supports project writes in trusted environments. Mac validates pasted adjustments against the active asset and revision before preview and commit.
@@ -96,7 +96,7 @@ The [renderer](../../crates/lumasway-imaging/src/lib.rs) works in 32-bit floatin
 
 ## 5. Enthusiast + Pro dual-layer UX model
 
-Basic, Pro, Agent and the presets gallery share `EditRecipe`. The [grading library](../../knowledge/grading-styles.json) defines 48 independently authored presets in ten categories, including scene guidance and source references. A user can inspect individual adjustments, change strength and commit a single revision. Manual tools read the resulting values, including HSL channels and curve points.
+Basic, Pro, Agent and the presets gallery share `EditRecipe`. The [grading library](../../knowledge/grading-styles.json) defines 68 independently authored presets in twelve categories, including scene guidance and source references. A user can inspect individual adjustments, change strength and commit a single revision. Manual tools read the resulting values, including HSL channels and curve points.
 
 Three local paths produce editable operations for the same validation and preview flow.
 

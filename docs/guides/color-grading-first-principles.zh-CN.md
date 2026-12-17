@@ -444,6 +444,28 @@ lumasway preset apply --project study.photoproj --preset blue-hour --strength 0.
 
 复现完整步骤时，用 `lumasway preset list --json` 在 `result.presets` 中找到预设 ID。按 `operations` 里的控件和值逐项调整，`reset` 表示恢复默认值。曲线点使用 0–1 输入与输出坐标，三段分级色相使用角度，曝光使用 EV。以同一版本为起点，对照预设预览和手动结果。
 
+<a id="featured-looks"></a>
+
+### 8.9 INS 风与摄影师系列
+
+在 iPhone 的「风格」里连续横滑。A01–A10 对应 INS 风，B01–B10 对应摄影师系列。同一张照片先试 50% 强度，再看满强度。点「配方」查看名称、参数变化和出处。两组共 20 款，由弄影独立设计。摄影师姓名用于标注灵感来源，作者未提供参数或背书。拍摄时的光线、取景和瞬间仍由原片决定。
+
+| 原片条件 | 推荐预设 | 对照时看哪里 |
+| --- | --- | --- |
+| 窗边、柔光、浅色衣物 | A01 燕麦奶油、A02 蜜桃柔光、A03 抹茶拿铁 | 对照白瓷、肤色和叶脉。[浅色人像](https://www.adobe.com/products/photoshop-lightroom/lightroom-presets/portrait.html)里尤其要保留脸部轮廓。 |
+| 晴天、硬光或逆光 | A04 薄荷泳池、A05 落日蜂蜜、A09 晒褪胶卷、A10 汽水果冻 | 先看水面和发丝高光，再看颜色。[VSCO 的直射光案例](https://vsco.co/archive/journal/new-vsco-cam-presets-available-now)和 [Adobe 的褪色处理](https://www.adobe.com/learn/lightroom-cc/web/photo-editing-instagram-lightroom-mobile)适合对比。 |
+| 暗背景、金属或夜灯 | A06 暗樱桃、A07 冷银街拍、A08 午夜牛仔 | 看红色表面纹理、金属边缘和蓝色阴影里的噪点。 |
+| 街景中有小色块或强烈日照 | B01 莱特·红伞、B04 埃格尔斯顿·浓彩、B05 韦伯·烈日、B06 肖尔·公路 | [莱特](https://www.saulleiterfoundation.org/biography)让人留意雨窗后的一点颜色。[韦伯](https://www.magnumphotos.com/arts-culture/las-calles-in-the-spirit-of-youth/)的练习重点是强光与深影。比较红色面积和阴影中的人脸。 |
+| 水面、暮色或环境人像 | B02 川内伦子·微光、B07 格鲁亚特·海岸、B09 迈耶罗维茨·暮色、B08 麦柯里·红绿 | 比较[微光](https://rinkokawauchi.com/publications/430/)与[暮色](https://www.joelmeyerowitz.com/publications-/cape-light-new-edition)的灰阶。红绿人像要留意肤色反光。 |
+| 斜射光或极简海景 | B03 何藩·斜阳、B10 杉本博司·海平线 | 一款拉开人影和亮雾，另一款弱化碎浪。满强度均清除分级染色、RGB 通道曲线和当前 LUT，不删除 LUT 文件。 |
+
+在同一个项目上分别试算，保留原有修订。
+
+```sh
+lumasway preset apply --project study.photoproj --preset ins-oat --strength 0.5 --dry-run --json
+lumasway preset apply --project study.photoproj --preset leiter-umbrella --strength 0.5 --dry-run --json
+```
+
 ## 九、参考文献与版权溯源声明
 
 本指南的方法论由 LumaSway 团队基于光学与色彩科学第一性原理独立编写，并综合参考了以下摄影师、教育者、开源社区与行业经典著作的核心思想。所有参考来源均保留明确归属；如需深入学习原文或完整视频，请直接访问原作者主页支持原创：
@@ -454,4 +476,4 @@ lumasway preset apply --project study.photoproj --preset blue-hour --strength 0.
 4. **Alexis Van Hurkman**, *Color Correction Handbook: Professional Techniques for Video and Cinema* (Peachpit Press)（一级影调先于一级校色、一级与二级调色分离、示波器/直方图优先的影视调色标准范式）
 5. **Ansel Adams**, *The Negative* (Little, Brown and Company)（Zone 0–X 分区曝光体系与明度锚点理论）
 6. **darktable Project**, *Scene-Referred Workflow & Color Balance RGB Documentation*: <https://docs.darktable.org/>（线性光域与显示域分离处理的开源影像管线实践）
-7. [弄影调色知识库](../../knowledge/grading-styles.json)记录了 48 套内置预设的参数、用途、注意事项与参考来源。
+7. [弄影调色知识库](../../knowledge/grading-styles.json)记录了 68 套内置预设的参数、用途、注意事项与参考来源。

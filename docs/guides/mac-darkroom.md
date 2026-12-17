@@ -74,7 +74,7 @@ You cannot mark an offline original for deletion or mark it from a portable proj
 
 ## Use a tutorial or external look
 
-- **Find a starting point.** Press ⌘3 to filter 48 built-in recipes across ten categories. Try **Rain on Glass** under **Street & Architecture**. Open its info panel for community and tutorial references. If the buildings behind the glass look too sharp, reduce texture after applying.
+- **Find a starting point.** Press ⌘3 to filter 68 built-in recipes across twelve categories. Try **Rain on Glass** under **Street & Architecture**. Open its info panel for community and tutorial references. If the buildings behind the glass look too sharp, reduce texture after applying.
 - **Learn a look.** Press ⌘L. Drop two aligned versions of one photo into **Before & After** or paste “Exposure +0.3, Highlights -25, lift shadows” into **Tutorial**. Choose **Preview on Mac** and read the estimated settings. Check strength and selected adjustments before clicking **Save Preset**. Find it under **My Presets**. The photo comparison estimates global effects only.
 - **Refine the result.** Click **Fine-tune** beside an applied adjustment in Agent to open the corresponding control. Press ⌘4 for HSL and grading or ⌘5 for curve points. The saved preset captures the selected values and curves at the time of saving. Further manual edits stay with the photo project.
 - **Import existing files.** In ⌘3, click **Preset** for XMP, ACV or PP3 and review skipped fields. Choose **LUT** for CUBE, 3DL, CSP or Hald CLUT PNG. Choose **Mask** for a grayscale PNG/TIFF aligned with the uncropped original. White applies all grading and black preserves the original. Invert to swap. LUTs and masks stay in the project. Extended formats upgrade its version.
