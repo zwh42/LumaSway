@@ -54,6 +54,13 @@ private func reviewJPEG() throws -> Data {
     let analysis = LibraryReviewAnalysis()
     await analysis.analyze(photos, startingAt: second.path)
     #expect(!analysis.running)
+    let merged = try #require(analysis.shortlistCatalog(for: photos))
+    #expect(Set(merged.items.map(\.id)) == Set(photos.map(\.id)))
+    #expect(merged.groups.count == 2)
+    let report = try RustSession.reviewShoot(merged, options: ShootReviewOptions(limit: 1))
+    #expect(report.selectedIds.count == 1)
+    #expect(report.links.contains { $0.crossGroup })
+    #expect(analysis.shortlistCatalog(for: [photos[0]])?.items.count == 1)
     for photo in photos {
         let result = try #require(analysis.result(for: photo))
         #expect(result.item.primaryPath == photo.id)
@@ -178,4 +185,62 @@ private func reviewJPEG() throws -> Data {
             #expect(analysis.result(for: standalone) == nil)
         }
     }
+}
+
+@Test @MainActor func modelFreeReviewAndCrossGroupCopies() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    var repo = URL(fileURLWithPath: #filePath)
+    for _ in 0..<5 { repo.deleteLastPathComponent() }
+    let png = try Data(contentsOf: repo.appendingPathComponent("docs/guides/assets/grading-source.png"))
+    try png.write(to: root.appendingPathComponent("01.png"))
+    try reviewJPEG().write(to: root.appendingPathComponent("02.jpg"))
+    try png.write(to: root.appendingPathComponent("03.png"))
+    var catalog = try RustSession.ingestScan(sourceDir: root, options: ScanOptions(findDuplicates: true))
+    let batch = BatchImportViewModel()
+    #expect(!batch.enableVisionRefinement)
+    batch.catalog = catalog
+    #expect(catalog.groups.count == 3)
+    #expect(batch.duplicateSimilarItemIds == [catalog.items[0].id, catalog.items[2].id])
+    #expect(catalog.duplicateCheck?.sets.first?.map(\.itemId) == ["photo-00001", "photo-00003"])
+    let options = ShootReviewOptions(limit: 2)
+    let report = try RustSession.reviewShoot(catalog, options: options)
+    #expect(report.selectedIds == ["photo-00001", "photo-00002"])
+    #expect(report.links.first?.crossGroup == true)
+    #expect(report.links.first?.alignment?.agreementPct == 100)
+    #expect(report.frames.first?.alternativeId == "photo-00003")
+    let search = try RustSession.reviewShoot(catalog, options: ShootReviewOptions(limit: 2, referenceId: "photo-00001", colorWeight: 25))
+    #expect(search.referenceHits?.first?.itemId == "photo-00003")
+    #expect(search.referenceHits?.first?.scorePct == 100)
+    #expect(search.selectedIds == report.selectedIds)
+    batch.showShortlist(report.selectedIds, options: options)
+    #expect(batch.visibleItems.map(\.id) == report.selectedIds)
+    #expect(batch.decisions.isEmpty)
+    batch.resetAllFilters()
+    #expect(batch.visibleItems.count == 3)
+    let fast = try RustSession.ingestScan(sourceDir: root, options: ScanOptions(metadataOnly: true))
+    var progressive = fast
+    progressive.items = try RustSession.ingestAnalyzeItems(items: fast.items)
+    let background = try RustSession.reviewShoot(progressive, options: options)
+    #expect(background.selectedIds == report.selectedIds)
+    #expect(background.links.first?.alignment?.agreementPct == 100)
+    catalog.items[0].triage.analysisSource = "rust-core+apple-vision"
+    let clean = try RustSession.ingestRegroup(catalog: catalog, grouping: catalog.grouping,
+                                               preserveGroups: true, modelFree: true)
+    #expect(clean.items[0].triage.analysisSource == "unknown-rescan-required")
+    #expect(!clean.items[0].fingerprint.hasVisualFeatures)
+    #expect(clean.duplicateCheck == catalog.duplicateCheck)
+    #expect(clean.groups.map(\.itemIds) == catalog.groups.map(\.itemIds))
+    batch.enableVisionRefinement = true
+    batch.catalog = catalog
+    batch.smartFilter = .people
+    batch.triageFilter = .possibleClosedEyes
+    batch.enableVisionRefinement = false
+    #expect(batch.smartFilter == .all)
+    #expect(batch.triageFilter == .all)
+    #expect(batch.catalog == clean)
+    #expect(batch.passedTriageCount <= 2)
+    batch.catalog = nil
 }

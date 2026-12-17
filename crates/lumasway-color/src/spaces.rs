@@ -283,6 +283,29 @@ pub fn hsl_to_rgb(hsl: [f32; 3]) -> [f32; 3] {
 const HSL_CENTERS: [f32; 8] = [0.0, 30.0, 60.0, 120.0, 180.0, 225.0, 280.0, 325.0];
 const HSL_WIDTHS: [f32; 8] = [32.0, 32.0, 42.0, 56.0, 52.0, 54.0, 44.0, 38.0];
 
+#[inline]
+fn band_weight(h: f32, i: usize) -> f32 {
+    let d = (h - HSL_CENTERS[i]).abs();
+    let x = (1.0 - d.min(360.0 - d) / HSL_WIDTHS[i]).max(0.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Relative contribution at the mixer input. A grey patch has no target hue.
+pub fn target_weights(rgb: [f32; 3]) -> Option<[f32; 8]> {
+    let [h, s, l] = rgb_to_hsl(rgb);
+    if s < 0.06 || !(0.02..=0.98).contains(&l) {
+        return None;
+    }
+    mixer_weights(h)
+}
+
+/// Relative contribution of each band for a hue, including near-neutral colors.
+pub fn mixer_weights(h: f32) -> Option<[f32; 8]> {
+    let weights: [f32; 8] = std::array::from_fn(|i| band_weight(h, i));
+    let total = weights.iter().sum::<f32>();
+    (total > 0.0).then(|| weights.map(|w| w / total))
+}
+
 /// Apply smooth overlapping 8-band HSL shifts (`[hue, sat, lum]` in `-1..=1`) to display RGB.
 #[inline]
 pub fn apply_hsl_mixer(rgb: [f32; 3], bands: &[[f32; 3]; 8]) -> [f32; 3] {
@@ -294,20 +317,12 @@ pub fn apply_hsl_mixer(rgb: [f32; 3], bands: &[[f32; 3]; 8]) -> [f32; 3] {
     let mut ds = 0.0f32;
     let mut dl = 0.0f32;
 
-    for i in 0..8 {
-        let b = bands[i];
+    for (i, b) in bands.iter().enumerate() {
         if b[0].abs() < 1e-5 && b[1].abs() < 1e-5 && b[2].abs() < 1e-5 {
             continue;
         }
-        let mut dist = (h - HSL_CENTERS[i]).abs();
-        if dist > 180.0 {
-            dist = 360.0 - dist;
-        }
-        let w = HSL_WIDTHS[i];
-        if dist < w {
-            let x = 1.0 - dist / w;
-            // Smoothstep weighting prevents banding between neighboring hues.
-            let weight = x * x * (3.0 - 2.0 * x);
+        let weight = band_weight(h, i);
+        if weight > 0.0 {
             dh += b[0] * 35.0 * weight;
             ds += b[1] * weight;
             dl += b[2] * 0.35 * weight;
@@ -366,6 +381,11 @@ pub fn srgb_to_xyz_d65(srgb: [f32; 3]) -> [f64; 3] {
         srgb_to_linear(srgb[1]),
         srgb_to_linear(srgb[2]),
     ];
+    linear_srgb_to_xyz_d65(lin)
+}
+
+#[inline]
+pub fn linear_srgb_to_xyz_d65(lin: [f32; 3]) -> [f64; 3] {
     let xyz = mul3(&SRGB_TO_XYZ_D65, lin);
     [f64::from(xyz[0]), f64::from(xyz[1]), f64::from(xyz[2])]
 }

@@ -314,6 +314,15 @@ char *lumasway_ingest_regroup_json(
     const char *request_json,
     char **err_out
 );
+/* Plan without writing. Apply and undo require confirmation. Inspect individual row statuses. */
+char *lumasway_snapshot_json(const char *request_json, bool confirm, char **err_out);
+char *lumasway_batch_export_json(const char *request_json, bool confirm, char **err_out);
+char *lumasway_session_probe_json(const LumaSwaySession *session, const char *request_json, char **err_out);
+char *lumasway_series_json(const char *request_json, bool confirm, char **err_out);
+char *lumasway_ingest_review_json(
+    const char *request_json,
+    char **err_out
+);
 char *lumasway_ingest_analyze_items_json(
     const char *request_json,
     char **err_out

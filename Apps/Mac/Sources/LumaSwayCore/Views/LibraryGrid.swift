@@ -379,8 +379,8 @@ struct LibraryGrid: View {
     private func addButton(_ photo: LibraryPhoto) -> some View {
         Button(vm.strings.addToLibrary, systemImage: "square.and.arrow.down") { vm.addToLibrary(photo) }
             .disabled(!photo.isAvailable || vm.isOpening || vm.isImporting)
-            .help(zh ? "记录原片位置并在本机自动分类，保留已有调整" :
-                    "Reference the original and classify it on this Mac. Existing edits stay intact.")
+            .help(zh ? "记录原片位置，保留已有调整" :
+                    "Reference the original and keep existing edits.")
     }
 
     private func details(_ photo: LibraryPhoto) -> String {

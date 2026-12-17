@@ -139,10 +139,12 @@ Run the full `lumasway mcp` server only in a trusted environment with authorized
 | --- | --- |
 | Inspect or compare | `list_controls`, `photo_info`, `inspect_project`, `analyze_photo`, `compare_grading` |
 | Work with looks | `match_reference`, `list_presets`, `learn_preset`, `import_preset`, `apply_preset`, `import_lut`, `list_luts`, `import_mask`, `list_masks`, `preview_local_mask` |
-| Edit or export | `validate_plan`, `apply_plan`, `undo_project`, `redo_project`, `export_image` |
+| Edit or export | `validate_plan`, `preview_plan`, `apply_plan`, `undo_project`, `redo_project`, `export_image` |
 | Review a shoot | `ingest_scan_and_group`, `ingest_filter_catalog`, `ingest_regroup_catalog`, `ingest_copy_batch` |
 
 `photo_info` takes `file`. Use `project` and `file` for `import_lut`, `import_mask` and `import_preset`. MCP `import_preset` defaults to `dryRun:true`. To commit with that tool, pass `dryRun:false`, a stable `requestId`, the reviewed `baseRevision` and the same `strength`.
+
+For all image edits, use `list_controls` and the actual input classification. Keep the asset ID and revision from `inspect_project`. Call `preview_plan` with `project`, `plan`, `strength` and a new `out` PNG or JPEG path outside the project. Check the rendered candidate and dry-run diff before committing. For example, enable `local.1.enabled` with 1, set `local.1.a.kind` to 1 for radial and `local.1.exposure` to 0.3 EV. Use source-oriented coordinates for local masks and repairs. Use project digests in EditPlans, even though the built-in advisor resolves imported mask numbers internally.
 
 Use `lumasway match --project scene.photoproj --reference film.jpg --mode color --protect-skin --json` or MCP `match_reference` for another scene. Review the returned plan at strength 1. A null plan means no useful change. The score measures OKLab distributions. See [studio tools](../../docs/guides/studio-tools.md) for manual controls and catalog filters.
 
@@ -153,6 +155,15 @@ Use `lumasway match --project scene.photoproj --reference film.jpg --mode color 
 ```
 
 For `export_image`, use `colorSpace` of `srgb` (default) or `display-p3`. Omit `maxEdge` for full size or supply an integer of at least 16 pixels. JPEG `quality` accepts 1–100 and defaults to 92. [Example with CLI and MCP](../../docs/guides/mac-darkroom.md#export-the-same-recipe).
+
+## Local photographic review · 本地摄影工作流
+
+[CLI examples and evidence](../../docs/guides/series-review.md) · [命令、证据与验收](../../docs/guides/series-review.zh-CN.md)
+
+- **Culling / 选片** — Run `ingest review --reference-id` or `ingest_review_catalog` on a full catalog. Inspect `referenceHits` by palette and layout. Verify locks and quotas against `selectedIds`. Never delete based on similarity.
+- **Critique / 评片** — Use `analyze` or `analyze_photo` on the current revision. Separate measured evidence, optional edits and next-shot advice. Treat absent readings as unknown. Avoid semantic guesses.
+- **Color layout / 色彩构图** — Check `composition.colorLayout` for border light, warm and cool distribution and accent centroids. Preview only an operation supported by the chosen intent. Check that discard preserves the revision.
+- **Series / 组照** — Use `series` or `grade_series` once per chosen lighting group. Keep exposure individual unless a corresponding cell is known. Compare sample differences and previews, preserve locks, request confirmation before committing selected entries and check every receipt. Retry the saved entries. Leave conflicts for review.
 
 ## Privacy and subscription auth rules for `lumasway ai plan`
 

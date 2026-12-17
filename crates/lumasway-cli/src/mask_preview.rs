@@ -1,7 +1,7 @@
 //! CLI / MCP share the same local-mask preview and exclusive output policy.
 use crate::{CliErr, compare::candidate_recipe};
 use lumasway_contract::{EditPlan, ErrorCode, local::LAYER_COUNT};
-use lumasway_imaging::{decode_file, mask::Mask, render_local_mask};
+use lumasway_imaging::{mask::Mask, render_local_mask};
 use lumasway_store::{ProjectStore, StoreError};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -79,7 +79,7 @@ pub fn save(args: Args) -> Result<Value, CliErr> {
         None => snapshot.recipe,
     };
     let source =
-        decode_file(&store.resolve_original_path().map_err(store_error)?, None).map_err(io)?;
+        store.decode_source(&store.resolve_original_path().map_err(store_error)?).map_err(io)?;
     if source.classification != snapshot.classification {
         return Err(invalid(
             "This project requires the original platform decoder",

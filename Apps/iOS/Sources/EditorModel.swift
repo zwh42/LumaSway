@@ -170,6 +170,11 @@ actor EditorRenderer {
         lookThumbnails = nil
     }
 
+    func previewRecipe(_ plan: EditPlanPayload) throws -> EditRecipe {
+        try Task.checkCancellation()
+        return try session.previewPlan(plan, strength: 1).recipe
+    }
+
     func planChanges(_ plan: EditPlanPayload, strength: Double) throws -> [RecipeChangePayload] {
         try Task.checkCancellation()
         return try session.previewPlan(plan, strength: strength).changes
@@ -184,7 +189,7 @@ enum EditorMode: String, CaseIterable, Identifiable {
         switch self {
         case .looks: language.text("Looks", "风格")
         case .adjust: language.text("Tools", "工具")
-        case .chat: language.text("Chat", "对话")
+        case .chat: "Agent"
         }
     }
 }
@@ -219,15 +224,38 @@ struct AgentCandidate: Identifiable, Sendable {
 
 struct ExportOptions: Equatable, Sendable {
     enum Format: String, CaseIterable, Identifiable {
-        case jpeg, png, webp, tiff16
+        case jpeg, png, webp, tiff16, tiff32
+        case jpegHDR = "jpeg-hdr", heicHDR = "heic-hdr"
+        var gainMap: Bool { self == .jpegHDR || self == .heicHDR }
         var id: Self { self }
-        var suffix: String { self == .tiff16 ? "tiff" : self == .jpeg ? "jpg" : rawValue }
-        var label: String { self == .tiff16 ? "TIFF 16-bit" : self == .webp ? "WebP" : rawValue.uppercased() }
+        var suffix: String { switch self {
+            case .tiff16, .tiff32: "tiff"
+            case .jpeg, .jpegHDR: "jpg"
+            case .heicHDR: "heic"
+            default: rawValue
+            } }
+        var label: String { switch self {
+            case .tiff16: "TIFF 16-bit"
+            case .tiff32: "TIFF 32-bit Float"
+            case .webp: "WebP"
+            default: rawValue.uppercased()
+            } }
     }
     var format = Format.jpeg
     var wideGamut = false
     var quality = 92.0
     var longestEdge: UInt32 = 0
+
+    func render(session: RustSession, embedded: Bool, to file: URL) throws {
+        let color = wideGamut && !embedded ? "display-p3" : "srgb"
+        let q = UInt8(quality.rounded().clamped(to: 1...100))
+        if format.gainMap && !embedded {
+            _ = try session.exportGainMap(to: file, format: format.rawValue, colorSpace: color, quality: q, maxEdge: longestEdge)
+        } else {
+            _ = try session.export(to: file, format: embedded ? "jpeg" : format.rawValue, colorSpace: color,
+                                   quality: q, maxEdge: embedded ? 1600 : longestEdge, checkingCancellation: true)
+        }
+    }
 }
 
 final class StagedPhotoExport: Transferable, Sendable {
@@ -248,6 +276,8 @@ final class StagedPhotoExport: Transferable, Sendable {
     }
 
     static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .heic) { SentTransferredFile($0.file) }
+            .exportingCondition { $0.file.pathExtension == "heic" }
         FileRepresentation(exportedContentType: .jpeg) { SentTransferredFile($0.file) }
             .exportingCondition { $0.file.pathExtension == "jpg" }
         FileRepresentation(exportedContentType: .png) { SentTransferredFile($0.file) }
@@ -266,11 +296,20 @@ struct AgentRequest: Equatable, Sendable {
         let strength: Double
         let operations: [EditOperationPayload]
 
-        init(_ candidate: AgentCandidate) {
+        init(_ candidate: AgentCandidate, masks: [MaskRecord]) {
             id = candidate.id
             summary = candidate.plan.summary
             strength = candidate.strength
-            operations = candidate.filteredPlan.operations
+            // Follow-ups must not re-send locally resolved mask hashes or export tags.
+            operations = candidate.filteredPlan.operations.compactMap { op in
+                guard op.controlId != "metadata.exif" else { return nil }
+                guard op.controlId == "look.mask", op.op == "set" else { return op }
+                guard case .object(let fields) = op.value, case .string(let hash) = fields["sha256"],
+                      let index = masks.firstIndex(where: { $0.sha256 == hash }) else { return nil }
+                return EditOperationPayload(op: "set", id: "look.mask", value: .object([
+                    "number": .number(Double(index + 1)), "inverted": fields["inverted"] ?? .bool(false)
+                ]))
+            }
         }
     }
 
@@ -329,7 +368,7 @@ private struct ProposalHistory {
     let project: MobileProject
     let schema: SchemaDocument
     private let library: ProjectLibrary
-    private let session: RustSession
+    let session: RustSession
     private let renderer: EditorRenderer
     private let originalVersion: ProjectFileVersion?
     private let verifiedOriginalDigest: String?
@@ -358,9 +397,27 @@ private struct ProposalHistory {
     var specialty: ToolSpecialty?
     var showAdvanced = false
     var interactive = false {
-        didSet { if !interactive && oldValue { stopInteractivePreview() } }
+        didSet {
+            guard interactive != oldValue else { return }
+            if interactive {
+                if mode == .adjust { gestureStart = DraftStep(plan: manualDraft) }
+            } else {
+                if let start = gestureStart { recordChange(from: start) }
+                gestureStart = nil
+                stopInteractivePreview()
+            }
+        }
     }
-    var manualDraft: EditPlanPayload?
+    private(set) var manualDraft: EditPlanPayload?
+    // Only plans are retained. A complete drag contributes a single undo step.
+    private struct DraftStep {
+        let plan: EditPlanPayload?
+    }
+    private var pastSteps: [DraftStep] = []
+    private var futureSteps: [DraftStep] = []
+    private var gestureStart: DraftStep?
+    private var analysisBase: EditPlanPayload?
+    var hasAnalysisPreview: Bool { specialty == .analysis && manualDraft != analysisBase }
     var presetDraft: EditPlanPayload? {
         didSet {
             if presetDraft == nil {
@@ -469,7 +526,11 @@ private struct ProposalHistory {
     }
 
     var canApplyPreview: Bool {
-        !busy && !info.readOnly && lastRenderedRequest == previewRequest && !displayFrame.changes.isEmpty
+        guard !busy, !info.readOnly, displayedComparison == .result else { return false }
+        // Interactive frames intentionally lag behind the slider. Done commits the latest
+        // manual plan, whereas Looks and Agent must match the displayed proposal.
+        if mode == .adjust { return manualDraft != nil }
+        return lastRenderedRequest == previewRequest && !displayFrame.changes.isEmpty
     }
 
     var displayedComparison: Comparison { isHoldingOriginal ? .original : comparison }
@@ -592,7 +653,7 @@ private struct ProposalHistory {
         let operations = others + [operation]
         let summary = others.isEmpty ? control.label.text(for: language)
             : language.text("Tune photo (\(operations.count) adjustments)", "调整照片（\(operations.count) 项）")
-        manualDraft = makePlan(operations, label: summary)
+        replaceDraft(makePlan(operations, label: summary))
         comparison = .result
     }
 
@@ -608,8 +669,12 @@ private struct ProposalHistory {
     }
 
     func curveInputRecipe(_ channel: CurveChannel) -> EditRecipe {
+        curveInputRecipe(channel, base: info.recipe)
+    }
+
+    private func curveInputRecipe(_ channel: CurveChannel, base: EditRecipe) -> EditRecipe {
         let neutral = EditRecipe.neutral
-        var recipe = info.recipe
+        var recipe = base
         // Component curves see the master curve's output. The master curve sees the display transform and grading.
         recipe.curveMaster = channel == .master ? neutral.curveMaster : curvePoints(.master)
         recipe.curveRed = neutral.curveRed
@@ -620,12 +685,25 @@ private struct ProposalHistory {
         recipe.effectsVignette = 0
         recipe.effectsGrain = 0
         recipe.effectsFade = 0
+        recipe.filmSettings.mono = 0
         recipe.geometryRotate90 = 0
         recipe.geometryFlipH = false
         recipe.geometryFlipV = false
         recipe.geometryStraighten = 0
         recipe.geometryCrop = .identity
         return recipe
+    }
+
+    // Resolve upstream edits once on opening a channel, never for every drag frame.
+    func curveInputStats(for channel: CurveChannel) async -> ImageStats? {
+        let upstream = manualDraft?.operations.filter { !$0.controlId.hasPrefix("curve.") } ?? []
+        var base = info.recipe
+        if !upstream.isEmpty {
+            let plan = makePlan(upstream, label: "Curve input")
+            guard let input = try? await renderer.previewRecipe(plan), !Task.isCancelled else { return nil }
+            base = input
+        }
+        return await curveInputStats(curveInputRecipe(channel, base: base))
     }
 
     func curveInputStats(_ recipe: EditRecipe) async -> ImageStats? {
@@ -637,59 +715,58 @@ private struct ProposalHistory {
     }
 
     func selectTool(_ tool: StudioTool) {
-        let wasShowingControls = showsAdjustmentControls
+        interactive = false
         showsAdjustmentControls = true
-        if wasShowingControls && manualDraft != nil && canvasControls.contains(where: { $0.id == tool.id }) {
-            selectCanvasControl(tool.id)
+        showAdvanced = !tool.basic
+        if let specialty = tool.specialty {
+            stopInteractivePreview()
+            analysisBase = specialty == .analysis ? manualDraft : nil
+            self.specialty = specialty
+            comparison = .result
         } else {
-            showAdvanced = !tool.basic
-            if let specialty = tool.specialty {
-                stopInteractivePreview()
-                manualDraft = nil
-                self.specialty = specialty
-                comparison = .result
-            } else {
-                selectControl(tool.id)
-            }
+            selectControl(tool.id)
         }
     }
 
     func selectControl(_ id: String) {
-        let wasSpecialty = specialty != nil
+        interactive = false
+        if specialty != nil || id != selectedControl { stopInteractivePreview() }
         specialty = nil
-        if wasSpecialty || id != selectedControl { stopInteractivePreview() }
-        if wasSpecialty || !isCurve(selectedControl) || !isCurve(id) { manualDraft = nil }
+        analysisBase = nil
         selectedControl = id
         comparison = .result
     }
 
     func stage(_ operation: EditOperationPayload, label: String) {
-        guard !info.readOnly, !busy else { return }
-        let control = operation.controlId
-        let related: [EditOperationPayload]
-        if isCurve(control) {
-            related = manualDraft?.operations.filter { $0.controlId != control && isCurve($0.controlId) } ?? []
-        } else if control.hasPrefix("geometry.") {
-            related = manualDraft?.operations.filter { $0.controlId != control && $0.controlId.hasPrefix("geometry.") } ?? []
-        } else {
-            related = []
-        }
-        manualDraft = makePlan(related + [operation], label: label)
+        merge([operation], into: manualDraft, label: label)
+    }
+
+    private func merge(_ edits: [EditOperationPayload], into base: EditPlanPayload?, label: String) {
+        let edited = Set(edits.map(\.controlId))
+        let retained = base?.operations.filter { !edited.contains($0.controlId) } ?? []
+        stageGroup(retained + edits, label: label)
+    }
+
+    /// Replaces the complete draft. Callers supply all retained operations.
+    func stageGroup(_ operations: [EditOperationPayload], label: String) {
+        guard !info.readOnly, !busy, mode == .adjust else { return }
+        replaceDraft(operations.isEmpty ? nil : makePlan(operations, label: label))
         comparison = .result
+    }
+
+    func stageAnalysis(_ operations: [EditOperationPayload], label: String) {
+        guard specialty == .analysis, !busy, !info.readOnly else { return }
+        if operations.isEmpty {
+            replaceDraft(analysisBase)
+            comparison = .result
+        } else {
+            merge(operations, into: analysisBase, label: label)
+        }
     }
 
     func stageGrade(_ adjustments: [EditOperationPayload], language: AppLanguage) {
-        guard !info.readOnly, !busy, specialty == .grading else { return }
-        let edited = Set(adjustments.map(\.controlId))
-        let otherTones = manualDraft?.operations.filter {
-            $0.controlId.hasPrefix("grading.") && !edited.contains($0.controlId)
-        } ?? []
-        manualDraft = makePlan(otherTones + adjustments, label: language.text("Color wheels", "分区色轮"))
-        comparison = .result
-    }
-
-    private func isCurve(_ id: String) -> Bool {
-        CurveChannel.allCases.contains { $0.controlId == id }
+        guard specialty == .grading else { return }
+        merge(adjustments, into: manualDraft, label: language.text("Color wheels", "分区色轮"))
     }
 
     private var previewedRotation: Double {
@@ -818,6 +895,9 @@ private struct ProposalHistory {
             selectControl(controlID)
             if let value = changes.first(where: { $0.id == controlID })?.after {
                 stage(EditOperationPayload(op: "set", id: controlID, value: value), label: label)
+            } else if let draft = manualDraft {
+                // A disabled proposal operation must not reuse its previous handoff value.
+                stageGroup(draft.operations.filter { $0.controlId != controlID }, label: label)
             }
         } catch {
             if !Task.isCancelled, pendingManualHandoff == handoff, currentProposalSource == source {
@@ -839,7 +919,11 @@ private struct ProposalHistory {
         }
         guard let plan, strength > 0 else { return }
         let id = plan.requestId
+        if currentMode == .adjust { interactive = false }
         await mutate({ session in
+            if currentMode == .adjust, try session.previewPlan(plan, strength: 1).changes.isEmpty {
+                return
+            }
             _ = try session.applyPlan(plan, strength: strength)
         }, trackingFrom: currentMode == .chat ? plan.baseRevision : nil) {
             if currentMode == .adjust { showsAdjustmentControls = false }
@@ -848,6 +932,80 @@ private struct ProposalHistory {
                 turns[index].acceptedRecipe = renderedRecipe
             }
         }
+    }
+
+    private func replaceDraft(_ next: EditPlanPayload?) {
+        let previous = DraftStep(plan: manualDraft)
+        manualDraft = next
+        if gestureStart == nil { recordChange(from: previous) }
+    }
+
+    private func recordChange(from previous: DraftStep) {
+        guard previous.plan?.operations.sorted(by: { $0.controlId < $1.controlId }) !=
+                manualDraft?.operations.sorted(by: { $0.controlId < $1.controlId }) else {
+            manualDraft = previous.plan
+            return
+        }
+        pastSteps.append(previous)
+        futureSteps.removeAll()
+    }
+
+    func discardManualDraft() {
+        gestureStart = nil
+        interactive = false
+        manualDraft = nil
+        analysisBase = nil
+        pastSteps.removeAll()
+        futureSteps.removeAll()
+    }
+
+    var hasDraftHistory: Bool { !pastSteps.isEmpty || !futureSteps.isEmpty }
+    private var canStep: Bool { !busy && !interactive && !info.readOnly && !isHoldingOriginal }
+    var canUndoStep: Bool {
+        canStep && (hasDraftHistory ? mode == .adjust && !pastSteps.isEmpty : info.canUndo)
+    }
+    var canRedoStep: Bool {
+        canStep && (hasDraftHistory ? mode == .adjust && !futureSteps.isEmpty : info.canRedo)
+    }
+
+    func stepBack() async {
+        guard canUndoStep else { return }
+        guard let step = pastSteps.popLast() else { await undo(); return }
+        futureSteps.append(DraftStep(plan: manualDraft))
+        restore(step)
+    }
+
+    func stepForward() async {
+        guard canRedoStep else { return }
+        guard let step = futureSteps.popLast() else { await redo(); return }
+        pastSteps.append(DraftStep(plan: manualDraft))
+        restore(step)
+    }
+
+    private func restore(_ step: DraftStep) {
+        stopInteractivePreview()
+        manualDraft = step.plan
+        comparison = .result
+    }
+
+    // Keep the same geometry for pixel-aligned comparison. Original still shows the full source.
+    var splitReference: EditRecipe {
+        let edited = displayFrame.recipe
+        var base = EditRecipe.neutral
+        base.geometryCrop = edited.geometryCrop
+        base.geometryRotate90 = edited.geometryRotate90
+        base.geometryFlipH = edited.geometryFlipH
+        base.geometryFlipV = edited.geometryFlipV
+        base.geometryStraighten = edited.geometryStraighten
+        base.frame = edited.frame
+        var optics = edited.optics
+        optics.vignette = 0
+        base.optics = optics
+        return base
+    }
+
+    func comparisonImage(for reference: EditRecipe) async throws -> CGImage {
+        try await renderer.render(PreviewRequest(source: .recipe(reference), includeStats: false, interactive: false)).image
     }
 
     func undo() async {
@@ -948,9 +1106,8 @@ private struct ProposalHistory {
                 updateProposalHistory(from: trackingRevision, to: state.project.currentRevision, entries: entries)
             }
             inspection = state
-            manualDraft = nil
+            discardManualDraft()
             presetDraft = nil
-            interactive = false
             comparison = .result
             if let index = turns.indices.last, turns[index].state == .staged,
                turns[index].plan.baseRevision != info.currentRevision {
@@ -1097,7 +1254,7 @@ private struct ProposalHistory {
     func prepareAgentRequest(configuration: ProviderConfiguration, language: AppLanguage) throws -> AgentRequest? {
         pendingApproval = nil
         let request = try agentRequest(configuration: configuration, language: language, id: UUID())
-        if !configuration.isLocalAdvisor { pendingApproval = request?.id }
+        pendingApproval = request?.id
         return request
     }
 
@@ -1113,7 +1270,7 @@ private struct ProposalHistory {
         var proposal: AgentRequest.Proposal?
         if followUp, let candidate = currentCandidate, candidate.state == .staged,
            candidate.plan.assetId == info.assetId, candidate.plan.baseRevision == info.currentRevision {
-            let attachment = AgentRequest.Proposal(candidate)
+            let attachment = AgentRequest.Proposal(candidate, masks: info.masks)
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
             let operations = try encoder.encode(attachment.operations)
@@ -1121,9 +1278,7 @@ private struct ProposalHistory {
             content += "\(language.text("Strength", "强度")): \(attachment.strength)\n" + String(decoding: operations, as: UTF8.self)
             proposal = attachment
         }
-        if !configuration.isLocalAdvisor {
-            content += language.text("\nRespond in English.", "\n请使用简体中文回复。")
-        }
+        content += language.text("\nRespond in English.", "\n请使用简体中文回复。")
         return AgentRequest(id: id, configuration: configuration, assetID: info.assetId, revision: info.currentRevision,
                             input: input, content: content, attachPreview: sendPhoto && configuration.canAttachPhoto,
                             proposal: proposal)
@@ -1138,14 +1293,12 @@ private struct ProposalHistory {
         do {
             guard let request = try agentRequest(configuration: configuration, language: language,
                                                  id: approved?.id ?? UUID()) else { return }
-            if !configuration.isLocalAdvisor {
-                let verified = request == approved && pendingApproval == request.id
-                pendingApproval = nil
-                guard verified else {
-                    providerIssue = ProviderIssue(message: language.text("Review and approve this request before sending it.",
-                                                                        "请先查看并同意本次数据发送。"))
-                    return
-                }
+            let verified = request == approved && pendingApproval == request.id
+            pendingApproval = nil
+            guard verified else {
+                providerIssue = ProviderIssue(message: language.text("Review and approve this request before sending it.",
+                                                                    "请先查看并同意本次数据发送。"))
+                return
             }
             let key = configuration.requiresKey ? try ProviderKeyStore().load(for: configuration) : nil
             if configuration.requiresKey, key?.isEmpty != false {
@@ -1171,7 +1324,8 @@ private struct ProposalHistory {
             defer { connectingTasks -= 1 }
             do {
                 let response = try await Task.detached(priority: .userInitiated) {
-                    try session.proposeAiPlan(
+                    try await ProviderConfiguration.checkBeforeConnection()
+                    return try session.proposeAiPlan(
                         profile: configuration.profile, model: configuration.model, baseUrl: configuration.requestEndpoint,
                         apiKey: key, sendPreview: approved.attachPreview, prompt: approved.content, requestId: approved.id.uuidString,
                         expectedAssetId: approved.assetID, expectedRevision: approved.revision, classifyFailures: true
@@ -1184,7 +1338,7 @@ private struct ProposalHistory {
                 if let index = turns.indices.last, turns[index].state == .staged { turns[index].state = .discarded }
                 turns.append(AgentCandidate(
                     prompt: approved.input, explanation: response.intentUnderstanding, provider: response.provider,
-                    generatedByAI: !configuration.isLocalAdvisor, plan: plan,
+                    generatedByAI: true, plan: plan,
                     enabled: Set(plan.operations.map(\.controlId)),
                     state: plan.baseRevision == info.currentRevision && plan.assetId == info.assetId ? .staged : .stale
                 ))
@@ -1220,11 +1374,7 @@ private struct ProposalHistory {
             let format = embedded ? ExportOptions.Format.jpeg : options.format
             let output = StagedPhotoExport(file: directory.appending(path: "LumaSway.\(format.suffix)"))
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            _ = try session.export(
-                to: output.file, format: format.rawValue, colorSpace: options.wideGamut && !embedded ? "display-p3" : "srgb",
-                quality: UInt8(options.quality.rounded().clamped(to: 1...100)), maxEdge: embedded ? 1600 : options.longestEdge,
-                checkingCancellation: true
-            )
+            try options.render(session: session, embedded: embedded, to: output.file)
             return output
         }
         return try await withTaskCancellationHandler {

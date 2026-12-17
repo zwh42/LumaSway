@@ -15,7 +15,7 @@ struct Mask {
 
 enum Shape {
     Linear { x: f32, y: f32, sin: f32, cos: f32 },
-    Radial { x: f32, y: f32 },
+    Area { x: f32, y: f32, sin: f32, cos: f32, stretch: f32, rectangle: bool },
     Luma(f32),
     Hue(f32),
 }
@@ -30,7 +30,10 @@ impl From<LocalMask> for Mask {
             }
             2 => Shape::Luma(mask.center as f32),
             3 => Shape::Hue(mask.center as f32),
-            _ => Shape::Radial { x, y },
+            _ => {
+                let (sin, cos) = (mask.angle as f32).to_radians().sin_cos();
+                Shape::Area { x, y, sin, cos, stretch: mask.stretch as f32, rectangle: mask.kind == 4. }
+            }
         };
         Self {
             shape,
@@ -64,7 +67,12 @@ impl Mask {
             Shape::Linear { x, y, sin, cos } => {
                 smooth(-edge, edge, (p.x - x) * cos + (p.y - y) * sin)
             }
-            Shape::Radial { x, y } => inside(((p.x - x).powi(2) + (p.y - y).powi(2)).sqrt()),
+            Shape::Area { x, y, sin, cos, stretch, rectangle } => {
+                let (dx, dy) = (p.x - x, p.y - y);
+                let u = dx * cos + dy * sin;
+                let v = (dy * cos - dx * sin) / stretch;
+                inside(if rectangle { u.abs().max(v.abs()) } else { (u * u + v * v).sqrt() })
+            }
             Shape::Luma(center) => inside((p.luma - center).abs()),
             Shape::Hue(center) => p.hue.map_or(0., |hue| {
                 let delta = (hue - center).abs();
@@ -338,4 +346,17 @@ mod tests {
         let p = LocalPass::compile(&layers, false).unwrap();
         assert!((p.apply(0.5, 0.5, [0.2; 3])[0] - 0.25).abs() < 1e-6);
     }
+}
+
+#[test]
+fn rectangle_corners_and_rotated_ellipse() {
+    let mut shape = LocalMask { kind: 4., stretch: 0.5, radius: 0.2, feather: 0., ..Default::default() };
+    let point = |x, y| Sample { x, y, luma: 0., hue: None };
+    let corner = point(0.68, 0.59);
+    assert_eq!(Mask::from(shape).coverage(&corner), 1.);
+    shape.kind = 1.;
+    assert_eq!(Mask::from(shape).coverage(&corner), 0.);
+    shape.angle = 90.;
+    assert_eq!(Mask::from(shape).coverage(&point(0.5, 0.66)), 1.);
+    assert_eq!(Mask::from(shape).coverage(&point(0.66, 0.5)), 0.);
 }

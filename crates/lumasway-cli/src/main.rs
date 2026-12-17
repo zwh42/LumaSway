@@ -80,6 +80,35 @@ enum Commands {
         #[arg(long)]
         include_exif: bool,
     },
+    /// Name or restore an immutable revision. Restore is undoable.
+    Snapshot {
+        #[arg(long)]
+        request: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Freeze, inspect, resume or retry a folder of revision-bound exports.
+    BatchExport {
+        #[arg(long)]
+        request: String,
+        /// Required except for status.
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Read-only patch measurements, targeted HSL or neutral-point operations.
+    Probe {
+        #[arg(long)]
+        request: String,
+    },
+    /// Plan one lighting group, apply reviewed entries or undo matching revisions.
+    Series {
+        /// JSON request file or - for stdin
+        #[arg(long)]
+        request: String,
+        /// Required for apply and undo. Inspect each result row for conflicts.
+        #[arg(long)]
+        confirm: bool,
+    },
     /// Run full read-only tonal, palette, harmony, zone Lab, skin, composition, and optional scope analysis.
     Analyze {
         #[arg(long, conflicts_with = "file")]
@@ -265,6 +294,33 @@ impl From<CliImportScope> for ImportScope {
 
 #[derive(Subcommand)]
 enum IngestCmd {
+    /// Read-only model-free shortlist, visual matches and sequences / 无模型选片与分类
+    Review {
+        #[arg(long)]
+        catalog: PathBuf,
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+        /// Maximum per capture group. Locked photos are always kept.
+        #[arg(long)]
+        per_group: Option<usize>,
+        /// Lock an item ID. Repeat for multiple photos.
+        #[arg(long = "lock")]
+        locked: Vec<String>,
+        #[arg(long = "exclude")]
+        excluded: Vec<String>,
+        /// Require all specified tags, e.g. low-key, portrait, open-top
+        #[arg(long = "tag", value_parser = clap::builder::PossibleValuesParser::new(lumasway_imaging::ingest::review::TAGS.iter().copied()))]
+        tags: Vec<String>,
+        /// Oriented 4x4 detail cell, 0..15 in row-major order
+        #[arg(long)]
+        cell: Option<usize>,
+        /// Rank the other photos by palette and layout without changing the shortlist.
+        #[arg(long)]
+        reference_id: Option<String>,
+        /// Color contribution in percent (0 for layout alone, default 50).
+        #[arg(long, requires = "reference_id", value_parser = clap::value_parser!(u8).range(0..=100))]
+        color_weight: Option<u8>,
+    },
     /// Scan an SD card or directory and group photos by shooting order and visual content (zero-LLM).
     Scan {
         /// Source SD card volume or photo folder.
@@ -282,6 +338,9 @@ enum IngestCmd {
         /// Group by metadata only, skipping the usual visual fingerprints and quality analysis.
         #[arg(long)]
         fast: bool,
+        /// Compare equal-size files with SHA-256, including companion JPEGs / 跨组查找文件副本
+        #[arg(long)]
+        find_duplicates: bool,
         /// Add local Apple Vision scene labels from thumbnails, even with --fast (packaged macOS CLI).
         #[arg(long)]
         classify: bool,
@@ -318,6 +377,9 @@ enum IngestCmd {
         /// Catalog from ingest scan --out / 已扫描的目录 JSON
         #[arg(long)]
         catalog: PathBuf,
+        /// Exclude cached model observations / 忽略目录中的模型分析结果
+        #[arg(long)]
+        model_free: bool,
         /// Repeat field=value. OR within a field, AND across fields / 同字段取并集，不同字段取交集
         /// Fields: camera, lens, focalLength, aperture, shutter, iso, date, orientation
         #[arg(long = "filter", value_name = "FIELD=VALUE")]
@@ -331,6 +393,9 @@ enum IngestCmd {
         /// Input catalog JSON written by `lumasway ingest scan --out`.
         #[arg(long)]
         catalog: PathBuf,
+        /// Exclude cached model observations / 忽略目录中的模型分析结果
+        #[arg(long)]
+        model_free: bool,
         /// Refresh quality findings and recommendations in the catalog's existing groups.
         #[arg(long, conflicts_with_all = ["preset", "max_time_gap", "burst_gap", "similarity", "no_adaptive_time_gap", "no_detect_brackets", "no_preserve_order", "respect_camera_bursts"])]
         preserve_groups: bool,
@@ -742,6 +807,10 @@ fn scan_ingest_source(
 }
 
 fn read_plan_input(spec: &str) -> Result<EditPlan, CliErr> {
+    read_request(spec, "plan")
+}
+
+fn read_request<T: serde::de::DeserializeOwned>(spec: &str, kind: &str) -> Result<T, CliErr> {
     let raw = if spec == "-" {
         let mut s = String::new();
         io::stdin()
@@ -753,7 +822,7 @@ fn read_plan_input(spec: &str) -> Result<EditPlan, CliErr> {
             .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, format!("read `{spec}`: {e}")))?
     };
     serde_json::from_str(&raw)
-        .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, format!("invalid plan JSON: {e}")))
+        .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, format!("invalid {kind} JSON: {e}")))
 }
 
 fn ensure_safe_output_path(
@@ -786,6 +855,62 @@ fn ensure_safe_output_path(
         ));
     }
     Ok(())
+}
+
+fn save_preview(
+    project: PathBuf,
+    plan: Option<EditPlan>,
+    strength: f64,
+    out: PathBuf,
+    max_edge: u32,
+    overwrite: bool,
+) -> Result<Value, CliErr> {
+    let store = ProjectStore::open(&project)
+        .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+    let info = store
+        .inspect()
+        .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+    let orig = store
+        .resolve_original_path()
+        .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+    ensure_safe_output_path(&out, store.root(), &orig, overwrite)?;
+
+    let effective_recipe = if let Some(parsed) = plan {
+        compare::candidate_recipe(&info, &parsed, strength)?
+    } else {
+        info.recipe
+    };
+
+    let decoded = store.decode_source(&orig)
+        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+    let assets = store
+        .render_assets(&effective_recipe)
+        .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+    let rendered = render_cpu(
+        &decoded,
+        &effective_recipe,
+        Some(&assets),
+        RenderOptions {
+            target_color_space: TargetColorSpace::Srgb,
+            max_edge: Some(max_edge),
+        },
+    )
+    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+
+    let fmt = match out.extension().and_then(|e| e.to_str()) {
+        Some(ext) if ext.eq_ignore_ascii_case("png") => ExportFormat::Png,
+        _ => ExportFormat::Jpeg,
+    };
+    let report = export_image(
+        &rendered,
+        &out,
+        ExportOptions {
+            format: fmt,
+            jpeg_quality: 88,
+        },
+    )
+    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+    Ok(serde_json::to_value(report).unwrap_or(Value::Null))
 }
 
 fn run_auth_login(
@@ -957,6 +1082,22 @@ fn run_auth_login(
 fn run_command(cmd: Commands) -> Result<Value, CliErr> {
     match cmd {
         Commands::Schema => Ok(schema_document()),
+        Commands::Snapshot { request, confirm } => {
+            let operation: lumasway_store::snapshot::Request = read_request(&request, "snapshot")?;
+            operation.run(confirm).map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
+        }
+        Commands::BatchExport { request, confirm } => {
+            let job: lumasway_store::delivery::Request = read_request(&request, "batch-export")?;
+            job.run(confirm).map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
+        }
+        Commands::Probe { request } => {
+            let probe: lumasway_store::probe::Request = read_request(&request, "probe")?;
+            probe.run().map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
+        }
+        Commands::Series { request, confirm } => {
+            let operation: lumasway_store::series::Request = read_request(&request, "series")?;
+            operation.run(confirm).map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
+        }
         Commands::Doctor => {
             let catalog = provider_catalog();
             let auth_ready: Vec<String> = AuthStore::load_default()
@@ -1040,7 +1181,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 let orig = store
                     .resolve_original_path()
                     .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-                let decoded = decode_file(&orig, None)
+                let decoded = store.decode_source(&orig)
                     .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
                 Some(analyze_image(&decoded))
             } else {
@@ -1203,53 +1344,8 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             max_edge,
             overwrite,
         } => {
-            let store = ProjectStore::open(&project)
-                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-            let info = store
-                .inspect()
-                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-            let orig = store
-                .resolve_original_path()
-                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-            ensure_safe_output_path(&out, store.root(), &orig, overwrite)?;
-
-            let effective_recipe = if let Some(plan_spec) = plan {
-                let parsed = read_plan_input(&plan_spec)?;
-                compare::candidate_recipe(&info, &parsed, strength)?
-            } else {
-                info.recipe
-            };
-
-            let decoded = decode_file(&orig, None)
-                .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-            let assets = store
-                .render_assets(&effective_recipe)
-                .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-            let rendered = render_cpu(
-                &decoded,
-                &effective_recipe,
-                Some(&assets),
-                RenderOptions {
-                    target_color_space: TargetColorSpace::Srgb,
-                    max_edge: Some(max_edge),
-                },
-            )
-            .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-
-            let fmt = match out.extension().and_then(|e| e.to_str()) {
-                Some(ext) if ext.eq_ignore_ascii_case("png") => ExportFormat::Png,
-                _ => ExportFormat::Jpeg,
-            };
-            let report = export_image(
-                &rendered,
-                &out,
-                ExportOptions {
-                    format: fmt,
-                    jpeg_quality: 88,
-                },
-            )
-            .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-            Ok(serde_json::to_value(report).unwrap_or(Value::Null))
+            let parsed = plan.as_deref().map(read_plan_input).transpose()?;
+            save_preview(project, parsed, strength, out, max_edge, overwrite)
         }
         Commands::Export {
             project,
@@ -1276,7 +1372,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     target_color_space: color_space.into(), max_edge,
                 }, quality, overwrite).map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string())),
             };
-            let decoded = decode_file(&orig, None)
+            let decoded = store.decode_source(&orig)
                 .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
             let assets = store
                 .render_assets(&info.recipe)
@@ -1508,7 +1604,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 let orig = store
                     .resolve_original_path()
                     .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-                let decoded = decode_file(&orig, None)
+                let decoded = store.decode_source(&orig)
                     .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
                 let stats = analyze_image(&decoded);
                 let mode: AiInputMode = input_mode.into();
@@ -1564,6 +1660,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     grading_scope,
                     photo_analysis,
                     luts: info.luts,
+                    masks: info.masks,
                     preview_jpeg,
                     reference_jpeg,
                 };
@@ -1589,12 +1686,24 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             }
         },
         Commands::Ingest { action } => match action {
+            IngestCmd::Review { catalog, limit, per_group, locked, excluded, tags, cell, reference_id, color_weight } => {
+                use lumasway_imaging::ingest::review::{ReviewOptions, review};
+                let bytes = fs::read(catalog)
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                let catalog = serde_json::from_slice(&bytes)
+                    .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e.to_string()))?;
+                let opts = ReviewOptions { limit: Some(limit), per_group, locked, excluded, tags, cell, reference_id, color_weight };
+                let report = review(&catalog, &opts)
+                    .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))?;
+                serde_json::to_value(report).map_err(|e| CliErr::new(ErrorCode::ErrInternal, e.to_string()))
+            }
             IngestCmd::Scan {
                 source,
                 selected_files,
                 no_recursive,
                 no_pair_raw_jpeg,
                 fast,
+                find_duplicates,
                 classify,
                 preset,
                 max_time_gap,
@@ -1635,6 +1744,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     recursive: !no_recursive,
                     pair_raw_jpeg: !no_pair_raw_jpeg,
                     metadata_only: fast,
+                    find_duplicates,
                     grouping,
                 };
                 let catalog = scan_ingest_source(&source, &opts, selected_files, classify)
@@ -1647,17 +1757,18 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 }
                 Ok(serde_json::to_value(catalog).unwrap_or(Value::Null))
             }
-            IngestCmd::Filter { catalog, filters, query } => {
+            IngestCmd::Filter { catalog, filters, query, model_free } => {
                 let bytes = fs::read(catalog)
                     .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
                 let catalog = serde_json::from_slice(&bytes).map_err(|e| {
                     CliErr::new(ErrorCode::ErrInvalidInput, format!("invalid catalog JSON: {e}"))
                 })?;
-                ingest_filter::run(ingest_filter::Request { catalog, filters, query })
+                ingest_filter::run(ingest_filter::Request { catalog, filters, query, model_free })
                     .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
             }
             IngestCmd::Regroup {
                 catalog,
+                model_free,
                 preserve_groups,
                 preset,
                 max_time_gap,
@@ -1699,6 +1810,9 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 if let Some(respect) = respect_camera_bursts {
                     grouping.respect_camera_burst_sequences = respect;
                 }
+                if model_free {
+                    lumasway_imaging::isolate_model_free_review(&mut parsed);
+                }
                 let updated = if preserve_groups {
                     refresh_catalog_review(&mut parsed);
                     parsed
@@ -1739,6 +1853,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                         recursive: true,
                         pair_raw_jpeg: !no_pair_raw_jpeg,
                         metadata_only: false,
+                        find_duplicates: false,
                         grouping: GroupingOptions::from_preset(preset.into()),
                     };
                     scan_and_group_directory(&src_dir, &opts)

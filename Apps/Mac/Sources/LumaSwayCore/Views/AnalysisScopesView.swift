@@ -14,6 +14,8 @@ import SwiftUI
 public struct AnalysisScopesView: View {
     @Bindable var vm: EditorViewModel
     @State private var matchingReference = false
+    @State private var gradingSeries = false
+    @State private var intent = "documentary"
 
     public init(vm: EditorViewModel) {
         self.vm = vm
@@ -60,6 +62,9 @@ public struct AnalysisScopesView: View {
                     emptyReferenceCard
                 }
 
+                if let layout = analysis.composition.colorLayout {
+                    layoutCard(layout, analysis: analysis)
+                }
                 tonalZonesCard(analysis.tonal)
                 paletteCard(analysis.palette)
                 hueWheelHarmonyCard(analysis.harmony, palette: analysis.palette)
@@ -78,6 +83,14 @@ public struct AnalysisScopesView: View {
                 compositionCard(analysis.composition)
             }
         }
+        // Only the scope cards have a fixed dark surface. Sheets follow the window.
+        .environment(\.colorScheme, .dark)
+        .sheet(isPresented: $gradingSeries) {
+            if let project = vm.inspect {
+                SeriesGradeSheet(project: project, controls: vm.controls, lang: vm.language)
+            }
+        }
+        .sheet(isPresented: $matchingReference) { LearnLookSheet(vm: vm, mode: .match) }
     }
 
     // MARK: - Top Mode & Reference Toolbar
@@ -124,7 +137,17 @@ public struct AnalysisScopesView: View {
                 .disabled(vm.isAnalyzing)
             }
 
+            if let project = vm.inspect {
+                Button(vm.language == .zhCN ? "以当前项目为代表作调色" : "Grade a series from this project",
+                       systemImage: "square.stack") { gradingSeries = true }
+                    .controlSize(.small)
+                    .disabled(!vm.canAdjust || vm.isGeneratingAI || vm.draftRecipe != project.recipe)
+            }
+
             if let url = vm.referencePhotoURL {
+                Button(vm.language == .zhCN ? "固定参考图到画布" : "Pin reference beside canvas",
+                       systemImage: "rectangle.split.2x1") { vm.studioReference = .file(url) }
+                    .controlSize(.small)
                 HStack(spacing: 5) {
                     Image(systemName: "link")
                         .font(.system(size: 9.5))
@@ -139,7 +162,6 @@ public struct AnalysisScopesView: View {
                         .controlSize(.small)
                         .disabled(!vm.canAdjust || vm.isGeneratingAI || vm.readingLook)
                 }
-                .sheet(isPresented: $matchingReference) { LearnLookSheet(vm: vm, mode: .match) }
             }
         }
         .padding(11)
@@ -666,7 +688,7 @@ public struct AnalysisScopesView: View {
 
                 switch vm.selectedScopeKind {
                 case .waveform:
-                    if let cg = Self.makeWaveformImage(
+                    if let cg = ScopeImages.makeWaveformImage(
                         b64: scopes.lumaWaveformB64,
                         cols: Int(scopes.waveformCols),
                         bins: Int(scopes.waveformBins),
@@ -678,7 +700,7 @@ public struct AnalysisScopesView: View {
                             .padding(4)
                     }
                 case .parade:
-                    if let cg = Self.makeParadeImage(scopes: scopes) {
+                    if let cg = ScopeImages.makeParadeImage(scopes: scopes) {
                         Image(decorative: cg, scale: 1.0)
                             .resizable()
                             .interpolation(.medium)
@@ -686,7 +708,7 @@ public struct AnalysisScopesView: View {
                     }
                 case .vectorscope:
                     ZStack {
-                        if let cg = Self.makeVectorscopeImage(
+                        if let cg = ScopeImages.makeVectorscopeImage(
                             b64: scopes.vectorscopeB64,
                             size: Int(scopes.vectorscopeSize)
                         ) {
@@ -798,6 +820,66 @@ public struct AnalysisScopesView: View {
     }
 
     // MARK: - Composition, Orientation Rose & Horizon Tilt
+
+    private func layoutCard(_ layout: ColorLayout, analysis: PhotoAnalysisData) -> some View {
+        let zh = vm.language == .zhCN
+        let source = vm.analysisMode == .reference ? (zh ? "参考图" : "Reference") :
+            (vm.activeTurn == nil ? (zh ? "当前" : "Current") : (zh ? "候选" : "Proposal"))
+        return VStack(alignment: .leading, spacing: 9) {
+            sectionHeading(zh ? "色彩构图 · " + source : "Color layout · " + source, icon: "viewfinder")
+            HStack(spacing: 12) {
+                GeometryReader { geo in
+                    ZStack {
+                        ForEach(0..<9, id: \.self) { i in
+                            let value = Double(analysis.composition.brightnessGrid3x3[i])
+                            Rectangle().fill(Color(white: value))
+                                .frame(width: geo.size.width / 3 - 1, height: geo.size.height / 3 - 1)
+                                .position(x: (CGFloat(i % 3) + 0.5) * geo.size.width / 3,
+                                          y: (CGFloat(i / 3) + 0.5) * geo.size.height / 3)
+                        }
+                        ForEach(layout.accents.indices, id: \.self) { i in
+                            let a = layout.accents[i]
+                            Text(String(i + 1)).font(.caption2.bold()).foregroundStyle(.white)
+                                .frame(width: 14, height: 14).background(.black, in: Circle())
+                                .overlay(Circle().stroke(.white, lineWidth: 1))
+                                .position(x: a.center[0] * geo.size.width, y: a.center[1] * geo.size.height)
+                        }
+                    }
+                }.frame(width: 94, height: 72).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(String(format: zh ? "暖 %.1f%% · 冷 %.1f%%" : "Warm %.1f%% · Cool %.1f%%",
+                                layout.warmRatio * 100, layout.coolRatio * 100))
+                    Text(zh ? "亮区占比（边缘 / 内部）" : "Bright area (edge / inner)")
+                    Text(String(format: "%.1f%% / %.1f%%", layout.borderBrightRatio * 100, layout.interiorBrightRatio * 100))
+                }.monospacedDigit()
+            }.padding(.vertical, 4)
+            ForEach(layout.accents.indices, id: \.self) { i in
+                let a = layout.accents[i]
+                Text(String(format: zh ? "%d · 色相 %d° · 面积 %.2f%% · 位置 %.0f%%, %.0f%%" :
+                            "%d · Hue %d° · %.2f%% area · at %.0f%%, %.0f%%",
+                            i+1, a.hueDegrees, a.areaRatio*100, a.center[0]*100, a.center[1]*100))
+            }
+            if vm.analysisMode != .reference && vm.activeTurn == nil {
+                if let tip = layout.advice.first(where: { $0.intent == intent }) {
+                    Picker(zh ? "意图" : "Intent", selection: $intent) {
+                        Text(zh ? "纪实" : "Documentary").tag("documentary")
+                        Text(zh ? "极简" : "Minimal").tag("minimal")
+                    }.pickerStyle(.segmented).labelsHidden()
+                    if let op = tip.operation, case .number(let value) = op.value {
+                        Text(tip.edit.text(for: vm.language))
+                        let label = op.controlId == "light.highlights" ? (zh ? "高光" : "Highlights") : (zh ? "饱和度" : "Saturation")
+                        Button((zh ? "预览" : "Preview ") + label + String(format: " %+.0f", value)) {
+                            vm.previewComposition(intent: intent)
+                        }.disabled(!vm.canAdjust || vm.isGeneratingAI || vm.isAnalyzing || vm.draftRecipe != vm.inspect?.recipe)
+                    }
+                    Text(tip.nextShot.text(for: vm.language)).foregroundStyle(.secondary)
+                } else {
+                    Text(zh ? "没有明显的边缘亮块或小色块，暂不建议调整。" :
+                            "No distinct bright border or small color patch to review.").foregroundStyle(.secondary)
+                }
+            }
+        }.font(.caption).fixedSize(horizontal: false, vertical: true).padding(12).background(cardBackground)
+    }
 
     private func compositionCard(_ comp: CompositionAnalysisData) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -940,114 +1022,6 @@ public struct AnalysisScopesView: View {
             red: Double((val >> 16) & 0xFF) / 255.0,
             green: Double((val >> 8) & 0xFF) / 255.0,
             blue: Double(val & 0xFF) / 255.0
-        )
-    }
-
-    private static func makeWaveformImage(
-        b64: String,
-        cols: Int,
-        bins: Int,
-        tint: (UInt8, UInt8, UInt8)
-    ) -> CGImage? {
-        guard let raw = Data(base64Encoded: b64), cols > 0, bins > 0, raw.count >= cols * bins else {
-            return nil
-        }
-        var rgba = [UInt8](repeating: 0, count: cols * bins * 4)
-        for row in 0..<bins {
-            let srcBin = bins - 1 - row
-            for col in 0..<cols {
-                let v = raw[srcBin * cols + col]
-                let dst = (row * cols + col) * 4
-                if v > 0 {
-                    rgba[dst] = tint.0
-                    rgba[dst + 1] = tint.1
-                    rgba[dst + 2] = tint.2
-                    rgba[dst + 3] = v
-                }
-            }
-        }
-        return makeRgbaCGImage(bytes: rgba, width: cols, height: bins)
-    }
-
-    private static func makeParadeImage(scopes: BroadcastScopesData) -> CGImage? {
-        let cols = Int(scopes.paradeCols)
-        let bins = Int(scopes.paradeBins)
-        guard cols > 0, bins > 0,
-              let rData = Data(base64Encoded: scopes.paradeRB64),
-              let gData = Data(base64Encoded: scopes.paradeGB64),
-              let bData = Data(base64Encoded: scopes.paradeBB64),
-              rData.count >= cols * bins,
-              gData.count >= cols * bins,
-              bData.count >= cols * bins else {
-            return nil
-        }
-        let totalW = cols * 3
-        var rgba = [UInt8](repeating: 0, count: totalW * bins * 4)
-        let planes: [(Data, (UInt8, UInt8, UInt8))] = [
-            (rData, (235, 88, 80)),
-            (gData, (118, 206, 98)),
-            (bData, (82, 154, 240))
-        ]
-        for (k, (plane, tint)) in planes.enumerated() {
-            for row in 0..<bins {
-                let srcBin = bins - 1 - row
-                for col in 0..<cols {
-                    let v = plane[srcBin * cols + col]
-                    if v == 0 { continue }
-                    let dst = (row * totalW + k * cols + col) * 4
-                    rgba[dst] = tint.0
-                    rgba[dst + 1] = tint.1
-                    rgba[dst + 2] = tint.2
-                    rgba[dst + 3] = v
-                }
-            }
-        }
-        return makeRgbaCGImage(bytes: rgba, width: totalW, height: bins)
-    }
-
-    private static func makeVectorscopeImage(b64: String, size: Int) -> CGImage? {
-        guard let raw = Data(base64Encoded: b64), size > 0, raw.count >= size * size else {
-            return nil
-        }
-        var rgba = [UInt8](repeating: 0, count: size * size * 4)
-        let half = Double(size) * 0.5
-        for y in 0..<size {
-            for x in 0..<size {
-                let v = raw[y * size + x]
-                if v == 0 { continue }
-                let u = (Double(x) - half) / max(1.0, half - 2.0)
-                let cr = (half - Double(y)) / max(1.0, half - 2.0)
-                // Reconstruct approximate RGB hue from BT.601 Cb/Cr at neutral Y=0.62
-                let r = (0.62 + 1.402 * cr * 0.5).clamped(to: 0.15...1.0)
-                let g = (0.62 - 0.344 * u * 0.5 - 0.714 * cr * 0.5).clamped(to: 0.15...1.0)
-                let b = (0.62 + 1.772 * u * 0.5).clamped(to: 0.15...1.0)
-                let dst = (y * size + x) * 4
-                rgba[dst] = UInt8((r * 255.0).rounded())
-                rgba[dst + 1] = UInt8((g * 255.0).rounded())
-                rgba[dst + 2] = UInt8((b * 255.0).rounded())
-                rgba[dst + 3] = v
-            }
-        }
-        return makeRgbaCGImage(bytes: rgba, width: size, height: size)
-    }
-
-    private static func makeRgbaCGImage(bytes: [UInt8], width: Int, height: Int) -> CGImage? {
-        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
-              let provider = CGDataProvider(data: Data(bytes) as CFData) else {
-            return nil
-        }
-        return CGImage(
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bitsPerPixel: 32,
-            bytesPerRow: width * 4,
-            space: cs,
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: true,
-            intent: .defaultIntent
         )
     }
 }

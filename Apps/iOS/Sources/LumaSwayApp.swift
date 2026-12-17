@@ -78,7 +78,12 @@ private enum ProjectTransfer {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var externalProvidersAllowed = ProviderConfiguration.allowsExternalProviders
+}
+
 struct LibraryView: View {
+    @State private var externalProvidersAllowed = ProviderConfiguration.allowsExternalProviders
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
@@ -89,6 +94,7 @@ struct LibraryView: View {
     @State private var providers: [ProviderPreset] = []
     @State private var projects: [MobileProject] = []
     @State private var editor: EditorModel?
+    @State private var singlePhoto: PhotosPickerItem?
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var rawPickerItems: [PhotosPickerItem] = []
     @State private var showRawPicker = false
@@ -102,6 +108,11 @@ struct LibraryView: View {
     @State private var incomingProjectCopies: [URL] = []
     @State private var projectTransfer: ProjectTransfer?
     @State private var projectTransferTask: Task<Void, Never>?
+    @AppStorage("ios.review.shortlist.v1") private var shortlistData = Data()
+    @State private var onlyShortlist = false
+    @State private var review: ReviewSource?
+
+    @State private var chooseFolder = false
     @State private var showCamera = false
     @State private var showSettings = false
     @State private var refreshing = false
@@ -117,11 +128,17 @@ struct LibraryView: View {
     private let library = ProjectLibrary.application
     @State private var opener = ProjectOpener(library: .application)
 
+    private var shortlisted: [MobileProject] {
+        guard let ids = try? JSONDecoder().decode([String].self, from: shortlistData) else { return [] }
+        let lookup = Dictionary(uniqueKeysWithValues: projects.map { ($0.reviewID, $0) })
+        return ids.compactMap { lookup[$0] }
+    }
+
     private var loading: Bool { refreshing || openRequest != nil || projectTransfer != nil }
 
     private var canRestoreIncomingProject: Bool {
         !incomingProjectCopies.isEmpty && scenePhase == .active && schema != nil && editor == nil && !loading &&
-        !showSettings && !showCamera && !showingProjectCopy && !showFiles && !showRawPicker && !showLimitedPhotoAccess &&
+        review == nil && !chooseFolder && !showSettings && !showCamera && !showingProjectCopy && !showFiles && !showRawPicker && !showLimitedPhotoAccess &&
         projectConfirmation == nil && errorMessage == nil
     }
 
@@ -130,7 +147,7 @@ struct LibraryView: View {
     }
 
     private var configuration: ProviderConfiguration {
-        ProviderConfiguration.effective(saved: providerData)
+        externalProvidersAllowed ? ProviderConfiguration.effective(saved: providerData) : ProviderConfiguration()
     }
 
     var body: some View {
@@ -159,7 +176,21 @@ struct LibraryView: View {
         .background(Color.white.ignoresSafeArea())
         .preferredColorScheme(.light)
         .tint(.studioInk)
+        .environment(\.externalProvidersAllowed, externalProvidersAllowed)
         .task { await loadMetadata() }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await ProviderConfiguration.monitorStorefront { allowed in
+                guard externalProvidersAllowed != allowed else { return }
+                externalProvidersAllowed = allowed
+                if !allowed {
+                    showSettings = false
+                    editor?.sendPhoto = false
+                    editor?.cancelRequest()
+                    editor?.providerIssue = nil
+                }
+            }
+        }
         .onOpenURL { url in
             guard PortableProject.isProjectURL(url), !incomingProjectCopies.contains(url) else { return }
             incomingProjectCopies.append(url)
@@ -173,9 +204,14 @@ struct LibraryView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             discardTransientImageCaches()
         }
+        .onChange(of: singlePhoto) { _, item in
+            guard let item else { return }
+            singlePhoto = nil
+            startOpening(.local(.photos(item)))
+        }
         .onChange(of: pickerItems) { _, items in
             guard !items.isEmpty else { return }
-            startImporting(items.map(LocalPhotoSource.photos))
+            startOpening(.batch(items.map(LocalPhotoSource.photos)))
             pickerItems = []
         }
         .onChange(of: rawPickerItems) { _, items in
@@ -208,10 +244,26 @@ struct LibraryView: View {
                 }
             }
         }
+        .fileImporter(isPresented: $chooseFolder, allowedContentTypes: [.folder]) { result in
+            do { review = ReviewSource(folder: try result.get()) }
+            catch where (error as? CocoaError)?.code == .userCancelled { }
+            catch { errorMessage = error.localizedDescription }
+        }
+        .sheet(item: $review) { source in
+            MobileReview(source: source, projects: projects, language: language, opener: opener,
+                         refresh: { onlyShortlist = false; await loadMetadata() }, save: { ids in
+                shortlistData = (try? JSONEncoder().encode(ids)) ?? Data()
+                onlyShortlist = true
+                review = nil
+            }) { project in
+                review = nil
+                startOpening(.recent(project))
+            }
+        }
         .sheet(isPresented: $showSettings, onDismiss: { editor?.settingsRevision &+= 1 }) {
             AgentSettingsView(
                 language: language, preferredLanguage: $preferredLanguage, configuration: configuration,
-                presets: providers
+                presets: externalProvidersAllowed ? providers : [], startWithAPI: editor != nil && configuration.isUnconfigured && externalProvidersAllowed
             ) { value in
                 if configuration != value { editor?.sendPhoto = false; editor?.cancelRequest() }
                 providerData = (try? JSONEncoder().encode(value)) ?? Data()
@@ -219,6 +271,7 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showCamera) {
             CameraImportSheet(language: language, opener: opener) { imported in
+                if !imported.isEmpty { onlyShortlist = false }
                 projects.append(contentsOf: imported)
                 projects.sort { $0.modified > $1.modified }
             }
@@ -319,11 +372,9 @@ struct LibraryView: View {
     private var projectList: some View {
         let language = self.language
         let accessibility = dynamicTypeSize.isAccessibilitySize
-        let imports = accessibility ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 10))
         let recentHeader = accessibility ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout())
-        let columns = accessibility ? [GridItem(.flexible())]
+        let columns = accessibility || projects.count == 1 ? [GridItem(.flexible())]
             : [GridItem(.adaptive(minimum: 144), spacing: 12)]
         return VStack(alignment: .leading, spacing: 12) {
             if loading {
@@ -362,24 +413,32 @@ struct LibraryView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if projects.isEmpty {
-                        sampleTile
-                    } else {
+                    libraryHeader
+                    importControls
+                    if !projects.isEmpty {
                         recentHeader {
-                            Text(language.text("Recent projects", "最近项目"))
-                                .font(.headline).accessibilityAddTraits(.isHeader)
+                            Text(language.text("Continue editing", "继续编辑"))
+                                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                             if !accessibility { Spacer() }
-                            Button(action: openSample) {
-                                Text(language.text("Try sample", "试用样片"))
-                                    .font(.footnote).frame(minHeight: 44)
-                                    .contentShape(Rectangle())
+                            Button { review = ReviewSource() } label: {
+                                Label(language.text("Review", "选片"), systemImage: "checkmark.circle")
+                                    .font(.subheadline.weight(.medium))
+                                    .frame(minHeight: 44)
                             }
-                                .buttonStyle(.plain)
-                                .disabled(loading || schema == nil)
-                                .accessibilityIdentifier("library.sample")
+                            .disabled(loading || schema == nil)
+                            .accessibilityIdentifier("library.review")
+                        }
+                        let picks = shortlisted
+                        if !picks.isEmpty {
+                            Picker(language.text("Show projects", "显示项目"), selection: $onlyShortlist) {
+                                Text(language.text("All", "全部")).tag(false)
+                                Text(language.text("Shortlist", "候选") + " · \(picks.count)").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("library.shortlist")
                         }
                         LazyVGrid(columns: columns, spacing: 18) {
-                            ForEach(projects) { project in
+                            ForEach(onlyShortlist && !picks.isEmpty ? picks : projects) { project in
                                 recentTile(project, latest: project.id == projects.first?.id)
                             }
                         }
@@ -388,17 +447,6 @@ struct LibraryView: View {
                 .padding(.bottom, 15)
             }
             .scrollIndicators(.hidden)
-            HStack(alignment: .bottom, spacing: 8) {
-                importControls(layout: imports)
-                Button { showSettings = true } label: {
-                    Image(systemName: "gearshape").frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .photoGlass(in: Circle(), interactive: true)
-                .padding(.bottom, 4)
-                .accessibilityLabel(language.text("Settings", "设置"))
-                .accessibilityIdentifier("library.settings")
-            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
@@ -414,8 +462,8 @@ struct LibraryView: View {
             switch action {
             case .delete(let project):
                 Text(language.text(
-                    "This permanently deletes “\(projectName(project))”, its edits, and its imported copy from LumaSway.",
-                    "将从弄影永久删除「\(projectName(project))」、其编辑记录与导入副本。"
+                    "This permanently deletes “\(project.name)”, its edits, and its imported copy from LumaSway.",
+                    "将从弄影永久删除「\(project.name)」、其编辑记录与导入副本。"
                 ))
             case .createFullRAW:
                 Text(language.text(
@@ -426,89 +474,148 @@ struct LibraryView: View {
         }
     }
 
-    private func importControls(layout: AnyLayout) -> some View {
-        let language = self.language
-        return layout {
-            PhotosPicker(selection: $pickerItems, selectionBehavior: .ordered, matching: .images,
-                         preferredItemEncoding: .current) {
-                Label(language.text("Photos", "照片"), systemImage: "photo.on.rectangle.angled")
-                    .frame(maxWidth: .infinity, minHeight: 32)
+    private var libraryHeader: some View {
+        HStack {
+            Text(language.text("Photo editor", "修图"))
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if !dynamicTypeSize.isAccessibilitySize { moreImports }
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
             }
-            .libraryGlassButton(prominent: true)
-            .foregroundStyle(Color.white)
-            .accessibilityIdentifier("library.photos")
-            Button {
-                selectingProjectFile = false
-                showFiles = true
-            } label: {
-                Label(language.text("Files", "文件"), systemImage: "folder")
-                    .frame(maxWidth: .infinity, minHeight: 32)
-            }
-            .libraryGlassButton()
-            .accessibilityIdentifier("library.files")
-            Menu {
-                Button { showRawPicker = true } label: {
-                    Label(language.text("RAW original from Photos…", "相册 RAW 原片…"), systemImage: "camera.aperture")
-                }
-                .accessibilityIdentifier("library.raw-original")
-                Button {
-                    selectingProjectFile = true
-                    showFiles = true
-                } label: {
-                    Label(language.text("Restore Project…", "恢复项目…"), systemImage: "folder.badge.plus")
-                }
-                .accessibilityIdentifier("library.restore-project")
-                Button { showCamera = true } label: {
-                    Label(language.text("From camera", "从相机导入"), systemImage: "camera")
-                }
-                .accessibilityIdentifier("library.camera-import")
-            } label: {
-                if dynamicTypeSize.isAccessibilitySize {
-                    Label(language.text("More", "更多导入"), systemImage: "ellipsis")
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                } else {
-                    Image(systemName: "ellipsis")
-                        .frame(minHeight: 32)
-                        .frame(width: 28)
-                }
-            }
-            .libraryGlassButton()
-            .accessibilityLabel(language.text("More import options", "更多导入方式"))
-            .accessibilityIdentifier("library.more-import")
+            .buttonStyle(.plain)
+            .photoGlass(in: Circle(), interactive: true)
+            .accessibilityLabel(language.text("Settings", "设置"))
+            .accessibilityIdentifier("library.settings")
         }
-        .font(.subheadline.weight(.semibold))
-        .disabled(loading || schema == nil)
-        .padding(.bottom, 4)
     }
 
-    private var sampleTile: some View {
-        Button(action: openSample) {
-            VStack(alignment: .leading, spacing: 11) {
-                Rectangle().fill(Color.studioSurface)
-                    .aspectRatio(4.0 / 5.0, contentMode: .fit)
-                    .overlay {
-                        Image(uiImage: UIImage(named: "rainy-street.jpg") ?? UIImage())
-                            .resizable().scaledToFill()
-                    }
-                    .clipShape(.rect(cornerRadius: 14))
-                    .accessibilityHidden(true)
-                HStack {
-                    Text(language.text("Try sample", "试用样片")).font(.subheadline.weight(.medium))
-                    Spacer()
-                    Image(systemName: "arrow.up.right").font(.subheadline).foregroundStyle(Color.studioInk)
+    private var importControls: some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        return Group {
+            if large {
+                VStack(spacing: 12) {
+                    photoImport
+                    fileImport
+                    batchImport
+                    wirelessImport
+                    moreImports
                 }
+            } else {
+                VStack(spacing: 0) {
+                    HStack(alignment: .center, spacing: 4) {
+                        fileImport
+                        photoImport
+                        batchImport
+                    }
+                    .padding(.vertical, projects.isEmpty ? 30 : 16)
+                    Divider().padding(.horizontal, 18)
+                    wirelessImport
+                }
+                .background(Color.studioSurface, in: .rect(cornerRadius: 28))
             }
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(loading || schema == nil)
-        .accessibilityIdentifier("library.sample")
     }
 
-    private func openSample() {
-        if let source = Bundle.main.url(forResource: "rainy-street", withExtension: "jpg") {
-            startOpening(.local(.file(source, scoped: false)))
+    private var wirelessImport: some View {
+        Button { showCamera = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "camera")
+                    .font(.system(size: 25, weight: .medium))
+                    .overlay(alignment: .topTrailing) {
+                        Image(systemName: "wifi").font(.system(size: 12, weight: .bold))
+                            .padding(2).background(Color.studioSurface, in: Circle())
+                            .offset(x: 7, y: -7)
+                    }
+                    .frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(language.text("Wireless import", "无线导入")).font(.headline)
+                    Text(language.text("Camera or FTP device on this Wi-Fi", "同一 Wi-Fi 下的相机或其他 FTP 设备"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.subheadline.bold()).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .contentShape(Rectangle())
         }
+        .accessibilityIdentifier("library.wireless-import")
+    }
+
+    private var photoImport: some View {
+        let empty = projects.isEmpty
+        let language = self.language
+        return PhotosPicker(selection: $singlePhoto, matching: .images, preferredItemEncoding: .current) {
+            VStack(spacing: 10) {
+                Image(systemName: "plus")
+                    .font(.system(size: empty ? 42 : 34, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: empty ? 88 : 70, height: empty ? 88 : 70)
+                    .background(Color.studioInk, in: Circle())
+                Text(language.text("Open photo", "导入照片")).font(.headline)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .accessibilityHint(language.text("Choose one photo to start editing.", "从相册选一张，直接开始修图。"))
+        .accessibilityIdentifier("library.photos")
+    }
+
+    private var fileImport: some View {
+        Button {
+            selectingProjectFile = false
+            showFiles = true
+        } label: {
+            LibraryShortcut(title: language.text("Files", "文件"), symbol: "folder")
+        }
+        .accessibilityIdentifier("library.files")
+    }
+
+    private var batchImport: some View {
+        let language = self.language
+        return PhotosPicker(selection: $pickerItems, selectionBehavior: .ordered, matching: .images,
+                     preferredItemEncoding: .current) {
+            LibraryShortcut(title: language.text("Batch import", "批量导入"), symbol: "square.stack")
+        }
+        .accessibilityIdentifier("library.batch")
+    }
+
+    private var moreImports: some View {
+        Menu {
+            Button { chooseFolder = true } label: {
+                Label(language.text("Review a folder…", "文件夹预选…"), systemImage: "folder.badge.gearshape")
+            }.accessibilityIdentifier("library.review-folder")
+            Button { showRawPicker = true } label: {
+                Label(language.text("RAW original from Photos…", "相册 RAW 原片…"), systemImage: "camera.aperture")
+            }
+            .accessibilityIdentifier("library.raw-original")
+            Button {
+                selectingProjectFile = true
+                showFiles = true
+            } label: {
+                Label(language.text("Restore Project…", "恢复项目…"), systemImage: "folder.badge.plus")
+            }
+            .accessibilityIdentifier("library.restore-project")
+            Button { showCamera = true } label: {
+                Label(language.text("From camera", "从相机导入"), systemImage: "camera")
+            }
+            .accessibilityIdentifier("library.camera-import")
+        } label: {
+            if dynamicTypeSize.isAccessibilitySize {
+                LibraryShortcut(title: language.text("More", "更多"), symbol: "ellipsis")
+            } else {
+                Image(systemName: "ellipsis").font(.title3).frame(width: 44, height: 44)
+                    .photoGlass(in: Circle(), interactive: true)
+            }
+        }
+        .disabled(loading || schema == nil)
+        .accessibilityLabel(language.text("More import options", "更多导入方式"))
+        .accessibilityIdentifier("library.more-import")
     }
 
     private func recentTile(_ project: MobileProject, latest: Bool) -> some View {
@@ -517,7 +624,8 @@ struct LibraryView: View {
         case .embeddedPreview: language.text("Embedded preview", "内嵌预览")
         case .other: nil
         }
-        return RecentProjectButton(project: project, title: projectName(project), sourceLabel: sourceLabel) { thumbnail in
+        return RecentProjectButton(project: project, title: project.name, sourceLabel: sourceLabel,
+                                   editTitle: language.text("Edit", "编辑"), featured: projects.count == 1) { thumbnail in
             startOpening(.recent(project), projectThumbnail: thumbnail)
         }
         .accessibilityIdentifier(latest ? "library.latest" : "library.recent.\(project.id.lastPathComponent)")
@@ -543,14 +651,10 @@ struct LibraryView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(language.text("Actions for \(projectName(project))", "「\(projectName(project))」的项目操作"))
+            .accessibilityLabel(language.text("Actions for \(project.name)", "「\(project.name)」的项目操作"))
             .accessibilityIdentifier(latest ? "library.latest-actions" : "library.actions.\(project.id.lastPathComponent)")
         }
         .disabled(loading || schema == nil)
-    }
-
-    private func projectName(_ project: MobileProject) -> String {
-        project.name == "rainy-street" ? language.text("After the rain", "雨后街角") : project.name
     }
 
     private var projectConfirmationTitle: String {
@@ -598,6 +702,7 @@ struct LibraryView: View {
                     await opener.discardImport(restored)
                     return
                 }
+                onlyShortlist = false
                 projects.updateRecent(restored.id, with: restored)
                 batchSummary = language.text("Project restored", "已恢复项目")
                 if needsRAWDecoder {
@@ -669,13 +774,22 @@ struct LibraryView: View {
         let library = self.library
         do {
             let data = try await Task.detached(priority: .userInitiated) {
-                let providers = ProviderConfiguration.allowsExternalProviders
-                    ? try ProviderConfiguration.catalog.get().providers : []
+                #if LUMASWAY_LOCAL_ADVISOR_ONLY
+                let providers: [ProviderPreset] = []
+                #else
+                let providers = try ProviderConfiguration.catalog.get().providers
+                #endif
                 return (try RustSession.loadSchema(), providers, try library.list())
             }.value
             schema = data.0
             providers = data.1
             projects = data.2
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-ui-test-open-jpeg"),
+               let url = Bundle.main.url(forResource: "rainy-street", withExtension: "jpg") {
+                startOpening(.local(.file(url, scoped: false)))
+            }
+            #endif
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -708,6 +822,10 @@ struct LibraryView: View {
 
     private func startOpening(_ source: ProjectSource, projectThumbnail: CGImage? = nil) {
         guard schema != nil, !loading else { return }
+        switch source {
+        case .recent: break
+        case .batch, .local, .embeddedPreview, .fullRAW: onlyShortlist = false
+        }
         errorMessage = nil
         errorTitle = nil
         photoOriginalError = nil
@@ -902,10 +1020,31 @@ private struct LimitedPhotoAccessPicker: UIViewControllerRepresentable {
     }
 }
 
+private struct LibraryShortcut: View {
+    let title: String
+    let symbol: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 7))
+        return layout {
+            Image(systemName: symbol).font(.title).frame(minHeight: 32)
+            Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, minHeight: large ? 44 : 64, alignment: large ? .leading : .center)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+    }
+}
+
 private struct RecentProjectButton: View {
     let project: MobileProject
     let title: String
     let sourceLabel: String?
+    let editTitle: String
+    let featured: Bool
     let onOpen: (CGImage?) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -929,14 +1068,18 @@ private struct RecentProjectButton: View {
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
-                .padding(.trailing, 44)
+                Label(editTitle, systemImage: "slider.horizontal.3")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color.studioSurface, in: Capsule())
+                    .padding(.trailing, 48)
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: title))
+        .accessibilityHint(Text(verbatim: editTitle))
         .accessibilityValue(sourceLabel.map { Text("\(Text(verbatim: $0)) · \(updatedDate)") } ?? updatedDate)
         .task(id: project.modified) {
             let loaded = await ProjectLibrary.loadThumbnail(at: project.thumbnail)
@@ -946,7 +1089,7 @@ private struct RecentProjectButton: View {
 
     private var thumbnailTile: some View {
         Rectangle().fill(Color.studioSurface)
-            .frame(height: 132)
+            .frame(height: featured ? 198 : 132)
             .overlay {
                 if let thumbnail {
                     GeometryReader { geometry in

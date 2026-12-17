@@ -131,7 +131,7 @@ pub(crate) fn analyze_photo(args: AnalyzeArgs) -> Result<Value, CliErr> {
     };
 
     let original_path = store.resolve_original_path().map_err(store_error)?;
-    let decoded = decode_file(&original_path, None).map_err(imaging_error)?;
+    let decoded = store.decode_source(&original_path).map_err(imaging_error)?;
     let assets = store.render_assets(&effective_recipe).map_err(store_error)?;
     let (analysis, scopes) =
         render_photo_analysis(&decoded, &effective_recipe, Some(&assets), args.include_scopes)
@@ -183,12 +183,8 @@ pub(crate) fn compare_grading(args: CompareArgs) -> Result<Value, CliErr> {
         .map(|plan| candidate_recipe(&snapshot, plan, args.strength.unwrap_or(1.0)))
         .transpose()?;
 
-    let original_path = if snapshot.portable {
-        store.root().join(&snapshot.original_path)
-    } else {
-        PathBuf::from(&snapshot.original_path)
-    };
-    let decoded = decode_file(&original_path, None).map_err(imaging_error)?;
+    let original_path = store.resolve_original_path().map_err(store_error)?;
+    let decoded = store.decode_source(&original_path).map_err(imaging_error)?;
     let current_regions: Vec<_> = args
         .samples
         .iter()

@@ -8,9 +8,13 @@
 //!   Basic & Pro controls (Light, Dehaze, WB, 8-Band HSL, 3-Way Grading, 4-Channel Curves,
 //!   Clarity, Texture, Sharpness, Denoise, Vignette, Grain, Fade, LUT, Mask, Straighten, Flip, Crop).
 
+#[cfg(target_os = "macos")]
+mod apple_decode;
 mod detail;
 mod exif;
 mod grading_scope;
+mod film;
+mod repair;
 mod local;
 mod icc;
 mod highlights;
@@ -34,7 +38,7 @@ pub use ingest::{
     QualityIssueKind, QualityTriage, ScanOptions, VisualFingerprint, analyze_items_visual_batch,
     compute_quality_triage, compute_visual_fingerprint, execute_batch_copy,
     execute_batch_copy_with_progress, group_analyzed_items,
-    is_supported_photo_path, refresh_catalog_review, regroup_catalog, scan_and_group_directory,
+    is_supported_photo_path, isolate_model_free_review, refresh_catalog_review, regroup_catalog, scan_and_group_directory,
     scan_and_group_directory_with_progress, visual_similarity,
 };
 pub use maker_note::{CameraMakerNoteInfo, CameraReleaseMode};
@@ -118,7 +122,7 @@ pub trait RawDecoder: Send + Sync {
 
 const RAW_EXTENSIONS: &[&str] = &[
     "dng", "arw", "cr2", "cr3", "crw", "nef", "nrw", "raf", "orf", "rw2", "rwl", "pef", "3fr",
-    "fff",
+    "fff", "srw", "raw",
 ];
 
 pub fn is_raw_extension(path: &Path) -> bool {
@@ -137,6 +141,10 @@ pub fn decode_file(
         {
             return Ok(decoded);
         }
+        #[cfg(target_os = "macos")]
+        if let Ok(native) = apple_decode::decode(path, "auto", 2048) {
+            return Ok(native);
+        }
         if let Ok(mut fallback) = decode_raster_file(path) {
             fallback.classification = InputClassification::EmbeddedPreview;
             fallback.decoder = "lumasway-embedded-fallback".into();
@@ -150,7 +158,34 @@ pub fn decode_file(
                 .to_string(),
         ));
     }
+    #[cfg(target_os = "macos")]
+    if path.extension().and_then(|e|e.to_str()).is_some_and(|e|
+        ["heic","heif","hif","avif","jxl"].iter().any(|name|e.eq_ignore_ascii_case(name))) {
+        return apple_decode::decode(path,"apple-imageio",2048);
+    }
     decode_raster_file(path)
+}
+
+/// Existing projects never auto-upgrade an embedded preview to a sensor decode.
+pub fn decode_saved_source(path: &Path, decoder: &str, classification: InputClassification,
+                           size: (u32,u32)) -> Result<DecodedImage, ImagingError> {
+    let image = match decoder {
+        #[cfg(target_os="macos")]
+        "apple-raw" | "apple-embedded-preview" | "apple-imageio" =>
+            apple_decode::decode(path,decoder,if decoder=="apple-embedded-preview" {size.0.max(size.1)} else {2048})?,
+        "lumasway-embedded-fallback" => {
+            let mut image = decode_raster_file(path)?;
+            image.classification = InputClassification::EmbeddedPreview;
+            image.decoder = decoder.into();
+            image
+        }
+        _ => decode_file(path,None)?,
+    };
+    if image.classification != classification || (decoder.starts_with("apple-") &&
+        (image.decoder != decoder || (image.width,image.height) != size)) {
+        return Err(ImagingError::Decode("this project requires its original decoder and dimensions".into()));
+    }
+    Ok(image)
 }
 
 fn read_raster(path: &Path, working_byte_limit: Option<u64>) -> Result<(DynamicImage, Option<Vec<u8>>), ImagingError> {
@@ -712,7 +747,9 @@ fn render_pixels(
         && decoded.height >= 3;
 
     // Only neighborhood operations need a materialized linear frame.
-    let mut spatial_pixels = has_spatial.then(|| {
+    let diffusion = recipe.film.bloom > 0.0 || recipe.film.halation > 0.0;
+    let repairing = recipe.repairs.iter().any(|spot| spot.opacity > 0.);
+    let mut spatial_pixels = (has_spatial || diffusion || repairing).then(|| {
         if has_linear_adjustment {
             decoded
                 .pixels
@@ -727,8 +764,20 @@ fn render_pixels(
     });
     check_cancelled(is_cancelled)?;
     if let Some(linear_buf) = spatial_pixels.as_mut() {
-        let detail = detail::Detail::new(sharpness, texture, denoise, clarity);
-        detail.apply(decoded.width as usize, linear_buf, is_cancelled)?;
+        if repairing {
+            for spot in recipe.repairs {
+                repair::heal(linear_buf, decoded.width as usize, spot);
+                check_cancelled(is_cancelled)?;
+            }
+        }
+        if has_spatial {
+            let detail = detail::Detail::new(sharpness, texture, denoise, clarity);
+            detail.apply(decoded.width as usize, linear_buf, is_cancelled)?;
+        }
+        if diffusion {
+            film::diffuse(linear_buf, decoded.width as usize, recipe.film);
+            check_cancelled(is_cancelled)?;
+        }
     }
 
     if let Some((layer, edge)) = mask_preview {
@@ -840,6 +889,7 @@ fn render_pixels(
         if let Some((table, strength)) = lut_active {
             c = table.apply_with_strength(c, strength);
         }
+        c = film::monochrome(c, &recipe.film);
         if has_effects {
             if fade > 1e-5 {
                 let lift = fade * 0.14;
@@ -923,27 +973,35 @@ fn render_pixels(
         pixels = cropped;
     }
 
-    if let Some(max_edge) = options.max_edge {
-        let longest = width.max(height);
-        if max_edge > 0 && longest > max_edge {
-            check_cancelled(is_cancelled)?;
-            let scale = f64::from(max_edge) / f64::from(longest);
-            let nw = ((f64::from(width) * scale).round() as u32).max(1);
-            let nh = ((f64::from(height) * scale).round() as u32).max(1);
-            // The image crate resamples float images in the unit range.
-            let peak = if extended {
-                pixels.iter().flatten().copied().fold(1.0, f32::max)
-            } else { 1.0 };
-            if peak > 1.0 {
-                pixels.par_iter_mut().for_each(|p| *p = p.map(|v| v / peak));
-            }
-            pixels = resize_buffer(width, height, &pixels, nw, nh);
-            if peak > 1.0 {
-                pixels.par_iter_mut().for_each(|p| *p = p.map(|v| v * peak));
-            }
-            width = nw;
-            height = nh;
+    let layout = frame_layout(width, height, recipe.frame, options.max_edge)?;
+    let (nw, nh) = layout.photo;
+    if (nw, nh) != (width, height) {
+        check_cancelled(is_cancelled)?;
+        // The image crate resamples float images in the unit range.
+        let peak = if extended {
+            pixels.iter().flatten().copied().fold(1.0, f32::max)
+        } else { 1.0 };
+        if peak > 1.0 {
+            pixels.par_iter_mut().for_each(|p| *p = p.map(|v| v / peak));
         }
+        pixels = resize_buffer(width, height, &pixels, nw, nh);
+        if peak > 1.0 {
+            pixels.par_iter_mut().for_each(|p| *p = p.map(|v| v * peak));
+        }
+    }
+    (width, height) = layout.canvas;
+    if (nw, nh) != (width, height) {
+        check_cancelled(is_cancelled)?;
+        let tone = 1.0 - recipe.frame.tone as f32 / 100.0;
+        let mut canvas = vec![[tone; 3]; width as usize * height as usize];
+        let left = ((width - nw) / 2) as usize;
+        let top = ((height - nh) / 2) as usize;
+        for (row, photo) in canvas.chunks_exact_mut(width as usize).skip(top)
+            .zip(pixels.chunks_exact(nw as usize))
+        {
+            row[left..left + photo.len()].copy_from_slice(photo);
+        }
+        pixels = canvas;
     }
 
     check_cancelled(is_cancelled)?;
@@ -953,6 +1011,52 @@ fn render_pixels(
         target_color_space: options.target_color_space,
         pixels,
     })
+}
+
+#[derive(Debug)]
+struct FrameLayout {
+    canvas: (u32, u32),
+    photo: (u32, u32),
+}
+
+// Keep the cropped long edge; resample the photo once even for a small export.
+fn frame_layout(w: u32, h: u32, frame: lumasway_contract::PhotoFrame, limit: Option<u32>)
+    -> Result<FrameLayout, ImagingError>
+{
+    let longest = w.max(h);
+    let edge = limit.filter(|&n| n > 0).unwrap_or(longest).min(longest);
+    let scale = f64::from(edge) / f64::from(longest);
+    let scaled = |n: f64| (n.round() as u32).max(1);
+    let (x, y) = (f64::from(w), f64::from(h));
+    if frame.style == 0 || (frame.style == 1 && frame.inset == 0.0) {
+        let photo = (scaled(x * scale), scaled(y * scale));
+        return Ok(FrameLayout { canvas: photo, photo });
+    }
+    if !(0.0..=30.0).contains(&frame.inset) || !(0.0..=100.0).contains(&frame.tone) {
+        return Err(ImagingError::InvalidDimensions);
+    }
+    let f = frame.inset / 100.0;
+    let ratio = match frame.style {
+        1 => {
+            let pad = x.min(y) * f / (1.0 - 2.0 * f);
+            (x + 2.0 * pad) / (y + 2.0 * pad)
+        }
+        2 => 1.0,
+        3 => 4.0 / 5.0,
+        4 => 5.0 / 4.0,
+        5 => 9.0 / 16.0,
+        6 => 2.0,
+        7 => 16.0 / 9.0,
+        _ => return Err(ImagingError::InvalidDimensions),
+    };
+    let (cw, ch) = if ratio >= 1.0 { (edge, scaled(f64::from(edge) / ratio)) }
+                   else { (scaled(f64::from(edge) * ratio), edge) };
+    if u64::from(cw) * u64::from(ch) > 128_000_000 {
+        return Err(ImagingError::InvalidDimensions);
+    }
+    let margin = ((f64::from(cw.min(ch)) * f).round() as u32).min((cw.min(ch) - 1) / 2);
+    let fit = (f64::from(cw - margin * 2) / x).min(f64::from(ch - margin * 2) / y);
+    Ok(FrameLayout { canvas: (cw, ch), photo: (scaled(x * fit), scaled(y * fit)) })
 }
 
 fn rotate_buffer(
@@ -1369,6 +1473,39 @@ mod tests {
             let expected = quantiles.map(|q| luma_percentile(&sorted, q).to_bits());
             assert_eq!(luma_percentiles(&mut selected).map(f32::to_bits), expected);
         }
+    }
+
+    #[test]
+    fn frame_keeps_photo_inside_canvas_and_caps_long_edge() {
+        use lumasway_contract::PhotoFrame;
+        for style in 0..=7 {
+            let frame = PhotoFrame { style, inset: 30.0, tone: 50.0 };
+            for edge in [1, 2, 3, 97, 500] {
+                let layout = frame_layout(100, 200, frame, Some(edge)).unwrap();
+                let (w, h) = layout.canvas;
+                assert_eq!(w.max(h), edge.min(200));
+                assert!((1..=w).contains(&layout.photo.0));
+                assert!((1..=h).contains(&layout.photo.1));
+            }
+        }
+        let frame = PhotoFrame { style: 1, inset: 10.0, tone: 0.0 };
+        let layout = frame_layout(400, 300, frame, None).unwrap();
+        assert_eq!(layout.canvas, (400, 316));
+        assert_eq!(layout.photo, (336, 252));
+    }
+
+    #[test]
+    fn frame_is_applied_after_grading() {
+        let image = synthetic_gradient_image(80, 100);
+        let mut recipe = EditRecipe { light_exposure: -2.0, ..Default::default() };
+        recipe.frame.style = 2;
+        recipe.frame.inset = 10.0;
+        recipe.frame.tone = 25.0;
+        let output = render_cpu(&image, &recipe, None, RenderOptions::default()).unwrap();
+        assert_eq!((output.width, output.height), (100, 100));
+        assert_eq!(output.pixels[10 * 100 + 17], [0.75; 3]);
+        assert_ne!(output.pixels[10 * 100 + 18], [0.75; 3]);
+        assert_eq!(output.pixels[90 * 100 + 50], [0.75; 3]);
     }
 
     fn synthetic_gradient_image(w: u32, h: u32) -> DecodedImage {

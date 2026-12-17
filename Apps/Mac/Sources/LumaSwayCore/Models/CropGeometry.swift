@@ -6,7 +6,20 @@ enum CropAspect: String, CaseIterable {
     case fourThree = "4:3", landscape = "3:2", square = "1:1", wide = "16:9", vertical = "9:16"
     case fourFive = "4:5", threeFour = "3:4", portrait = "2:3", fiveFour = "5:4", panorama = "2:1", tall = "1:2"
 
+    case printWide = "7:5", printTall = "5:7"
+    case paperWide = "1.414:1", paperTall = "1:1.414"
+    case letterWide = "11:8.5", letterTall = "8.5:11"
+    case xpan = "65:24", xpanTall = "24:65"
+    case cinema = "2.35:1", cinemaTall = "1:2.35"
+    case digital = "17:9", digitalTall = "9:17"
     static let primary: [Self] = [.free, .original, .fourThree, .landscape, .square, .wide, .vertical]
+
+    static func customRatio(width: String, height: String) -> Double? {
+        guard let w = Double(width.replacingOccurrences(of: ",", with: ".")),
+              let h = Double(height.replacingOccurrences(of: ",", with: ".")),
+              w > 0, h > 0, (0.05...20).contains(w / h) else { return nil }
+        return w / h
+    }
 
     var swapped: Self {
         switch self {
@@ -18,6 +31,18 @@ enum CropAspect: String, CaseIterable {
         case .vertical: .wide
         case .fourFive: .fiveFour
         case .fiveFour: .fourFive
+        case .printWide: .printTall
+        case .printTall: .printWide
+        case .paperWide: .paperTall
+        case .paperTall: .paperWide
+        case .letterWide: .letterTall
+        case .letterTall: .letterWide
+        case .xpan: .xpanTall
+        case .xpanTall: .xpan
+        case .cinema: .cinemaTall
+        case .cinemaTall: .cinema
+        case .digital: .digitalTall
+        case .digitalTall: .digital
         case .panorama: .tall
         case .tall: .panorama
         default: self

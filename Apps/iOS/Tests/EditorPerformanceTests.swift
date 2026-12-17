@@ -430,7 +430,7 @@ import XCTest
         let before = model.info.recipe
         model.mode = .chat
         model.prompt = "Try black and white"
-        model.send(configuration: ProviderConfiguration(profile: "mock"), language: .en)
+        try model.stageTestCandidate(model.prompt)
         let deadline = ContinuousClock.now + .seconds(8)
         while model.connectingTasks > 0 && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(25))

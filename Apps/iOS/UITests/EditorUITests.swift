@@ -6,12 +6,12 @@ import XCTest
         continueAfterFailure = false
     }
 
-    private func launch(language: String = "en", useBuiltInAdvisor: Bool = false) -> XCUIApplication {
+    private func launch(language: String = "en", clearAgentSettings: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "zh_CN",
                                 "-ios.language", language]
-        if useBuiltInAdvisor {
-            // AppStorage reads this as Data and falls back to the built-in advisor with an empty setting.
+        if clearAgentSettings {
+            // AppStorage reads this as Data and starts with an empty provider setting.
             app.launchArguments += ["-ios.agent", "<>"]
         }
         app.launch()
@@ -19,10 +19,8 @@ import XCTest
     }
 
     private func openSample(_ app: XCUIApplication) {
-        let sample = app.buttons["library.sample"]
-        waitEnabled(sample)
-        if !sample.isHittable { app.swipeUp() }
-        sample.tap()
+        waitEnabled(app.buttons["library.photos"])
+        app.openTestJPEG()
         XCTAssertTrue(app.buttons["mode.adjust"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["editor.source"].label, "JPEG")
     }
@@ -38,7 +36,7 @@ import XCTest
     }
 
     #if LUMASWAY_LOCAL_ADVISOR_ONLY
-    func testAppStoreBuildOffersOnlyLocalAdvisor() {
+    func testAppStoreBuildHasNoAgentTransport() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-ios.language", "en",
                                "-ios.agent", "{\"profile\":\"openrouter\",\"endpoint\":\"https://openrouter.ai/api/v1\",\"model\":\"saved\"}"]
@@ -64,46 +62,100 @@ import XCTest
 
         openSample(app)
         app.buttons["mode.chat"].tap()
-        XCTAssertTrue(app.buttons["chat.suggest-mono"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["chat.offline"].exists)
+        XCTAssertTrue(app.staticTexts["chat.unavailable"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["chat.provider"].exists)
+        XCTAssertFalse(app.buttons["chat.send"].exists)
+        XCTAssertFalse(app.staticTexts["chat.offline"].exists)
+        XCTAssertFalse(app.buttons["chat.suggest-mono"].exists)
         XCTAssertTrue(app.buttons["chat.learn.tutorial"].exists)
-        XCTAssertFalse(app.buttons["chat.attach"].exists)
-        app.buttons["chat.suggest-mono"].tap()
-        XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 15))
-        waitEnabled(app.buttons["chat.apply"])
-        XCTAssertFalse(app.buttons["chat.provider.settings"].exists)
     }
     #endif
 
     #if !LUMASWAY_LOCAL_ADVISOR_ONLY
-    func testAgentExplainsOfflineModeAndOffersModelSetupWithoutConnecting() {
-        let app = launch(language: "zh-CN", useBuiltInAdvisor: true)
+    func testMainlandStorefrontHidesBYOKAndIgnoresSavedService() {
+        let app = XCUIApplication()
+        app.launchEnvironment["LUMASWAY_TEST_STOREFRONT"] = "CHN"
+        app.launchArguments = ["-ios.language", "en"]
+        app.launch()
+        waitEnabled(app.buttons["library.settings"])
+        app.buttons["library.settings"].tap()
+        waitEnabled(app.buttons["Privacy policy"])
+        XCTAssertFalse(app.buttons["provider.profile"].exists)
+        XCTAssertFalse(app.buttons["provider.services"].exists)
+        app.buttons["Close"].tap()
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        XCTAssertTrue(app.staticTexts["chat.unavailable"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["chat.provider"].exists)
+        XCTAssertFalse(app.buttons["chat.send"].exists)
+        XCTAssertFalse(app.staticTexts["chat.offline"].exists)
+        XCTAssertFalse(app.buttons["chat.suggest-mono"].exists)
+        XCTAssertTrue(app.buttons["chat.learn.tutorial"].exists)
+    }
+
+    func testAgentRequiresSetupAndOffersExamplesWithoutConnecting() {
+        let app = launch(language: "zh-CN", clearAgentSettings: true)
         openSample(app)
         app.buttons["mode.chat"].tap()
         let notice = app.buttons["chat.provider"]
         waitEnabled(notice)
-        XCTAssertTrue(notice.label.contains("未接入大模型"))
+        XCTAssertTrue(notice.label.contains("BYOK"))
+        XCTAssertFalse(app.buttons["chat.send"].exists)
+        XCTAssertFalse(app.staticTexts["chat.offline"].exists)
+        XCTAssertTrue(app.buttons["chat.suggest-press"].exists)
+        captureAccessibilityState(app, name: "Agent BYOK")
         notice.tap()
-        let local = app.buttons["provider.local-models"]
-        waitEnabled(local)
-        local.tap()
-        waitEnabled(app.buttons["provider.option.ollama"])
-        XCTAssertFalse(app.buttons["provider.option.openrouter"].exists)
-        app.navigationBars.buttons.firstMatch.tap()
-        let services = app.buttons["provider.services"]
-        waitEnabled(services)
-        services.tap()
-        waitEnabled(app.buttons["provider.option.openrouter"])
+        let deepseek = app.buttons["provider.option.deepseek"]
+        waitEnabled(deepseek)
+        for id in ["glm", "openrouter", "kimi", "minimax"] {
+            XCTAssertTrue(app.buttons["provider.option.\(id)"].exists)
+        }
+        captureAccessibilityState(app, name: "BYOK catalog")
         XCTAssertFalse(app.buttons["provider.option.ollama"].exists)
-        XCTAssertFalse(app.buttons["provider.option.glm-coding"].exists)
         XCTAssertFalse(app.buttons["provider.option.chatgpt-codex"].exists)
+        deepseek.tap()
+        let field = app.secureTextFields["provider.key"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.textFields["provider.model"].value as? String, "deepseek-flash")
+        XCTAssertTrue(app.staticTexts["provider.fixed-endpoint"].label.contains("api.deepseek.com"))
+        captureAccessibilityState(app, name: "DeepSeek setup")
+        app.buttons["provider.profile"].tap()
+        waitEnabled(app.buttons["provider.option.openrouter"])
+        XCTAssertFalse(app.buttons["provider.option.mock"].exists)
+        XCTAssertFalse(app.buttons["provider.option.ollama"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["关闭"].tap()
-        waitEnabled(app.buttons["chat.learn.tutorial"])
-        XCTAssertFalse(app.buttons["chat.attach"].exists)
+        waitEnabled(app.buttons["chat.suggest-press"])
+        app.buttons["chat.suggest-press"].tap()
+        waitEnabled(app.buttons["provider.option.deepseek"])
+        XCTAssertFalse(app.buttons["chat.send"].exists)
     }
     #endif
+
+    func testProviderSearchMatchesIssuerAndRegion() {
+        let app = launch(language: "en", clearAgentSettings: true)
+        waitEnabled(app.buttons["library.settings"])
+        app.buttons["library.settings"].tap()
+        app.buttons["provider.profile"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 6))
+        search.tap()
+        search.typeText("moonshot global")
+        let result = app.buttons["provider.option.kimi-global"]
+        XCTAssertTrue(result.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["provider.option.kimi"].exists)
+        result.tap()
+        let key = app.secureTextFields["provider.key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 6))
+        key.tap()
+        key.typeText("sk-or-v1-example")
+        let change = app.buttons["provider.switch-issuer"]
+        XCTAssertTrue(change.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["provider.save"].isEnabled)
+        change.tap()
+        XCTAssertTrue(app.staticTexts["provider.fixed-endpoint"].label.contains("openrouter.ai"))
+        XCTAssertFalse(app.buttons["provider.switch-issuer"].exists)
+    }
 
     func testProviderSettingsSeparateCodingPlanFromOpenAPI() {
         checkProviderSettings(language: "en")
@@ -135,6 +187,10 @@ import XCTest
         XCTAssertTrue(provider.waitForExistence(timeout: 6))
         provider.tap()
         let authorize = app.buttons["provider.openrouter.authorize"]
+        #if LUMASWAY_REVIEWED_BYOK
+        XCTAssertFalse(authorize.isEnabled)
+        app.switches["provider.eligible"].switches.firstMatch.tap()
+        #endif
         for _ in 0..<2 where !authorize.isHittable { app.swipeUp() }
         waitEnabled(authorize)
         authorize.tap()
@@ -183,6 +239,17 @@ import XCTest
         XCTAssertTrue(app.secureTextFields["provider.key"].exists)
     }
 
+    func testWirelessImportIsVisibleBesidePhotoImport() {
+        let app = launch(language: "zh-CN")
+        let wireless = app.buttons["library.wireless-import"]
+        waitEnabled(wireless)
+        XCTAssertTrue(wireless.isHittable)
+        XCTAssertFalse(app.buttons["library.sample"].exists)
+        captureAccessibilityState(app, name: "Wireless import")
+        wireless.tap()
+        waitEnabled(app.buttons["camera.start"])
+    }
+
     func testCameraImportLivesInSecondaryLibraryMenu() {
         let app = launch()
         waitEnabled(app.buttons["library.photos"])
@@ -205,6 +272,7 @@ import XCTest
         openSample(app)
         let canvas = app.descendants(matching: .any)["editor.canvas"].firstMatch
         let browseHeight = canvas.frame.height
+        captureAccessibilityState(app, name: "Quick tools")
         XCTAssertFalse(app.sliders["adjust.slider"].exists)
         canvas.doubleTap()
         XCTAssertEqual(canvas.value as? String, "200%")
@@ -221,8 +289,12 @@ import XCTest
         app.buttons["tools.scope.color"].tap()
         XCTAssertFalse(app.buttons["control.light.exposure"].exists)
         app.buttons["control.grading"].tap()
-        app.alerts.firstMatch.buttons["继续编辑"].tap()
-        app.buttons["tools.close"].tap()
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        waitEnabled(app.buttons["adjust.toolbox"])
+        app.buttons["adjust.toolbox"].tap()
+        app.buttons["tools.scope.all"].tap()
+        app.buttons["control.light.exposure"].tap()
+        XCTAssertTrue(app.staticTexts["adjust.value"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["adjust.value"].label.contains("+0.05 EV"))
         app.buttons["adjust.cancel"].tap()
         XCTAssertTrue(app.buttons["quick.geometry"].waitForExistence(timeout: 5))
@@ -236,6 +308,39 @@ import XCTest
         app.buttons["editor.history"].tap()
         XCTAssertTrue(app.staticTexts["版本 0"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["版本 1"].exists)
+    }
+
+    func testEditEntryOpensToolsFromSampleAndRecentProject() {
+        let app = launch(language: "zh-CN")
+        let photos = app.buttons["library.photos"]
+        waitEnabled(photos)
+        XCTAssertTrue(photos.isHittable)
+        XCTAssertTrue(photos.label.contains("导入照片"))
+        XCTAssertTrue(app.buttons["library.batch"].isHittable)
+        XCTAssertFalse(app.buttons["library.sample"].exists)
+        XCTAssertEqual(photos.frame.midX, app.frame.midX, accuracy: 3)
+        XCTAssertLessThan(app.buttons["library.files"].frame.midX, photos.frame.midX)
+        XCTAssertLessThan(photos.frame.midX, app.buttons["library.batch"].frame.midX)
+        captureAccessibilityState(app, name: "Photo import and shortcuts")
+        openSample(app)
+        app.buttons["editor.back"].tap()
+
+        let project = app.buttons["library.latest"]
+        waitEnabled(project)
+        let menu = app.buttons["library.latest-actions"]
+        waitEnabled(menu)
+        captureAccessibilityState(app, name: "Recent project edit button")
+        // Hit the visible edit action beside the menu, not the thumbnail.
+        let edit = project.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1))
+            .withOffset(CGVector(dx: (menu.frame.minX - project.frame.minX) / 2, dy: -22))
+        edit.tap()
+        waitEnabled(app.buttons["quick.light.exposure"])
+        let export = app.buttons["editor.export"]
+        XCTAssertTrue(export.isHittable)
+        XCTAssertLessThan(export.frame.maxY, app.buttons["quick.light.exposure"].frame.minY)
+        app.buttons["quick.light.exposure"].tap()
+        XCTAssertTrue(app.sliders["adjust.slider"].waitForExistence(timeout: 5))
+        captureAccessibilityState(app, name: "Exposure after reopening")
     }
 
     func testLibraryAndExposureFineSteps() {
@@ -377,10 +482,7 @@ import XCTest
         app.buttons["quick.light.exposure"].tap()
         app.buttons["compare.original"].tap()
         waitForLabel("Original", on: app.staticTexts["editor.frame-status"])
-        app.buttons["editor.histogram"].tap()
-        XCTAssertTrue(app.otherElements["editor.histogram.data"].waitForExistence(timeout: 10) ||
-                      app.staticTexts["editor.histogram.data"].exists)
-        app.buttons["editor.histogram"].tap()
+        XCTAssertFalse(app.buttons["editor.histogram"].exists)
 
         let slider = app.sliders["adjust.slider"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
@@ -433,6 +535,57 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Revision 1"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Revision 2"].exists)
     }
+
+    func testChineseExportPrioritizesPhotosAndKeepsFileActions() {
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        XCTAssertTrue(app.buttons["compare.split"].exists)
+        XCTAssertFalse(app.buttons["editor.histogram"].exists)
+        captureAccessibilityState(app, name: "comparison")
+        app.buttons["editor.export"].tap()
+        let photos = app.buttons["export.save-photos"]
+        let render = app.buttons["export.render"]
+        waitEnabled(photos)
+        XCTAssertEqual(photos.label, "保存到照片")
+        XCTAssertEqual(render.label, "生成导出文件")
+        XCTAssertTrue(photos.isHittable && render.isHittable)
+        XCTAssertLessThan(photos.frame.midY, render.frame.midY)
+        captureAccessibilityState(app, name: "export")
+        render.tap()
+        waitEnabled(app.buttons["export.save-files"])
+        XCTAssertTrue(photos.isHittable && app.buttons["export.share"].isHittable)
+        captureAccessibilityState(app, name: "export-file")
+        app.buttons["export.format"].tap()
+        app.buttons["PNG"].tap()
+        waitEnabled(render)
+        XCTAssertFalse(app.buttons["export.save-files"].exists)
+    }
+
+    #if targetEnvironment(simulator)
+    func testSaveToPhotosWithSimulatorAccess() throws {
+        let access = ProcessInfo.processInfo.environment["IOS_QA_PHOTOS_ADD"]
+        try XCTSkipUnless(access == "grant" || access == "revoke", "Set simulator photos-add access before running.")
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        app.buttons["editor.export"].tap()
+        let save = app.buttons["export.save-photos"]
+        waitEnabled(save)
+        save.tap()
+        if access == "grant" {
+            XCTAssertTrue(app.descendants(matching: .any)["export.saved-photos"].firstMatch.waitForExistence(timeout: 20))
+            XCTAssertFalse(save.exists)
+            XCTAssertTrue(app.buttons["export.save-files"].isHittable)
+            XCTAssertTrue(app.buttons["export.share"].isHittable)
+            captureAccessibilityState(app, name: "photos-saved")
+        } else {
+            XCTAssertTrue(app.staticTexts["export.error"].waitForExistence(timeout: 10))
+            captureAccessibilityState(app, name: "photos-denied")
+            app.buttons["export.render"].tap()
+            waitEnabled(app.buttons["export.save-files"])
+            XCTAssertFalse(app.staticTexts["export.error"].exists)
+        }
+    }
+    #endif
 
     func testExportCanOpenSaveToFilesAgainAfterCancellingThePicker() {
         let app = launch()
@@ -504,7 +657,7 @@ import XCTest
         XCTAssertTrue(saveToFiles.waitForNonExistence(timeout: 8))
         app.terminate()
         app.launch()
-        waitEnabled(app.buttons["library.sample"])
+        waitEnabled(app.buttons["library.photos"])
         XCTAssertEqual(try Data(contentsOf: saved), bytes)
     }
 
@@ -727,15 +880,24 @@ import XCTest
         XCTAssertFalse(app.staticTexts["Revision 1"].exists)
     }
 
+    // Exercise proposal UI with the deterministic tutorial tool, independent of any account.
+    private func previewTutorial(_ app: XCUIApplication) {
+        let tutorial = app.buttons["chat.learn.tutorial"]
+        waitEnabled(tutorial)
+        for _ in 0..<4 where !tutorial.isHittable { app.scrollViews["chat.timeline"].swipeUp() }
+        tutorial.tap()
+        waitEnabled(app.buttons["learn.example"])
+        app.buttons["learn.example"].tap()
+        waitEnabled(app.buttons["learn.preview"])
+        app.buttons["learn.preview"].tap()
+        waitEnabled(app.buttons["chat.apply"])
+    }
+
     func testProposalDetailOpensManualDraftWhileComparingBefore() {
-        let app = launch(useBuiltInAdvisor: true)
+        let app = launch(clearAgentSettings: true)
         openSample(app)
         app.buttons["mode.chat"].tap()
-        let suggestion = app.buttons["chat.suggest-light"]
-        waitEnabled(suggestion)
-        suggestion.tap()
-        waitEnabled(app.buttons["chat.apply"])
-
+        previewTutorial(app)
         let timeline = app.scrollViews["chat.timeline"]
         let details = app.buttons["chat.details"]
         for _ in 0..<3 where !details.isHittable { timeline.swipeUp() }
@@ -744,9 +906,19 @@ import XCTest
         app.buttons["compare.before"].tap()
         waitForLabel("Before", on: app.staticTexts["editor.frame-status"])
 
-        let manual = timeline.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.manual.")).firstMatch
-        for _ in 0..<3 where !manual.isHittable { timeline.swipeUp() }
-        XCTAssertTrue(manual.isHittable)
+        // A tutorial has several rows. The first row may already be above the visible area.
+        let controls = timeline.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.manual."))
+        func visibleControl() -> XCUIElement? {
+            controls.allElementsBoundByIndex.first { $0.isHittable }
+        }
+        for _ in 0..<3 where visibleControl() == nil {
+            if controls.firstMatch.exists && controls.firstMatch.frame.midY < timeline.frame.midY {
+                timeline.swipeDown(velocity: .slow)
+            } else {
+                timeline.swipeUp(velocity: .slow)
+            }
+        }
+        guard let manual = visibleControl() else { return XCTFail("Missing manual adjustment action") }
         manual.tap()
         waitForLabel("Manual preview", on: app.staticTexts["editor.frame-status"])
         let apply = app.buttons["adjust.apply"]
@@ -758,15 +930,10 @@ import XCTest
     }
 
     func testLocalAgentCandidateAndManualHandoff() {
-        let app = launch(useBuiltInAdvisor: true)
+        let app = launch(clearAgentSettings: true)
         openSample(app)
         app.buttons["mode.chat"].tap()
-        let prompt = app.textViews["chat.prompt"].exists ? app.textViews["chat.prompt"] : app.textFields["chat.prompt"]
-        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
-        prompt.tap()
-        prompt.typeText("Try black and white")
-        app.buttons["chat.send"].tap()
-        XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 12) || app.staticTexts["Agent proposal"].exists)
+        previewTutorial(app)
         app.buttons["compare.before"].tap()
         waitForLabel("Before", on: app.staticTexts["editor.frame-status"])
         app.buttons["compare.result"].tap()
@@ -803,7 +970,7 @@ import XCTest
         recent.tap()
         XCTAssertTrue(app.buttons["editor.history"].waitForExistence(timeout: 12))
         app.buttons["mode.chat"].tap()
-        XCTAssertTrue(app.buttons["chat.suggest-mono"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["chat.learn.tutorial"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["chat.proposal"].exists)
         app.buttons["editor.history"].tap()
         XCTAssertTrue(app.staticTexts["Revision 3"].waitForExistence(timeout: 12))
@@ -937,6 +1104,23 @@ import XCTest
         XCTAssertFalse(app.buttons["editor.history"].exists)
     }
 
+    func testBatchPickerKeepsSelectionInLibrary() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["IOS_QA_PHOTOS_SOURCE_TYPE"] == "JPEG")
+        let app = launch()
+        let batch = app.buttons["library.batch"]
+        waitEnabled(batch)
+        batch.tap()
+        tapPhotosFixture(in: app)
+        let add = app.buttons["Add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.staticTexts["library.batch-result"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["editor.export"].exists)
+        waitEnabled(app.buttons["library.latest"])
+        app.buttons["library.latest"].tap()
+        waitEnabled(app.buttons["quick.light.exposure"])
+    }
+
     func testSystemPhotosPickerImportsTheSelectedCameraPhoto() throws {
         guard let expectedType = ProcessInfo.processInfo.environment["IOS_QA_PHOTOS_SOURCE_TYPE"] else {
             throw XCTSkip("Stage the camera photo fixture in the system Photos library.")
@@ -953,8 +1137,7 @@ import XCTest
             photos.tap()
         }
         tapPhotosFixture(in: app)
-        let add = app.buttons["Add"]
-        if add.exists { add.tap() }
+        if expectedType != "JPEG", app.buttons["Add"].exists { app.buttons["Add"].tap() }
         if expectedType.hasPrefix("LIMITED") {
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let limit = system.buttons.matching(NSPredicate(
@@ -1245,7 +1428,7 @@ import XCTest
 
     private func auditPrimaryScreens(language: String) throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["IOS_ACCESSIBILITY_AUDIT"] == "1")
-        let app = launch(language: language, useBuiltInAdvisor: true)
+        let app = launch(language: language, clearAgentSettings: true)
         let english = language == "en"
         waitEnabled(app.buttons["library.photos"])
         try audit(app, screen: "\(language) library")
@@ -1261,9 +1444,7 @@ import XCTest
         openSample(app)
         try audit(app, screen: "\(language) adjust")
         app.buttons["mode.chat"].tap()
-        waitEnabled(app.buttons["chat.suggest-mono"])
-        app.buttons["chat.suggest-mono"].tap()
-        XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 20))
+        previewTutorial(app)
         let apply = app.buttons["chat.apply"]
         waitEnabled(apply, timeout: 20)
         let timeline = app.scrollViews["chat.timeline"]
@@ -1297,22 +1478,16 @@ import XCTest
     private func checkAgentWorkflowAtAccessibilityTextSize(language: String) throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["IOS_ACCESSIBILITY_WORKFLOW"] == "1")
         let english = language == "en"
-        let app = launch(language: language, useBuiltInAdvisor: true)
+        let app = launch(language: language, clearAgentSettings: true)
         openSample(app)
         app.buttons["mode.chat"].tap()
-        let prompt = app.descendants(matching: .any)["chat.prompt"].firstMatch
-        XCTAssertTrue(prompt.waitForExistence(timeout: 6))
-        XCTAssertTrue(prompt.isHittable)
-        prompt.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
-        prompt.typeText("Try black and white")
-        let send = app.buttons["chat.send"]
-        waitEnabled(send)
-        XCTAssertTrue(send.isHittable, "Send must stay reachable while the software keyboard is open.")
-        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
-        captureAccessibilityState(app, name: "\(language) · composing")
-        send.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.25)).tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["chat.send"].exists)
+        if app.buttons["chat.provider"].exists {
+            XCTAssertTrue(app.buttons["chat.provider"].isHittable)
+            XCTAssertGreaterThanOrEqual(app.buttons["chat.provider"].frame.height, 44)
+        }
+        captureAccessibilityState(app, name: "\(language) · onboarding")
+        previewTutorial(app)
 
         let timeline = app.scrollViews["chat.timeline"]
         XCTAssertLessThanOrEqual(timeline.frame.maxX, app.frame.maxX)
@@ -1368,8 +1543,13 @@ import XCTest
         openSample(app)
         XCTAssertEqual(app.buttons["mode.adjust"].label, "工具")
         app.buttons["quick.light.exposure"].tap()
-        XCTAssertEqual(app.buttons["mode.chat"].label, "对话")
-        app.buttons["editor.histogram"].tap()
+        XCTAssertEqual(app.buttons["mode.chat"].label, "Agent")
+        XCTAssertFalse(app.buttons["editor.histogram"].exists)
+        app.buttons["editor.captureInfo"].tap()
+        let toggle = app.switches["editor.histogram"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        app.navigationBars.buttons["完成"].tap()
         let histogram = app.descendants(matching: .any)["editor.histogram.data"].firstMatch
         XCTAssertTrue(histogram.waitForExistence(timeout: 10))
         XCTAssertTrue(histogram.label.contains("近黑"))
@@ -1420,10 +1600,11 @@ import XCTest
     }
 
     func testTutorialPreviewCanBeSavedAndHandsAppliedValuesToManualControls() {
-        let app = launch(useBuiltInAdvisor: true)
+        let app = launch(clearAgentSettings: true)
         openSample(app)
         app.buttons["mode.chat"].tap()
         waitEnabled(app.buttons["chat.learn.pair"])
+        for _ in 0..<3 where !app.buttons["chat.learn.pair"].isHittable { app.scrollViews["chat.timeline"].swipeUp() }
         app.buttons["chat.learn.pair"].tap()
         waitEnabled(app.buttons["learn.before.current"])
         XCTAssertFalse(app.buttons["learn.preview"].isEnabled)
@@ -1529,6 +1710,166 @@ import XCTest
         waitForLabel("已应用", on: app.staticTexts["editor.frame-status"])
     }
 
+    func testAgentNeverSendsWithNoSavedConfiguration() {
+        let app = launch(language: "zh-CN", clearAgentSettings: true)
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        let connect = app.buttons["chat.provider"]
+        if connect.waitForExistence(timeout: 4) {
+            XCTAssertTrue(connect.isHittable)
+            XCTAssertTrue(app.buttons["chat.suggest-light"].exists)
+            XCTAssertTrue(app.buttons["chat.suggest-press"].exists)
+        } else {
+            XCTAssertTrue(app.staticTexts["chat.unavailable"].exists)
+            XCTAssertFalse(app.buttons["chat.suggest-light"].exists)
+        }
+        XCTAssertFalse(app.buttons["chat.send"].exists)
+        XCTAssertFalse(app.staticTexts["chat.offline"].exists)
+        captureAccessibilityState(app, name: "Agent without credentials")
+    }
+
+    func testUndoOneGestureAndDragSplitWithoutChangingExposure() {
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        app.buttons["quick.light.exposure"].tap()
+        let readout = app.staticTexts["adjust.value"]
+        let original = readout.label
+        app.buttons["adjust.increase"].tap()
+        let first = readout.label
+        XCTAssertNotEqual(first, original)
+        let slider = app.sliders["adjust.slider"]
+        slider.adjust(toNormalizedSliderPosition: 0.82)
+        let second = readout.label
+        XCTAssertNotEqual(second, first)
+        let undo = app.buttons["editor.undo"], redo = app.buttons["editor.redo"]
+        waitEnabled(undo)
+        undo.tap()
+        waitForLabel(first, on: readout)
+        undo.tap()
+        waitForLabel(original, on: readout)
+        XCTAssertFalse(undo.isEnabled)
+        redo.tap()
+        waitForLabel(first, on: readout)
+        redo.tap()
+        waitForLabel(second, on: readout)
+        app.buttons["compare.split"].tap()
+        let canvas = app.descendants(matching: .any)["editor.canvas"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "原片 50%"), object: canvas)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        captureAccessibilityState(app, name: "Split preview")
+        let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let left = center.withOffset(CGVector(dx: -84, dy: 0))
+        let right = center.withOffset(CGVector(dx: 84, dy: 0))
+        center.press(forDuration: 0.15, thenDragTo: right)
+        let rightValue = canvas.value as? String
+        XCTAssertNotEqual(rightValue, "原片 50%")
+        right.press(forDuration: 0.1, thenDragTo: left)
+        XCTAssertNotEqual(canvas.value as? String, rightValue)
+        XCTAssertEqual(readout.label, second)
+        app.buttons["compare.result"].tap()
+        XCTAssertEqual(canvas.value as? String, "100%")
+        undo.tap()
+        waitForLabel(first, on: readout)
+        app.buttons["adjust.increase"].tap()
+        XCTAssertFalse(redo.isEnabled)
+    }
+
+    func testDoneStaysEnabledAcrossContrastAndWarmthDrags() {
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        let done = app.buttons["adjust.apply"]
+        for id in ["light.contrast", "color.warmth"] {
+            app.buttons["adjust.toolbox"].tap()
+            let tool = app.buttons["control." + id]
+            waitEnabled(tool)
+            tool.tap()
+            let slider = app.sliders["adjust.slider"]
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+            app.buttons["adjust.increase"].tap()
+            waitEnabled(done)
+            let position = done.frame
+            for x in [0.78, 0.27, 0.63] {
+                slider.adjust(toNormalizedSliderPosition: CGFloat(x))
+                XCTAssertTrue(done.isEnabled)
+                XCTAssertEqual(done.frame, position)
+            }
+        }
+        done.tap()
+        app.buttons["editor.history"].tap()
+        XCTAssertTrue(app.staticTexts["版本 1"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["版本 2"].exists)
+    }
+
+    func testEditedIncludesDraftAndDoubleTapResetsOneValue() {
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        app.buttons["quick.light.exposure"].tap()
+        let value = app.staticTexts["adjust.value"]
+        let neutral = value.label
+        app.buttons["adjust.increase"].tap()
+        let changed = value.label
+        XCTAssertNotEqual(changed, neutral)
+        app.buttons["adjust.toolbox"].tap()
+        app.buttons["control.light.contrast"].tap()
+        app.buttons["adjust.increase"].tap()
+        app.buttons["adjust.toolbox"].tap()
+        app.buttons["tools.scope.edited"].tap()
+        XCTAssertTrue(app.buttons["control.light.contrast"].exists)
+        app.buttons["control.light.exposure"].tap()
+        waitForLabel(changed, on: value)
+        value.doubleTap()
+        waitForLabel(neutral, on: value)
+        app.buttons["adjust.toolbox"].tap()
+        app.buttons["tools.scope.edited"].tap()
+        XCTAssertTrue(app.buttons["control.light.contrast"].exists)
+        XCTAssertFalse(app.buttons["control.light.exposure"].exists)
+    }
+
+    func testLandscapeAdjustmentControlsStayOnScreen() {
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.buttons["quick.color.warmth"].tap()
+        app.buttons["adjust.increase"].tap()
+        let done = app.buttons["adjust.apply"]
+        waitEnabled(done)
+        XCTAssertTrue(done.isHittable)
+        app.buttons["adjust.cancel"].tap()
+        app.buttons["quick.curve.master"].tap()
+        let graph = app.descendants(matching: .any)["adjust.curve.histogram"].firstMatch
+        XCTAssertTrue(graph.waitForExistence(timeout: 6))
+        XCTAssertGreaterThan(graph.frame.height, 90)
+        let center = graph.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 32, dy: -30)))
+        waitEnabled(done)
+        XCTAssertTrue(done.isHittable)
+        captureAccessibilityState(app, name: "Landscape curve")
+        done.tap()
+    }
+
+    func testCurveRepeatedDragAndDoubleTapToRemove() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        app.buttons["quick.curve.master"].tap()
+        let graph = app.descendants(matching: .any)["adjust.curve.histogram"].firstMatch
+        XCTAssertTrue(graph.waitForExistence(timeout: 6))
+        let center = graph.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.tap()
+        let top = center.withOffset(CGVector(dx: -58, dy: -42))
+        let bottom = center.withOffset(CGVector(dx: 56, dy: 38))
+        center.press(forDuration: 0.05, thenDragTo: top)
+        let first = graph.value as? String
+        top.press(forDuration: 0.05, thenDragTo: bottom)
+        XCTAssertNotEqual(first, graph.value as? String)
+        bottom.press(forDuration: 0.05, thenDragTo: top)
+        captureAccessibilityState(app, name: "Repeated curve drag")
+        top.doubleTap()
+        XCTAssertFalse(app.buttons["adjust.curve.delete"].isEnabled)
+        app.buttons["adjust.cancel"].tap()
+    }
+
     func testCurveChannelSwitchKeepsTheDraftAndUpdatesTheHistogram() {
         let app = launch()
         openSample(app)
@@ -1540,18 +1881,24 @@ import XCTest
         let chart = app.descendants(matching: .any)["adjust.curve.histogram"].firstMatch
         waitForLabel("RGB input histogram and curve", on: chart)
 
-        app.buttons["Add"].tap()
-        let output = app.sliders["adjust.curve.1"]
-        if !output.isHittable { chart.swipeUp() }
-        XCTAssertTrue(output.isHittable)
-        let originalValue = output.value as? String
-        output.adjust(toNormalizedSliderPosition: 0.2)
-        XCTAssertNotEqual(output.value as? String, originalValue)
+        XCTAssertGreaterThan(chart.frame.height, 120)
+        let center = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.tap()
+        let remove = app.buttons["adjust.curve.delete"]
+        waitEnabled(remove)
+        remove.tap()
+        XCTAssertFalse(remove.isEnabled)
+        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 35, dy: -42)))
+        waitEnabled(remove)
+        let value = chart.value as? String
+        XCTAssertTrue(value?.contains("Output") == true)
+        let anchor = center.withOffset(CGVector(dx: 35, dy: -42))
+        anchor.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 0, dy: 35)))
+        XCTAssertNotEqual(chart.value as? String, value)
         let done = app.buttons["adjust.apply"]
         waitEnabled(done)
-
+        captureAccessibilityState(app, name: "Curve gesture")
         let channels = app.segmentedControls["adjust.curve.channel"]
-        if !channels.buttons["R"].isHittable { output.swipeDown() }
         for channel in ["R", "G", "B"] {
             channels.buttons[channel].tap()
             waitForLabel("\(channel) input histogram and curve", on: chart)
@@ -1562,5 +1909,14 @@ import XCTest
         done.tap()
         app.buttons["editor.history"].tap()
         XCTAssertTrue(app.staticTexts["Revision 1"].waitForExistence(timeout: 12))
+    }
+}
+
+extension XCUIApplication {
+    /// Exercise the same file import as Files, without a sample action in the shipping UI.
+    func openTestJPEG() {
+        launchArguments.append("-ui-test-open-jpeg")
+        launch()
+        launchArguments.removeLast()
     }
 }

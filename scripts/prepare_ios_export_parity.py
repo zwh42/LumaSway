@@ -19,10 +19,19 @@ def generate(cli, output):
     operations = [
         {"op": "set", "id": "light.exposure", "value": 0.35},
         {"op": "set", "id": "light.contrast", "value": 12},
+        {"op": "set", "id": "curve.master", "value": [[0, 0], [0.27, 0.19], [0.72, 0.81], [1, 1]]},
+        {"op": "set", "id": "curve.red", "value": [[0, 0], [0.53, 0.48], [1, 1]]},
         {"op": "set", "id": "grading.shadows.hue", "value": 215},
         {"op": "set", "id": "grading.shadows.sat", "value": 18},
         {"op": "set", "id": "grading.highlights.hue", "value": 38},
         {"op": "set", "id": "grading.highlights.sat", "value": 12},
+        {"op": "set", "id": "local.1.enabled", "value": 1},
+        {"op": "set", "id": "local.1.a.kind", "value": 4},
+        {"op": "set", "id": "local.1.a.stretch", "value": 1.6},
+        {"op": "set", "id": "local.1.exposure", "value": 0.3},
+        {"op": "set", "id": "point.1.chroma", "value": -15},
+        {"op": "set", "id": "frame.style", "value": 3},
+        {"op": "set", "id": "frame.inset", "value": 5},
         {"op": "set", "id": "geometry.crop", "value": {"x": 0.15, "y": 0.1, "width": 0.7, "height": 0.8}},
     ]
     maximum_edge = 640

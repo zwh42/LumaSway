@@ -21,6 +21,7 @@
 
 - **连拍里，哪张对焦最准？** 导入时按连拍分组，RAW + JPEG 配对只算一张。在图库里并排放大 2–4 张，同步查看同一处细节，按 `P` 留下喜欢的画面。[选片与比较](docs/guides/studio-tools.zh-CN.md)
 - **想让整组街拍有相似的色调？** 挑一张满意的照片作参考，选择只匹配色彩，或连同影调一起匹配。也可以用同一张照片的修前、修后版本估算出一套可编辑预设，下次拍摄接着用。[制作自己的预设](docs/guides/portable-looks.zh-CN.md)
+- **同组照片怎样保留光线差异？** 以一张成片为代表作，锁定参数，逐张对比后再写入。[按图检索、构图评片与组照调色](docs/guides/series-review.zh-CN.md)
 - **想压暗天空，又怕前景太暗？** 用线性渐变蒙版单独调整天空，再用曲线或 HSL 微调明暗和颜色。也可以[让 AI 提建议](docs/guides/ai-providers-and-subscriptions.zh-CN.md)，逐项查看参数后再决定是否应用。[局部调整](docs/guides/studio-tools.zh-CN.md)
 - **同一张照片，发到网上还是留给后期？** 从保存的版本导出 sRGB JPEG 分享，或导出 16 位 TIFF 继续精修。回到 `.photoproj` 项目还能重新调整。[裁切与构图](docs/guides/crop-and-photo-info.zh-CN.md) · [导出设置](docs/guides/mac-darkroom.zh-CN.md)
 
@@ -77,6 +78,8 @@ open build/LumaSway.app
 
 ## iOS
 
+**自带 API Key 修图。** 在支持地区，iPhone 送审版可从 DeepSeek、智谱 GLM、OpenRouter、Kimi、MiniMax 等 14 个固定 API 端点中选择。每次发送由你确认，调色方案先预览再应用。[全部端点与使用条件](docs/research/ios-byok.zh-CN.md)
+
 原生 iPhone App 复用 Rust 内核。构建、运行与模拟器测试见 [iOS 开发说明](Apps/iOS/README.zh-CN.md) · [English](Apps/iOS/README.md)。
 
 ## 无头 CLI 与 MCP 服务器
@@ -126,6 +129,15 @@ lumasway export --project scene.photoproj --out final.tif --format tiff16 --colo
 也可以在 MCP 的 `ingest_scan_and_group` 传入 `{"source":"./shoot","selectedFiles":["A.ARW","A.JPG","B.JPG"],"metadataOnly":true}`。与 CLI 的 `--file` 一样，所选文件必须直接位于来源文件夹中。省略列表会扫描目录，空数组会选中零张。
 
 仅有元数据的组也可能有封面 ID。图库只在推荐帧和至少一张同组照片的 `fingerprint.hasVisualFeatures` 均为 `true` 时显示推荐。CLI 和 MCP 不操作 Mac 图库或删除原片。自动化可单独生成选片清单。假如要选的照片在 `tight.json` 中的 ID 为 `photo-00001`，将 `[{"itemId":"photo-00001","flag":"picked","rating":4}]` 保存为 `picks.json`，运行 `lumasway ingest copy --catalog tight.json --decisions picks.json --scope picked-only --reference-only --dest ./review --json`。MCP 的 `ingest_copy_batch` 会重扫来源目录，请用同一目录的最新完整扫描结果填入 `decisions`，并传入 `"scope":"picked-only"` 和 `"referenceOnly":true`。两者只写清单，原片和 Mac 图库保持不变。
+
+**无模型选片与跨组查重。** 在图库选片或导入预览中点清单按钮，按画面属性筛选、比较相似帧、复核序列并限定张数。[操作和命令示例](docs/guides/studio-tools.zh-CN.md)。 Mac 图库和导入选片默认关闭「Apple Vision 题材与人眼精筛」，开关仅在本次运行生效。打开「存储卡与文件夹导入」的来源侧栏，勾选「下次扫描核对文件副本」，再选择目录或重新扫描。展开「文件副本」定位照片。只对同大小文件追加完整读取，按 SHA-256 判断副本。RAW 和伴生 JPEG 分开列出，不改变分组、评级或原片。
+
+```sh
+lumasway ingest scan --source ./shoot --find-duplicates --out scan.json --json
+lumasway ingest review --catalog scan.json --limit 30 --per-group 2 --json
+lumasway ingest filter --catalog scan.json --model-free --query 35mm --json
+lumasway ingest regroup --catalog scan.json --model-free --preserve-groups --out clean.json --json
+```
 
 macOS 的 CLI 和 MCP 默认关闭题材识别。启用时加 `--classify`，或在 `ingest_scan_and_group` 传入 `{"source":"./shoot","metadataOnly":true,"classify":true}`。请将发行包中的 `lumasway-scenes` 和 `lumasway` 放在同一目录。App 构建脚本会同时生成两者。每张照片的 `items[].scenes` 返回英文标签数组，如 `["street","architecture"]`。空数组表示没有可靠匹配，未请求分析或该照片无法分析时省略此字段。
 

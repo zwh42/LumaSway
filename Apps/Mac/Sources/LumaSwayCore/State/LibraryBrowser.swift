@@ -318,6 +318,14 @@ final class LibraryBrowser {
         gridSelection.selectAll(in: visible.lazy.map(\.id))
     }
 
+    func selectShortlist(_ ids: [String]) {
+        let wanted = Set(ids)
+        let matches = visible.compactMap { wanted.contains($0.id) ? $0.id : nil }
+        guard !matches.isEmpty else { return }
+        exitPreview()
+        gridSelection.selectAll(in: matches)
+    }
+
     func selectPicks() {
         guard !isPreviewing else { return }
         gridSelection.selectAll(in: visible.compactMap { isPicked($0) ? $0.id : nil })

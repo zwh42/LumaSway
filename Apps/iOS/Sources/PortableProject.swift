@@ -137,7 +137,7 @@ enum PortableProject {
         return destination
     }
 
-    private static func originalFile(in project: URL, relativePath: String) throws -> URL {
+    static func originalFile(in project: URL, relativePath: String) throws -> URL {
         let components = relativePath.components(separatedBy: "/")
         guard components.count == 3, components[0] == "assets", components[1] == "original",
               !components[2].isEmpty, components[2] != ".", components[2] != "..",

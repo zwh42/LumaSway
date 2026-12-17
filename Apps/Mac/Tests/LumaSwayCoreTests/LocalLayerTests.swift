@@ -9,7 +9,7 @@ import Testing
     let original = try encoder.encode(draft)
     #expect(!String(decoding: original, as: UTF8.self).contains("localLayers"))
     #expect(try JSONDecoder().decode(EditRecipe.self, from: original)[local: 3].opacity == 1)
-    #expect(LocalAdjustmentLayer.paths.count == 66)
+    #expect(LocalAdjustmentLayer.paths.count == 72)
     for (id, path) in LocalAdjustmentLayer.paths {
         #expect(ManualAdjustment.target(for: id) == .pro)
         let base = draft[keyPath: path]
@@ -77,5 +77,32 @@ import Testing
     #expect(vm.draftRecipe[local: 1] == moved.recipe[local: 1])
     vm.resetAllControls()
     #expect(vm.draftRecipe.localLayers == nil)
+    #expect(vm.errorMessage == nil)
+}
+
+@Test @MainActor func sceneMaskStartsAndInvertedCopies() async throws {
+    let vm = EditorViewModel()
+    vm.loadBuiltInDemo()
+    let deadline = ContinuousClock.now + .seconds(20)
+    while vm.isOpening && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(15)) }
+    let project = try #require(vm.inspect)
+    let root = URL(fileURLWithPath: project.projectPath).deletingLastPathComponent()
+    try #require(root.lastPathComponent.hasPrefix("LumaSwayDemo-"))
+    defer { try? FileManager.default.removeItem(at: root) }
+    for start in MaskStart.allCases {
+        let layer = start.layer
+        vm.commitLayer(layer, slot: 1, summary: start.label(false))
+        #expect(vm.inspect?.recipe[local: 1] == layer)
+        #expect(layer.invertedSelection.invertedSelection == layer)
+        let preview = await vm.localMaskPreview(recipe: vm.draftRecipe, slot: 1)
+        #expect(preview != nil)
+    }
+    let original = vm.draftRecipe
+    let copy = original[local: 1].invertedSelection
+    vm.commitLayer(copy, slot: 2, summary: "Duplicate and invert")
+    #expect(vm.draftRecipe[local: 2] == copy)
+    #expect(vm.draftRecipe[local: 1] == original[local: 1])
+    vm.undo()
+    #expect(vm.draftRecipe == original)
     #expect(vm.errorMessage == nil)
 }

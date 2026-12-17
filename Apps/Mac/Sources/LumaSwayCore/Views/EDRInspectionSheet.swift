@@ -43,6 +43,7 @@ struct EDRInspectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var display: EDRDisplay?
     @State private var frame: EDRFrame?
+    @State private var showSDR = false
     @State private var failure: String?
     private var zh: Bool { vm.language == .zhCN }
     private var revision: UInt64? {
@@ -55,6 +56,12 @@ struct EDRInspectionSheet: View {
             HStack {
                 Text(zh ? "EDR 高光检查" : "EDR highlight inspection").font(.headline)
                 Spacer()
+                if frame != nil {
+                    Picker(zh ? "动态范围" : "Dynamic range", selection: $showSDR) {
+                        Text(zh ? "SDR 底图" : "SDR base").tag(true)
+                        Text(zh ? "EDR 高光" : "EDR highlights").tag(false)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
                 Button(zh ? "完成" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             if let display, !display.supported {
@@ -65,12 +72,12 @@ struct EDRInspectionSheet: View {
             } else if let failure {
                 ContentUnavailableView(failure, systemImage: "exclamationmark.triangle")
             } else if let frame, let display, frame.revision == revision {
-                Image(decorative: frame.image, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                    .allowedDynamicRange(.high)
+                Image(decorative: showSDR ? frame.base : frame.image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                    .allowedDynamicRange(showSDR ? .standard : .high)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black)
-                Text(String(format: zh ? "版本 %llu  ·  预览通道峰值 %.2f×  ·  当前屏幕余量 %.2f×"
-                                       : "Rev %llu  ·  Preview channel peak %.2f×  ·  Display headroom %.2f×",
+                Text(String(format: zh ? "版本 %llu  ·  EDR 通道峰值 %.2f×  ·  当前屏幕余量 %.2f×"
+                                       : "Rev %llu  ·  EDR channel peak %.2f×  ·  Display headroom %.2f×",
                             frame.revision, frame.peak, Double(display.available)))
                     .monospacedDigit()
                 if display.available <= 1 {
@@ -81,8 +88,8 @@ struct EDRInspectionSheet: View {
                 ProgressView(zh ? "正在准备线性预览…" : "Preparing linear preview…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Text(zh ? "以已保存配方生成线性 Display P3 预览，最长边 1440 像素。1× 为参考白。"
-                    : "Linear Display P3 preview of the saved edit, up to 1440 px. Reference white is 1×.")
+            Text(zh ? "使用同一已保存版本的 Display P3 底图与线性高光预览，最长边 1440 像素。1× 为参考白。"
+                    : "Display P3 base and linear preview of the saved edit, up to 1440 px. Reference white is 1×.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)

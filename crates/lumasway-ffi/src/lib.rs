@@ -56,8 +56,7 @@ fn require_external_providers() -> Result<(), String> {
 }
 
 const THIRD_PARTY_NOTICES_EMBEDDED: &str = include_str!("../../../THIRD_PARTY_NOTICES");
-const SCRUB_PREVIEW_MAX_EDGE: u32 = 768;
-const WORK_PREVIEW_MAX_EDGE: u32 = 1600;
+use lumasway_imaging::photo_analysis::{build_working_copy, SCRUB_PREVIEW_MAX_EDGE, WORK_PREVIEW_MAX_EDGE};
 
 #[repr(C)]
 pub struct LumaSwayRgbaBuffer {
@@ -99,7 +98,7 @@ impl LumaSwaySession {
         let orig = store
             .resolve_original_path()
             .map_err(|e| e.to_string())?;
-        let full_decoded = decode_file(&orig, None).map_err(|e| e.to_string())?;
+        let full_decoded = store.decode_source(&orig).map_err(|e| e.to_string())?;
         Ok(Self::from_decoded(store, full_decoded))
     }
 
@@ -230,55 +229,6 @@ fn session_result(
             unsafe { set_err(err_out, "internal panic while opening platform-decoded photo") };
             ptr::null_mut()
         }
-    }
-}
-
-fn build_working_copy(src: &DecodedImage, max_edge: u32) -> DecodedImage {
-    let longest = src.width.max(src.height);
-    if longest <= max_edge || max_edge == 0 {
-        return src.clone();
-    }
-    let scale = f64::from(max_edge) / f64::from(longest);
-    let nw = ((f64::from(src.width) * scale).round() as u32).max(1);
-    let nh = ((f64::from(src.height) * scale).round() as u32).max(1);
-
-    // Bilinear downsample directly in Linear Rec.2020 f32 so slider previews preserve full headroom.
-    let mut out = Vec::with_capacity((nw * nh) as usize);
-    let sw = src.width as usize;
-    let sh = src.height as usize;
-    for y in 0..nh {
-        let fy = (y as f32 + 0.5) * (sh as f32 / nh as f32) - 0.5;
-        let y0 = (fy.floor().max(0.0) as usize).min(sh - 1);
-        let y1 = (y0 + 1).min(sh - 1);
-        let ty = (fy - y0 as f32).clamp(0.0, 1.0);
-        for x in 0..nw {
-            let fx = (x as f32 + 0.5) * (sw as f32 / nw as f32) - 0.5;
-            let x0 = (fx.floor().max(0.0) as usize).min(sw - 1);
-            let x1 = (x0 + 1).min(sw - 1);
-            let tx = (fx - x0 as f32).clamp(0.0, 1.0);
-
-            let p00 = src.pixels[y0 * sw + x0];
-            let p10 = src.pixels[y0 * sw + x1];
-            let p01 = src.pixels[y1 * sw + x0];
-            let p11 = src.pixels[y1 * sw + x1];
-            let mut rgb = [0.0f32; 3];
-            for k in 0..3 {
-                let top = p00[k] + (p10[k] - p00[k]) * tx;
-                let bot = p01[k] + (p11[k] - p01[k]) * tx;
-                rgb[k] = top + (bot - top) * ty;
-            }
-            out.push(rgb);
-        }
-    }
-
-    DecodedImage {
-        width: nw,
-        height: nh,
-        pixels: out,
-        classification: src.classification,
-        decoder: src.decoder.clone(),
-        scene_referred: src.scene_referred,
-        source_icc_bytes: src.source_icc_bytes.clone(),
     }
 }
 
@@ -1890,6 +1840,7 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
             grading_scope,
             photo_analysis,
             luts: info.luts,
+            masks: info.masks,
             preview_jpeg,
             reference_jpeg: None,
         };
@@ -2049,6 +2000,8 @@ struct IngestRegroupFfiRequest {
     grouping: GroupingOptions,
     #[serde(default)]
     preserve_groups: bool,
+    #[serde(default)]
+    model_free: bool,
 }
 
 pub type LumaSwayIngestProgress = unsafe extern "C" fn(*mut c_void, usize, usize);
@@ -2130,6 +2083,9 @@ pub unsafe extern "C" fn lumasway_ingest_regroup_json(
         let req_str = unsafe { read_c_str(request_json, "request_json")? };
         let mut req: IngestRegroupFfiRequest = serde_json::from_str(&req_str)
             .map_err(|e| format!("invalid ingest regroup request: {e}"))?;
+        if req.model_free {
+            lumasway_imaging::isolate_model_free_review(&mut req.catalog);
+        }
         if req.preserve_groups {
             refresh_catalog_review(&mut req.catalog);
         } else {
@@ -2154,6 +2110,98 @@ pub unsafe extern "C" fn lumasway_ingest_regroup_json(
 #[serde(rename_all = "camelCase")]
 struct IngestAnalyzeItemsFfiRequest {
     items: Vec<IngestPhotoItem>,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_snapshot_json(
+    request_json: *const c_char,
+    confirm: bool,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let request: lumasway_store::snapshot::Request =
+                serde_json::from_str(&read_c_str(request_json, "request_json")?)
+                    .map_err(|e| format!("invalid snapshot request: {e}"))?;
+            request.run(confirm)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_batch_export_json(
+    request_json: *const c_char,
+    confirm: bool,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let request: lumasway_store::delivery::Request =
+                serde_json::from_str(&read_c_str(request_json, "request_json")?)
+                    .map_err(|e| format!("invalid batch export request: {e}"))?;
+            request.run(confirm)
+        })
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct StudioProbe {
+    recipe: EditRecipe,
+    probe: lumasway_store::probe::Probe,
+    weights: Option<[f32; 8]>,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_probe_json(
+    session: *const LumaSwaySession,
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let s = session.as_ref().ok_or("null session")?;
+            let req: StudioProbe = serde_json::from_str(&read_c_str(request_json, "request_json")?)
+                .map_err(|e| format!("invalid probe: {e}"))?;
+            if let (Some(weights), lumasway_store::probe::Probe::Target { axis, delta, .. }) =
+                (req.weights, &req.probe)
+            {
+                let ops = lumasway_store::probe::adjustments(&req.recipe, *axis, *delta, weights)?;
+                return Ok(serde_json::json!({"operations": ops}));
+            }
+            req.probe.measure(&s.store, &s.images.scrub_decoded, &req.recipe)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_series_json(
+    request_json: *const c_char,
+    confirm: bool,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let request: lumasway_store::series::Request =
+                serde_json::from_str(&read_c_str(request_json, "request_json")?)
+                    .map_err(|e| format!("invalid series request: {e}"))?;
+            request.run(confirm)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_ingest_review_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let req: lumasway_imaging::ingest::review::ReviewRequest =
+                serde_json::from_str(&read_c_str(request_json, "request_json")?)
+                    .map_err(|e| format!("invalid review request: {e}"))?;
+            req.run()
+        })
+    }
 }
 
 #[unsafe(no_mangle)]

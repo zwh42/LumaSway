@@ -77,3 +77,12 @@ private var orientationHEIC: URL {
         }
     }
 }
+
+@Test func misleadingRawExtensionCannotClaimSensorData() throws {
+    var repo = URL(fileURLWithPath: #filePath)
+    for _ in 0..<5 { repo.deleteLastPathComponent() }
+    let path = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).arw")
+    try FileManager.default.copyItem(at: repo.appending(path: "docs/planning/ios-prototype/rainy-street.jpg"), to: path)
+    defer { try? FileManager.default.removeItem(at: path) }
+    #expect(ApplePhotoSource.decodeRaw(path) == nil)
+}

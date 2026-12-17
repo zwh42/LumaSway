@@ -39,7 +39,35 @@ public final class BatchImportViewModel {
     private var hasManualGroups = false
 
     // Non-blocking background visual fingerprinting + Apple Vision refinement state
-    public var enableVisionRefinement: Bool = true
+    public var findDuplicates = false
+    // Session opt-in shared by pre-import, the library index and loupe.
+    public var enableVisionRefinement = false {
+        didSet {
+            guard oldValue != enableVisionRefinement else { return }
+            backgroundPipelineTask?.cancel()
+            if !enableVisionRefinement {
+                if smartFilter == .people || smartFilter == .detectedEyes { smartFilter = .all }
+                if triageFilter == .possibleClosedEyes { triageFilter = .all }
+            }
+            if !enableVisionRefinement, var current = catalog {
+                for index in current.items.indices {
+                    if let original = classicalTriage[current.items[index].id] {
+                        current.items[index].triage = original
+                    }
+                }
+                do {
+                    catalog = try RustSession.ingestRegroup(catalog: current, grouping: current.grouping,
+                                                           preserveGroups: true, modelFree: true)
+                } catch {
+                    scanError = error.localizedDescription
+                    catalog = nil
+                }
+                classicalTriage.removeAll()
+            }
+            if catalog != nil { startBackgroundAnalysis() }
+        }
+    }
+    @ObservationIgnored private var classicalTriage: [String: QualityTriage] = [:]
     public var isBackgroundAnalyzing: Bool = false
     public var isBackgroundPaused: Bool = false
     public var visualCompletedCount: Int = 0
@@ -51,7 +79,9 @@ public final class BatchImportViewModel {
     public var pendingVisualRegroupReady: Bool = false
 
     // Culling decisions (keyed by IngestPhotoItem.id)
-    public var decisions: [String: CullDecision] = [:]
+    public var decisions: [String: CullDecision] = [:] {
+        didSet { shortlistOptions = nil }
+    }
     private var lastBulkRejectSnapshot: [String: CullDecision]?
     public var canUndoBulkReject: Bool { lastBulkRejectSnapshot != nil }
 
@@ -64,6 +94,20 @@ public final class BatchImportViewModel {
             if viewMode == .grid { reconcileGridSelection() }
         }
     }
+    var shortlistIDs: Set<String>?
+    var shortlistOptions: ShootReviewOptions?
+
+    func showShortlist(_ ids: [String], options: ShootReviewOptions) {
+        guard let first = ids.first, let item = itemIndex[first] else { return }
+        resetAllFilters()
+        shortlistOptions = options
+        shortlistIDs = Set(ids)
+        viewMode = .grid
+        collapsedGroupIds.removeAll()
+        selectItem(item)
+        reconcileGridSelection()
+    }
+
     public var activeFilter: CullFilter = .all
     public var groupKindFilter: GroupKindFilter = .all
     public var triageFilter: TriageFilter = .all
@@ -186,7 +230,7 @@ public final class BatchImportViewModel {
     }
 
     public var passedTriageCount: Int {
-        allItems.filter { !$0.triage.hasIssues }.count
+        allItems.filter { $0.fingerprint.hasVisualFeatures && !$0.triage.hasIssues }.count
     }
 
     public var peopleCount: Int {
@@ -202,7 +246,7 @@ public final class BatchImportViewModel {
     }
 
     public var duplicateSimilarItemIds: Set<String> {
-        var ids = Set<String>()
+        var ids = Set(catalog?.duplicateCheck?.sets.flatMap { $0.map(\.itemId) } ?? [])
         for g in allGroups where g.itemIds.count >= 2 && (g.kind == .burst || g.kind == .similar) {
             ids.formUnion(g.itemIds)
         }
@@ -233,9 +277,15 @@ public final class BatchImportViewModel {
     }
 
     public func matchesFilter(_ item: IngestPhotoItem) -> Bool {
+        matchesFilter(item, similarIDs: nil)
+    }
+
+    private func matchesFilter(_ item: IngestPhotoItem, similarIDs: Set<String>?) -> Bool {
+        if let shortlistIDs, !shortlistIDs.contains(item.id) { return false }
         let f = flag(for: item.id)
         let r = Int(rating(for: item.id))
         if r < minStarFilter { return false }
+        if triageFilter == .passedOnly && !item.fingerprint.hasVisualFeatures { return false }
         if !triageFilter.matches(item.triage) { return false }
         if let colorFilter = colorLabelFilter, colorLabel(for: item.id) != colorFilter {
             return false
@@ -249,7 +299,7 @@ public final class BatchImportViewModel {
         case .largeFiles:
             if item.totalBytes < 20 * 1024 * 1024 { return false }
         case .duplicatesAndSimilar:
-            if !duplicateSimilarItemIds.contains(item.id) { return false }
+            if !(similarIDs ?? duplicateSimilarItemIds).contains(item.id) { return false }
         case .rawOnly:
             if !item.isRaw { return false }
         }
@@ -263,6 +313,7 @@ public final class BatchImportViewModel {
     }
 
     public func resetAllFilters() {
+        shortlistIDs = nil
         activeFilter = .all
         groupKindFilter = .all
         triageFilter = .all
@@ -286,9 +337,10 @@ public final class BatchImportViewModel {
 
     public var visibleGroups: [(group: PhotoGroup, items: [IngestPhotoItem])] {
         let map = itemIndex
+        let similarIDs = smartFilter == .duplicatesAndSimilar ? duplicateSimilarItemIds : nil
         return allGroups.compactMap { group in
             guard groupKindFilter.matches(group.kind) else { return nil }
-            let filtered = group.itemIds.compactMap { map[$0] }.filter(matchesFilter)
+            let filtered = group.itemIds.compactMap { map[$0] }.filter { matchesFilter($0, similarIDs: similarIDs) }
             guard !filtered.isEmpty else { return nil }
             return (group, sortedForReview(filtered))
         }
@@ -458,6 +510,9 @@ public final class BatchImportViewModel {
         let progress = reading.callback
         statusToast = nil
         catalog = nil
+        shortlistOptions = nil
+        shortlistIDs = nil
+        classicalTriage.removeAll()
         decisions = [:]
         selectedItemId = nil
         activeGroupId = nil
@@ -488,6 +543,7 @@ public final class BatchImportViewModel {
             recursive: true,
             pairRawJpeg: pairRawJpeg,
             metadataOnly: true,
+            findDuplicates: findDuplicates,
             grouping: currentGroupingOptions
         )
 
@@ -677,6 +733,7 @@ public final class BatchImportViewModel {
                     if Task.isCancelled { return }
                     try? await Task.sleep(for: .milliseconds(150))
                 }
+                guard !Task.isCancelled, self.enableVisionRefinement else { return }
                 self.isRefiningVision = true
                 let priorityIDs = Set([self.selectedItemId].compactMap { $0 } + self.compareItems.map(\.id))
                 let itemsForVision = currentCat.items.filter { priorityIDs.contains($0.id) }
@@ -688,7 +745,12 @@ public final class BatchImportViewModel {
                 await MacVisionCullingAnalyzer.refineBatch(items: itemsForVision, maxConcurrency: 3) { updates, done, total in
                     let byID = Dictionary(uniqueKeysWithValues: updates.map { ($0.itemId, $0.triage) })
                     await self.applyReviewBatch { item in
-                        if let triage = byID[item.id] { item.triage = triage }
+                        if let triage = byID[item.id] {
+                            if item.triage.analysisSource == "rust-core" {
+                                self.classicalTriage[item.id] = item.triage
+                            }
+                            item.triage = triage
+                        }
                     }
                     guard !Task.isCancelled else { return }
                     self.visionCompletedCount = done
@@ -702,10 +764,6 @@ public final class BatchImportViewModel {
 
             self.isBackgroundAnalyzing = false
         }
-    }
-
-    public func startVisionRefinement() {
-        startBackgroundAnalysis()
     }
 
     /// Merge a batch into the latest catalog. A manual or automatic regroup may finish while
@@ -1139,6 +1197,9 @@ public final class BatchImportViewModel {
                 )
             }
             var remaining = latest
+            shortlistOptions = nil
+            shortlistIDs = nil
+            remaining.duplicateCheck?.remove(Set(removedItemIds))
             remaining.items = remainingItems
             remaining.groups = remainingGroups
             self.catalog = reviewedCatalog(remaining)

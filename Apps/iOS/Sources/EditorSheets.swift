@@ -1,4 +1,5 @@
 import Foundation
+import Photos
 import SwiftUI
 
 struct AgentSettingsView: View {
@@ -7,6 +8,7 @@ struct AgentSettingsView: View {
     @Binding var preferredLanguage: String
     let presets: [ProviderPreset]
     let onSave: (ProviderConfiguration) -> Void
+    @State private var chooseAPI: Bool
     @State private var draft: ProviderConfiguration
     @State private var key = ""
     @State private var hasKey = false
@@ -23,10 +25,11 @@ struct AgentSettingsView: View {
     private let keys = ProviderKeyStore()
 
     init(language: AppLanguage, preferredLanguage: Binding<String>, configuration: ProviderConfiguration,
-         presets: [ProviderPreset], onSave: @escaping (ProviderConfiguration) -> Void) {
+         presets: [ProviderPreset], startWithAPI: Bool = false, onSave: @escaping (ProviderConfiguration) -> Void) {
         self.language = language
         self._preferredLanguage = preferredLanguage
         self.presets = presets
+        _chooseAPI = State(initialValue: startWithAPI)
         self.onSave = onSave
         var initial = configuration
         if initial.hasFixedEndpoint, let preset = initial.preset {
@@ -39,50 +42,8 @@ struct AgentSettingsView: View {
         NavigationStack {
             Form {
                 #if !LUMASWAY_LOCAL_ADVISOR_ONLY
-                Section(language.text("Agent provider", "Agent 服务")) {
-                    NavigationLink {
-                        ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile)
-                    } label: {
-                        LabeledContent(language.text("Provider", "服务商"), value: providerName)
-                    }
-                    .accessibilityIdentifier("provider.profile")
-                    if draft.canAuthorizeOpenRouter {
-                        Button(language.text("Authorize with OpenRouter", "通过 OpenRouter 授权"), action: authorizeOpenRouter)
-                            .accessibilityIdentifier("provider.openrouter.authorize")
-                    }
-                    if !draft.isLocalAdvisor {
-                        if draft.preset?.mobileGroup != nil {
-                            providerFields
-                        } else {
-                            Text(ProviderIssue.from(ProviderConfigurationError.profile, language: language).message)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if draft.isLocalAdvisor {
-                    Section {
-                        NavigationLink {
-                            ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile,
-                                           groups: [.local], showOfflineAdvisor: false)
-                        } label: {
-                            Label(language.text("Model on this device", "本机模型"), systemImage: "iphone")
-                        }
-                        .accessibilityIdentifier("provider.local-models")
-                        NavigationLink {
-                            ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile,
-                                           groups: [.openAPI])
-                        } label: {
-                            Label(language.text("API providers", "开放 API"), systemImage: "network")
-                        }
-                        .accessibilityIdentifier("provider.services")
-                    } header: {
-                        Text(language.text("No language model configured", "尚未接入大模型"))
-                    } footer: {
-                        Text(language.text(
-                            "The advisor, Before & after and Text tutorial work offline. Local models require a service already running on this device. For another service, choose it and enter its own API key. You’ll review each request before sending.",
-                            "离线顾问、修前修后和文字教程均可直接使用。本机模型需要在这台设备上已有运行中的服务。使用其他服务时，请选择对应服务并填入专用 API 密钥。每次发送前均需你确认。"
-                        ))
-                    }
+                if !presets.isEmpty {
+                    providerSection
                 }
                 #endif
                 Section(language.text("Interface language", "界面语言")) {
@@ -117,12 +78,19 @@ struct AgentSettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(language.text("Close", "关闭")) { dismiss() } }
                 #if !LUMASWAY_LOCAL_ADVISOR_ONLY
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(language.text("Save", "保存"), action: save).accessibilityIdentifier("provider.save")
+                if !presets.isEmpty {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(language.text("Save", "保存"), action: save)
+                            .disabled(!canSave)
+                            .accessibilityIdentifier("provider.save")
+                    }
                 }
                 #endif
             }
             #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+            .navigationDestination(isPresented: $chooseAPI) {
+                ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile)
+            }
             .task(id: draft.keyAccount) {
                 hasKey = draft.requiresKey && draft.preset?.mobileGroup != nil && keys.contains(for: draft)
             }
@@ -163,8 +131,98 @@ struct AgentSettingsView: View {
         }
     }
 
+    #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+    @ViewBuilder private var providerSection: some View {
+        Section(language.text("Agent provider", "Agent 服务")) {
+            NavigationLink {
+                ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile)
+            } label: {
+                LabeledContent(language.text("Provider", "服务商"), value: providerName)
+            }
+            .accessibilityIdentifier("provider.profile")
+            #if LUMASWAY_REVIEWED_BYOK
+            if !draft.isUnconfigured {
+                Toggle(isOn: Binding(get: { draft.eligibleAccount == true }, set: {
+                    draft.eligibleAccount = $0
+                    if !$0 { clearModelSearch() }
+                })) {
+                    Text(language.text("I’m 18 or older and authorized to use this service in my region.",
+                                       "我已满 18 岁，且有权在所在地区使用此服务。"))
+                        .font(.subheadline)
+                }
+                .accessibilityIdentifier("provider.eligible")
+            }
+            #endif
+            if draft.canAuthorizeOpenRouter {
+                Button(language.text("Authorize with OpenRouter", "通过 OpenRouter 授权"), action: authorizeOpenRouter)
+                    .disabled(!eligible)
+                    .accessibilityIdentifier("provider.openrouter.authorize")
+            }
+            if !draft.isUnconfigured {
+                if draft.preset?.mobileGroup != nil {
+                    providerFields
+                } else {
+                    Text(ProviderIssue.from(ProviderConfigurationError.profile, language: language).message)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        if draft.isUnconfigured {
+            Section {
+                Button { chooseAPI = true } label: {
+                    Label(language.text("Connect API key · BYOK", "接入 API Key · BYOK"), systemImage: "key.fill")
+                }
+                .accessibilityIdentifier("provider.services")
+            } footer: {
+                Text(language.text("Choose the service that issued your key. You can also authorize OpenRouter. You review every request before sending.",
+                                   "选择密钥所属的服务商，也可以通过 OpenRouter 授权。每次发送前由你确认。"))
+            }
+        }
+    }
+    #endif
+
+    private var eligible: Bool {
+        #if LUMASWAY_REVIEWED_BYOK
+        draft.eligibleAccount == true
+        #else
+        true
+        #endif
+    }
+
+    private var suggestedIssuer: ProviderPreset? {
+        let token = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = MobileAPI.issuer(of: token), id != draft.profile else { return nil }
+        return presets.first { $0.id == id && MobileAPI.available($0) }
+    }
+
+    private var keyIssue: String? {
+        guard draft.requiresKey, !key.isEmpty else { return nil }
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty && (draft.model.contains(trimmed) || draft.endpoint.contains(trimmed)) {
+            return language.text("Keep the key out of the model and endpoint fields.", "请勿将密钥填入模型或端点。")
+        }
+        #if LUMASWAY_REVIEWED_BYOK
+        if let issuer = MobileAPI.issuer(of: trimmed), issuer != draft.profile {
+            if let match = suggestedIssuer {
+                return language.text("This key looks like a key for \(match.displayName.text(for: language)).",
+                                     "密钥格式与\(match.displayName.text(for: language))匹配。")
+            }
+            return language.text("This key type isn’t available in this version.", "此版本暂不支持这种密钥。")
+        }
+        #endif
+        return (try? RustSession.previewProviderConfig(profile: draft.profile, apiKeyDraft: trimmed))?
+            .keyHint?.text(for: language)
+    }
+
+    private var canSave: Bool {
+        if draft.isUnconfigured || !eligible { return false }
+        let hasModel = !draft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || draft.preset?.defaultModel.isEmpty == false
+        return hasModel && keyIssue == nil && (!draft.requiresKey || hasKey || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
     private var providerName: String {
-        if draft.isLocalAdvisor { return language.text("Local photo advisor", "本地画面顾问") }
+        if draft.isUnconfigured { return language.text("Select a provider", "选择服务商") }
         return draft.preset?.displayName.text(for: language) ?? language.text("Previous provider", "原服务商")
     }
 
@@ -178,25 +236,30 @@ struct AgentSettingsView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 .accessibilityIdentifier("provider.endpoint")
         }
-        TextField(language.text("Model", "模型"), text: $draft.model)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .accessibilityIdentifier("provider.model")
+        if draft.requiresKey { credentialFields }
+        LabeledContent(language.text("Model", "模型")) {
+            TextField(language.text("Model ID", "模型 ID"), text: $draft.model)
+                .multilineTextAlignment(.trailing)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .accessibilityIdentifier("provider.model")
+        }
         if modelSearch != nil {
             ProgressView(language.text("Loading models…", "正在查找模型…"))
         } else if !availableModels.isEmpty {
-            Menu(language.text("Choose a model", "选择模型")) {
-                ForEach(availableModels, id: \.self) { model in Button(model) { draft.model = model } }
+            NavigationLink {
+                ModelPicker(language: language, models: availableModels, selection: $draft.model)
+            } label: {
+                Label(language.text("Choose a model", "选择模型"), systemImage: "magnifyingglass")
             }
+            .accessibilityIdentifier("provider.choose-model")
         } else {
-            Button(language.text("Find models", "查找模型")) { modelSearch = UUID() }
+            Button(language.text("Find models", "查找模型"), systemImage: "magnifyingglass") { modelSearch = UUID() }
+                .disabled(!eligible || keyIssue != nil || (draft.requiresKey && !hasKey && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 .accessibilityIdentifier("provider.find-models")
             Text(draft.requiresKey
                  ? language.text("Model lookup uses your key and sends no photo data.", "查找模型会使用你的密钥，不发送照片数据。")
                  : language.text("Model lookup sends no photo data.", "查找模型不发送照片数据。"))
                 .font(.footnote).foregroundStyle(.secondary)
-        }
-        if draft.requiresKey {
-            credentialFields
         }
     }
 
@@ -210,11 +273,26 @@ struct AgentSettingsView: View {
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .accessibilityIdentifier("provider.key")
             .onChange(of: key) { _, _ in clearModelSearch() }
+            if let hint = keyIssue {
+                Label(hint, systemImage: "exclamationmark.triangle").font(.footnote)
+                if let issuer = suggestedIssuer {
+                    Button(language.text("Switch to \(issuer.displayName.text(for: language))",
+                                         "切换至\(issuer.displayName.text(for: language))")) {
+                        let input = key
+                        selectProfile(issuer.id)
+                        key = input
+                    }
+                    .accessibilityIdentifier("provider.switch-issuer")
+                }
+            }
             Text(language.text(
-                "Only use an API key you’re authorized to use. Keep it out of chat and tutorial text.",
-                "只使用你有权使用的 API 密钥。请勿将密钥粘贴到对话或教程中。"
+                "Use a dedicated key for this provider. Save keeps it in this iPhone’s Keychain. The provider may charge for requests. Never paste keys into chat.",
+                "请用该服务商的专用密钥。保存后密钥仅存于这台 iPhone 的钥匙串。服务商可能按调用计费，请勿把密钥贴进对话。"
             ))
             .font(.footnote).foregroundStyle(.secondary)
+            if let note = draft.preset?.policyNote, ["gemini", "openai", "openrouter", "volcengine", "qianfan", "bailian", "bailian-sg"].contains(draft.profile) {
+                Text(note.text(for: language)).font(.footnote).foregroundStyle(.secondary)
+            }
             if authorizedKeyReady {
                 Text(language.text("Tap Save to keep this authorized key.", "点按「保存」以保留已授权的密钥。"))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -232,6 +310,7 @@ struct AgentSettingsView: View {
     }
 
     private func authorizeOpenRouter() {
+        guard eligible, draft.canAuthorizeOpenRouter else { return }
         do { openRouterLogin = try OpenRouterCodeLogin.begin() }
         catch {
             errorMessage = language.text("Couldn’t start OpenRouter authorization.", "无法发起 OpenRouter 授权。")
@@ -240,9 +319,8 @@ struct AgentSettingsView: View {
 
     private func selectProfile(_ id: String) {
         guard draft.profile != id else { return }
-        let preset = presets.first { $0.id == id }
-        draft = ProviderConfiguration(profile: id, endpoint: id == "mock" ? "" : preset?.baseUrl ?? "",
-                                      model: id == "mock" ? "" : preset?.defaultModel ?? "")
+        guard let preset = presets.first(where: { $0.id == id && $0.mobileGroup == .openAPI }) else { return }
+        draft = ProviderConfiguration(profile: id, endpoint: preset.baseUrl, model: preset.defaultModel)
         resetCredentialDraft()
     }
 
@@ -275,6 +353,7 @@ struct AgentSettingsView: View {
     }
 
     private func discoverModels(_ search: UUID) async {
+        guard eligible, keyIssue == nil else { clearModelSearch(); return }
         let selected = draft
         let input = key.trimmingCharacters(in: .whitespacesAndNewlines)
         errorMessage = nil
@@ -302,8 +381,18 @@ struct AgentSettingsView: View {
             draft.endpoint = draft.requestEndpoint
             draft.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
             try draft.validate()
+            if draft.model.isEmpty, !draft.isUnconfigured { draft.model = draft.preset?.defaultModel ?? "" }
+            guard canSave else { return }
             let newKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-            if draft.requiresKey, !newKey.isEmpty { try keys.save(newKey, for: draft) }
+            if draft.requiresKey {
+                if hasKey, let saved = try keys.load(for: draft), !saved.isEmpty,
+                   draft.model.contains(saved) || draft.endpoint.contains(saved) {
+                    errorMessage = language.text("Keep the key out of the model and endpoint fields.", "请勿将密钥填入模型或端点。")
+                    return
+                }
+                if !newKey.isEmpty { try keys.save(newKey, for: draft) }
+            }
+            key = ""
             onSave(draft)
             dismiss()
         } catch { errorMessage = ProviderIssue.from(error, language: language).message }
@@ -428,6 +517,41 @@ private struct CameraImportHelpView: View {
 }
 #endif
 
+private struct ModelPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    let language: AppLanguage
+    let models: [String]
+    @Binding var selection: String
+
+    var body: some View {
+        let terms = search.split(whereSeparator: { $0.isWhitespace }).map { MobileAPI.normalized(String($0)) }
+        let matches = models.filter { model in
+            let name = MobileAPI.normalized(model)
+            return terms.allSatisfy { name.contains($0) }
+        }
+        List(matches, id: \.self) { model in
+            Button {
+                selection = model
+                dismiss()
+            } label: {
+                HStack {
+                    Text(model).foregroundStyle(.primary)
+                    Spacer()
+                    if model == selection { Image(systemName: "checkmark") }
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .overlay { if matches.isEmpty { ContentUnavailableView.search } }
+        .navigationTitle(language.text("Choose a model", "选择模型"))
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: language.text("Model ID", "模型 ID"))
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+    }
+}
+
 private struct ProviderPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -435,51 +559,80 @@ private struct ProviderPicker: View {
     let presets: [ProviderPreset]
     let selected: String
     let onSelect: (String) -> Void
-    var groups = MobileProviderGroup.allCases
-    var showOfflineAdvisor = true
 
-    private var localAdvisorName: String { language.text("Local photo advisor", "本地画面顾问") }
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var apis: [ProviderPreset] { presets.filter { $0.mobileGroup == .openAPI && !$0.baseUrl.isEmpty } }
+    private var featured: [ProviderPreset] {
+        ["deepseek", "glm", "openrouter", "kimi", "minimax"].compactMap { id in apis.first { $0.id == id } }
+    }
+
+    private var custom: [ProviderPreset] { presets.filter { $0.mobileGroup == .openAPI && $0.baseUrl.isEmpty } }
 
     var body: some View {
         List {
-            ForEach(groups, id: \.self) { group in
-                let matches = presets.filter { preset in
-                    preset.mobileGroup == group && matchesSearch(preset.displayName.text(for: language), id: preset.id)
+            if query.isEmpty {
+                Section {
+                    Label(language.text("Bring your own API key", "用自己的 API Key"), systemImage: "key.fill")
+                        .font(.headline)
+                    Text(language.text("Choose from \(apis.count) endpoints. Check the issuer and region before entering your key.",
+                                       "可选 \(apis.count) 个端点。请按密钥签发方和区域选择，选好后再填密钥。"))
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
-                let showAdvisor = showOfflineAdvisor && group == .local && matchesSearch(localAdvisorName, id: "mock")
-                if !matches.isEmpty || showAdvisor {
-                    Section(group.title(language)) {
-                        if showAdvisor { row(localAdvisorName, id: "mock") }
-                        ForEach(matches) { preset in row(preset.displayName.text(for: language), id: preset.id) }
+                apiSection(language.text("Popular", "常用服务"), featured)
+                apiSection(language.text("More providers and regions", "更多服务商与区域"),
+                           apis.filter { !featured.contains($0) })
+                apiSection(language.text("Custom endpoints", "自定义端点"), custom)
+            } else {
+                let matches = MobileAPI.results(apis + custom, query: query)
+                if matches.isEmpty {
+                    ContentUnavailableView {
+                        Label(language.text("No matching providers", "没有匹配的服务商"), systemImage: "magnifyingglass")
+                    } description: {
+                        Text(language.text("Try a provider, region or model. Enter keys only in the secure field.",
+                                           "试试服务商、区域或模型名称。密钥请仅填在安全输入框内。"))
                     }
+                } else {
+                    apiSection(language.text("\(matches.count) matches", "\(matches.count) 个匹配结果"), matches)
                 }
             }
         }
-        .navigationTitle(language.text("Providers", "服务商"))
+        .navigationTitle("BYOK")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: language.text("Search providers", "搜索服务商"))
+                    prompt: language.text("Provider, region, model or domain", "服务商、区域、模型或域名"))
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .scrollDismissesKeyboard(.interactively)
     }
 
-    private func matchesSearch(_ name: String, id: String) -> Bool {
-        query.isEmpty || name.localizedCaseInsensitiveContains(query) || id.localizedCaseInsensitiveContains(query)
+    @ViewBuilder private func apiSection(_ title: String, _ entries: [ProviderPreset]) -> some View {
+        if !entries.isEmpty {
+            Section(title) { ForEach(entries) { row($0) } }
+        }
     }
 
-    private func row(_ title: String, id: String) -> some View {
+    private func row(_ preset: ProviderPreset, name: String? = nil) -> some View {
         Button {
-            onSelect(id)
+            onSelect(preset.id)
             dismiss()
         } label: {
             HStack {
-                Text(title).foregroundStyle(.primary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name ?? preset.displayName.text(for: language)).foregroundStyle(.primary)
+                    if preset.mobileGroup == .openAPI, let host = URL(string: preset.baseUrl)?.host {
+                        Text([MobileAPI.regionLabel(preset.region, language), host].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 Spacer()
-                if id == selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+                Image(systemName: preset.id == selected ? "checkmark" : "chevron.right")
+                    .font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
             }
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityAddTraits(id == selected ? .isSelected : [])
-        .accessibilityIdentifier("provider.option.\(id)")
+        .accessibilityAddTraits(preset.id == selected ? .isSelected : [])
+        .accessibilityIdentifier("provider.option.\(preset.id)")
     }
 }
 
@@ -491,6 +644,8 @@ struct ExportView: View {
     @State private var options = ExportOptions()
     @State private var exported: StagedPhotoExport?
     @State private var exportTask: Task<Void, Never>?
+    @State private var savingPhoto = false
+    @State private var savedToPhotos = false
     @State private var stopping = false
     @State private var showingFiles = false
     @State private var errorMessage: String?
@@ -525,7 +680,11 @@ struct ExportView: View {
                             Text(language.text("Full size", "原尺寸")).tag(UInt32(0))
                             ForEach([UInt32(4096), 2048, 1600], id: \.self) { Text("\($0) px").tag($0) }
                         }
-                        if options.format == .jpeg {
+                        if options.format.gainMap || options.format == .tiff32 {
+                            Text(language.text("Linear float master or HDR gain map. Gain maps require highlights above SDR white.",
+                                               "线性浮点母版或 HDR 增益图。增益图需要超出 SDR 白点的高光。")).font(.footnote)
+                        }
+                        if options.format == .jpeg || options.format.gainMap {
                             let quality = language.text("Quality", "画质")
                             let percentage = (options.quality / 100).formatted(.percent.precision(.fractionLength(0)))
                             VStack(alignment: .leading, spacing: 3) {
@@ -539,21 +698,21 @@ struct ExportView: View {
                     }
                     .disabled(working)
                 }
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Section { exportActions }
-                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 8) {
-                        exportActions
+                VStack(spacing: 10) {
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("export.error")
                     }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(.bar)
+                    exportActions
                 }
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
             }
             .scrollContentBackground(.hidden)
             .background { PhotoBackdrop(image: model.displayFrame.image) }
@@ -568,7 +727,11 @@ struct ExportView: View {
                     .disabled(working)
                 }
             }
-            .onChange(of: options) { _, _ in exported = nil }
+            .onChange(of: options) { _, _ in
+                exported = nil
+                savedToPhotos = false
+                errorMessage = nil
+            }
             .onDisappear { exportTask?.cancel() }
         }
         .interactiveDismissDisabled(working)
@@ -582,30 +745,62 @@ struct ExportView: View {
     @ViewBuilder
     private var exportActions: some View {
         if working {
-            ProgressView(stopping ? language.text("Stopping export…", "正在停止导出…") :
-                             language.text("Rendering…", "正在渲染…"))
-            Button(language.text("Stop export", "停止导出"), action: stop)
-                .disabled(stopping)
-                .accessibilityIdentifier("export.stop")
-        } else if let exported {
-            Button {
-                showingFiles = true
-            } label: {
-                Label(language.text("Save to Files", "存储到文件"), systemImage: "folder")
+            if savingPhoto {
+                ProgressView(language.text("Saving to Photos…", "正在保存到照片…"))
+            } else {
+                ProgressView(stopping ? language.text("Stopping export…", "正在停止导出…") :
+                                 language.text("Rendering…", "正在渲染…"))
+                Button(language.text("Stop export", "停止导出"), action: stop)
+                    .buttonStyle(.bordered)
+                    .disabled(stopping)
+                    .accessibilityIdentifier("export.stop")
             }
-            .accessibilityIdentifier("export.save-files")
-            ShareLink(item: exported, preview: SharePreview(exported.file.lastPathComponent)) {
-                Label(language.text("Share", "分享"), systemImage: "square.and.arrow.up")
-            }
-            .accessibilityIdentifier("export.share")
         } else {
-            Button(language.text("Render export", "生成导出文件"), action: export)
+            if savedToPhotos {
+                Label(language.text("Saved to Photos", "已保存到照片"), systemImage: "checkmark.circle.fill")
+                    .font(.headline)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("export.saved-photos")
+            } else {
+                Button { export(toPhotos: true) } label: {
+                    Label(language.text("Save to Photos", "保存到照片"), systemImage: "photo.badge.plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.studioInk)
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .accessibilityIdentifier("export.save-photos")
+            }
+
+            if let exported {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    Button { showingFiles = true } label: {
+                        Label(language.text("Save to Files", "存储到文件"), systemImage: "folder")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("export.save-files")
+                    ShareLink(item: exported, preview: SharePreview(exported.file.lastPathComponent)) {
+                        Label(language.text("Share", "分享"), systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("export.share")
+                }
+                .buttonStyle(.glass)
+            } else {
+                Button { export(toPhotos: false) } label: {
+                    Label(language.text("Render export", "生成导出文件"), systemImage: "doc.badge.plus")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
                 .accessibilityIdentifier("export.render")
+            }
         }
-        if let errorMessage { Text(errorMessage).foregroundStyle(.orange).font(.footnote) }
     }
 
-    private func export() {
+    private func export(toPhotos: Bool) {
         guard !working else { return }
         let settings = options
         errorMessage = nil
@@ -613,14 +808,44 @@ struct ExportView: View {
             defer {
                 exportTask = nil
                 stopping = false
+                savingPhoto = false
             }
             do {
-                let output = try await model.export(settings)
-                try Task.checkCancellation()
-                exported = output
+                if toPhotos {
+                    let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                    try Task.checkCancellation()
+                    guard status == .authorized || status == .limited else {
+                        errorMessage = language.text(
+                            "Allow adding photos in Settings, or render a file to save or share.",
+                            "请在系统设置中允许添加照片，或生成导出文件后存储或分享。")
+                        return
+                    }
+                }
+                let output: StagedPhotoExport
+                if let exported {
+                    output = exported
+                } else {
+                    output = try await model.export(settings)
+                    try Task.checkCancellation()
+                    exported = output
+                }
+                guard toPhotos else { return }
+                // PhotoKit commits atomically. Keep the staged original for Files and Share.
+                savingPhoto = true
+                try await PHPhotoLibrary.shared().performChanges {
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: output.file, options: nil)
+                }
+                savedToPhotos = true
+            } catch HDRGainMap.Failure.noHeadroom {
+                errorMessage = language.text("No extended highlights. Choose a standard format.", "没有超出 SDR 白点的高光，请选择常规格式。")
             } catch is CancellationError {
             } catch {
-                errorMessage = error.localizedDescription
+                if savingPhoto {
+                    errorMessage = language.text("Couldn’t save this export to Photos. Save to Files or try JPEG.",
+                                                 "无法保存到照片。请存储到文件或尝试 JPEG 格式。")
+                } else {
+                    errorMessage = error.localizedDescription
+                }
             }
         }
     }
@@ -642,6 +867,11 @@ struct HistoryView: View {
     var body: some View {
         NavigationStack {
             List {
+                if model.hasDraftHistory {
+                    Label(model.manualDraft?.summary ?? language.text("Draft start", "本轮调整前"),
+                          systemImage: "pencil")
+                        .accessibilityIdentifier("history.draft")
+                }
                 ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(summary(entry)).font(.body)
@@ -670,11 +900,11 @@ struct HistoryView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(language.text("Close", "关闭")) { dismiss() } }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button { Task { await model.undo() } } label: { Image(systemName: "arrow.uturn.backward") }
-                        .disabled(!model.info.canUndo || model.busy || model.info.readOnly)
+                    Button { Task { await model.stepBack() } } label: { Image(systemName: "arrow.uturn.backward") }
+                        .disabled(!model.canUndoStep)
                         .accessibilityLabel(language.text("Undo", "撤销")).accessibilityIdentifier("history.undo")
-                    Button { Task { await model.redo() } } label: { Image(systemName: "arrow.uturn.forward") }
-                        .disabled(!model.info.canRedo || model.busy || model.info.readOnly)
+                    Button { Task { await model.stepForward() } } label: { Image(systemName: "arrow.uturn.forward") }
+                        .disabled(!model.canRedoStep)
                         .accessibilityLabel(language.text("Redo", "重做")).accessibilityIdentifier("history.redo")
                 }
             }

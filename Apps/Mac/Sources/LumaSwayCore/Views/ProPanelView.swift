@@ -161,6 +161,7 @@ public struct ProPanelView: View {
             ToneCurveEditorView(
                 points: $vm.draftRecipe[selectedCurveChannel],
                 accentColor: accent,
+                sourceHistogram: vm.stats?.curveHistogram(selectedCurveChannel) ?? [],
                 strings: vm.strings,
                 onLiveChange: { vm.requestInteractiveRender() },
                 onCommit: { vm.commitCurve(channel: selectedCurveChannel, points: $0) }

@@ -1,0 +1,75 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=21mm]{geometry}
+\usepackage{fontspec,xeCJK,xcolor,hyperref}
+\setmainfont{Helvetica Neue}
+\setCJKmainfont{PingFang SC}
+\definecolor{accent}{HTML}{126356}
+\definecolor{ink}{HTML}{192D31}
+\hypersetup{colorlinks=true,urlcolor=accent,pdftitle={LumaSway for iPhone | Agent data flow and review guide}}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\pagestyle{empty}
+\newcommand{\lead}[2]{{\color{accent}\small\bfseries LUMASWAY \quad / \quad iOS 0.1.1 (17) \hfill #1}\par\vspace{3mm}{\Large\bfseries #2}\par\vspace{1mm}\hrule\vspace{2mm}}
+\newcommand{\sect}[1]{\par\vspace{1.5mm}{\color{accent}\bfseries #1}\par\nopagebreak}
+\begin{document}\color{ink}\raggedright
+\lead{APP REVIEW \quad 01 / 03}{Agent access and data flow}
+\textbf{com.lumasway.ios} \quad iPhone photo editor \quad 18 December 2026
+\sect{01 \quad Review an edit without credentials}
+Import a test image with the plus button. Open Agent, choose Text tutorial, tap Use example and preview the result. Inspect the four settings, adjust strength, then apply or discard. This local parser demonstrates the proposal workflow without calling a model. Manual editing, history and export require no provider access.
+\sect{02 \quad Connect a user-selected service}
+On an eligible storefront, choose Connect API key · BYOK. Search by provider name, alias, region, model or host. Try “moonshot global” to find Kimi International. Check the fixed host and model. Confirm that you are 18 or older and may use this account in your region. Enter your own API key in the secure field. OpenRouter also supports browser authorization with PKCE. Keys are stored in the device Keychain. Model discovery uses the credential to query the selected endpoint without sending a project or photo.
+\sect{03 \quad Review the destination before sending}
+Suggested prompts fill the composer. The confirmation sheet identifies the destination and request data. Cancel to keep the edit local. A confirmed request goes directly to the selected endpoint using system TLS. LumaSway operates no AI proxy, supplies no shared key and sells no provider access. A live call may consume the user's provider quota.
+\sect{04 \quad What leaves the device}
+The request may contain the message, editing recipe, image statistics and diagnoses, supported controls, LUT hashes, mask numbers and selected proposal context. Existing export EXIF fields stay on the device. Attaching a preview is optional. The JPEG is limited to 1024 pixels on its longest side and stripped of location and camera metadata. Rendering and validation occur on device. The user chooses whether to apply the proposed changes.
+\sect{05 \quad Regional availability and deletion}
+StoreKit disables external access on the China mainland storefront and while the storefront cannot be verified. Delete a key in Settings. Deleting a project or key does not erase provider records. Providers may associate requests with the user's account, retain content or route requests onward under their terms. Use the provider's data controls for those records.
+\vfill
+\href{https://zwh42.github.io/LumaSway/privacy-en.html}{Privacy policy} \quad
+\href{https://zwh42.github.io/LumaSway/support-en.html}{Support} \quad
+\href{https://openrouter.ai/docs/guides/overview/auth/oauth}{OpenRouter authorization} \quad
+\href{https://openrouter.ai/docs/guides/privacy/data-collection}{Routing and retention}
+\newpage
+\lead{审核说明 \quad 02 / 03}{弄影 · Agent 接入与数据流}
+\textbf{com.lumasway.ios} \quad iPhone 照片编辑工具 \quad 2026 年 12 月 18 日
+\sect{01 \quad 无需密钥即可核对方案}
+从首页点加号导入一张测试照片。进入 Agent，选择「文字教程」，点「填入示例」并预览。查看四项调色参数，改变强度，然后应用或放弃。此流程在本机解析教程参数，无需调用模型。手动调色、历史记录及导出均无需服务商账号。
+\sect{02 \quad 使用自己的服务商凭据}
+在可用店面选择「接入 API Key · BYOK」。按服务商、别名、区域、模型或域名搜索，例如「月之暗面 国际」。核对固定主机和模型，确认已满 18 岁且有权在所在地区使用该服务，在安全输入框内填入个人 API 密钥。OpenRouter 也可通过 PKCE 网页授权。保存的密钥存放在设备钥匙串中。「查找模型」使用凭据请求该端点的模型列表，不发送项目或照片。
+\sect{03 \quad 核对接收方与发送内容}
+常用指令只填入文字。每次与照片有关的请求发送前，确认页会显示接收方及数据内容。用户可取消。确认后，设备使用系统 TLS 直接连接所选端点。弄影没有 AI 中转服务，不内置共享密钥，也不销售第三方服务。实际调用可能消耗用户的服务商额度。
+\sect{04 \quad 发送的数据与照片预览}
+请求可包含指令、调色配方、画面统计与诊断、可用控制项、LUT 哈希、蒙版编号及选定的方案上下文。已有导出 EXIF 留在设备上。只有用户另行选择附图，才会发送最长边不超过 1024 像素的 JPEG 预览。位置和相机元数据会被移除。弄影在本机校验并渲染调色建议，用户预览后自行决定是否应用。
+\sect{05 \quad 地区与数据删除}
+中国大陆 App Store 店面及无法确认店面时，关闭外部接入。可在设置中删除保存的密钥。第三方可能根据其条款将请求与账号关联、保留内容或转交给其他模型服务。本机删除项目或密钥不会清除服务商记录，相关数据需通过服务商提供的管理功能处理。
+\vfill
+\href{https://zwh42.github.io/LumaSway/privacy-zh-Hans.html}{隐私政策} \quad
+\href{https://zwh42.github.io/LumaSway/support-zh-Hans.html}{支持页面} \quad
+\href{https://openrouter.ai/docs/guides/overview/auth/oauth}{OpenRouter 授权说明} \quad
+\href{https://openrouter.ai/docs/guides/privacy/data-collection}{数据处理说明}
+
+\newpage
+\lead{REFERENCE \quad 03 / 03}{Provider profiles · 服务商预设}
+These 14 profiles specify API hosts, including regional variants. Select a name for its documentation. Availability and permissions depend on the account, selected model and provider terms. These links describe interfaces, without implying endorsement or blanket permission.\par
+以下 14 项包含同一服务商的不同站点。点击名称可查阅接口文档。能否接入取决于服务条款、账号及所选模型。文档链接不代表厂商背书或统一授权。
+\par\vspace{3mm}
+\begingroup\small\renewcommand{\arraystretch}{1.34}
+\begin{tabular}{@{}p{0.51\linewidth}p{0.44\linewidth}@{}}
+\textbf{Service / 服务} & \textbf{Host / 主机} \\ \hline
+\href{https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html}{DeepSeek (Open Platform)} & api.deepseek.com \\
+\href{https://docs.bigmodel.cn/cn/guide/develop/openai/introduction}{Zhipu GLM (Open Platform)} & open.bigmodel.cn \\
+\href{https://openrouter.ai/docs/guides/overview/auth/oauth}{OpenRouter} & openrouter.ai \\
+\href{https://platform.kimi.com/docs/get-api-key}{Kimi / Moonshot (Open Platform · China)} & api.moonshot.cn \\
+\href{https://platform.minimax.cn/docs/api-reference/text-openai-api}{MiniMax (China)} & api.minimax.cn \\
+\href{https://platform.kimi.ai/docs/get-your-api-key}{Kimi / Moonshot (Open Platform · Global)} & api.moonshot.ai \\
+\href{https://docs.siliconflow.cn/docs/usercases/use-siliconcloud-in-chatika}{SiliconFlow (China Aggregator)} & api.siliconflow.cn \\
+\href{https://console.groq.com/docs/coding-with-groq/cline}{Groq (Fast Inference API)} & api.groq.com \\
+\href{https://docs.z.ai/guides/overview/quick-start}{Z.AI GLM (Global)} & api.z.ai \\
+\href{https://platform.minimax.io/docs/api-reference/text-openai-api}{MiniMax (Global)} & api.minimax.io \\
+\href{https://docs.siliconflow.com/en/userguide/quickstart}{SiliconFlow (Global)} & api.siliconflow.com \\
+\href{https://docs.volcengine.com/docs/ark/integrate-third-party-tools?lang=zh}{Volcengine Ark · Doubao} & ark.cn-beijing.volces.com \\
+\href{https://cloud.tencent.com/document/product/1729/116755}{Tencent Hunyuan} & api.hunyuan.cloud.tencent.com \\
+\href{https://qianfan.cloud.baidu.com/qianfandev/topic/685679}{Baidu Qianfan · ERNIE} & qianfan.baidubce.com \\
+\end{tabular}\endgroup
+\vfill
+No custom endpoints. Key format hints are computed locally. A recognizable prefix can suggest a different issuer, but switching requires an explicit tap. No test request is made while searching. Model discovery is initiated separately by the user.\par
+本版本仅提供固定端点。密钥格式提示仅在本机计算，切换签发方须经用户点击。搜索不发请求。用户可另行选择查找模型。
+\end{document}

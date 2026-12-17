@@ -12,6 +12,7 @@ struct CropEditSession: Identifiable {
 
     func preview(recipe: EditRecipe) async throws -> CGImage {
         var fullFrame = recipe
+        fullFrame.frame = nil
         fullFrame.geometryCrop = .identity
         return try await Task.detached(priority: .userInitiated) { [session, fullFrame] in
             try session.renderPreview(recipe: fullFrame)

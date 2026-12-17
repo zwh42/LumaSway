@@ -4,6 +4,7 @@ import SwiftUI
 struct RevisionHistoryView: View {
     let vm: EditorViewModel
     @State private var selection: RevisionRecord?
+    @State private var namedOnly = false
     private var zh: Bool { vm.language == .zhCN }
 
     var body: some View {
@@ -11,7 +12,9 @@ struct RevisionHistoryView: View {
             Text(zh ? "点按版本查看当时的照片。" : "Click a revision to preview the photo.")
                 .font(.callout).foregroundStyle(.secondary)
                 .padding(.bottom, 6)
-            ForEach(vm.history.reversed()) { record in
+            Toggle(zh ? "仅看命名快照" : "Named snapshots only", isOn: $namedOnly)
+                .toggleStyle(.checkbox)
+            ForEach(vm.history.reversed().filter { !namedOnly || vm.snapshotNames[String($0.revision)] != nil }) { record in
                 let current = record.revision == vm.inspect?.currentRevision
                 Button { selection = record } label: {
                     HStack(spacing: 10) {
@@ -36,13 +39,16 @@ struct RevisionHistoryView: View {
                 .help(title(record))
             }
         }
+        .task(id: vm.inspect?.projectPath) { vm.snapshot("list") }
         .sheet(item: $selection) { record in
             RevisionPreview(vm: vm, record: record, title: title(record)).studioSheet()
         }
     }
 
     private func title(_ record: RevisionRecord) -> String {
+        if let name = vm.snapshotNames[String(record.revision)] { return "★ " + name }
         switch record.kind {
+        case "restore": return (zh ? "恢复版本 " : "Restore ") + (record.summary ?? "")
         case "create": return zh ? "导入原片" : "Original import"
         case "undo": return vm.strings.undo
         case "redo": return vm.strings.redo
@@ -67,6 +73,8 @@ private struct RevisionPreview: View {
     @Environment(\.dismiss) private var dismiss
     @State private var image: CGImage?
     @State private var unavailable = false
+    @State private var name = ""
+    private var zh: Bool { vm.language == .zhCN }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -86,6 +94,29 @@ private struct RevisionPreview: View {
             }
             .frame(width: 526, height: 360)
             .clipShape(RoundedRectangle(cornerRadius: 6))
+            HStack {
+                TextField(zh ? "快照名称" : "Snapshot name", text: $name).frame(width: 154)
+                Button(zh ? "命名" : "Name") {
+                    vm.snapshot("name", revision: record.revision, name: name)
+                    dismiss()
+                }.disabled(!vm.canAdjust || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 80)
+                if vm.snapshotNames[String(record.revision)] != nil {
+                    Button(zh ? "取消命名" : "Unname") {
+                        vm.snapshot("unname", revision: record.revision)
+                        dismiss()
+                    }.disabled(!vm.canAdjust)
+                }
+                Spacer()
+                Button(zh ? "并排对照" : "Compare") {
+                    vm.studioReference = .revision(record)
+                    dismiss()
+                }.disabled(image == nil)
+                Button(zh ? "恢复此版" : "Restore") {
+                    vm.snapshot("restore", revision: record.revision)
+                    dismiss()
+                }.disabled(!vm.canAdjust || record.revision == vm.inspect?.currentRevision || image == nil)
+            }.frame(width: 526).controlSize(.small)
+                .onAppear { name = vm.snapshotNames[String(record.revision)] ?? "" }
         }
         .padding(20)
         .task {

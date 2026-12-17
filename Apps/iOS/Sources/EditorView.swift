@@ -11,6 +11,12 @@ struct EditorView: View {
     @State private var presentation: Presentation?
     @State private var showToolbox = false
     @State private var canvasOnly = false
+    @State private var comparing = false
+    @State private var reference: (recipe: EditRecipe, image: CGImage)?
+
+    private var splitRecipe: EditRecipe? {
+        comparing && model.displayedComparison == .result ? model.splitReference : nil
+    }
     @FocusState private var typing: Bool
 
     private var favoriteTools: Set<String> { Set(savedTools.split(separator: ",").map(String.init)) }
@@ -27,31 +33,46 @@ struct EditorView: View {
             let canvasHeight = choosingTool
                 ? max(72, proxy.size.height * (1 - Toolbox.openFraction) - 64)
                 : accessibleCanvasHeight(in: proxy.size.height)
-            VStack(spacing: 0) {
-                if !isAccessibleComposition { toolbar.padding(.bottom, 6) }
-                PhotoCanvas(image: model.displayFrame.image, label: frameLabel, language: language,
-                            project: model.info, recipe: model.displayFrame.recipe,
-                            isScrubFrame: model.lastRenderedRequest?.interactive == true,
-                            fitForToolPicker: choosingTool, adjustment: canvasAdjustment, onOriginalChanged: { model.isHoldingOriginal = $0 },
-                            onScrubbingChanged: { model.interactive = $0 })
-                    .frame(height: canvasHeight)
-                    .frame(maxWidth: .infinity, maxHeight: canvasHeight == nil ? .infinity : nil)
-                    .clipped()
-                    .accessibilityHidden(isAccessibleComposition)
-                if choosingTool { Spacer(minLength: 0) }
-                if !canvasOnly && !choosingTool {
-                    VStack(spacing: 0) {
-                        if !isAccessibleComposition && !isBrowsingTools { comparisonBar }
-                        if !isBrowsingTools, model.showsHistogram, let stats = model.displayFrame.stats, !typing {
-                            HistogramView(stats: stats, language: language)
-                                .padding(.horizontal, 12).padding(.bottom, 6)
+            Group {
+                if proxy.size.width >= 600, proxy.size.width > proxy.size.height,
+                   model.mode == .adjust, !canvasOnly, !choosingTool {
+                    HStack(spacing: 8) {
+                        VStack(spacing: 4) {
+                            toolbar
+                            canvas(height: nil, choosingTool: false)
+                            if model.showsHistogram, let stats = model.displayFrame.stats {
+                                HistogramView(stats: stats, language: language)
+                            }
+                            modeButtons
                         }
-                        tools(maxHeight: toolHeight(in: proxy.size.height))
+                        VStack(spacing: 0) {
+                            comparisonBar
+                            tools(maxHeight: min(398, proxy.size.height - 68))
+                        }
+                        .frame(width: min(380, proxy.size.width * 0.51))
+                        .photoGlass(in: .rect(cornerRadius: 26))
                     }
-                    .photoGlass(in: .rect(cornerRadius: 26))
-                    .padding(.horizontal, 8)
-                    .padding(.top, 6)
-                    modeBar
+                } else {
+                    VStack(spacing: 0) {
+                        if !isAccessibleComposition { toolbar.padding(.bottom, 6) }
+                        canvas(height: canvasHeight, choosingTool: choosingTool)
+                        if choosingTool { Spacer(minLength: 0) }
+                        if !canvasOnly && !choosingTool {
+                            VStack(spacing: 0) {
+                                if !isAccessibleComposition { comparisonBar }
+                                if model.showsHistogram, let stats = model.displayFrame.stats, !typing {
+                                    HistogramView(stats: stats, language: language)
+                                        .padding(.horizontal, 12).padding(.bottom, 6)
+                                }
+                                tools(maxHeight: toolHeight(in: proxy.size.height))
+                            }
+                            .photoGlass(in: .rect(cornerRadius: 26))
+                            .padding(.horizontal, 8)
+                            .padding(.top, 6)
+                            modeButtons
+                                .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 3)
+                        }
+                    }
                 }
             }
             .task(id: request) { await model.render(request) }
@@ -61,6 +82,17 @@ struct EditorView: View {
                 Color.white.ignoresSafeArea()
             } else {
                 PhotoBackdrop(image: model.displayFrame.image)
+            }
+        }
+        .task(id: splitRecipe) {
+            guard let recipe = splitRecipe else { reference = nil; return }
+            do {
+                let image = try await model.comparisonImage(for: recipe)
+                if !Task.isCancelled { reference = (recipe, image) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                comparing = false
+                model.errorMessage = error.localizedDescription
             }
         }
         .task(priority: .utility) { await model.prepareEditHistory() }
@@ -81,11 +113,23 @@ struct EditorView: View {
         } message: { Text(model.errorMessage ?? "") }
     }
 
+    private func canvas(height canvasHeight: CGFloat?, choosingTool: Bool) -> some View {
+        PhotoCanvas(image: model.displayFrame.image,
+                    original: !choosingTool && splitRecipe == reference?.recipe ? reference?.image : nil,
+                    label: frameLabel, language: language,
+                    project: model.info, recipe: model.displayFrame.recipe, showsHistogram: $model.showsHistogram,
+                    isScrubFrame: model.lastRenderedRequest?.interactive == true,
+                    fitForToolPicker: choosingTool, adjustment: canvasAdjustment, onOriginalChanged: { model.isHoldingOriginal = $0 },
+                    onScrubbingChanged: { model.interactive = $0 })
+            .frame(height: canvasHeight)
+            .frame(maxWidth: .infinity, maxHeight: canvasHeight == nil ? .infinity : nil)
+            .clipped()
+            .accessibilityHidden(isAccessibleComposition)
+    }
+
     private var errorBinding: Binding<Bool> {
         Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
     }
-
-    private var isBrowsingTools: Bool { model.mode == .adjust && !model.showsAdjustmentControls }
 
     private var isAccessibleComposition: Bool {
         textSize.isAccessibilitySize && model.mode == .chat && typing
@@ -97,18 +141,16 @@ struct EditorView: View {
     }
 
     private func toolHeight(in height: CGFloat) -> CGFloat {
+        if model.mode == .adjust, model.specialty == nil, model.activeControl?.kind == "curvePoints" {
+            return min(398, max(260, height * 0.5))
+        }
         if textSize.isAccessibilitySize { return height }
-        if model.mode == .adjust && (model.activeControl?.kind == "curvePoints" || model.specialty == .grading
-                                    || model.specialty == .lut || model.specialty == .mask) {
+        if model.mode == .adjust && model.specialty != nil {
             return max(194, min(340, height * 0.52))
         }
         if model.mode == .looks { return max(128, min(270, height * 0.42)) }
         if model.mode == .adjust { return max(130, min(202, height * 0.33)) }
         return max(112, min(255, height * 0.36))
-    }
-
-    private var title: String {
-        model.project.name == "rainy-street" ? language.text("After the rain", "雨后街角") : model.project.name
     }
 
     private var sourceLabel: String {
@@ -125,12 +167,20 @@ struct EditorView: View {
                 .photoGlass(in: Circle(), interactive: true)
                 .disabled(model.busy)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(model.project.name).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Text(sourceLabel).font(.caption2.monospaced().weight(.semibold)).foregroundStyle(.secondary)
                     .accessibilityIdentifier("editor.source")
             }
             Spacer(minLength: 2)
             HStack(spacing: 0) {
+                if model.mode == .adjust && !canvasOnly {
+                    iconButton("arrow.uturn.backward", language.text("Undo", "撤销"), "editor.undo") {
+                        Task { await model.stepBack() }
+                    }.disabled(!model.canUndoStep)
+                    iconButton("arrow.uturn.forward", language.text("Redo", "重做"), "editor.redo") {
+                        Task { await model.stepForward() }
+                    }.disabled(!model.canRedoStep)
+                }
                 iconButton(canvasOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                            canvasOnly ? language.text("Show editing tools", "显示编辑工具") : language.text("View photo only", "只看照片"),
                            "editor.focus") {
@@ -144,13 +194,20 @@ struct EditorView: View {
                 }
             }
             .photoGlass(in: Capsule())
-            if canvasOnly {
-                iconButton("square.and.arrow.up", language.text("Export", "导出"), "editor.export") {
-                    presentation = .export
-                }
-                .photoGlass(in: Circle(), interactive: true)
-                .disabled(model.busy)
+            Button {
+                typing = false
+                presentation = .export
+            } label: {
+                Image(systemName: "square.and.arrow.down")
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(width: 44, height: 44)
             }
+            .accessibilityLabel(language.text("Export", "导出"))
+            .buttonStyle(.glassProminent).buttonBorderShape(.circle).controlSize(.small)
+            .tint(.studioInk)
+            .foregroundStyle(.white)
+            .accessibilityIdentifier("editor.export")
+            .disabled(model.busy)
         }
         .padding(.horizontal, 12)
         .frame(minHeight: 54)
@@ -159,7 +216,7 @@ struct EditorView: View {
 
     private func iconButton(_ symbol: String, _ label: String, _ id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
+            Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -176,6 +233,7 @@ struct EditorView: View {
     }
 
     private var frameLabel: String {
+        if splitRecipe != nil { return language.text("Split view", "滑动对比") }
         if model.displayedComparison != .result { return compareTitle(model.displayedComparison) }
         if model.mode == .chat, model.candidateIsStaged { return language.text("Proposal preview", "方案预览") }
         if model.mode == .adjust, model.manualDraft != nil { return language.text("Manual preview", "手动预览") }
@@ -187,12 +245,9 @@ struct EditorView: View {
         Group {
             if textSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 4) {
-                        frameStatus
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        histogramButton
-                    }
+                    frameStatus
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     ScrollView(.horizontal) {
                         HStack(spacing: 4) { comparisonButtons }
                     }
@@ -200,50 +255,61 @@ struct EditorView: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    frameStatus.layoutPriority(1)
+                    frameStatus.lineLimit(2).minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Spacer(minLength: 4)
                     comparisonButtons
-                    histogramButton
                 }
             }
         }
-        .padding(.leading, 14).padding(.trailing, 4)
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 4)
     }
 
     private var frameStatus: some View {
-        Text(frameLabel).font(.caption.weight(.medium))
+        Text(frameLabel).font(.subheadline.weight(.medium))
             .foregroundStyle(frameLabel == language.text("Applied", "已应用") ? Color.secondary : Color.studioInk)
             .accessibilityIdentifier("editor.frame-status")
     }
 
-    private var comparisonButtons: some View {
+    @ViewBuilder private var comparisonButtons: some View {
         ForEach(Comparison.allCases) { comparison in
-            let selected = model.displayedComparison == comparison
-            Button { model.comparison = comparison } label: {
-                Text(compareTitle(comparison)).font(.caption)
-                    .fixedSize(horizontal: textSize.isAccessibilitySize, vertical: false)
-                    .underline(selected)
-                    .foregroundStyle(selected ? Color.primary : Color.secondary)
-                    .padding(.horizontal, 5).frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+            comparisonButton(compareTitle(comparison),
+                             symbol: comparison == .original ? "photo" : comparison == .before ? "clock" : "checkmark.circle",
+                             selected: model.displayedComparison == comparison && splitRecipe == nil,
+                             id: "compare.\(comparison.rawValue)") {
+                comparing = false
+                model.comparison = comparison
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityIdentifier("compare.\(comparison.rawValue)")
         }
+        comparisonButton(language.text("Split", "对比"), symbol: "rectangle.split.2x1",
+                         selected: splitRecipe != nil, id: "compare.split") {
+            model.comparison = .result
+            comparing.toggle()
+        }
+        .accessibilityHint(language.text("Drag the divider to compare original and edited.", "左右拖动分界线，对比原片和修改后。"))
     }
 
-    private var histogramButton: some View {
-        iconButton("chart.bar.xaxis", language.text("RGB histogram", "RGB 直方图"), "editor.histogram") {
-            typing = false
-            model.showsHistogram.toggle()
+    private func comparisonButton(_ title: String, symbol: String, selected: Bool, id: String,
+                                  action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+                Text(title).font(.footnote.weight(selected ? .semibold : .medium)).fixedSize()
+            }
+            .padding(.horizontal, 5)
+            .frame(minWidth: 51, minHeight: 49)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .background(selected ? Color.studioInk : .clear, in: .rect(cornerRadius: 15))
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(model.showsHistogram ? Color.studioInk : Color.secondary)
-        .accessibilityAddTraits(model.showsHistogram ? .isSelected : [])
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(id)
     }
 
     private var canvasAdjustment: PhotoCanvas.Adjustment? {
-        guard !canvasOnly, !showToolbox, model.displayedComparison == .result, !model.busy, !model.info.readOnly else { return nil }
+        guard !comparing, !canvasOnly, !showToolbox, model.displayedComparison == .result, !model.busy, !model.info.readOnly else { return nil }
         if model.mode == .looks, model.presetDraft != nil {
             return PhotoCanvas.Adjustment(id: "look.strength", title: language.text("Look strength", "风格强度"),
                                           scale: ParameterScale(range: 0...1, step: 0.01), value: model.presetStrength,
@@ -275,32 +341,11 @@ struct EditorView: View {
         }
     }
 
-    private var modeBar: some View {
-        HStack(spacing: 8) {
-            modeButtons
-            Button {
-                typing = false
-                presentation = .export
-            } label: {
-                VStack(spacing: 2) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium))
-                    Text(language.text("Export", "导出")).font(.caption2.weight(.medium))
-                }
-                .frame(width: 56, height: 50).contentShape(Capsule())
-            }
-            .buttonStyle(.plain).photoGlass(in: Capsule(), interactive: true)
-            .accessibilityLabel(language.text("Export", "导出"))
-            .accessibilityIdentifier("editor.export")
-            .disabled(model.busy)
-        }
-        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 3)
-    }
-
     @ViewBuilder private func modeIcon(_ mode: EditorMode) -> some View {
         switch mode {
         case .looks: Image(systemName: "square.on.square")
         case .adjust: Image(systemName: "slider.horizontal.3")
-        case .chat: AgentRobotIcon(size: 18)
+        case .chat: AgentRobotIcon(size: 21)
         }
     }
 
@@ -322,11 +367,11 @@ struct EditorView: View {
                             Text(mode.title(language)).fixedSize()
                         }
                         VStack(spacing: 3) {
-                            modeIcon(mode).font(.system(size: 17, weight: .medium))
-                            Text(mode.title(language)).font(.caption.weight(selected ? .semibold : .regular))
+                            modeIcon(mode).font(.system(size: 20, weight: .medium))
+                            Text(mode.title(language)).font(.footnote.weight(selected ? .semibold : .regular))
                         }
                     }
-                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .font(.body.weight(selected ? .semibold : .regular))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
                     .background(selected ? Color.white.opacity(0.86) : .clear, in: Capsule())

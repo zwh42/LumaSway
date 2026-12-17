@@ -12,7 +12,7 @@ use lumasway_contract::{EditPlan, find_preset, validate_plan};
 use lumasway_imaging::{
     BatchCopyRequest, CullDecision, ExportOptions, GroupingOptions, GroupingPreset,
     ImportLayout, ImportScope, IngestCatalog, RenderOptions, ScanOptions, analyze_image,
-    decode_file, execute_batch_copy, refresh_catalog_review, regroup_catalog,
+    execute_batch_copy, refresh_catalog_review, regroup_catalog,
     scan_and_group_directory,
 };
 use lumasway_store::ProjectStore;
@@ -128,6 +128,152 @@ fn handle_jsonrpc_message(req: &Value, catalog_only: bool) -> Option<Value> {
         Ok(res) => json!({"jsonrpc": "2.0", "id": id, "result": res}),
         Err((code, msg)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": msg}}),
     })
+}
+
+fn review_definition() -> Value {
+    json!({
+            "name": "ingest_review_catalog",
+            "description": "Read-only model-free shortlist, visual relationships, tags and protected sequences from a full scan. No file access.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type":"object", "required":["catalog"], "additionalProperties":false,
+                "properties":{
+                    "catalog":{"type":"object"},
+                    "options":{"type":"object","additionalProperties":false,"properties":{
+                        "limit":{"type":"integer","minimum":1,"default":30},
+                        "perGroup":{"type":"integer","minimum":1},
+                        "referenceId":{"type":"string","description":"Rank other frames separately from the shortlist."},
+                        "colorWeight":{"type":"integer","minimum":0,"maximum":100,"default":50,"description":"Requires referenceId. The remainder weights layout."},
+                        "cell":{"type":"integer","minimum":0,"maximum":15,"description":"Oriented 4x4 detail cell, row major."},
+                        "locked":{"type":"array","items":{"type":"string"}},
+                        "excluded":{"type":"array","items":{"type":"string"}},
+                        "tags":{"type":"array","items":{"type":"string","enum":lumasway_imaging::ingest::review::TAGS}}
+                    }}
+                }
+            }
+        })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportCall {
+    request: lumasway_store::delivery::Request,
+    #[serde(default)]
+    confirm: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SnapshotCall {
+    request: lumasway_store::snapshot::Request,
+    #[serde(default)]
+    confirm: bool,
+}
+
+fn snapshot_definition() -> Value {
+    json!({"name":"edit_snapshot","description":"List, name, unname or restore a revision. Writes require confirm. Restore requires requestId and baseRevision and appends an undoable revision.",
+        "inputSchema":{"type":"object","additionalProperties":false,"required":["request"],"properties":{
+            "confirm":{"type":"boolean","default":false},
+            "request":{"type":"object","required":["project","action"],"additionalProperties":false,"properties":{
+                "action":{"enum":["list","name","unname","restore"]},"project":{"type":"string"},
+                "revision":{"type":"integer","minimum":0},"baseRevision":{"type":"integer","minimum":0},
+                "name":{"type":"string","maxLength":80},"requestId":{"type":"string"}
+            }}
+        }}
+    })
+}
+
+fn delivery_definition() -> Value {
+    json!({
+        "name":"batch_export",
+        "description":"Create freezes saved project revisions in a NEW job directory. Run resumes pending items, retry only handles failed rows. Inspect row statuses. Explicit confirm required except for status.",
+        "inputSchema":{"type":"object","required":["request"],"additionalProperties":false,
+        "properties":{"confirm":{"type":"boolean","default":false},
+        "request":{"type":"object","required":["action","job"],"additionalProperties":false,"properties":{
+          "action":{"enum":["create","status","run","retry"]},"job":{"type":"string"},
+          "projects":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":10000},
+          "format":{"enum":["jpeg","png","webp","tiff16","tiff32"]},"colorSpace":{"enum":["srgb","display-p3"]},
+          "index":{"type":"integer","minimum":0},"quality":{"type":"integer","minimum":1,"maximum":100},
+          "maxEdge":{"type":"integer","minimum":16,"maximum":65535}
+        }}}}
+    })
+}
+
+fn probe_definition() -> Value {
+    let region = json!({"type":"object","required":["x","y","width","height"],"properties":{
+        "x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}
+    }});
+    json!({
+        "name":"probe_photo","annotations":{"readOnlyHint":true},
+        "description":"Monitor 1–4 normalized output regions. Target uses one region, axis and delta to propose HSL operations. WhiteBalance takes oriented pre-crop source x/y (0–1). Does not apply edits.",
+        "inputSchema":{"type":"object","required":["project","probe"],"additionalProperties":false,
+        "properties":{"project":{"type":"string"},"probe":{"type":"object","required":["mode"],"additionalProperties":false,"properties":{
+          "mode":{"enum":["monitor","target","whiteBalance"]},"axis":{"enum":["hue","sat","lum"]},
+          "delta":{"type":"number","minimum":-200,"maximum":200},"region":region,
+          "regions":{"type":"array","minItems":1,"maxItems":4,"items":region},
+          "x":{"type":"number","minimum":0,"maximum":1},"y":{"type":"number","minimum":0,"maximum":1}
+        }}}}
+    })
+}
+
+fn series_definition() -> Value {
+    json!({
+        "name":"grade_series",
+        "description":"Plan a manual lighting group. Review rows, then send only selected entry objects with confirm=true to apply or undo. Inspect every status.",
+        "inputSchema":{"type":"object","required":["request"],"additionalProperties":false,"properties":{
+            "confirm":{"type":"boolean","default":false},
+            "request":{"type":"object","required":["action"],"additionalProperties":false,"properties":{
+                "action":{"enum":["plan","apply","undo"]},
+                "reference":{"type":"string","description":"Representative .photoproj for plan"},
+                "targets":{"type":"array","items":{"type":"string"},"minItems":1},
+                "batchId":{"type":"string","minLength":1},
+                "locks":{"type":"array","items":{"type":"string"}},
+                "matchCell":{"type":"integer","minimum":0,"maximum":15,"description":"Opt in to exposure matching on a corresponding 4x4 cell"},
+                "previews":{"type":"boolean","default":false},
+                "entries":{"type":"array","items":{"type":"object"},"minItems":1}
+            }}
+        }}
+    })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SeriesCall {
+    request: lumasway_store::series::Request,
+    #[serde(default)]
+    confirm: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PreviewCall {
+    project: std::path::PathBuf,
+    plan: EditPlan,
+    strength: Option<f64>,
+    out: std::path::PathBuf,
+    max_edge: Option<u32>,
+}
+
+fn preview_plan(call: PreviewCall) -> Result<Value, CliErr> {
+    use lumasway_contract::ErrorCode;
+    let io = |e: std::io::Error| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string());
+    let edge = call.max_edge.unwrap_or(1600);
+    let ext = call.out.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !(1..=8000).contains(&edge) || !matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+        return Err(CliErr::new(ErrorCode::ErrInvalidInput, "Use a new PNG or JPEG path and maxEdge 1..8000"));
+    }
+    let parent = call.out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+        .canonicalize().map_err(io)?;
+    let project = call.project.canonicalize().map_err(io)?;
+    if parent.starts_with(&project) || call.out.try_exists().map_err(io)? {
+        return Err(CliErr::new(ErrorCode::ErrPolicyRefused, "Choose a new file outside the project"));
+    }
+    let temp = tempfile::Builder::new().suffix(&format!(".{ext}")).tempfile_in(parent).map_err(io)?;
+    let mut report = crate::save_preview(project, Some(call.plan), call.strength.unwrap_or(1.0),
+        temp.path().to_owned(), edge, true)?;
+    temp.persist_noclobber(&call.out).map_err(|e| io(e.error))?;
+    report["outPath"] = json!(call.out);
+    Ok(report)
 }
 
 fn project_tool_definitions() -> Value {
@@ -285,7 +431,7 @@ fn project_tool_definitions() -> Value {
         },
         {
             "name": "analyze_photo",
-            "description": "Run read-only photographic analysis on a .photoproj bundle (or standalone photo file): 11-zone tonal classification, OKLab palette & focal accents, color harmony, zone CIE Lab cast & split-tone, 6D radar, verified skin-tone telemetry, composition/horizon tilt, and optional broadcast scopes.",
+            "description": "Run read-only photographic analysis on a .photoproj bundle (or standalone photo file): 11-zone tonal classification, OKLab palette & focal accents, color harmony, zone CIE Lab cast & split-tone, 6D radar, verified skin-tone telemetry, composition, color layout and preview suggestions by intent, horizon tilt, and optional broadcast scopes.",
             "annotations": {"readOnlyHint": true},
             "inputSchema": {
                 "type": "object",
@@ -340,6 +486,20 @@ fn project_tool_definitions() -> Value {
                 }},
                 "dependentRequired": {"strength": ["plan"]},
                 "additionalProperties": false
+            }
+        },
+        {
+            "name": "preview_plan",
+            "description": "Render an unapplied EditPlan to a new local sRGB PNG or JPEG outside the project. Check the candidate before apply_plan. The project and source stay unchanged.",
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+            "inputSchema": {
+                "type": "object", "additionalProperties": false,
+                "required": ["project", "plan", "out"],
+                "properties": {
+                    "project": {"type": "string"}, "plan": {"type": "object"},
+                    "out": {"type": "string"}, "maxEdge": {"type": "integer", "minimum": 1, "maximum": 8000, "default": 1600},
+                    "strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 1}
+                }
             }
         },
         {
@@ -438,6 +598,7 @@ fn project_tool_definitions() -> Value {
                     },
                     "recursive": {"type": "boolean", "default": true},
                     "pairRawJpeg": {"type": "boolean", "default": true},
+                    "findDuplicates": {"type": "boolean", "default": false, "description": "Read equal-size files to find SHA-256 copies, including companions."},
                     "metadataOnly": {"type": "boolean", "default": false},
                     "classify": {
                         "type": "boolean",
@@ -455,6 +616,11 @@ fn project_tool_definitions() -> Value {
                 }
             }
         },
+        review_definition(),
+        snapshot_definition(),
+        delivery_definition(),
+        probe_definition(),
+        series_definition(),
         {
             "name": "ingest_filter_catalog",
             "description": "Filter a scan in memory and return ordered item IDs and facet counts. Same field OR, different fields AND. 按拍摄信息筛选已有目录，不读取原片。",
@@ -466,6 +632,7 @@ fn project_tool_definitions() -> Value {
                 "properties": {
                     "catalog": {"type": "object"},
                     "query": {"type": "string", "description": "All words in name, folder, camera data or scene labels."},
+                    "modelFree": {"type": "boolean", "default": false, "description": "Ignore cached model observations without opening any files."},
                     "filters": {"type": "array", "items": {"type": "string"}, "description": "field=value using camera, lens, focalLength, aperture, shutter, iso, date or orientation. Example: iso=200, orientation=Portrait."}
                 }
             }
@@ -479,6 +646,7 @@ fn project_tool_definitions() -> Value {
                 "required": ["catalog"],
                 "properties": {
                     "catalog": {"type": "object"},
+                    "modelFree": {"type": "boolean", "default": false, "description": "Ignore cached model observations without opening any files."},
                     "preserveGroups": {"type": "boolean", "default": false, "description": "Use the catalog's existing groups and grouping options."},
                     "preset": {"type": "string", "enum": ["burst-sessions", "tight", "balanced", "broad"], "default": "balanced"},
                     "maxTimeGapSecs": {"type": "number", "minimum": 1.0},
@@ -588,7 +756,7 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             let inspect = store.inspect().map_err(|e| e.to_string())?;
             let stats = if include_stats && inspect.original_available {
                 let orig = store.resolve_original_path().map_err(|e| e.to_string())?;
-                let decoded = decode_file(&orig, None).map_err(|e| e.to_string())?;
+                let decoded = store.decode_source(&orig).map_err(|e| e.to_string())?;
                 Some(analyze_image(&decoded))
             } else {
                 None
@@ -601,8 +769,17 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             }
             Ok(result)
         })(),
+        "edit_snapshot" => typed_tool(args, |call: SnapshotCall| call.request.run(call.confirm)
+            .map_err(|e| CliErr::new(lumasway_contract::ErrorCode::ErrInvalidInput, e))),
+        "batch_export" => typed_tool(args, |call: ExportCall| call.request.run(call.confirm)
+            .map_err(|e| CliErr::new(lumasway_contract::ErrorCode::ErrInvalidInput, e))),
+        "probe_photo" => typed_tool(args, |call: lumasway_store::probe::Request| call.run()
+            .map_err(|e| CliErr::new(lumasway_contract::ErrorCode::ErrInvalidInput, e))),
+        "grade_series" => typed_tool(args, |call: SeriesCall| call.request.run(call.confirm)
+            .map_err(|e| CliErr::new(lumasway_contract::ErrorCode::ErrInvalidInput, e))),
         "analyze_photo" => typed_tool(args, analyze_photo),
         "compare_grading" => typed_tool(args, compare_grading),
+        "preview_plan" => typed_tool(args, preview_plan),
         "validate_plan" => (|| {
             let proj = args
                 .get("project")
@@ -728,7 +905,7 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             if out_path == orig || out_path.starts_with(store.root()) {
                 return Err("export destination cannot overwrite original asset or project bundle".into());
             }
-            let decoded = decode_file(&orig, None).map_err(|e| e.to_string())?;
+            let decoded = store.decode_source(&orig).map_err(|e| e.to_string())?;
             let assets = store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
             let report = lumasway_imaging::render_and_export(
                 &decoded,
@@ -757,6 +934,7 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             let opts = ScanOptions {
                 recursive: args.get("recursive").and_then(|v| v.as_bool()).unwrap_or(true),
                 pair_raw_jpeg: args.get("pairRawJpeg").and_then(|v| v.as_bool()).unwrap_or(true),
+                find_duplicates: args.get("findDuplicates").map(|v| v.as_bool().ok_or("findDuplicates must be boolean")).transpose()?.unwrap_or(false),
                 metadata_only: args.get("metadataOnly").and_then(|v| v.as_bool()).unwrap_or(false),
                 grouping,
             };
@@ -773,6 +951,10 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             let catalog = crate::scan_ingest_source(Path::new(source), &opts, selected_files, classify)?;
             serde_json::to_value(catalog).map_err(|e| e.to_string())
         })(),
+        "ingest_review_catalog" => serde_json::from_value::<lumasway_imaging::ingest::review::ReviewRequest>(args)
+            .map_err(|e| format!("invalid review request: {e}"))
+            .and_then(|request| request.run())
+            .and_then(|report| serde_json::to_value(report).map_err(|e| e.to_string())),
         "ingest_filter_catalog" => serde_json::from_value(args)
             .map_err(|e| format!("invalid catalog query: {e}"))
             .and_then(crate::ingest_filter::run),
@@ -780,6 +962,11 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             let catalog_val = args.get("catalog").cloned().ok_or("missing catalog")?;
             let mut catalog: IngestCatalog = serde_json::from_value(catalog_val)
                 .map_err(|e| format!("invalid catalog: {e}"))?;
+            if let Some(value) = args.get("modelFree")
+                && value.as_bool().ok_or("modelFree must be boolean")?
+            {
+                lumasway_imaging::isolate_model_free_review(&mut catalog);
+            }
             if args.get("preserveGroups").and_then(Value::as_bool) == Some(true) {
                 refresh_catalog_review(&mut catalog);
             } else {
@@ -821,6 +1008,7 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
                     recursive: true,
                     pair_raw_jpeg: args.get("pairRawJpeg").and_then(|v| v.as_bool()).unwrap_or(true),
                     metadata_only: false,
+                    find_duplicates: false,
                     grouping,
                 },
             )

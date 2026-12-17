@@ -2,8 +2,20 @@
 
 ## Unreleased · 未发布
 
+- Agent can propose all 202 recipe parameters across JPEG and full RAW, including local layers, point color, repair, imported masks and frames. [Live iPhone tests](docs/planning/ios-verification.md#iphone-glm-live) cover preview, export, undo and redo. The iPhone app can save a new copy directly to Photos.
+- Agent 支持 JPEG 和完整 RAW 合计 202 个配方参数，覆盖局部图层、点颜色、修复、已导入蒙版和相框。[真机联网测试](docs/planning/ios-verification.md#iphone-glm-live)覆盖预览、导出、撤销和重做。iPhone 可直接将成片保存为相册新副本。
+
 - On iPhone, swipe through a single strip of coded thumbnails, starting with [A01–A10 and B01–B10](docs/guides/color-grading-first-principles.md#featured-looks). The 20 new editable recipes bring the shared Mac, iPhone, CLI and MCP catalog to 68.
 - iPhone 风格面板改为连续横滑，用编号区分系列，从 [A01–A10 和 B01–B10](docs/guides/color-grading-first-principles.zh-CN.md#featured-looks) 开始。两组各 10 款可编辑配方，iPhone、Mac、CLI 与 MCP 共用的目录增至 68 款。
+
+- [Sample colors and export a series](docs/guides/studio-probes.md) with pinned readings, targeted HSL, white balance picking, named snapshots, a reference view, full-size inspection and a resumable export queue on Mac. Film mixing and repair controls share the same recipe across Mac, iPhone, CLI and MCP.
+- Mac 新增[画面取样与批量导出](docs/guides/studio-probes.zh-CN.md)，支持固定读数、定向 HSL、白平衡吸管、命名快照、参考图对照、原尺寸查看和导出续跑。Mac、iPhone、CLI 与 MCP 共用胶片效果和污点修复配方。
+
+- iPhone now puts photo import front and center, pairs comparison icons with labels and supports direct curve editing. Eligible builds add [BYOK setup for 14 fixed API endpoints in the App Store candidate](docs/research/ios-byok.md).
+- iPhone 首页突出选照片，原片对比加入图标，曲线支持直接拖动。适用版本新增[自带密钥接入 14 个固定 API 端点](docs/research/ios-byok.zh-CN.md)。
+
+- [Find frames by reference and grade a series](docs/guides/series-review.md) with control locks, previews and guarded undo. Composition advice now cites measured color placement or bright edges. The bundled Mac CLI and MCP share Apple RAW and HEIC decoding with the app.
+- [按图检索、评片与组照调色](docs/guides/series-review.zh-CN.md)支持锁定参数、逐张预览和安全撤销。构图建议标出点睛色或亮边依据。Mac 配套 CLI 和 MCP 与 App 共用 Apple RAW 和 HEIC 解码。
 
 ## v0.3.2
 

@@ -72,7 +72,7 @@ This document defines the cross-platform software architecture of **LumaSway (å¼
 
 ### Decoding and capture metadata
 
-The [Rust decoder](../../crates/lumasway-imaging/src/lib.rs) reads JPEG, PNG, TIFF, WebP, BMP and QOI. A RAW path first tries a supplied `RawDecoder`. If only the raster fallback succeeds, the result is labeled `EmbeddedPreview`. Unsupported RAW data returns a decode error. Apple platform rendering can use its own RAW decoder. The CLI cannot assume that the same camera file will decode through the standalone Rust path. The LightCraft capabilities above describe an upstream candidate.
+The [Rust decoder](../../crates/lumasway-imaging/src/lib.rs) reads JPEG, PNG, TIFF, WebP, BMP and QOI. A RAW path first tries a supplied `RawDecoder`. If only the raster fallback succeeds, the result is labeled `EmbeddedPreview`. Unsupported RAW data returns a decode error. The direct Mac distribution ships `lumasway-decode` beside the CLI for system-supported RAW and HEIC in the CLI and MCP. Copying just the CLI limits format support to Rust decoders. The helper shares `ApplePhotoSource` with Mac and streams extended-linear Rec.2020 floats over a local pipe. The LightCraft capabilities above describe an upstream candidate.
 
 `InputClassification` distinguishes `MosaicRaw` and `LinearRaw` from `EmbeddedPreview` and `Raster`. `Unverified` marks provisional inputs. Only the first two expose absolute white balance. Inspect the actual decoder and classification returned for each file.
 

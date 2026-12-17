@@ -167,8 +167,8 @@ struct WelcomeView: View {
                 Image(systemName: StudioStyle.importedPhotosSymbol)
                     .font(.system(size: 44, weight: .light)).foregroundStyle(.secondary)
                 Text(zh ? "把照片加入图库" : "Add Photos to Your Library").font(StudioStyle.heading)
-                Text(zh ? "拖入照片或文件夹，弄影会在本机按题材分类，原片留在原处。只想修一张，可以直接打开。" :
-                        "Drop photos or folders here to group them by subject on this Mac. Originals stay in place. Open a single photo to edit without importing.")
+                Text(zh ? "拖入照片或文件夹加入图库，原片留在原处。只想修一张，可以直接打开。" :
+                        "Drop photos or folders here to add them to the library. Originals stay in place. Open a single photo to edit without importing.")
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
                 HStack {
                     Button(vm.strings.importPhotos, systemImage: "square.and.arrow.down") { vm.importPhotos() }
@@ -196,10 +196,10 @@ private struct LibrarySidebar: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(zh ? "照片、题材或 EXIF" : "Photos, subjects or EXIF", text: Bindable(library).query)
+                TextField(zh ? "照片或 EXIF" : "Photos or EXIF", text: Bindable(library).query)
                     .textFieldStyle(.plain)
-                    .help(zh ? "按文件名、文件夹、题材或拍摄信息搜索，例如“街景 35mm”" :
-                            "Search names, folders, subjects or EXIF. Try “street 35mm”.")
+                    .help(zh ? "按文件名、文件夹或拍摄信息搜索，例如“35mm”" :
+                            "Search names, folders or EXIF. Try “35mm”.")
                     .focused($searchFocused)
                     .task(id: library.searchRequested) {
                         guard library.searchRequested else { return }
@@ -225,7 +225,7 @@ private struct LibrarySidebar: View {
                     row(.all)
                         .help(zh ? "已导入照片和项目中的照片" : "Imported photos and photos from projects")
                     row(.imported)
-                        .help(zh ? "已记录原片位置，可在本机按题材分类" : "Photos added for on-device classification")
+                        .help(zh ? "已记录原片位置" : "Original locations saved")
                     row(.picked)
                         .help(zh ? "点爱心挑出的精修照片。移出已选会保留导入记录和原片。" :
                                 "Photos you picked for editing. Removing a pick keeps the import and original.")
@@ -235,7 +235,7 @@ private struct LibrarySidebar: View {
                     if let last = library.lastImport { row(last) }
                     if library.counts[.unimported] != nil || library.collection == .unimported {
                         row(.unimported)
-                            .help(zh ? "只有编辑项目的照片。首次选片标记会将照片加入图库并分类，保留已有调整。" :
+                            .help(zh ? "只有编辑项目的照片。首次选片标记会将照片加入图库，保留已有调整。" :
                                     "Photos with projects only. The first review mark adds the photo to the library and keeps existing edits.")
                     }
                     row(.edited)
@@ -251,7 +251,12 @@ private struct LibrarySidebar: View {
                         }
                     }
                     if library.counts[.imported] != nil {
-                        topics
+                        Toggle(zh ? "Apple Vision 题材与人眼精筛" : "Vision subjects & eye detail",
+                               isOn: Bindable(vm.batchImport).enableVisionRefinement)
+                            .toggleStyle(.checkbox).font(.caption).padding(.horizontal, 10)
+                            .help(zh ? "本次运行有效。关闭时图库与导入选片仅使用本地非模型分析。" :
+                                    "For this session. Turn off for model-free library and import review.")
+                        if vm.batchImport.enableVisionRefinement { topics }
                     }
                     if !library.types.isEmpty {
                         heading(zh ? "照片类型" : "Photo Types")

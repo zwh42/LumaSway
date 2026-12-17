@@ -404,6 +404,12 @@ pub(crate) fn build_http_agent(target_url: &str, timeout_secs: u64) -> ureq::Age
         .timeout_connect(Duration::from_secs(timeout_secs.min(15)))
         .timeout(Duration::from_secs(timeout_secs))
         .redirects(0);
+    // iOS uses Security.framework for TLS and trust evaluation. With ureq's
+    // default TLS feature disabled, connector setup failure rejects HTTPS.
+    #[cfg(target_os = "ios")]
+    if let Ok(tls) = native_tls::TlsConnector::new() {
+        builder = builder.tls_connector(std::sync::Arc::new(tls));
+    }
     if let Some(proxy_url) = resolve_proxy_url_for_target(target_url)
         && is_proxy_reachable(&proxy_url)
         && let Ok(proxy) = ureq::Proxy::new(&proxy_url)
@@ -508,6 +514,10 @@ fn call_openai_chat_completions(
     });
     if !model_disallows_custom_temperature(model) {
         body["temperature"] = serde_json::json!(0.1);
+    }
+    // The GLM vision advisor returns one structured proposal, including over SSE.
+    if preset.id == "glm" && model == "glm-4.6v" {
+        body["response_format"] = serde_json::json!({"type":"json_object"});
     }
     if streaming {
         body["stream"] = serde_json::json!(true);

@@ -38,6 +38,33 @@ def quality_proposal(case):
     return {"intentUnderstanding": "Loopback test case", "summary": case["id"], "operations": ops}
 
 
+def catalog_proposal(system):
+    """Exercise only controls that actually reached the provider."""
+    operations = []
+    for name, description in re.findall(r"^([a-z][a-zA-Z0-9.]+\.[a-zA-Z0-9.]+): (.+)$", system, re.M):
+        if name == "look.mask":
+            value = {"number": 1, "inverted": True}
+        elif name == "look.lut":
+            assets = json.loads(re.search(r"^Imported LUTs: (.+)$", system, re.M)[1])
+            value = {"sha256": assets[0]["sha256"], "strength": 0.4}
+        elif name == "metadata.exif":
+            value = {"artist": "QA-Test"}
+        elif name.startswith("curve."):
+            value = [[0, 0], [0.45, 0.5], [1, 1]]
+        elif name == "geometry.crop":
+            value = {"x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9}
+        elif name == "geometry.rotate90":
+            value = 90
+        elif description.startswith("true or false"):
+            value = True
+        else:
+            bounds = re.match(r"(integer )?(-?[.0-9]+) to (-?[.0-9]+)", description)
+            low, high = float(bounds[2]), float(bounds[3])
+            value = 1 if bounds[1] else low + (high - low) * 0.55
+        operations.append({"op": "set", "id": name, "value": value})
+    return {"summary": "Catalog round trip", "operations": operations}
+
+
 class ProviderHandler(BaseHTTPRequestHandler):
     def anthropic_headers_valid(self):
         return (self.headers.get("x-api-key") == "synthetic-ios-qa-key"
@@ -53,7 +80,14 @@ class ProviderHandler(BaseHTTPRequestHandler):
         self.wfile.write(encoded)
 
     def do_GET(self):
-        if self.path == "/v1/models":
+        if re.fullmatch(r"/qa-echo/[0-9a-f-]+/v1/models", self.path):
+            self.respond(200, {"data": [{"id": "echo-synthetic-ios-qa-key"}]})
+        elif re.fullmatch(r"/qa-byok/[0-9a-f-]+/v1/models", self.path):
+            if self.headers.get("Authorization") != "Bearer synthetic-ios-qa-key":
+                self.respond(401, {"error": "incorrect bearer header"})
+                return
+            self.respond(200, {"data": [{"id": "ios-qa-byok"}]})
+        elif self.path == "/v1/models":
             self.respond(200, {"data": [{"id": "ios-qa"}]})
         elif re.fullmatch(r"/qa-anthropic/[0-9a-f-]+/v1/models", self.path):
             if not self.anthropic_headers_valid():
@@ -94,14 +128,29 @@ class ProviderHandler(BaseHTTPRequestHandler):
                 gate.set()
                 self.respond(200, {"released": True})
             return
-        if self.path != "/v1/chat/completions":
+        byok = re.fullmatch(r"/qa-byok/[0-9a-f-]+/v1/chat/completions", self.path)
+        if byok:
+            if self.headers.get("Authorization") != "Bearer synthetic-ios-qa-key":
+                self.respond(401, {"error": "incorrect bearer header"})
+                return
+        elif self.path != "/v1/chat/completions":
             self.respond(404, {"error": "unknown route"})
             return
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if byok:
+            assert request["model"] == "ios-qa-byok"
+            assert "synthetic-ios-qa-key" not in json.dumps(request)
+            print("Chat Completions: private bearer header verified", flush=True)
         body = request["messages"][-1]["content"]
         if isinstance(body, str):
             assert "data:image/" not in body
             prompt = body.removeprefix("User request: ").partition("\n")[0]
+            if prompt == "QA catalog EXIF artist QA-Test":
+                assert all(marker not in json.dumps(request) for marker in ("private-mask", "private-look", "rainy-street.jpg"))
+                proposal = catalog_proposal(request["messages"][0]["content"])
+                print(f"catalog: {len(proposal['operations'])} controls", flush=True)
+                self.respond(200, {"choices": [{"message": {"content": json.dumps(proposal)}}]})
+                return
             if case := self.server.quality_cases.get(prompt):
                 assert request["temperature"] == 0.1 and request["model"] == "ios-qa"
                 assert "Photo statistics & diagnoses: " in body and "rainy-street.jpg" not in body

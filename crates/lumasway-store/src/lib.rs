@@ -10,9 +10,13 @@
 //! - Full audit history with `undo`, `redo`, SHA-256 `relink`, and forward-compatible read-only guard.
 
 mod asset;
+pub mod series;
+pub mod delivery;
+pub mod probe;
+pub mod snapshot;
 mod lut_asset;
 mod mask;
-pub use mask::MaskRecord;
+pub use mask::{MaskRecord, known_assets};
 
 use lumasway_color::Lut3d;
 use lumasway_contract::{
@@ -461,14 +465,30 @@ impl ProjectStore {
         Ok(manifest)
     }
 
+    pub fn decode_source(&self, path: &Path) -> Result<lumasway_imaging::DecodedImage, lumasway_imaging::ImagingError> {
+        let info = self.inspect_manifest().map_err(|e| lumasway_imaging::ImagingError::Decode(e.to_string()))?;
+        lumasway_imaging::decode_saved_source(path, &info.decoder, info.classification, (info.width, info.height))
+    }
+
     pub fn resolve_original_path(&self) -> Result<PathBuf, StoreError> {
         let (manifest, _) = self.read_manifest_raw()?;
         let p = if manifest.portable {
-            self.root.join(&manifest.original_path)
+            let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid portable original path");
+            let mut parts = Path::new(&manifest.original_path).components();
+            use std::path::Component::Normal;
+            let (Some(Normal(assets)), Some(Normal(original)), Some(Normal(name)), None) =
+                (parts.next(), parts.next(), parts.next(), parts.next()) else { return Err(invalid().into()) };
+            if assets != "assets" || original != "original" { return Err(invalid().into()); }
+            let mut path = self.root.clone();
+            for part in [assets, original, name] {
+                path.push(part);
+                if path.is_symlink() { return Err(invalid().into()); }
+            }
+            path
         } else {
             PathBuf::from(&manifest.original_path)
         };
-        if !p.exists() {
+        if !p.is_file() {
             return Err(StoreError::OriginalMissing(p.display().to_string()));
         }
         Ok(p)
@@ -887,8 +907,26 @@ impl ProjectStore {
     }
 
     pub fn undo(&self) -> Result<ProjectInspect, StoreError> {
+        self.undo_checked(None)
+    }
+
+    // Check the exact applied request while holding the same lock as the undo.
+    fn undo_checked(&self, expected: Option<&EditPlan>) -> Result<ProjectInspect, StoreError> {
         let _lock = self.lock_exclusive()?;
         let mut manifest = self.read_manifest_for_write()?;
+        if let Some(plan) = expected {
+            let rev = plan.base_revision.saturating_add(1);
+            if manifest.current_revision != rev {
+                return Err(StoreError::RevisionConflict { plan: rev, current: manifest.current_revision });
+            }
+            let path = self.root.join("history").join(format!("rev-{rev:06}.json"));
+            let head: RevisionRecord = serde_json::from_slice(&fs::read(path)?)?;
+            if manifest.asset_id != plan.asset_id || head.kind != "apply" || head.revision != rev
+                || head.request_id != plan.request_id || head.payload_hash != canonical_plan_hash(plan, 1.0)
+                || manifest.undo_stack.last() != Some(&plan.base_revision) {
+                return Err(StoreError::IdempotencyConflict(plan.request_id.clone()));
+            }
+        }
         let target_rev = manifest.undo_stack.pop().ok_or(StoreError::NothingToUndo)?;
         let directory = self.root.join("history");
         let prev_path = directory.join(format!("rev-{target_rev:06}.json"));

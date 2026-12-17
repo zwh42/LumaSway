@@ -8,6 +8,8 @@
     <string>$(LUMASWAY_SUPPORT_URL)</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>$(LUMASWAY_LOCAL_NETWORK_USAGE)</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save an exported copy of your edited photo to Photos.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Read the RAW original for the photo you select in RAW original from Photos.</string>
     <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>

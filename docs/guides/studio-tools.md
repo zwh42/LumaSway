@@ -4,7 +4,27 @@
 
 ## Review and compare
 
-Filter the Mac library by camera, lens, focal length, aperture, shutter speed, ISO, capture date or orientation. Choose several values in a field to accept any of them. A photo must match every selected field. Counts reflect the other active filters. Missing EXIF values do not match a value filter. Combine a filename, folder, metadata and indexed subject in a search such as “Buildings Alpha”. Subject keywords depend on existing device classifications.
+### Model-free shortlist and tags
+
+Choose Review (⇧⌘I) in the library and open the checklist in the large preview toolbar after analysis finishes. Card & Folder Import has the same checklist next to the filters. Leave Vision off. The library uses available photos in the current results. The pre-import checklist uses the scanned catalog.
+
+1. Set the target and per-group cap. Picks or Keep marks start locked. Deletion marks or skipped photos start excluded. Locks override filters. Resolve a quota conflict by unlocking frames or increasing the target.
+2. Combine tags such as Vertical format and Warm. Save one tag combination locally without file paths or photo IDs. For shallow focus, choose a detail cell on the 4×4 grid starting at the top left.
+3. Lock or exclude photos in Browse, or swap an alternative on the shortlist. Matches shows paired thumbnails, corresponding detail and a possible change region. Color alone can produce a high fingerprint score. Clicking a thumbnail closes the checklist and opens the photo.
+4. Sequences holds brackets, possible panoramas, focus stacks and time lapses for manual review. Lock frames to include them. Check Unknown for flat images and missing measurements. The shortlist may fall short of the target.
+5. Select in grid changes temporary library selection. Show shortlist applies a temporary pre-import grid filter. Clear it from Filter and Sort. Confirm import scope separately. The checklist never writes ratings, picks, copies or deletions.
+
+```sh
+lumasway ingest scan --source ./shoot --find-duplicates --out scan.json --json
+lumasway ingest review --catalog scan.json --limit 30 --per-group 2 --json
+lumasway ingest review --catalog scan.json --tag portrait --tag warm --cell 5 --limit 9 --json
+```
+
+After the scan, review works without the originals. Rescan older or `--fast` catalogs for full evidence. Pass a catalog object and optional `options` to MCP `ingest_review_catalog`. For example, use `{"limit":9,"perGroup":2,"tags":["portrait","warm"],"cell":5}`. Arrays `locked` and `excluded` correspond to repeatable CLI options `--lock` and `--exclude`. Use IDs from the same scan. See [algorithm and checks](../planning/batch-import-culling-design.md#shoot-review).
+
+### Metadata and side-by-side comparison
+
+Filter the Mac library by camera, lens, focal length, aperture, shutter speed, ISO, capture date or orientation. Choose several values in a field to accept any of them. A photo must match every selected field. Counts reflect the other active filters. Missing EXIF values do not match a value filter. Combine a filename, folder, metadata and indexed subject in a search such as “Buildings Alpha”. Subject keywords are available with Vision enabled for the session.
 
 Command-click two to four images, then choose Compare in the grid footer. Zoom and pan together to compare source previews. Check the source label before judging RAW detail from an embedded JPEG. Closing the comparison retains the selection, ratings and edits. A maximum of two thumbnail decoders prioritize the large preview, then visible thumbnails, then nearby photos.
 
@@ -55,3 +75,5 @@ Export coverage with `lumasway mask preview --project scene.photoproj --slot 1 -
 
 
 Use `kind` 4 for a rectangle or 1 for a radial mask. Both accept `stretch` (0.1–3, default 1) for vertical scale in normalized coordinates before clockwise rotation by `angle` (−180° to 180°). The example finishes with a light gray square frame. Integer `frame.style` values 0–7 select off, even, 1:1, 4:5, 5:4, 9:16, 2:1 and 16:9 in order. The minimum margin `frame.inset` uses 0–30% of the output short edge. Set `frame.tone` from white (0) to black (100). All three default to zero. Framing shares the final resize pass and limits the framed canvas to 128 million pixels.
+
+[Search by reference, review composition and grade a series](series-review.md) · `ingest review --reference-id` · `analyze` · `series`

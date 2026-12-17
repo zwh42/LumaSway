@@ -39,11 +39,11 @@ import Testing
 }
 #endif
 
-@Test func agentHandoffRejectsPathsAssetsMetadataAndArbitraryText() throws {
+@Test func agentHandoffRejectsPathsMalformedValuesAndArbitraryText() throws {
     let controls = try RustSession.loadSchema().controls
     for operation in [#"{"op":"set","id":"look.mask","value":1}"#,
                       #"{"op":"set","id":"metadata.exif","value":{}}"#,
-                      #"{"op":"set","id":"geometry.straighten","value":2}"#,
+                      #"{"op":"set","id":"geometry.crop","value":{"path":"bad"}}"#,
                       #"{"op":"set","id":"curve.master","value":["private"]}"#,
                       #"{"op":"set","id":"light.exposure","value":"/private/location"}"#] {
         #expect(throws: BridgeError.self) {
@@ -88,6 +88,37 @@ import Testing
     for prefix in ["sk-", "ghp_", "Authorization: Bearer ", "access_token=", "apiKey: "] {
         #expect(AgentInput.looksSensitive(prefix + sample))
     }
+    #expect(AgentInput.looksSensitive(String(repeating: "a", count: 32) + "." + sample))
     #expect(!AgentInput.looksSensitive("曝光 +0.3，高光 -20，低调黑白"))
     #expect(!AgentInput.looksSensitive("More contrast and sky-blue tones"))
+}
+
+
+@Test @MainActor func agentPreviewSupportsLocalPointAndGeometry() async throws {
+    let vm = EditorViewModel()
+    vm.loadBuiltInDemo()
+    let limit = ContinuousClock.now + .seconds(15)
+    while vm.isOpening, ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(20)) }
+    let project = try #require(vm.inspect)
+    let demo = URL(fileURLWithPath: project.projectPath).deletingLastPathComponent()
+    try #require(demo.lastPathComponent.hasPrefix("LumaSwayDemo-"))
+    defer { try? FileManager.default.removeItem(at: demo) }
+    try await vm.learnPreset(.external(#"""
+    {"operations":[
+        {"op":"set","id":"local.2.enabled","value":1},
+        {"op":"set","id":"local.2.exposure","value":0.35},
+        {"op":"set","id":"point.3.hue","value":15},
+        {"op":"set","id":"geometry.flipH","value":true},
+        {"op":"set","id":"geometry.crop","value":{"x":0.05,"y":0.05,"width":0.9,"height":0.9}},
+        {"op":"reset","id":"curve.master"}
+    ]}
+    """#))
+    let turn = try #require(vm.activeTurn)
+    #expect(turn.enabledOperationIds.count == 6)
+    #expect(vm.draftRecipe.geometryFlipH && vm.draftRecipe[point: 3].hue == 15)
+    #expect(vm.inspect == project)
+    vm.applyTurn(id: turn.id)
+    #expect(vm.inspect?.currentRevision == 1)
+    vm.undo()
+    #expect(vm.draftRecipe == project.recipe)
 }

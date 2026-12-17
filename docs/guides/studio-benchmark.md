@@ -31,3 +31,5 @@ Default settings use 100 photos and five samples per command. The ranges are 1â€
 ## Regression record
 
 On 2026-12-13 on macOS 26.7.3 arm64, four photos and one repeat caught the lost description with the preceding release binary (SHA-256 prefix `15189f4b`). The updated debug CLI (`d669c993`) passed all seven checks. Maximum channel errors at 0, âˆ’1 and +1 EV were 0, 1 and 0. The CLI and MCP PNG hashes both began with `66b06fa2`. This smoke run checks correctness only.
+
+Timings include reference retrieval and single-target series planning. The 12 checks cover shortlist stability, CLI/MCP layout and series preview parity, gray-patch exposure adaptation, replay and undo across entry points. [2026-12-14](../planning/macos-ui-verification.md#series-verification)

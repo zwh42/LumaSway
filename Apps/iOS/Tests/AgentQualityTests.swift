@@ -51,11 +51,96 @@ import XCTest
         case consent, timedOut, candidate, preview, commit, sourceChanged, reviewImage, fixtureOrStorage
     }
 
+    /// The loopback provider derives operations from the actual prompt. Compare
+    /// against the independent Swift schema to catch omissions at either boundary.
+    func testEveryApplicableAgentControl() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let endpoint = env["AGENT_QA_STUB_URL"] else { throw XCTSkip("Start test_ios_provider_stub.py") }
+        let configuration = ProviderConfiguration(profile: "ollama", endpoint: endpoint, model: "ios-qa")
+        guard configuration.host == "127.0.0.1" else { throw CheckFailure.consent }
+        let inputs = try loadInputs()
+        let raw = URL.documentsDirectory.appending(path: "LumaSway QA/arw-sony-a7c2-aps-c.arw")
+        var photos = [inputs.photo]
+        if env["AGENT_QA_RAW"] == "1" { photos.append(raw) }
+        var seen = Set<String>()
+        for photo in photos {
+            let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let library = ProjectLibrary(root: root)
+            let project = try library.create(from: photo)
+            let lut = root.appending(path: "private-look.cube")
+            try "LUT_3D_SIZE 2\n0.02 0.02 0.05\n1 0.02 0.03\n0.02 1 0.05\n1 1 0.05\n0.02 0.02 0.96\n1 0.02 0.96\n0.02 1 0.96\n1 1 0.96\n"
+                .write(to: lut, atomically: true, encoding: .utf8)
+            _ = try project.session.importLut(cubeURL: lut)
+            let file = root.appending(path: "private-mask.png")
+            // Match the oriented 3:2 Sony frame or the 4:5 bundled JPEG.
+            let (width, height) = photo == raw ? (3, 2) : (4, 5)
+            let pixels = try XCTUnwrap(CGDataProvider(data: Data(repeating: 180, count: width * height) as CFData))
+            let gray = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [], provider: pixels,
+                                            decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+            try writePNG(gray, to: file)
+            let mask = try project.session.importMask(at: file)
+            let model = EditorModel(try library.open(project: project.project), schema: inputs.schema, library: library)
+            let before = model.info
+            XCTAssertEqual(before.isRaw, photo == raw)
+            model.mode = .chat
+            model.prompt = "QA catalog EXIF artist QA-Test"
+            let approval = try XCTUnwrap(model.prepareAgentRequest(configuration: configuration, language: .en))
+            model.send(configuration: configuration, language: .en, approved: approval)
+            let deadline = ContinuousClock.now + .seconds(60)
+            while model.connectingTasks > 0 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            let candidate = try XCTUnwrap(model.currentCandidate)
+            let expected = Set(inputs.schema.controls.filter {
+                $0.applicability == "all" || $0.applicability == (before.isRaw ? "rawOnly" : "rasterOnly")
+            }.map(\.id))
+            let actual = Set(candidate.plan.operations.map(\.controlId))
+            XCTAssertEqual(actual, expected)
+            XCTAssertEqual(candidate.plan.operations.count, expected.count)
+            seen.formUnion(actual)
+            let followUp = AgentRequest.Proposal(candidate, masks: before.masks)
+            XCTAssertFalse(followUp.operations.contains { $0.controlId == "metadata.exif" })
+            XCTAssertEqual(followUp.operations.first { $0.controlId == "look.mask" }?.value,
+                           .object(["number": .number(1), "inverted": .bool(true)]))
+            let first = try XCTUnwrap(candidate.plan.operations.first)
+            model.toggleOperation(first)
+            XCTAssertEqual(model.currentCandidate?.filteredPlan.operations.count, expected.count - 1)
+            model.toggleOperation(first)
+            model.updateStrength(0.5)
+            await model.render(model.previewRequest)
+            XCTAssertTrue(model.canApplyPreview)
+            XCTAssertEqual(try project.session.inspect().project.currentRevision, 0)
+            model.updateStrength(1)
+            await model.render(model.previewRequest)
+            XCTAssertTrue(model.canApplyPreview)
+            await model.commitPreview()
+            XCTAssertEqual(model.info.currentRevision, 1)
+            let applied = model.info.recipe
+            XCTAssertEqual(applied.lookMask?.sha256, mask.sha256)
+            XCTAssertEqual(applied.lookMask?.inverted, true)
+            XCTAssertEqual(applied.lookLut?.sha256, before.luts.first?.sha256)
+            var options = ExportOptions()
+            options.longestEdge = 640
+            let output = try await model.export(options)
+            XCTAssertNotNil(CGImageSourceCreateWithURL(output.file as CFURL, nil))
+            await model.undo()
+            XCTAssertEqual(model.info.recipe, before.recipe)
+            await model.redo()
+            XCTAssertEqual(model.info.recipe, applied)
+            let original = project.project.directory.appending(path: before.originalPath)
+            XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: photo))
+            await model.finishThumbnailUpdate()
+        }
+        if photos.count == 2 { XCTAssertEqual(seen, Set(inputs.schema.controls.map(\.id))) }
+    }
+
     func testBilingualOfflineQualityCases() async throws {
         let inputs = try loadInputs()
         for test in inputs.cases {
             do {
-                let issues = try await validate(test, inputs: inputs, configuration: ProviderConfiguration())
+                let issues = try await validate(test, inputs: inputs, configuration: ProviderConfiguration(profile: "mock"))
                 XCTAssertTrue(issues.isEmpty, "\(test.id): \(issues.joined(separator: ", "))")
             } catch {
                 XCTFail("\(test.id): \(error)")
@@ -276,7 +361,7 @@ import XCTest
         model.prompt = test.prompt
         let language = try XCTUnwrap(AppLanguage(rawValue: test.locale))
         let approval: AgentRequest?
-        if configuration.isLocalAdvisor {
+        if configuration.isUnconfigured {
             approval = nil
         } else {
             if attachApprovedPreview {
@@ -296,9 +381,10 @@ import XCTest
                   request.attachPreview == attachApprovedPreview else { throw CheckFailure.consent }
             approval = request
         }
-        model.send(configuration: configuration, language: language, approved: approval)
+        if configuration.isUnconfigured { try model.stageTestCandidate(test.prompt) }
+        else { model.send(configuration: configuration, language: language, approved: approval) }
         if attachApprovedPreview { XCTAssertFalse(model.sendPhoto) }
-        let deadline = ContinuousClock.now + .seconds(configuration.isLocalAdvisor ? 8 : 65)
+        let deadline = ContinuousClock.now + .seconds(configuration.isUnconfigured ? 8 : 65)
         while model.connectingTasks > 0 && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -307,7 +393,7 @@ import XCTest
             throw CheckFailure.timedOut
         }
         guard let candidate = model.currentCandidate,
-              candidate.generatedByAI == !configuration.isLocalAdvisor,
+              candidate.generatedByAI == !configuration.isUnconfigured,
               candidate.provider == configuration.profile,
               !candidate.plan.operations.isEmpty, candidate.state == .staged,
               try project.session.inspect().project.currentRevision == candidate.plan.baseRevision else {

@@ -8,6 +8,7 @@ struct ChatPanel: View {
     let typing: FocusState<Bool>.Binding
     let onSettings: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.externalProvidersAllowed) private var externalProvidersAllowed
     @State private var expanded = false
     @State private var confirmAttachment = false
     @State private var awaitingConsent: AgentRequest?
@@ -21,6 +22,10 @@ struct ChatPanel: View {
     private struct SetupCheck: Equatable {
         let configuration: ProviderConfiguration
         let revision: UInt
+    }
+
+    private var connected: Bool {
+        externalProvidersAllowed && configuration.requiresKey && setup == .configured
     }
 
     var body: some View {
@@ -59,9 +64,9 @@ struct ChatPanel: View {
                 }
                 .scrollIndicators(textSize.isAccessibilitySize ? .visible : .hidden)
                 .scrollDismissesKeyboard(.interactively)
-                .frame(maxHeight: maximumHeight)
+                .frame(maxHeight: maximumHeight.map { $0 + (connected ? 0 : 78) })
                 .accessibilityIdentifier("chat.timeline")
-                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(model.turns.isEmpty ? .top : .bottom, for: .initialOffset)
                 .onChange(of: model.currentCandidate?.id) { _, _ in
                     expanded = false
                     savedName = nil
@@ -70,15 +75,24 @@ struct ChatPanel: View {
                 .onChange(of: model.pendingPrompt) { _, _ in proxy.scrollTo("latest", anchor: .bottom) }
                 .onChange(of: model.providerIssue) { _, _ in proxy.scrollTo("latest", anchor: .bottom) }
             }
-            composer
-                .layoutPriority(1)
-            if textSize.isAccessibilitySize { providerLabel }
-            else { context }
+            if connected {
+                composer.layoutPriority(1)
+                if textSize.isAccessibilitySize { providerLabel }
+                else { context }
+            } else if externalProvidersAllowed {
+                Button(action: onSettings) {
+                    Label(language.text("Connect API key · BYOK", "接入 API Key · BYOK"), systemImage: "key.fill")
+                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent).tint(.studioInk)
+                .accessibilityIdentifier("chat.provider")
+            }
         }
         .padding(.horizontal, 13)
         .padding(.bottom, 5)
         .frame(maxHeight: maximumHeight.map { $0 + 110 })
         .task(id: SetupCheck(configuration: configuration, revision: model.settingsRevision)) {
+            setup = nil
             let current = configuration
             let result = await Task.detached(priority: .userInitiated) {
                 current.modelSetup { ProviderKeyStore().contains(for: $0) }
@@ -134,33 +148,65 @@ struct ChatPanel: View {
     }
 
     private var starter: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let diagnosis = model.inspection.stats?.diagnoses.first {
-                Text(diagnosis.message.text(for: language)).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+        VStack(alignment: .leading, spacing: 10) {
+            if externalProvidersAllowed {
+                Text(connected ? language.text("What would you like to change?", "想怎么调这张照片？")
+                               : language.text("Connect a model to edit with Agent", "接入你的模型，用一句话调色"))
+                    .font(.headline)
+                if !connected {
+                    Text(language.text("DeepSeek, GLM, OpenRouter, Kimi, MiniMax and more. Review before sending.",
+                                       "支持 DeepSeek、GLM、OpenRouter、Kimi、MiniMax 等。选好示例，确认后再发送。"))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 144), spacing: 8)], spacing: 8) {
+                    idea("light", "sun.max", "Brighten photo", "提亮照片",
+                         "Brighten the photo a little. Lift the shadows and protect highlight detail.",
+                         "把照片调亮一点，提亮暗部，保留高光细节。")
+                    idea("press", "newspaper", "News reportage", "法新社风格",
+                         "Give the photo a natural AFP-style news look. Keep colors true and contrast restrained. Preserve the scene.",
+                         "参考法新社新闻纪实照片的自然色彩，适度增强层次，保留真实肤色和现场光线，不改变画面内容。")
+                    idea("portrait", "person.crop.circle", "Natural skin", "自然肤色",
+                         "Keep skin tones natural, soften harsh contrast and avoid blown highlights.",
+                         "让人像肤色更自然，柔化生硬反差，避免面部过曝。")
+                    idea("mono", "circle.lefthalf.filled", "B&W film", "黑白胶片",
+                         "Try black and white film with gentle grain and detailed shadows.",
+                         "调成黑白胶片风格，保留暗部层次，加入轻微颗粒。")
+                    idea("warm", "sun.horizon", "Golden hour", "落日暖调",
+                         "Create warm late-afternoon light without turning the shadows orange.",
+                         "调出傍晚阳光的暖调，避免暗部偏橙。")
+                    idea("clean", "mountain.2", "Clear skies", "通透风景",
+                         "Clear a little haze and preserve natural sky color and cloud detail.",
+                         "轻微去雾，让风景更通透，保留天空原色和云层细节。")
+                }
             } else {
-                Text(language.text("What would you like to change?", "你想让这张照片有什么变化？"))
-                    .font(.subheadline.weight(.medium))
+                Text(language.text("Agent is unavailable for this version or App Store region.",
+                                   "此版本或 App Store 地区暂不支持 Agent。"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("chat.unavailable")
             }
-            ViewThatFits(in: .horizontal) {
-                HStack { suggestion(lightSuggestion); suggestion(monoSuggestion) }
-                VStack(alignment: .leading) { suggestion(lightSuggestion); suggestion(monoSuggestion) }
-            }
+            Divider()
+            Text(language.text("Learn a look", "学习风格")).font(.subheadline.weight(.medium))
             ViewThatFits(in: .horizontal) {
                 HStack { learningActions }
                 VStack(alignment: .leading) { learningActions }
             }
-            .font(.footnote.weight(.medium)).buttonStyle(.bordered)
+            .font(.subheadline.weight(.medium)).buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var lightSuggestion: String { language.text("Lift the shadows", "提亮阴影") }
-    private var monoSuggestion: String { language.text("Try black and white", "试试黑白") }
-
-    private func suggestion(_ prompt: String) -> some View {
-        Button(prompt) { model.prompt = prompt; send() }
-            .font(.footnote.weight(.medium)).buttonStyle(.bordered)
-            .accessibilityIdentifier(prompt == lightSuggestion ? "chat.suggest-light" : "chat.suggest-mono")
+    private func idea(_ id: String, _ icon: String, _ en: String, _ zh: String,
+                      _ promptEN: String, _ promptZH: String) -> some View {
+        Button {
+            model.prompt = language.text(promptEN, promptZH)
+            if !connected { onSettings() } else { typing.wrappedValue = true }
+        } label: {
+            Label(language.text(en, zh), systemImage: icon)
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+        }
+        .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 14))
+        .accessibilityIdentifier("chat.suggest-\(id)")
     }
 
     private func chatMessage(_ message: String) -> some View {
@@ -444,8 +490,6 @@ struct ChatPanel: View {
 
     private var providerStatus: String {
         switch setup {
-        case .offlineAdvisor:
-            language.text("No language model · Offline advisor", "未接入大模型 · 离线顾问")
         case .missingKey:
             language.text("No API key saved", "未保存 API 密钥")
         case .needsSetup:
@@ -458,27 +502,14 @@ struct ChatPanel: View {
         }
     }
 
-    @ViewBuilder private var providerLabel: some View {
-        #if LUMASWAY_LOCAL_ADVISOR_ONLY
-        Text(language.text("No language model · Offline advisor", "未接入大模型 · 离线顾问"))
-            .font(.footnote.weight(.medium))
-            .accessibilityIdentifier("chat.offline")
-        #else
+    private var providerLabel: some View {
         Button(action: onSettings) {
-            HStack(spacing: 5) {
-                Text(providerStatus)
-                    .font(.caption.weight(.medium))
-                    .multilineTextAlignment(.leading)
-                if setup != .configured {
-                    Text(language.text("Set up", "设置")).font(.caption.weight(.semibold)).underline()
-                } else {
-                    Image(systemName: "chevron.right").font(.caption2)
-                }
-            }
-            .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            Label(providerStatus, systemImage: "key.fill")
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 44, alignment: .leading)
         }
         .buttonStyle(.plain).accessibilityIdentifier("chat.provider")
-        #endif
     }
 
     @ViewBuilder private var followButton: some View {
@@ -500,11 +531,8 @@ struct ChatPanel: View {
 
     private func send() {
         typing.wrappedValue = false
-        if configuration.isLocalAdvisor {
-            model.send(configuration: configuration, language: language)
-            return
-        }
-        if setup == .missingKey || setup == .needsSetup { onSettings(); return }
+        guard externalProvidersAllowed else { return }
+        guard connected else { onSettings(); return }
         do {
             guard let request = try model.prepareAgentRequest(configuration: configuration, language: language) else { return }
             awaitingConsent = request
@@ -518,12 +546,16 @@ struct ChatPanel: View {
         NavigationStack {
             Form {
                 Section(language.text("Recipient", "接收方")) {
+                    if let preset = request.configuration.preset {
+                        LabeledContent(preset.displayName.text(for: language),
+                                       value: request.configuration.model.isEmpty ? preset.defaultModel : request.configuration.model)
+                    }
                     Text(request.configuration.requestEndpoint).textSelection(.enabled)
                 }
                 Section(language.text("Data sent with this request", "本次发送的数据")) {
                     Text(language.text(
-                        "Your message, edit recipe, photo statistics and diagnoses, available editing controls and LUT metadata. Your saved key authenticates with the provider.",
-                        "你的消息、调色配方、画面统计与诊断、可用控制项和 LUT 信息。已保存的密钥用于向服务商验证身份。"
+                        "Your message, edit settings including local selections and point colors, photo statistics, diagnoses, available controls, LUT hashes and mask numbers. Existing export EXIF fields stay on device. Your saved key authenticates with the provider.",
+                        "发送你的消息、编辑参数（含局部选区和点颜色）、画面统计与诊断、可用控件、LUT 哈希和蒙版编号。已有导出 EXIF 字段保留在本机。已保存的密钥用于验证身份。"
                     ))
                     Text(request.attachPreview
                          ? language.text("Includes the selected JPEG preview up to 1024 px, with location and camera metadata removed.", "包含选中的 JPEG 预览，最长边 1024 px，已移除位置和相机元数据。")

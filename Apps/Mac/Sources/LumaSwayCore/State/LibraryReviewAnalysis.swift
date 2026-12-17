@@ -108,6 +108,37 @@ struct LibraryReviewResult: Sendable {
 final class LibraryReviewAnalysis {
     private(set) var running = false
     private var results = [String: LibraryReviewResult]()
+    private var completed: [IngestCatalog] = []
+    var hasCompletedReview: Bool { !completed.isEmpty }
+
+    // Each folder reuses photo-00001. Namespace the review snapshot by library
+    // identity so geometry can span folders without combining capture groups.
+    func shortlistCatalog(for photos: [LibraryPhoto]) -> IngestCatalog? {
+        guard !running, var merged = completed.first else { return nil }
+        let visible = Dictionary(photos.filter(\.isAvailable).map { ($0.primaryURL.path, $0) },
+                                 uniquingKeysWith: { a, _ in a })
+        merged.items = []
+        merged.groups = []
+        merged.duplicateCheck = nil
+        var seen = Set<String>()
+        for part in completed.sorted(by: { $0.sourceDir < $1.sourceDir }) {
+            var mapping = [String: String]()
+            for var item in part.items {
+                guard let photo = visible[item.primaryPath], photo.displays(item), seen.insert(photo.id).inserted else { continue }
+                mapping[item.id] = photo.id
+                item.id = photo.id
+                merged.items.append(item)
+            }
+            for var group in part.groups {
+                group.itemIds = group.itemIds.compactMap { mapping[$0] }
+                guard let first = group.itemIds.first else { continue }
+                group.id = first
+                group.recommendedCoverId = mapping[group.recommendedCoverId] ?? first
+                merged.groups.append(group)
+            }
+        }
+        return merged.items.isEmpty ? nil : merged
+    }
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     // Filters change the grouping and scan-local IDs, but measurements of a
@@ -129,6 +160,7 @@ final class LibraryReviewAnalysis {
         worker?.cancel()
         worker = nil
         results.removeAll()
+        completed.removeAll()
         running = false
     }
 
@@ -159,8 +191,9 @@ final class LibraryReviewAnalysis {
         }
     }
 
-    private func publish(_ batch: [String: LibraryReviewResult], token: Int) {
+    private func publish(_ batch: [String: LibraryReviewResult], token: Int, final: IngestCatalog? = nil) {
         guard token == generation, !Task.isCancelled else { return }
+        if let final { completed.append(final) }
         for result in batch.values where result.item.fingerprint.hasVisualFeatures {
             measurements[result.item.primaryPath] = result.item
         }
@@ -239,6 +272,6 @@ final class LibraryReviewAnalysis {
         }
         guard !Task.isCancelled,
               let reviewed = try? RustSession.ingestRegroup(catalog: catalog, grouping: catalog.grouping) else { return }
-        await publish(LibraryReviewResult.results(reviewed, photos: byPath, measured: true), token: token)
+        await publish(LibraryReviewResult.results(reviewed, photos: byPath, measured: true), token: token, final: reviewed)
     }
 }

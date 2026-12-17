@@ -1,5 +1,39 @@
 import SwiftUI
 
+extension SmartPreset {
+    /// Compact gallery labels only. Keep catalog names in plans, details and attribution.
+    func galleryName(_ language: AppLanguage) -> String {
+        guard category != "imported" else { return name.text(for: language) }
+        let label: (String, String)
+        switch id {
+        case "kodak-portra-400": label = ("暖胶片", "Portra 400")
+        case "cinestill-800t": label = ("钨丝夜景", "800T")
+        case "fuji-classic-chrome": label = ("经典纪实", "Classic Chrome")
+        case "fuji-classic-neg": label = ("复古负片", "Classic Neg")
+        case "kodak-gold-200": label = ("暖阳", "Gold 200")
+        case "teal-and-orange": label = ("青橙", "Teal & Orange")
+        case "wong-kar-wai-hk": label = ("港风霓虹", "Hong Kong Neon")
+        case "black-gold-night": label = ("黑金夜景", "Black & Gold")
+        case "hamada-airy-jp": label = ("日系清透", "Airy Light")
+        case "soft-portrait": label = ("柔光人像", "Soft Portrait")
+        case "morandi-muted": label = ("莫兰迪", "Morandi")
+        case "summer-anime-sky": label = ("夏日青空", "Summer Sky")
+        case "nordic-moody-forest": label = ("冷调森林", "Nordic Forest")
+        case "golden-hour-landscape": label = ("落日", "Golden Hour")
+        case "moriyama-street-bw": label = ("颗粒黑白", "Grainy B&W")
+        case "leica-classic-mono": label = ("银盐黑白", "Silver Mono")
+        case "daylight-slide": label = ("日光反转", "Daylight Slide")
+        case "instant-diary": label = ("拍立得", "Instant")
+        case "street-red": label = ("一点红", "Street Red")
+        case "pastel-postcard": label = ("明信片", "Postcard")
+        case "rich-portrait": label = ("深肤人像", "Deep Skin")
+        case "traffic-ribbons": label = ("车轨", "Light Trails")
+        default: return name.text(for: language)
+        }
+        return language == .zhCN ? label.0 : label.1
+    }
+}
+
 struct PresetGalleryFilter {
     var query = ""
     var category = "all"
@@ -11,7 +45,8 @@ struct PresetGalleryFilter {
             guard category == "all" || preset.category == category,
                   !favoritesOnly || favorites.contains(preset.id) else { return false }
             guard !words.isEmpty else { return true }
-            let terms = [preset.name.zhCn, preset.name.en, preset.description.zhCn,
+            let terms = [preset.galleryName(.zhCN), preset.galleryName(.en),
+                         preset.name.zhCn, preset.name.en, preset.description.zhCn,
                          preset.description.en, preset.category, AppStrings(.zhCN).categoryLabel(preset.category),
                          AppStrings(.en).categoryLabel(preset.category)] + preset.tags +
                          preset.sources.flatMap { [$0.author, $0.title, $0.url] }
@@ -95,7 +130,7 @@ public struct PresetsGalleryView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
             } else if let project = vm.inspect {
-                PresetGrid(vm: vm, presets: matches, favorites: saved, toggleFavorite: toggleFavorite)
+                PresetList(vm: vm, presets: matches, favorites: saved, toggleFavorite: toggleFavorite)
                     .id(ThumbnailSource(path: project.projectPath, asset: project.assetId, revision: project.currentRevision))
             }
         }
@@ -153,7 +188,7 @@ private enum PresetThumbnail {
     case unavailable
 }
 
-private struct PresetGrid: View {
+private struct PresetList: View {
     let vm: EditorViewModel
     let presets: [SmartPreset]
     let favorites: Set<String>
@@ -169,10 +204,9 @@ private struct PresetGrid: View {
     var body: some View {
         let selected = activePreset
         let requested = vm.canvas.isHiRes ? presets.filter { visibleIDs.contains($0.id) } : []
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 2),
-                  spacing: 12) {
+        LazyVStack(spacing: 3) {
             ForEach(presets) { preset in
-                PresetTile(vm: vm, preset: preset, thumbnail: thumbnails[preset.id],
+                PresetRow(vm: vm, preset: preset, thumbnail: thumbnails[preset.id],
                            selected: selected == preset.id, favorite: favorites.contains(preset.id),
                            toggleFavorite: { toggleFavorite(preset.id) })
                     .onScrollVisibilityChange(threshold: 0.01) { visible in
@@ -183,7 +217,7 @@ private struct PresetGrid: View {
             }
         }
         // Coalesce changes during scrolling and submit at most one visible look at a time.
-        // A new grid identity drops the entire previous revision, including pending work.
+        // A new list identity drops the entire previous revision, including pending work.
         .task(id: requested.map(\.id), priority: .utility) {
             guard !requested.isEmpty else { return }
             do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
@@ -197,7 +231,7 @@ private struct PresetGrid: View {
     }
 }
 
-private struct PresetTile: View {
+private struct PresetRow: View {
     let vm: EditorViewModel
     let preset: SmartPreset
     let thumbnail: PresetThumbnail?
@@ -217,50 +251,59 @@ private struct PresetTile: View {
     private var infoLabel: String { zh ? "预设详情与来源" : "Preset Details and Sources" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Button { vm.stagePresetIntoAgent(preset) } label: {
-                preview
-            }
-            .buttonStyle(.plain)
-            .disabled(!allowsPreview)
-            .accessibilityLabel("\(vm.strings.previewStyle) · \(name)")
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .help("\(name)\n\(description)")
-            .overlay(alignment: .topTrailing) {
-                Button(action: toggleFavorite) {
-                    Image(systemName: favorite ? "heart.fill" : "heart")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
-                        .background(.black.opacity(0.54), in: Circle())
+        let title = preset.galleryName(vm.language)
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Button { vm.stagePresetIntoAgent(preset) } label: {
+                    HStack(spacing: 10) {
+                        preview
+                        Text(title)
+                            .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if favorite {
+                            Image(systemName: "heart.fill").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(saveLabel) · \(name)")
-                .help(saveLabel)
-                .padding(5)
-            }
-
-            HStack(alignment: .top, spacing: 2) {
-                Text(name)
-                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2, reservesSpace: true)
-                    .minimumScaleFactor(0.9)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(name)
+                .disabled(!allowsPreview)
+                .accessibilityLabel("\(vm.strings.previewStyle) · \(title)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .help("\(name)\n\(description)")
                 Button { showingInfo = true } label: {
-                    Image(systemName: "info.circle")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
+                    Image(systemName: "ellipsis")
+                        .frame(width: 28, height: 32)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(infoLabel) · \(name)")
-                .help("\(infoLabel) · \(vm.strings.askAgentToAdapt)")
+                .accessibilityLabel("\(infoLabel) · \(title)")
+                .help(infoLabel)
                 .popover(isPresented: $showingInfo) { details }
             }
+            .padding(3)
+            if selected, let turn = vm.activeTurn {
+                VStack(spacing: 9) {
+                    HStack {
+                        Text(zh ? "强度" : "Strength")
+                        ProposalStrength(vm: vm, turn: turn)
+                    }
+                    HStack(spacing: 24) {
+                        Button(zh ? (favorite ? "取消收藏" : "收藏") : (favorite ? "Unfavorite" : "Favorite"),
+                               systemImage: favorite ? "heart.fill" : "heart", action: toggleFavorite)
+                        Button(zh ? "重置强度" : "Reset Strength", systemImage: "arrow.counterclockwise") {
+                            vm.updateTurnStrength(turnId: turn.id, strength: 1)
+                        }
+                        .disabled(turn.strength == 1)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .font(.callout)
+                .padding(10)
+            }
         }
+        .background(.primary.opacity(selected ? 0.075 : hovered ? 0.04 : 0), in: RoundedRectangle(cornerRadius: 7))
         .onHover { hovered = $0 }
         .contextMenu {
             Button(vm.strings.previewStyle, systemImage: "eye") { vm.stagePresetIntoAgent(preset) }
@@ -281,7 +324,7 @@ private struct PresetTile: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return Rectangle()
             .fill(.primary.opacity(0.07))
-            .aspectRatio(1.25, contentMode: .fit)
+            .frame(width: 58, height: 58)
             .overlay {
                 switch thumbnail {
                 case .rendered(let image):
@@ -319,7 +362,12 @@ private struct PresetTile: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(name).font(.headline)
+            HStack {
+                Text(name).font(.headline)
+                Spacer()
+                Button(saveLabel, systemImage: favorite ? "heart.fill" : "heart", action: toggleFavorite)
+                    .labelStyle(.iconOnly).buttonStyle(.plain).help(saveLabel)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(description).fixedSize(horizontal: false, vertical: true)

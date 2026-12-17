@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-12-13",
+  "verifiedOn": "2026-12-17",
   "importedSourceFiles": [
     {
       "project": "lightcraft",
@@ -273,6 +273,77 @@
         {
           "upstreamPath": "design-md/apple/DESIGN.md",
           "gitBlob": "0d37e1e5f6b621ccbdc666f6d9c82f2ada26208b",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "RawLab",
+      "repository": "https://github.com/dancancer/RawLab",
+      "revision": "15f9e4bf3684531a18612bb2983edc7777e4d1cf",
+      "use": "Workflow and interaction design reference only. Independently implemented in Swift and Rust.",
+      "licenseAtRoot": "GPL-3.0-only",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Mac maintainers",
+      "files": [
+        {
+          "upstreamPath": "RawLab/RawLab/UI/Preview/PhotoHSLTargetInput.swift",
+          "gitBlob": "922f3a47d36e53dc6e6a847bdd663f16a3daa572",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "RawLabMac/tests/BatchExportTests.swift",
+          "gitBlob": "8ed9bbfdc01d5048605344474a0bc7c20fa35f0b",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Shared/RawLabKit/AdjustmentTransfer.swift",
+          "gitBlob": "5937d82bd4e15a57c8b09da3f6e39903493c0421",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Shared/RawLabKit/InspectionSuite.swift",
+          "gitBlob": "7a9855d17061ea639745d769884bf3248a27084e",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Shared/RawLabKit/SpotHealModels.swift",
+          "gitBlob": "18fb5630a159feaad31a875f6513c3272371ebed",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Shared/RawLabKit/ViewportTileCache.swift",
+          "gitBlob": "e02f7923bbb3a046e730d948d1935b74d817d5ae",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "docs/guides/user-manual.zh-CN.md",
+          "gitBlob": "eb50d9883128f9791795c2d28e792eb4ad3062f2",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "docs/reference/licensing.md",
+          "gitBlob": "43634133cf321c6b54df170b0af81265cf16b2c4",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "docs/releases/v0.17/v0.17.0.md",
+          "gitBlob": "4825cac12f9c55a84ce7b2144f8112773dc92d2c",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "lutools/src/core/photo_spot_heal.cpp",
+          "gitBlob": "14015c3bad1d88abb65d0d02e6ef04b36a0db075",
           "role": "design-reference",
           "localPath": null
         }

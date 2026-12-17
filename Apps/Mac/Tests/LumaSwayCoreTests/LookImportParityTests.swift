@@ -241,8 +241,9 @@ func studioCompositeRecipeMatchesCLIAndMCPAfterReopen() throws {
         ("point.1.hue", -15), ("point.1.chroma", 15), ("point.1.hueRange", 62),
         ("local.1.enabled", 1), ("local.1.exposure", -0.75), ("local.1.combine", 2),
         ("local.1.b.kind", 2), ("local.1.b.center", 0.3),
-        ("local.2.enabled", 1), ("local.2.a.kind", 0), ("local.2.warmth", 12),
-        ("lens.vertical", 8), ("lens.distortion", 12), ("lens.vignette", 0.4)
+        ("local.2.enabled", 1), ("local.2.a.kind", 4), ("local.2.a.stretch", 1.6), ("local.2.a.angle", 12), ("local.2.warmth", 12),
+        ("lens.vertical", 8), ("lens.distortion", 12), ("lens.vignette", 0.4),
+        ("frame.style", 2), ("frame.inset", 5), ("frame.tone", 25)
     ]
     let plan = EditPlanPayload(
         schemaVersion: 1, assetId: initial.assetId, baseRevision: 0, requestId: "studio-composite",
@@ -253,6 +254,7 @@ func studioCompositeRecipeMatchesCLIAndMCPAfterReopen() throws {
     #expect(preview.pointColors?.first?.hue == -15)
     #expect(preview.localLayers?.first?.combine == 2)
     #expect(preview.lens?.vertical == 8)
+    #expect(preview.frame == PhotoFrame(style: 2, inset: 5, tone: 25))
     #expect(preview.lightRolloff == 30)
     #expect(try session.applyPlan(plan).recipe == preview)
     #expect(try session.undo().recipe == initial.recipe)
@@ -328,4 +330,84 @@ func studioCompositeRecipeMatchesCLIAndMCPAfterReopen() throws {
     let bridgeHash = try digest(bridgeFile)
     #expect(try digest(cliFile) == bridgeHash)
     print("Matched lens correction PNG SHA-256 \(bridgeHash)")
+}
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: cli.path)))
+func seriesRoundTripAndLayoutMatchCLI() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = repoRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg")
+    let original = try digest(source)
+    let ref = root.appending(path: "ref.photoproj")
+    let target = root.appending(path: "target.photoproj")
+    let studio = try RustSession.create(inputURL: source, projectDir: ref)
+    let other = try RustSession.create(inputURL: source, projectDir: target)
+    let inspect = try studio.inspect(includeStats: false).project
+    let grade = EditPlanPayload(schemaVersion: 1, assetId: inspect.assetId, baseRevision: 0, requestId: "style",
+                                summary: nil, intentUnderstanding: nil, operations: [
+                                    .init(op: "set", id: "color.saturation", value: .number(-10)),
+                                    .init(op: "set", id: "light.contrast", value: .number(15))])
+    _ = try studio.applyPlan(grade)
+    let mac = try studio.analyze(recipe: nil, includeScopes: false)
+    let analysis = try runCLI(SessionAnalyzeEnvelope.self, "analyze", "--project", ref.path)
+    #expect(mac.analysis.composition.colorLayout == analysis.analysis.composition.colorLayout)
+    let request = SeriesRequest(reference: ref.path, targets: [target.path], batchId: "parity",
+                                locks: ["light.contrast"], previews: true)
+    let report = try RustSession.series(request)
+    let entry = try #require(report.rows.first?.entry)
+    let requestFile = root.appending(path: "plan.json")
+    try JSONEncoder().encode(request).write(to: requestFile)
+    let result = try runCLI(SeriesReport.self, "series", "--request", requestFile.path)
+    #expect(entry == result.rows.first?.entry)
+    #expect(report.rows.first?.afterJpeg == result.rows.first?.afterJpeg)
+    #expect(try other.inspect(includeStats: false).project.currentRevision == 0)
+    let journal = SeriesJournal(reference: ref.path, root: root)
+    try journal.save([entry])
+    let write = SeriesRequest(action: "apply", entries: try journal.read())
+    #expect(throws: BridgeError.self) { try RustSession.series(write) }
+    #expect(try RustSession.series(write, confirm: true).rows.first?.status == "applied")
+    #expect(try RustSession.series(write, confirm: true).rows.first?.status == "replayed")
+    let saved = try other.inspect(includeStats: false).project
+    #expect(saved.currentRevision == 1 && saved.recipe.colorSaturation == -10 && saved.recipe.lightContrast == 0)
+    let undo = SeriesRequest(action: "undo", entries: [entry])
+    #expect(try RustSession.series(undo, confirm: true).rows.first?.status == "undone")
+    #expect(try other.inspect(includeStats: false).project.recipe == inspect.recipe)
+    #expect(try digest(source) == original)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LUMASWAY_RAW_CORPUS"] != nil &&
+               FileManager.default.isExecutableFile(atPath: cli.deletingLastPathComponent().appending(path: "lumasway-decode").path)))
+func rawHelperMatchesNativeProjectAndPixels() throws {
+    let folder = try #require(ProcessInfo.processInfo.environment["LUMASWAY_RAW_CORPUS"])
+    let source = URL(fileURLWithPath: folder).appending(path: "arw-sony-a7c2-aps-c.arw")
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let project = root.appending(path: "raw.photoproj")
+    let session = try #require(try MacAppleImageDecoder.createSessionIfNeeded(inputURL: source, projectDir: project))
+    let initial = try session.inspect(includeStats: false).project
+    let edit = EditPlanPayload(schemaVersion: 1, assetId: initial.assetId, baseRevision: 0, requestId: "raw",
+                                summary: nil, intentUnderstanding: nil, operations: [
+                                    .init(op: "set", id: "light.exposure", value: .number(0.3))])
+    _ = try session.applyPlan(edit)
+    let current = try session.analyze(recipe: nil, includeScopes: false).analysis
+    let analysis = try runCLI(SessionAnalyzeEnvelope.self, "analyze", "--project", project.path).analysis
+    #expect(analysis.decoder == "apple-raw" && analysis.classification == "linearRaw")
+    #expect(current.composition.colorLayout == analysis.composition.colorLayout)
+    let mac = root.appending(path: "mac.png")
+    let output = root.appending(path: "cli.png")
+    _ = try session.export(to: mac, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 512)
+    _ = try runCLI(ExportReport.self, "export", "--project", project.path, "--out", output.path,
+                   "--format", "png", "--color-space", "srgb", "--max-edge", "512")
+    let hash = try digest(mac)
+    #expect(try digest(output) == hash)
+    print("Sony α7C II PNG SHA-256 \(hash)")
+}
+
+@MainActor @Test
+func seriesPickerAcceptsBothPackagesAndFolders() {
+    let picker = SeriesGradeSheet.projectPicker()
+    #expect(picker.canChooseFiles && picker.canChooseDirectories)
+    #expect(picker.allowsMultipleSelection)
 }

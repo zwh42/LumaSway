@@ -32,6 +32,13 @@ Ported/derived components:
 - 3D .cube LUT parser and trilinear reference sampler derived from
   crates/develop/src/lut.rs.
 
+RawLab (design reference only / 仅作为设计参考)
+Source: https://github.com/dancancer/RawLab
+Revision: 15f9e4bf3684531a18612bb2983edc7777e4d1cf
+Upstream licensing: https://github.com/dancancer/RawLab/blob/15f9e4bf3684531a18612bb2983edc7777e4d1cf/docs/reference/licensing.md
+LumaSway implements these workflows independently. No RawLab source code,
+LUTs, images or models are included. 未引入 RawLab 代码、查找表、图像或模型。
+
 Phos (design reference only / 仅作为设计参考)
 Source: https://github.com/Zenodeng/Phos
 Revision: fe4c247cd8590e5e3888d677f7a58e2cbeb17d04

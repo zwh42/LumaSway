@@ -29,6 +29,21 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         return (root, ProjectLibrary(root: root))
     }
 
+    func testFilmControlsRoundTripThroughDraft() throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let tools = StudioTool.available(in: model, language: .en)
+        XCTAssertEqual(tools.filter { $0.id.hasPrefix("film.") }.count, 11)
+        XCTAssertEqual(tools.filter { $0.id.hasPrefix("repair.") }.count, 18)
+        let updates = ["repair.1.sourceX": 0.7, "repair.1.opacity": 1, "film.mono": 100.0, "film.orange": -35, "film.bloom": 12, "film.halation": 25]
+        model.stageScalars(updates, label: "Film")
+        for (id, expected) in updates { XCTAssertEqual(model.scalar(id), expected) }
+        XCTAssertEqual(model.manualDraft?.operations.count, 6)
+    }
+
     func testParameterScalePreservesFineStepsAndSignalsOnlyOnCrossingOrArrival() throws {
         let exposure = ParameterScale(range: -5...5, step: 0.05, reference: 0, tickInterval: 1)
         XCTAssertEqual(exposure.bounded(0.052), 0.05, accuracy: 1e-15)
@@ -59,7 +74,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(exposureSpec.formattedNumber(0.05), "+0.05 EV")
     }
 
-    func testSelectingCurvesAfterSpecialtyClearsDiscardedDraftAndRestoresBasicGroup() async throws {
+    func testSelectingCurvesAfterSpecialtyRetainsDraftAndRestoresBasicGroup() async throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
         let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
@@ -71,7 +86,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let whites = try XCTUnwrap(tools.first { $0.id == "light.whites" })
         let exposure = try XCTUnwrap(tools.first { $0.id == "light.exposure" })
 
-        // Leaving Curves -> Color wheels with a staged grading draft -> discarding to Curves must clear the draft.
+        // Changing tools keeps a single editable draft until Done or Cancel.
         model.selectTool(curves)
         XCTAssertEqual(model.selectedControl, CurveChannel.master.controlId)
         model.selectTool(grading)
@@ -80,14 +95,33 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertNotNil(model.manualDraft)
         model.selectTool(curves)
         XCTAssertNil(model.specialty)
-        XCTAssertNil(model.manualDraft, "Discarding a specialty draft to Curves must not retain specialty edits.")
+        XCTAssertEqual(model.manualDraft?.operations.count, 2)
+        XCTAssertEqual(model.scalar("grading.shadows.sat"), 18)
+        model.stage(.init(op: "set", id: "curve.master", value: .array([
+            .array([.number(0), .number(0)]), .array([.number(0.55), .number(0.7)]),
+            .array([.number(1), .number(1)])])), label: "Curves")
+        XCTAssertEqual(model.manualDraft?.operations.count, 3)
+        let upstream = await model.curveInputStats(for: .master)
+        XCTAssertNotNil(upstream)
+        model.selectTool(grading)
+        model.stageGrade([.init(op: "set", id: "grading.shadows.sat", value: .number(25))], language: .en)
+        XCTAssertEqual(model.manualDraft?.operations.count, 3)
+        model.selectTool(curves)
+        XCTAssertEqual(model.curvePoints(.master)[1], [0.55, 0.7])
+        let analysis = try XCTUnwrap(tools.first { $0.specialty == .analysis })
+        let before = model.manualDraft
+        model.selectTool(analysis)
+        model.stageAnalysis([.init(op: "set", id: "light.contrast", value: .number(5))], label: "Match")
+        XCTAssertEqual(model.manualDraft?.operations.count, 4)
+        model.stageAnalysis([], label: "")
+        XCTAssertEqual(model.manualDraft, before)
 
         // Closing a Pro Light tool and freshly opening Exposure must restore the cross-group Basic canvasControls list.
         model.selectTool(whites)
         XCTAssertTrue(model.showAdvanced)
         XCTAssertFalse(model.canvasControls.contains { $0.id == "color.warmth" })
         model.showsAdjustmentControls = false
-        model.manualDraft = nil
+        model.discardManualDraft()
         model.selectTool(exposure)
         XCTAssertFalse(model.showAdvanced)
         XCTAssertTrue(model.canvasControls.contains { $0.id == "color.warmth" })
@@ -653,6 +687,83 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertFalse(PortableProject.isProjectURL(try XCTUnwrap(URL(string: "https://example.invalid/Photo.photoproj"))))
     }
 
+    func testDraftStepsGroupDragsBranchAndKeepVersionHistory() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let model = EditorModel(try library.create(from: photo), schema: try RustSession.loadSchema(), library: library)
+        let exposure = try XCTUnwrap(model.activeControl)
+        model.interactive = true
+        for i in 1...50 { model.setNumber(Double(i) / 100, for: exposure, language: .en) }
+        model.interactive = false
+        model.selectCanvasControl("light.contrast")
+        let contrast = try XCTUnwrap(model.activeControl)
+        model.setNumber(15, for: contrast, language: .en)
+        model.setNumber(nil, for: contrast, language: .en)
+        await model.stepBack()
+        XCTAssertEqual(model.number(contrast), 15)
+        await model.stepBack()
+        XCTAssertEqual(model.number(exposure), 0.5)
+        XCTAssertEqual(model.number(contrast), 0)
+        await model.stepBack()
+        XCTAssertNil(model.manualDraft)
+        XCTAssertFalse(model.canUndoStep)
+        await model.stepForward()
+        XCTAssertEqual(model.number(exposure), 0.5)
+        model.setNumber(22, for: contrast, language: .en)
+        XCTAssertFalse(model.canRedoStep)
+        XCTAssertEqual(model.info.currentRevision, 0)
+        await model.commitPreview()
+        XCTAssertFalse(model.hasDraftHistory)
+        XCTAssertEqual(model.info.currentRevision, 1)
+        await model.stepBack()
+        XCTAssertEqual(model.info.recipe.lightExposure, 0)
+        await model.stepForward()
+        XCTAssertEqual(model.info.recipe.lightContrast, 22)
+        model.setNumber(33, for: contrast, language: .en)
+        model.discardManualDraft()
+        XCTAssertFalse(model.hasDraftHistory)
+    }
+
+    func testSplitReferencePreservesGeometryAndDraft() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let model = EditorModel(try library.create(from: photo), schema: try RustSession.loadSchema(), library: library)
+        model.setNumber(1.3, for: try XCTUnwrap(model.activeControl), language: .en)
+        model.rotateClockwise(label: "Rotate")
+        await model.render(model.previewRequest)
+        let draft = model.manualDraft
+        let reference = model.splitReference
+        XCTAssertEqual(reference.geometryRotate90, 90)
+        XCTAssertEqual(reference.lightExposure, 0)
+        let image = try await model.comparisonImage(for: reference)
+        XCTAssertEqual(image.width, model.displayFrame.image.width)
+        XCTAssertEqual(image.height, model.displayFrame.image.height)
+        XCTAssertEqual(model.manualDraft, draft)
+        XCTAssertEqual(model.info.currentRevision, 0)
+        await model.stepBack()
+        XCTAssertEqual(model.number(try XCTUnwrap(model.activeControl)), 1.3)
+        await model.stepBack()
+        XCTAssertNil(model.manualDraft)
+    }
+
+    func testNoImplicitAdvisorWhenKeyIsMissing() throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let model = EditorModel(try library.create(from: photo), schema: try RustSession.loadSchema(), library: library)
+        model.mode = .chat
+        model.prompt = "Lift the shadows"
+        for config in [ProviderConfiguration(), ProviderConfiguration(profile: "mock")] {
+            XCTAssertThrowsError(try model.prepareAgentRequest(configuration: config, language: .en))
+            model.send(configuration: config, language: .en)
+            XCTAssertEqual(model.connectingTasks, 0)
+            XCTAssertNil(model.currentCandidate)
+            XCTAssertEqual(model.prompt, "Lift the shadows")
+        }
+    }
+
     func testCanvasNumericDraftResetCancelAndGroupedUndo() async throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -669,7 +780,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         model.setNumber(nil, for: contrast, language: .en)
         XCTAssertEqual(model.number(contrast), 0)
         XCTAssertEqual(model.number(exposure), 0.35)
-        model.manualDraft = nil
+        model.discardManualDraft()
         XCTAssertEqual(model.number(exposure), 0)
         XCTAssertEqual(model.info.currentRevision, 0)
 
@@ -852,6 +963,57 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(committed.recipe.curveRed, red)
     }
 
+    func testDoneRemainsAvailableAndCommitsLatestManualValues() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let model = EditorModel(try library.create(from: photo), schema: try RustSession.loadSchema(), library: library)
+        let tools = StudioTool.available(in: model, language: .en)
+        for id in ["light.contrast", "color.warmth", "color.tint"] {
+            let tool = try XCTUnwrap(tools.first { $0.id == id }, id)
+            model.selectTool(tool)
+            let spec = try XCTUnwrap(model.activeControl)
+            model.interactive = true
+            for level in -10...10 {
+                model.setNumber(Double(level), for: spec, language: .en)
+                XCTAssertTrue(model.canApplyPreview, "Done must not wait for frame delivery")
+                await model.render(model.previewRequest)
+                XCTAssertTrue(model.canApplyPreview)
+            }
+            model.interactive = false
+            XCTAssertTrue(model.canApplyPreview)
+        }
+        XCTAssertEqual(model.manualDraft?.operations.count, 3)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 1, model.errorMessage ?? "")
+        for id in ["light.contrast", "color.warmth", "color.tint"] {
+            XCTAssertEqual(model.scalar(id), 10, id)
+        }
+        model.selectTool(try XCTUnwrap(tools.first { $0.id == "light.contrast" }))
+        model.setNumber(10, for: try XCTUnwrap(model.activeControl), language: .en)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 1, "A neutral edit should not add history.")
+        await model.undo()
+        XCTAssertEqual(model.scalar("light.contrast"), 0)
+        XCTAssertEqual(model.scalar("color.warmth"), 0)
+    }
+
+    func testCurveGrabCrossesNeighborsAndCanReverseRepeatedly() throws {
+        let fixed = [0.6, 0.4]
+        var points = [[0.0, 0.0], [0.25, 0.3], fixed, [1.0, 1.0]]
+        var index = 1
+        for i in 0..<200 {
+            let x = i.isMultiple(of: 2) ? 0.91 : 0.15
+            let next = try XCTUnwrap(CurveTool.move(index, to: CGPoint(x: x, y: 0.65), in: points))
+            index = next.index
+            points = next.points
+            XCTAssertEqual(points[index], [x, 0.65])
+            XCTAssertTrue(points.contains(fixed))
+            XCTAssertEqual(points.count, 4)
+            XCTAssertTrue(zip(points, points.dropFirst()).allSatisfy { $0[0] < $1[0] })
+        }
+    }
+
     func testContinuousAdjustmentsPresentFramesBeforeTheGestureEnds() async throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -983,16 +1145,9 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let opened = try library.create(from: photo)
         let schema = try RustSession.loadSchema()
         let model = EditorModel(opened, schema: schema, library: library)
-        let advisor = ProviderConfiguration(profile: "mock")
-
         func applyProposal(_ prompt: String) async throws {
             model.mode = .chat
-            model.prompt = prompt
-            model.send(configuration: advisor, language: .en)
-            let deadline = ContinuousClock.now + .seconds(8)
-            while model.connectingTasks > 0 && ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(25))
-            }
+            try model.stageTestCandidate(prompt)
             XCTAssertEqual(model.currentCandidate?.state, .staged)
             await model.render(model.previewRequest)
             XCTAssertTrue(model.canApplyPreview)
@@ -1074,8 +1229,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
                                     requestId: UUID().uuidString, summary: "Crop", intentUnderstanding: nil,
                                     operations: [crop])
         XCTAssertEqual(try project.session.applyPlan(plan).committedRevision, 1)
-        for format in ExportOptions.Format.allCases {
-            let url = root.appending(path: "export.\(format.suffix)")
+        for format in ExportOptions.Format.allCases where !format.gainMap {
+            let url = root.appending(path: "export-\(format.rawValue).\(format.suffix)")
             let result = try project.session.export(to: url, format: format.rawValue,
                                                     colorSpace: "display-p3", quality: 92, maxEdge: 0)
             XCTAssertEqual(result.width, info.width / 2)
@@ -1084,6 +1239,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             let encoded = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
             let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(encoded, 0, nil) as? [CFString: Any])
             XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, Int(result.width))
+            if format == .tiff32 { XCTAssertEqual(properties[kCGImagePropertyDepth] as? Int, 32) }
             if format == .tiff16 { XCTAssertEqual(properties[kCGImagePropertyDepth] as? Int, 16) }
         }
     }
@@ -1279,15 +1435,85 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         }
     }
 
+    func testStorefrontAndBYOKProfiles() throws {
+        for region in [nil, "", "CN", "CHN", "chn", "???"] {
+            XCTAssertFalse(ProviderConfiguration.eligibleStorefront(region))
+        }
+        for region in ["HKG", "MAC", "TWN", "USA", "SGP"] {
+            XCTAssertTrue(ProviderConfiguration.eligibleStorefront(region))
+        }
+        let catalog = try ProviderConfiguration.catalog.get()
+        let apps = catalog.providers.filter { $0.mobileGroup == .openAPI && !$0.baseUrl.isEmpty }
+        #if LUMASWAY_REVIEWED_BYOK
+        XCTAssertEqual(Set(apps.map(\.id)), MobileAPI.reviewed)
+        XCTAssertEqual(catalog.providers.count, 14)
+        #else
+        XCTAssertEqual(apps.count, 24)
+        #endif
+        XCTAssertEqual(Set(apps.map(\.baseUrl)).count, apps.count)
+        for id in apps.map(\.id) {
+            let preset = try XCTUnwrap(catalog.providers.first { $0.id == id })
+            let config = ProviderConfiguration(profile: id, endpoint: preset.baseUrl,
+                                               model: preset.defaultModel.isEmpty ? "chosen-model" : preset.defaultModel)
+            XCTAssertTrue(config.hasFixedEndpoint)
+            let preview = try RustSession.previewProviderConfig(profile: id, baseUrl: preset.baseUrl)
+            XCTAssertTrue(preview.resolvedEndpoint.hasPrefix(preset.baseUrl), id)
+            XCTAssertEqual(config.modelSetup { _ in false }, .missingKey)
+            XCTAssertEqual(config.modelSetup { _ in true }, .configured)
+            if id == "deepseek" { XCTAssertEqual(config.model, "deepseek-flash") }
+        }
+    }
+
+    func testMobileProviderSearchAndCredentialHints() throws {
+        let catalog = try ProviderConfiguration.catalog.get().providers
+        func first(_ query: String) -> String? { MobileAPI.results(catalog, query: query).first?.id }
+        XCTAssertEqual(first("月之暗面 国际"), "kimi-global")
+        XCTAssertEqual(first("KIMI   中国站"), "kimi")
+        XCTAssertEqual(first("智谱 海外"), "zai")
+        XCTAssertEqual(first("MINI MAX 中国"), "minimax")
+        XCTAssertEqual(first("ＧＬＭ"), "glm")
+        XCTAssertEqual(first("guiji global"), "siliconflow-global")
+        XCTAssertEqual(first("doubao"), "volcengine")
+        XCTAssertEqual(first("腾讯"), "hunyuan")
+        XCTAssertEqual(first("ernie"), "qianfan")
+        XCTAssertEqual(first("https://openrouter.ai"), "openrouter")
+        XCTAssertEqual(first("deepseek"), "deepseek")
+        XCTAssertNil(first("nonexistent-provider"))
+        XCTAssertNil(MobileAPI.issuer(of: "sk-ambiguous"))
+        XCTAssertEqual(MobileAPI.issuer(of: "sk-or-v1-example"), "openrouter")
+        XCTAssertEqual(MobileAPI.issuer(of: "gsk_example"), "groq")
+        #if LUMASWAY_REVIEWED_BYOK
+        for id in ["gemini", "anthropic", "openai", "bailian", "custom", "custom-anthropic", "glm-coding"] {
+            let old = ProviderConfiguration(profile: id, endpoint: "https://example.invalid", eligibleAccount: true)
+            XCTAssertThrowsError(try old.validate())
+            XCTAssertTrue(ProviderConfiguration.effective(saved: try JSONEncoder().encode(old)).isUnconfigured)
+        }
+        var valid = ProviderConfiguration(profile: "openrouter", endpoint: "https://openrouter.ai/api/v1")
+        XCTAssertTrue(ProviderConfiguration.effective(saved: try JSONEncoder().encode(valid)).isUnconfigured)
+        valid.eligibleAccount = true
+        XCTAssertEqual(ProviderConfiguration.effective(saved: try JSONEncoder().encode(valid)).profile, "openrouter")
+        valid.endpoint = "https://example.invalid"
+        XCTAssertTrue(ProviderConfiguration.effective(saved: try JSONEncoder().encode(valid)).isUnconfigured)
+        #endif
+    }
+
     func testProviderEndpointAndSecretIsolation() throws {
+        #if LUMASWAY_REVIEWED_BYOK
+        let settings = ProviderConfiguration(profile: "openrouter", endpoint: "https://openrouter.ai/api/v1",
+                                             model: "test", eligibleAccount: true)
+        #else
         let settings = ProviderConfiguration(profile: "custom", endpoint: "https://example.invalid/\(UUID())/v1", model: "test")
+        #endif
         try settings.validate()
         XCTAssertThrowsError(try ProviderConfiguration(profile: "custom", endpoint: "http://localhost.example.invalid/v1").validate())
         XCTAssertThrowsError(try ProviderConfiguration(profile: "custom", endpoint: "https://person:password@example.invalid/v1").validate())
+        #if !LUMASWAY_REVIEWED_BYOK
         XCTAssertNoThrow(try ProviderConfiguration(profile: "ollama", endpoint: "http://127.0.0.1:11434/v1").validate())
         XCTAssertNoThrow(try ProviderConfiguration(profile: "ollama", endpoint: "http://[::1]:11434/v1").validate())
+        #endif
         XCTAssertEqual(ProviderConfiguration.normalizedEndpoint(" HTTPS://example.invalid/v1/ "), "https://example.invalid/v1")
         let keys = ProviderKeyStore()
+        guard !keys.contains(for: settings) else { throw XCTSkip("Preserve an existing credential.") }
         defer { try? keys.delete(for: settings) }
         try keys.save("synthetic-test-key", for: settings)
         XCTAssertEqual(settings.modelSetup(hasKey: keys.contains), .configured)
@@ -1296,8 +1522,16 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         var other = settings
         other.endpoint += "/other"
         XCTAssertFalse(keys.contains(for: other))
+        #if LUMASWAY_REVIEWED_BYOK
+        XCTAssertEqual(other.modelSetup(hasKey: keys.contains), .needsSetup)
+        #else
         XCTAssertEqual(other.modelSetup(hasKey: keys.contains), .missingKey)
+        #endif
+        #if LUMASWAY_REVIEWED_BYOK
+        XCTAssertThrowsError(try keys.load(for: other))
+        #else
         XCTAssertNil(try keys.load(for: other))
+        #endif
         var sameTarget = settings
         sameTarget.endpoint += "/"
         XCTAssertEqual(try keys.load(for: sameTarget), "synthetic-test-key")
@@ -1310,6 +1544,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
     func testProviderCatalogSeparatesCodingPlansAndUnsupportedLogins() throws {
         let catalog = try ProviderConfiguration.catalog.get()
         XCTAssertFalse(catalog.providers.contains { $0.category == "codingPlan" || $0.policyStatus == "communityOAuth" })
+        XCTAssertFalse(catalog.providers.contains { $0.id == "mock" })
         let byUsage = try XCTUnwrap(catalog.providers.first { $0.id == "glm" })
         XCTAssertEqual(byUsage.mobileGroup, .openAPI)
         let configuration = ProviderConfiguration(profile: byUsage.id, endpoint: byUsage.baseUrl, model: byUsage.defaultModel)
@@ -1322,11 +1557,13 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertThrowsError(try ProviderConfiguration(profile: "glm-coding", endpoint: wrongTarget.endpoint).validate())
         XCTAssertThrowsError(try ProviderConfiguration(profile: "chatgpt-codex", endpoint: "https://chatgpt.com").validate())
 
+        #if !LUMASWAY_REVIEWED_BYOK
         let lmStudio = try XCTUnwrap(catalog.providers.first { $0.id == "lmstudio" })
         XCTAssertEqual(lmStudio.mobileGroup, .local)
         XCTAssertFalse(ProviderConfiguration(profile: lmStudio.id, endpoint: lmStudio.baseUrl).requiresKey)
         XCTAssertFalse(ProviderConfiguration(profile: "deepseek").canAttachPhoto)
         XCTAssertTrue(ProviderConfiguration(profile: "custom-anthropic").canAttachPhoto)
+        #endif
     }
 
     func testAgentSetupUsesOnlyTheConfiguredProviderAndNeverReadsKeysForLocalOrInvalidProfiles() {
@@ -1334,9 +1571,13 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             XCTFail("No credential lookup expected for \(configuration.profile)")
             return false
         }
-        XCTAssertEqual(ProviderConfiguration().modelSetup(hasKey: unexpected), .offlineAdvisor)
+        XCTAssertEqual(ProviderConfiguration().modelSetup(hasKey: unexpected), .needsSetup)
         let local = ProviderConfiguration(profile: "ollama", endpoint: "http://127.0.0.1:11434/v1")
+        #if LUMASWAY_REVIEWED_BYOK
+        XCTAssertEqual(local.modelSetup(hasKey: unexpected), .needsSetup)
+        #else
         XCTAssertEqual(local.modelSetup(hasKey: unexpected), .configured)
+        #endif
         let restricted = ProviderConfiguration(profile: "glm-coding", endpoint: "https://open.bigmodel.cn/api/coding/paas/v4")
         XCTAssertEqual(restricted.modelSetup(hasKey: unexpected), .needsSetup)
         let invalid = ProviderConfiguration(profile: "ollama", endpoint: "https://example.invalid/v1")
@@ -1362,16 +1603,36 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
     }
 
     func testAnthropicModelDiscoveryAndConsentWithLoopbackSubstitute() async throws {
+        try await verifyBYOK(profile: "custom-anthropic", route: "qa-anthropic", expected: "ios-qa-anthropic")
+    }
+
+    func testChatCompletionsWithKeychainAndConsent() async throws {
+        try await verifyBYOK(profile: "custom", route: "qa-byok", expected: "ios-qa-byok")
+    }
+
+    private func verifyBYOK(profile: String, route: String, expected: String) async throws {
         let stub = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
         guard let value = ProcessInfo.processInfo.environment["IOS_PROVIDER_CATALOG_STUB_URL"] ??
                 (try? String(contentsOf: stub, encoding: .utf8)) else {
             throw XCTSkip("Start the local provider substitute and stage its URL.")
         }
         let base = try XCTUnwrap(URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines))).deletingLastPathComponent()
-        let target = base.appending(path: "qa-anthropic").appending(path: UUID().uuidString.lowercased())
-        let configuration = ProviderConfiguration(profile: "custom-anthropic", endpoint: target.absoluteString)
+        if profile == "custom" {
+            let echo = base.appending(path: "qa-echo").appending(path: UUID().uuidString.lowercased()).appending(path: "v1")
+            let unsafe = ProviderConfiguration(profile: profile, endpoint: echo.absoluteString)
+            do {
+                _ = try await ProviderModelDiscovery().list(unsafe, key: "synthetic-ios-qa-key")
+                XCTFail("Reject the entire response when a model ID contains the credential")
+            } catch {
+                XCTAssertTrue(String(describing: error).contains("blocked a response containing a credential"))
+                XCTAssertFalse(String(describing: error).contains("synthetic-ios-qa-key"))
+            }
+        }
+        var target = base.appending(path: route).appending(path: UUID().uuidString.lowercased())
+        if profile == "custom" { target.append(path: "v1") }
+        let configuration = ProviderConfiguration(profile: profile, endpoint: target.absoluteString)
         let models = try await ProviderModelDiscovery().list(configuration, key: "synthetic-ios-qa-key")
-        XCTAssertEqual(models, ["ios-qa-anthropic"])
+        XCTAssertEqual(models, [expected])
         let keys = ProviderKeyStore()
         defer { try? keys.delete(for: configuration) }
         try keys.save("synthetic-ios-qa-key", for: configuration)
@@ -1639,7 +1900,12 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
         let project = try library.create(from: photo)
         let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        #if LUMASWAY_REVIEWED_BYOK
+        let config = ProviderConfiguration(profile: "openrouter", endpoint: "https://openrouter.ai/api/v1",
+                                           model: "test", eligibleAccount: true)
+        #else
         let config = ProviderConfiguration(profile: "ollama", endpoint: "http://127.0.0.1:1/v1", model: "test")
+        #endif
         model.prompt = "Lift the shadows"
         let approval = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
         model.send(configuration: config, language: .en)
@@ -1831,8 +2097,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
 
         model.prompt = "Try black and white"
         model.mode = .chat
-        model.send(configuration: ProviderConfiguration(profile: "mock"), language: .en)
-        try await waitForRequest()
+        try model.stageTestCandidate(model.prompt)
         let candidate = try XCTUnwrap(model.currentCandidate)
         XCTAssertEqual(candidate.state, .staged)
         model.updateStrength(0.35)
@@ -1910,5 +2175,18 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         try await waitForRequest()
         XCTAssertEqual(model.currentCandidate?.id, candidate.id)
+    }
+}
+
+// Generate deterministic test candidates directly in the engine. The iOS Agent has no mock transport.
+extension EditorModel {
+    func stageTestCandidate(_ input: String) throws {
+        let response = try session.proposeAiPlan(profile: "mock", model: nil, baseUrl: nil, apiKey: nil,
+                                                 sendPreview: false, prompt: input, requestId: UUID().uuidString)
+        if let last = turns.indices.last, turns[last].state == .staged { turns[last].state = .discarded }
+        turns.append(AgentCandidate(prompt: input, explanation: response.intentUnderstanding,
+                                    provider: response.provider, generatedByAI: false, plan: response.plan,
+                                    enabled: Set(response.plan.operations.map(\.controlId)), state: .staged))
+        prompt = ""
     }
 }

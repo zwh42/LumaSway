@@ -8,6 +8,7 @@ import ImageIO
 /// macOS native ImageIO + CIRAWFilter bridge for opening camera RAW / HEIC files in the darkroom
 /// and loading ultra-fast embedded thumbnails during SD card batch culling.
 enum MacAppleImageDecoder {
+    private typealias LinearRenderJob = ApplePhotoSource.LinearRenderJob
     private static let rawExtensions: Set<String> = [
         "raw", "dng", "arw", "cr2", "cr3", "crw", "nef", "nrw", "raf", "rw2", "pef", "orf", "srw", "rwl", "3fr", "fff"
     ]
@@ -38,9 +39,7 @@ enum MacAppleImageDecoder {
         try requireFileType(.typeRegular, at: manifestURL)
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifestURL))
         guard manifest.portable else {
-            // Swift's Apple renderer always imports a portable original. Only
-            // the existing Rust linked-project path supports external originals.
-            guard !manifest.decoder.hasPrefix("apple-") else { throw CocoaError(.fileReadCorruptFile) }
+            // Linked CLI projects use the Rust path, which pins the saved decoder.
             return try RustSession.open(projectDir: projectDir)
         }
 
@@ -52,10 +51,10 @@ enum MacAppleImageDecoder {
             image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true])
             sourceKind = 0
         case "apple-raw":
-            image = decodeRaw(url)
+            image = ApplePhotoSource.decodeRaw(url)
             sourceKind = 1
         case "apple-embedded-preview":
-            image = decodeEmbeddedPreview(url, maxEdge: Int(max(manifest.width, manifest.height)))
+            image = ApplePhotoSource.decodeEmbeddedPreview(url, maxEdge: Int(max(manifest.width, manifest.height)))
             sourceKind = 2
         default:
             return try RustSession.open(projectDir: projectDir)
@@ -92,9 +91,9 @@ enum MacAppleImageDecoder {
         guard needsAppleDecoder(inputURL) else { return nil }
         let decoded: (CIImage, UInt32)?
         if isRaw(inputURL) {
-            if let rawImg = decodeRaw(inputURL) {
+            if let rawImg = ApplePhotoSource.decodeRaw(inputURL) {
                 decoded = (rawImg, 1)
-            } else if let preview = decodeEmbeddedPreview(inputURL, maxEdge: 2048) {
+            } else if let preview = ApplePhotoSource.decodeEmbeddedPreview(inputURL, maxEdge: 2048) {
                 decoded = (preview, 2)
             } else {
                 decoded = nil
@@ -118,7 +117,7 @@ enum MacAppleImageDecoder {
                 height: UInt32(job.bounds.height),
                 sourceKind: sourceKind,
                 context: Unmanaged.passUnretained(job).toOpaque(),
-                render: LinearRenderJob.callback
+                render: renderFrame
             )
         }
     }
@@ -183,62 +182,10 @@ enum MacAppleImageDecoder {
         return nil
     }
 
-    private static func decodeRaw(_ url: URL) -> CIImage? {
-        guard let filter = CIRAWFilter(imageURL: url) else { return nil }
-        filter.isDraftModeEnabled = false
-        filter.boostAmount = 0
-        filter.boostShadowAmount = 0
-        filter.localToneMapAmount = 0
-        filter.isGamutMappingEnabled = false
-        filter.extendedDynamicRangeAmount = 1
-        return filter.outputImage
-    }
-
-    private static func decodeEmbeddedPreview(_ url: URL, maxEdge: Int) -> CIImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: maxEdge
-              ] as CFDictionary) else {
-            return nil
-        }
-        return CIImage(cgImage: cg)
-    }
-
-    private final class LinearRenderJob {
-        let bounds: CGRect
-        let image: CIImage
-        let colorSpace: CGColorSpace
-        let rowBytes: Int
-
-        init(image: CIImage) throws {
-            let extent = image.extent.integral
-            guard !extent.isInfinite, extent.width > 0, extent.height > 0,
-                  extent.width <= CGFloat(UInt32.max), extent.height <= CGFloat(UInt32.max),
-                  let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020) else {
-                throw BridgeError.imageConversionFailed
-            }
-            self.bounds = CGRect(origin: .zero, size: extent.size)
-            self.image = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
-            self.colorSpace = colorSpace
-            self.rowBytes = Int(extent.width) * 4 * MemoryLayout<Float>.stride
-        }
-
-        static let callback: LumaSwayRenderLinearFrame = { context, pixels, _ in
-            guard let context, let pixels else { return false }
-            let job = Unmanaged<LinearRenderJob>.fromOpaque(context).takeUnretainedValue()
-            let renderer = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: job.colorSpace])
-            renderer.render(
-                job.image,
-                toBitmap: pixels,
-                rowBytes: job.rowBytes,
-                bounds: job.bounds,
-                format: .RGBAf,
-                colorSpace: job.colorSpace
-            )
-            renderer.clearCaches()
-            return true
-        }
+    private static let renderFrame: LumaSwayRenderLinearFrame = { context, pixels, _ in
+        guard let context, let pixels else { return false }
+        let job = Unmanaged<LinearRenderJob>.fromOpaque(context).takeUnretainedValue()
+        job.render(into: pixels)
+        return true
     }
 }

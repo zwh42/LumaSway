@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ToolSpecialty: String {
-    case geometry, grading, lut, mask
+    case geometry, grading, lut, mask, local, frame, point, analysis
 }
 
 struct StudioTool: Identifiable {
@@ -15,6 +15,10 @@ struct StudioTool: Identifiable {
 
     @MainActor static func available(in model: EditorModel, language: AppLanguage, basicLabels: Bool = false) -> [Self] {
         var tools = [
+            Self(id: "analysis", title: language.text("Analysis & match", "评片与对色"), alternateTitle: language.text("Scopes", "示波器"), symbol: "waveform.path.ecg", group: "color", basic: true, specialty: .analysis),
+            Self(id: "local", title: language.text("Local layers", "局部图层"), alternateTitle: language.text("Masks", "局部蒙版"), symbol: "square.3.layers.3d", group: "color", basic: false, specialty: .local),
+            Self(id: "frame", title: language.text("Frame", "相框"), alternateTitle: nil, symbol: "rectangle.inset.filled", group: "geometry", basic: true, specialty: .frame),
+            Self(id: "point", title: language.text("Point color", "点颜色"), alternateTitle: nil, symbol: "eyedropper", group: "color", basic: false, specialty: .point),
             Self(id: "geometry", title: language.text("Crop & rotate", "裁切与旋转"), alternateTitle: nil, symbol: "crop.rotate",
                  group: "geometry", basic: true, specialty: .geometry),
             Self(id: "grading", title: language.text("Color wheels", "分区色轮"), alternateTitle: nil, symbol: "circle.hexagongrid",
@@ -31,7 +35,7 @@ struct StudioTool: Identifiable {
                                   group: "light", basic: false, specialty: nil))
                 continue
             }
-            guard control.kind == "number" else { continue }
+            guard control.kind == "number", !["local.", "point.", "frame."].contains(where: control.id.hasPrefix) else { continue }
             let label = basicLabels ? control.plainLabel : control.label
             let alternate = basicLabels ? control.label : control.plainLabel
             tools.append(Self(id: control.id, title: label.text(for: language), alternateTitle: alternate.text(for: language),
@@ -51,10 +55,32 @@ struct StudioTool: Identifiable {
             || id.localizedCaseInsensitiveContains(query)
     }
 
-    /// Only mark committed edits. A temporary preview can be compared or discarded independently.
+    /// Include staged controls so the Edited filter can take the user back to a draft.
     @MainActor func isEdited(in model: EditorModel) -> Bool {
         let recipe = model.info.recipe
+        if let operations = model.manualDraft?.operations {
+            let prefix: String
+            switch specialty {
+            case .analysis: return model.hasAnalysisPreview
+            case .lut: return model.previewLUT != nil
+            case .mask: return model.previewMask != nil
+            case .geometry, .grading, .point, .local, .frame: prefix = id + "."
+            case nil:
+                if id == CurveChannel.master.controlId {
+                    return CurveChannel.allCases.contains { model.curvePoints($0) != EditRecipe.neutral[$0] }
+                }
+                if let spec = model.schema.controls.first(where: { $0.id == id }) {
+                    return model.currentValue(spec) != spec.defaultValue
+                }
+                return false
+            }
+            if operations.contains(where: { $0.controlId.hasPrefix(prefix) && $0.op != "reset" }) { return true }
+        }
         switch specialty {
+        case .analysis: return false
+        case .local: return LocalAdjustmentLayer.slots.contains { recipe[local: $0] != .init() }
+        case .point: return recipe.pointColors?.contains { $0 != PointColor() } == true
+        case .frame: return recipe.framing.style != 0
         case .geometry:
             return recipe.geometryCrop != EditRecipe.neutral.geometryCrop || recipe.geometryRotate90 != 0
                 || recipe.geometryStraighten != 0 || recipe.geometryFlipH || recipe.geometryFlipV
@@ -77,6 +103,32 @@ struct StudioTool: Identifiable {
         case "color.warmth": language.text("Warmth", "冷暖")
         case "wb.kelvin": language.text("Temperature", "色温")
         default: title
+        }
+    }
+}
+
+private struct ToolGlyph: View {
+    let symbol: String
+    let size: CGFloat
+
+    var body: some View {
+        if symbol == "point.topleft.down.to.point.bottomright.curvepath" {
+            Canvas { context, area in
+                let w = area.width, h = area.height
+                var path = Path()
+                path.move(to: CGPoint(x: 1, y: 1))
+                path.addLine(to: CGPoint(x: 1, y: h - 1))
+                path.addLine(to: CGPoint(x: w - 1, y: h - 1))
+                path.move(to: CGPoint(x: 1, y: h - 5))
+                path.addCurve(to: CGPoint(x: w - 1, y: 2),
+                              control1: CGPoint(x: w * 0.65, y: h - 5),
+                              control2: CGPoint(x: w * 0.35, y: 2))
+                context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                context.fill(Path(ellipseIn: CGRect(x: w / 2 - 3, y: h / 2 - 4.5, width: 6, height: 6)), with: .foreground)
+            }
+            .frame(width: size, height: size)
+        } else {
+            Image(systemName: symbol).font(.system(size: size, weight: .regular))
         }
     }
 }
@@ -121,7 +173,7 @@ struct QuickTools: View {
             }
             .buttonStyle(.plain)
         }
-        .frame(height: accessible ? 96 : 61)
+        .frame(height: accessible ? 104 : 72)
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 20).onChanged { drag in
             let upward = -drag.translation.height
@@ -132,8 +184,8 @@ struct QuickTools: View {
 
     private func shortcut(_ symbol: String, title: String) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 21, weight: .regular))
-            Text(title).font(.caption.weight(.medium)).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+            ToolGlyph(symbol: symbol, size: 24)
+            Text(title).font(.footnote.weight(.medium)).lineLimit(2).minimumScaleFactor(0.9)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, minHeight: 60)
@@ -155,7 +207,6 @@ struct Toolbox: View {
     @State private var search = ""
     @FocusState private var searching: Bool
     @State private var detent: PresentationDetent = .fraction(Toolbox.openFraction)
-    @State private var replacement: StudioTool?
 
     enum Scope: String, CaseIterable {
         case all, edited, basic, favorites, light, color, detail, geometry
@@ -185,10 +236,6 @@ struct Toolbox: View {
             case .geometry: tool.group == "geometry"
             }
         }
-    }
-
-    private var replacementBinding: Binding<Bool> {
-        Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } })
     }
 
     var body: some View {
@@ -265,26 +312,19 @@ struct Toolbox: View {
         .presentationDetents([.fraction(Self.openFraction), .large], selection: $detent)
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)
-        .alert(language.text("Discard this preview?", "放弃当前预览？"), isPresented: replacementBinding, presenting: replacement) { tool in
-            Button(language.text("Discard", "放弃"), role: .destructive) { select(tool); dismiss() }
-            Button(language.text("Keep editing", "继续编辑"), role: .cancel) {}
-        } message: { tool in
-            Text(language.text("Open \(tool.title) and discard the unapplied adjustment.", "打开「\(tool.title)」并放弃尚未应用的调整。"))
-        }
     }
 
     private func tile(_ tool: StudioTool, edited: Bool) -> some View {
         let selected = currentID == tool.id
+        let readout = edited && tool.specialty == nil
+            ? model.schema.controls.first { $0.id == tool.id && $0.kind == "number" }.map { $0.formattedNumber(model.number($0)) }
+            : nil
         return Button {
-            if !selected, model.manualDraft != nil && !model.canvasControls.contains(where: { $0.id == tool.id }) {
-                replacement = tool
-            } else {
-                if !selected { select(tool) }
-                dismiss()
-            }
+            if !selected { select(tool) }
+            dismiss()
         } label: {
             VStack(spacing: 5) {
-                Image(systemName: tool.symbol).font(.system(size: 23, weight: .regular))
+                ToolGlyph(symbol: tool.symbol, size: 26)
                     .frame(width: 40, height: 38)
                     .background(selected ? Color.primary.opacity(0.12) : .clear, in: .rect(cornerRadius: 12))
                     .overlay(alignment: .topTrailing) {
@@ -295,13 +335,19 @@ struct Toolbox: View {
                     .overlay(alignment: .bottomTrailing) {
                         if edited { Circle().frame(width: 5, height: 5) }
                     }
-                Text(verbatim: tool.title).font(.caption.weight(selected ? .semibold : .regular))
-                    .multilineTextAlignment(.center).lineLimit(2).frame(maxWidth: .infinity, minHeight: 28, alignment: .top)
+                VStack(spacing: 1) {
+                    Text(verbatim: tool.title).font(.footnote.weight(selected ? .semibold : .regular))
+                        .multilineTextAlignment(.center).lineLimit(2)
+                    if let readout {
+                        Text(readout).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .top)
             }
             .padding(.top, 3).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(tool.title)
-        .accessibilityValue(edited ? Scope.edited.title(language) : "")
+        .accessibilityValue(readout ?? (edited ? Scope.edited.title(language) : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("control.\(tool.id)")
     }

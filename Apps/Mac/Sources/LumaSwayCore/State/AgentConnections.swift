@@ -51,7 +51,7 @@ enum AgentInput {
     /// Catch common accidental credential pastes before they become a draft,
     /// request, or saved conversation. Transport also checks the actual secret.
     static func looksSensitive(_ text: String) -> Bool {
-        let pattern = #"(?i)(?:\b(?:sk-|gh[pousr]_|github_pat_|AIza|xox[baprs]-)[a-z0-9_-]{14,}|\bbearer\s+\S{8,}|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)["']?\s*[:=]\s*["']?\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"#
+        let pattern = #"(?i)(?:\b[a-f0-9]{32}\.[a-z0-9_-]{16,}\b|\b(?:sk-|gh[pousr]_|github_pat_|AIza|xox[baprs]-)[a-z0-9_-]{14,}|\bbearer\s+\S{8,}|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)["']?\s*[:=]\s*["']?\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"#
         return text.range(of: pattern, options: .regularExpression) != nil
     }
 
@@ -80,23 +80,42 @@ enum ExternalAgentBridge {
     static func readProposal(_ json: String, controls: [ControlSpec], language: AppLanguage) throws -> LearnedLook {
         struct Envelope: Decodable { let operations: [EditOperationPayload] }
         let zh = language == .zhCN
-        let invalid = BridgeError.rustError(zh ? "请粘贴包含 operations 的调色方案。仅接受数值和点曲线，不接受文件、蒙版、构图和元数据。"
-                                               : "Paste an operations object with numeric edits or point curves. Files, masks, geometry and metadata are excluded.")
+        let invalid = BridgeError.rustError(zh ? "请粘贴含 operations 的方案。每项参数只能设置或重置一次，LUT 和蒙版须已导入。"
+                                               : "Paste operations with one set or reset per control. Import LUTs and masks first.")
         guard json.utf8.count <= 64 * 1024,
               let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(json.utf8)),
               !envelope.operations.isEmpty, envelope.operations.count <= controls.count else { throw invalid }
         var ids = Set<String>()
         let edits = try envelope.operations.map { op -> EditOperationPayload in
-            guard op.op == "set", let value = op.value, ids.insert(op.controlId).inserted,
-                  !op.controlId.hasPrefix("geometry."), !op.controlId.hasPrefix("lens."),
+            guard ids.insert(op.controlId).inserted,
                   let spec = controls.first(where: { $0.id == op.controlId }) else { throw invalid }
+            if op.op == "reset", op.value == nil { return EditOperationPayload(op: "reset", id: op.controlId) }
+            guard op.op == "set", let value = op.value else { throw invalid }
             switch (spec.kind, value) {
-            case ("number", .number): break
+            case ("number", .number), ("quarterTurns", .number), ("toggle", .bool), ("toggle", .number): break
             case ("curvePoints", .array(let points)):
-                guard (2...32).contains(points.count), points.allSatisfy({ point in
+                guard points.allSatisfy({ point in
                     if case let .array(pair) = point, pair.count == 2,
                        case .number = pair[0], case .number = pair[1] { return true }
                     return false
+                }) else { throw invalid }
+            case ("cropRect", .object(let rect)):
+                guard Set(rect.keys) == ["x", "y", "width", "height"],
+                      rect.values.allSatisfy({ if case .number = $0 { true } else { false } }) else { throw invalid }
+            case ("maskRef", .object(let ref)), ("lutRef", .object(let ref)):
+                guard case .string(let hash) = ref["sha256"], hash.utf8.count == 64,
+                      hash.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { throw invalid }
+                if spec.kind == "maskRef" {
+                    guard Set(ref.keys).isSubset(of: ["sha256", "inverted"]) else { throw invalid }
+                    if let inverted = ref["inverted"] {
+                        guard case .bool = inverted else { throw invalid }
+                    }
+                } else {
+                    guard ref.count == 2, case .number = ref["strength"] else { throw invalid }
+                }
+            case ("exif", .object(let fields)):
+                guard !fields.isEmpty, fields.values.allSatisfy({
+                    if case .string(let text) = $0 { !AgentInput.looksSensitive(text) } else { false }
                 }) else { throw invalid }
             default: throw invalid
             }

@@ -702,7 +702,9 @@ import XCTest
         let sessionFile = URL.temporaryDirectory.appending(path: "camera-lan-\(ticket.uuidString).json")
         let library = ProjectLibrary(root: root.appending(path: "library"))
         defer {
-            try? FileManager.default.removeItem(at: sessionFile)
+            if FileManager.default.fileExists(atPath: sessionFile.path) {
+                try? FileManager.default.removeItem(at: sessionFile)
+            }
             try? FileManager.default.removeItem(at: root)
         }
 
@@ -749,7 +751,9 @@ import XCTest
         let receiver = CameraPhotoReceiver(folder: inbox, port: CameraTransferAddress.cameraPort) { events.yield($0) }
         defer {
             try? FileManager.default.removeItem(at: inbox)
-            try? FileManager.default.removeItem(at: sessionFile)
+            if FileManager.default.fileExists(atPath: sessionFile.path) {
+                try? FileManager.default.removeItem(at: sessionFile)
+            }
         }
 
         receiver.start()
@@ -795,8 +799,9 @@ import XCTest
                         print("CAMERA LAN interrupted \(name) reason=\(reason)")
                     case .connected(false) where photos.count == expectedCount:
                         return photos
-                    case .failed:
-                        throw ReceiverError.unexpectedEvent
+                    case .failed(let reason):
+                        print("CAMERA LAN receiver unavailable: \(reason)")
+                        throw ReceiverError.receiverFailed(reason)
                     default: break
                     }
                 }
@@ -957,5 +962,6 @@ import XCTest
     private enum ReceiverError: Error {
         case unexpectedEvent
         case externalTransferTimedOut
+        case receiverFailed(CameraPhotoReceiver.FailureReason)
     }
 }

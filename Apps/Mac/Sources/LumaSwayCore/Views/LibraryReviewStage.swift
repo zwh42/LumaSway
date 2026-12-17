@@ -13,6 +13,7 @@ struct LibraryReviewStage<MarkControls: View, PhotoMenu: View>: View {
     let focusStage: () -> Void
     @State private var capture: (source: ReviewSource, metadata: IngestPhotoMetadata?)?
     @State private var detection: (photo: LibraryPhoto, triage: QualityTriage)?
+    @State private var shortlist: IngestCatalog?
     @State private var offset = CGSize.zero
     @GestureState private var drag = CGSize.zero
 
@@ -28,8 +29,9 @@ struct LibraryReviewStage<MarkControls: View, PhotoMenu: View>: View {
 
     var body: some View {
         let measured = library.analysis.result(for: photo)
-        let result = measured?.displayingFocus(detection?.photo == photo ? detection?.triage : nil)
-        let detailSource = measured?.item.fingerprint.hasVisualFeatures == true ? photo : nil
+        let vision = vm.batchImport.enableVisionRefinement
+        let result = measured?.displayingFocus(vision && detection?.photo == photo ? detection?.triage : nil)
+        let detailSource = vision && measured?.item.fingerprint.hasVisualFeatures == true ? photo : nil
         let source = ReviewSource.capture(of: photo)
         let metadata = result?.item.metadata ?? (capture?.source == source ? capture?.metadata : nil)
         // Space is a quick look at just this frame. Only Review compares the whole filter.
@@ -60,6 +62,9 @@ struct LibraryReviewStage<MarkControls: View, PhotoMenu: View>: View {
                 }
             }
         }
+        .sheet(isPresented: Binding(get: { shortlist != nil }, set: { if !$0 { shortlist = nil } })) {
+            if let shortlist { ShootReviewSheet(library: library, catalog: shortlist, zh: zh) }
+        }
         .task(id: scope) {
             await library.analysis.analyze(scope.photos, startingAt: photo.id)
         }
@@ -77,6 +82,7 @@ struct LibraryReviewStage<MarkControls: View, PhotoMenu: View>: View {
             }
         }
         .task(id: detailSource) {
+            detection = nil
             guard let detailSource, let item = measured?.item else { return }
             // Let fast arrow-key navigation settle before running Apple Vision.
             try? await Task.sleep(for: .milliseconds(180))
@@ -114,6 +120,11 @@ struct LibraryReviewStage<MarkControls: View, PhotoMenu: View>: View {
             control(zh ? "下一张  →" : "Next  →", symbol: "chevron.right") { library.move(by: 1) }
                 .disabled(library.visible.last?.id == photo.id)
             Divider().frame(height: 16)
+            if library.presentation == .review {
+                control(zh ? "无模型选片与分类" : "Model-free shortlist and tags", symbol: "checklist") {
+                    shortlist = library.analysis.shortlistCatalog(for: library.visible)
+                }.disabled(library.analysis.running || !library.analysis.hasCompletedReview)
+            }
             control(zh ? "对焦框  F" : "Focus Overlay  F", symbol: "viewfinder", active: showFocus) { showFocus.toggle() }
             control(zh ? "放大查焦  Z\n按住 ⌘ 或 ⌃ 滚动缩放，⌘0 适合窗口" :
                         "Focus Zoom  Z\nScroll with ⌘ or ⌃ to zoom. Press ⌘0 to fit.",

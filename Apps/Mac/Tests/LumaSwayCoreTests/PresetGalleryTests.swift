@@ -22,3 +22,16 @@ import Testing
     let saved = filter.matches(in: presets, favorites: ["leica-classic-mono", "kodak-portra-400"])
     #expect(saved.map(\.id) == ["kodak-portra-400", "leica-classic-mono"])
 }
+
+@Test func presetGalleryShortTitlesRemainDistinctAndSearchable() throws {
+    let presets = try RustSession.loadSchema().presets
+    for language in AppLanguage.allCases {
+        let labels = presets.map { $0.galleryName(language) }
+        #expect(Set(labels).count == presets.count)
+    }
+    let chrome = try #require(presets.first { $0.id == "fuji-classic-chrome" })
+    #expect(chrome.galleryName(.zhCN) == "经典纪实")
+    for keyword in ["经典纪实", "Classic Chrome", chrome.name.zhCn] {
+        #expect(PresetGalleryFilter(query: keyword).matches(in: presets, favorites: []).contains(chrome))
+    }
+}

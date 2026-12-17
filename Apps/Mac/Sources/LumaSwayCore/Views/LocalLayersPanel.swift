@@ -5,6 +5,7 @@ struct LocalLayersPanel: View {
     @Binding var slot: Int
     @Binding var second: Bool
     @State private var showCoverage = false
+    @State private var enlarged = false
 
     private var zh: Bool { vm.language == .zhCN }
     private var prefix: String { "local.\(slot)." }
@@ -13,8 +14,82 @@ struct LocalLayersPanel: View {
     private var mask: LocalAdjustmentLayer.Mask { useB ? layer.b : layer.a }
     private var maskPrefix: String { prefix + (useB ? "b." : "a.") }
 
+    private var available: Int? {
+        if layer == .init() { return slot }
+        return LocalAdjustmentLayer.slots.first { vm.draftRecipe[local: $0] == .init() }
+    }
+
+    private func create(_ value: LocalAdjustmentLayer, _ name: String) {
+        guard let destination = available else { return }
+        vm.commitLayer(value, slot: destination, summary: name)
+        slot = destination
+        second = false
+        showCoverage = true
+    }
+
+    private func intersect(kind: Double) {
+        var next = layer
+        next.combine = 3
+        next.b = kind == 2 ? MaskStart.luminance.layer.a : MaskStart.hue.layer.a
+        vm.commitLayer(next, slot: slot, summary: zh ? "限制蒙版范围" : "Refine selection")
+        second = true
+        showCoverage = true
+    }
+
+    private var maskActions: some View {
+        HStack(spacing: 5) {
+            ForEach([MaskStart.linear, .radial, .rectangle], id: \.self) { start in
+                Button(start.label(zh)) { create(start.layer, start.label(zh)) }
+                    .disabled(available == nil)
+            }
+            Spacer(minLength: 0)
+            Menu {
+                Section(zh ? "新建蒙版" : "New mask") {
+                    ForEach(MaskStart.allCases.prefix(5), id: \.self) { start in
+                        Button(start.label(zh)) { create(start.layer, start.label(zh)) }
+                    }
+                }.disabled(available == nil)
+                Section(zh ? "场景起点 · 手动定位" : "Starting shapes · position manually") {
+                    ForEach(MaskStart.allCases.dropFirst(5), id: \.self) { start in
+                        Button(start.label(zh)) { create(start.layer, start.label(zh)) }
+                    }
+                }.disabled(available == nil)
+                if layer != .init() {
+                    Section(zh ? "当前蒙版" : "Selected mask") {
+                        if layer.combine == 0 && layer.b == .init() {
+                            Button(zh ? "与亮度范围相交" : "Intersect with luminance") { intersect(kind: 2) }
+                            Button(zh ? "与色相范围相交" : "Intersect with hue") { intersect(kind: 3) }
+                        }
+                        Button(zh ? "反相整个选区" : "Invert selection") {
+                            vm.commitLayer(layer.invertedSelection, slot: slot, summary: zh ? "反相选区" : "Invert selection")
+                            showCoverage = true
+                        }
+                        Button(zh ? "复制蒙版" : "Duplicate mask") {
+                            create(layer, zh ? "复制蒙版" : "Duplicate mask")
+                        }.disabled(available == nil)
+                        Button(zh ? "复制并反相" : "Duplicate and invert") {
+                            create(layer.invertedSelection, zh ? "复制并反相" : "Duplicate and invert")
+                        }.disabled(available == nil)
+                        Button(zh ? "仅重置调整" : "Reset adjustments only") {
+                            vm.resetControls(["exposure", "warmth", "saturation", "opacity"].map { prefix + $0 },
+                                             summary: zh ? "重置局部调整" : "Reset local adjustments")
+                        }
+                    }
+                }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .fixedSize()
+            .accessibilityLabel(zh ? "蒙版操作" : "Mask actions")
+            .help(zh ? "场景起点与蒙版操作" : "Starting shapes and mask actions")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            maskActions
+            if available == nil {
+                Text(zh ? "三层已占用。复原一层后可新建。" : "All layers in use. Reset one to add another.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Picker(zh ? "图层" : "Layer", selection: Binding(get: { slot }, set: { slot = $0; second = false })) {
                 ForEach(LocalAdjustmentLayer.slots, id: \.self) { index in
                     let active = vm.draftRecipe[local: index].enabled == 1
@@ -49,8 +124,31 @@ struct LocalLayersPanel: View {
                     ManualSlider(vm: vm, id: prefix + "opacity", shortTitle: zh ? "不透明度" : "Opacity")
                 }
                 Divider()
-                Toggle(zh ? "预览合成蒙版" : "Preview combined mask", isOn: $showCoverage)
-                    .toggleStyle(.checkbox)
+                HStack {
+                    Toggle(zh ? "预览合成蒙版" : "Preview combined mask", isOn: $showCoverage)
+                        .toggleStyle(.checkbox)
+                    Spacer()
+                    Button(zh ? "放大" : "Enlarge", systemImage: "arrow.up.left.and.arrow.down.right") {
+                        enlarged = true
+                    }.labelStyle(.iconOnly).disabled(vm.canvas.originalImage == nil)
+                }
+                .sheet(isPresented: $enlarged) {
+                    VStack(spacing: 12) {
+                        HStack {
+                            Text(zh ? "图层 \(slot) · 选区叠加" : "Layer \(slot) · Selection overlay").font(.headline)
+                            Spacer()
+                            Button(zh ? "完成" : "Done") { enlarged = false }.keyboardShortcut(.defaultAction)
+                        }
+                        if let image = vm.canvas.originalImage {
+                            maskLocator(image, large: true)
+                        }
+                        Text(zh ? "白色叠加显示裁切前选区。位置修改会记入历史。" :
+                             "White overlay shows the selection before cropping. Position changes enter history.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding().frame(width: min(820, (NSScreen.main?.visibleFrame.width ?? 1000) - 100),
+                                     height: min(680, (NSScreen.main?.visibleFrame.height ?? 800) - 100))
+                }
                 if showCoverage {
                     MaskCoveragePreview(vm: vm, slot: slot)
                 }
@@ -76,20 +174,29 @@ struct LocalLayersPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 choice(zh ? "类型" : "Type", id: maskPrefix + "kind", value: mask.kind,
-                       titles: zh ? ["线性渐变", "径向渐变", "亮度范围", "色相范围"] : ["Linear", "Radial", "Luminance", "Hue"])
+                       titles: zh ? ["线性渐变", "径向渐变", "亮度范围", "色相范围", "矩形"] : ["Linear", "Radial", "Luminance", "Hue", "Rectangle"])
                 toggle(zh ? "反相" : "Invert", id: maskPrefix + "invert", value: mask.invert)
             }
-            if mask.kind < 2 {
+            if mask.kind < 2 || mask.kind == 4 {
                 if let image = vm.canvas.originalImage {
                     maskLocator(image)
+                    Button(zh ? "在主画布上定位" : "Position on canvas") {
+                        vm.maskPositionSlot = slot
+                        vm.maskPositionSecond = useB
+                        vm.pointColorSlot = nil
+                        vm.showSplitCompare = false
+                        vm.probeHint = nil
+                        vm.probeTool = .mask
+                    }.disabled(!vm.canAdjust)
                     Text(zh ? "在原图上拖动蒙版中心" : "Drag the mask center on the uncropped photo")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 ManualSlider(vm: vm, id: maskPrefix + "x", shortTitle: zh ? "水平位置" : "Position X")
                 ManualSlider(vm: vm, id: maskPrefix + "y", shortTitle: zh ? "垂直位置" : "Position Y")
-                if mask.kind == 0 {
-                    ManualSlider(vm: vm, id: maskPrefix + "angle", shortTitle: zh ? "方向" : "Direction")
+                ManualSlider(vm: vm, id: maskPrefix + "angle", shortTitle: zh ? "方向" : "Direction")
+                if mask.kind != 0 {
+                    ManualSlider(vm: vm, id: maskPrefix + "stretch", shortTitle: zh ? "纵向比例" : "Vertical scale")
                 }
             } else {
                 if mask.kind == 3 {
@@ -109,6 +216,7 @@ struct LocalLayersPanel: View {
     private var widthTitle: String {
         switch mask.kind {
         case 0: zh ? "渐变半宽" : "Half-width"
+        case 4: zh ? "半宽" : "Half-width"
         case 1: zh ? "半径" : "Radius"
         default: zh ? "容差" : "Tolerance"
         }
@@ -134,7 +242,7 @@ struct LocalLayersPanel: View {
         .id(id)
     }
 
-    private func maskLocator(_ image: CGImage) -> some View {
+    private func maskLocator(_ image: CGImage, large: Bool = false) -> some View {
         Image(decorative: image, scale: 1)
             .resizable()
             .aspectRatio(contentMode: .fit)
@@ -143,9 +251,16 @@ struct LocalLayersPanel: View {
                     let size = proxy.size
                     let guide = mask.guide(in: size)
                     ZStack {
-                        guide.stroke(.black, lineWidth: 3)
-                        guide.stroke(.white, lineWidth: 1)
+                        if large {
+                            MaskCoveragePreview(vm: vm, slot: slot, overlay: true)
+                        }
+                        if mask.kind < 2 || mask.kind == 4 {
+                            guide.stroke(.black, lineWidth: 3)
+                            guide.stroke(.white, lineWidth: 1)
+                        }
                     }
+                    .frame(width: size.width, height: size.height)
+                    .allowsHitTesting(mask.kind < 2 || mask.kind == 4)
                     .contentShape(Rectangle())
                     .clipped()
                     .gesture(DragGesture(minimumDistance: 0)
@@ -163,7 +278,7 @@ struct LocalLayersPanel: View {
                         })
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: 145)
+            .frame(maxWidth: .infinity, maxHeight: large ? .infinity : 145)
             .accessibilityHidden(true) // X and Y rows expose equivalent keyboard and VoiceOver controls.
     }
 }
@@ -172,6 +287,7 @@ struct LocalLayersPanel: View {
 private struct MaskCoveragePreview: View {
     let vm: EditorViewModel
     let slot: Int
+    var overlay = false
     private struct Request: Equatable {
         let project: String?
         let slot: Int
@@ -186,8 +302,13 @@ private struct MaskCoveragePreview: View {
             ZStack {
                 if let result, result.0 == request {
                     if let image = result.1 {
-                        Image(decorative: image, scale: 1)
-                            .resizable().aspectRatio(contentMode: .fit)
+                        if overlay {
+                            Color.white.opacity(0.55).mask {
+                                Image(decorative: image, scale: 1).resizable().luminanceToAlpha()
+                            }
+                        } else {
+                            Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                        }
                     } else {
                         Text(zh ? "无法预览蒙版" : "Mask preview unavailable")
                     }
@@ -196,12 +317,14 @@ private struct MaskCoveragePreview: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 112)
-            Text(zh ? "白色表示选中，黑色表示保护。显示裁剪前的范围。" :
+            .frame(height: overlay ? nil : 112)
+            if !overlay {
+                Text(zh ? "白色表示选中，黑色表示保护。显示裁剪前的范围。" :
                 "White selects, black protects. Shown before cropping.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .task(id: request) {
             try? await Task.sleep(for: .milliseconds(90))
@@ -226,9 +349,15 @@ extension LocalAdjustmentLayer.Mask {
         let p = CGPoint(x: x * size.width, y: y * size.height)
         var path = Path()
         path.addEllipse(in: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
-        if kind == 1 {
-            let dx = radius * size.width, dy = radius * size.height
-            path.addEllipse(in: CGRect(x: p.x - dx, y: p.y - dy, width: 2 * dx, height: 2 * dy))
+        if kind == 1 || kind == 4 {
+            let dx = radius * size.width, dy = radius * scaleY * size.height
+            let rect = CGRect(x: -dx, y: -dy, width: 2 * dx, height: 2 * dy)
+            let radians = angle * .pi / 180
+            let transform = CGAffineTransform(a: cos(radians), b: sin(radians) * size.height / max(1, size.width),
+                                              c: -sin(radians) * size.width / max(1, size.height), d: cos(radians),
+                                              tx: p.x, ty: p.y)
+            if kind == 4 { path.addRect(rect, transform: transform) }
+            else { path.addEllipse(in: rect, transform: transform) }
         } else {
             let radians = angle * .pi / 180
             let dx = -sin(radians) * size.width * 2, dy = cos(radians) * size.height * 2

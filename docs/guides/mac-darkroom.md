@@ -1,6 +1,6 @@
 # Editing photos on Mac
 
-[中文](mac-darkroom.zh-CN.md) · [Research and design](../planning/macos-studio-plan.md) · [Verification](../planning/macos-ui-verification.md)
+[中文](mac-darkroom.zh-CN.md) · [Research and design](../planning/macos-studio-plan.md) · [Verification](../planning/macos-ui-verification.md) · [Sampling, repair and batch export](studio-probes.md)
 
 ## From the library to the darkroom
 
@@ -8,14 +8,16 @@
 
 | Goal | Action | What LumaSway keeps |
 | --- | --- | --- |
-| Add a shoot to the library | Choose **Import Photos…** or drop photos or folders into the library | Paths, pairings, capture details, import batch and a local cache of subjects. Originals stay in place. Keep the source connected. |
+| Add a shoot to the library | Choose **Import Photos…** or drop photos or folders into the library | Paths, pairings, capture details, import batch and an optional Vision subject cache. Originals stay in place. Keep the source connected. |
 | Pick photos to edit | Click the heart on a photo or press P in the library | **Picks** is a virtual folder in the sidebar. It stores paths on this Mac and survives a restart. |
-| Edit one photo right away | Choose **Open Photo** (⌘O) | Resume a known project or save adjustments in a new `.photoproj`. Project-only photos appear in **Not Imported**. The first pick, rating or deletion mark adds the photo’s location to the library and keeps the project intact. You can also choose **Add to Library** to start classification. |
+| Edit one photo right away | Choose **Open Photo** (⌘O) | Resume a known project or save adjustments in a new `.photoproj`. Project-only photos appear in **Not Imported**. The first pick, rating or deletion mark adds the photo’s location to the library and keeps the project intact. You can also choose **Add to Library** to save the location. |
 | Work after ejecting a card | Choose **Card & Folder Import** from **Open** or **File**. Open the folder, press P to keep photos and choose the local copy option in **Review Import…** | The library references successful local copies. **Keep** sets the import scope. Use hearts after import to pick photos for editing. Check the results before ejecting the card. |
 
-**Pick photos from a shoot.** Direct imports open **Imported Photos** (⇧⌘L). After several imports, choose **Last Import** for the latest batch. You can also click **Start Review** in the import result. Classification runs in the background and also covers existing imports.
+**Pick photos from a shoot.** Direct imports open **Imported Photos** (⇧⌘L). After several imports, choose **Last Import** for the latest batch. You can also click **Start Review** in the import result. When enabled, classification also covers existing imports.
 
-1. **Subjects** shows matching collections for landscapes, street, architecture, people, animals, plants, food and still life. Apple Vision analyzes thumbnails on this Mac without an account, network or external model. A street photo can also appear in Architecture. Both views share one edit history, so the counts can overlap.
+**Model-free review and file copies.** Vision subjects and eye detail are off by default for library and pre-import review. Opt in for the current session only. In Card & Folder Import, show the source sidebar, enable Check copies on next scan, then select a folder or rescan. Open File copies to locate matches. Only equal-size candidates need additional full reads. SHA-256 comparisons keep RAW and companion JPEG separate and leave groups, ratings and originals intact.
+
+1. With Vision enabled, **Subjects** shows matching collections for landscapes, street, architecture, people, animals, plants, food and still life. Apple Vision analyzes thumbnails on this Mac without an account, network or external model. A street photo can also appear in Architecture. Both views share one edit history, so the counts can overlap.
 2. Filter by subject, photo type, folder or rating, or open **Not Imported** or **Marked for Deletion**. Choose **Review** (⇧⌘I) to browse the current results with ← / →. For a matching project in **Recent Projects**, right-click and choose **Review in Library**. In Review or a large preview, press Esc to return to the same filtered grid and show the sidebar.
 3. Click a thumbnail to select it and press Space to preview it. Click the heart at the top right or press P to add a photo to **Picks**. Repeat to remove the pick. The original, import record and editing project stay intact.
 4. In any collection, double-click an available photo or select it and click **Enter Darkroom**. Enter from **Picks** to limit the left filmstrip to the picks in the current view. The back arrow preserves the collection, search and selection.
@@ -67,7 +69,7 @@ You cannot mark an offline original for deletion or mark it from a portable proj
 ## Try an exposure adjustment and a look
 
 1. Press ⌘1. Click the exposure value, enter `0.45` and press Return. The histogram follows the preview. The two percentages indicate shadow and highlight clipping. Click the header to collapse the graph. Original diagnosis always describes the input.
-2. Press ⌘3 and search for `Classic Chrome`. Thumbnails render from the saved revision. Click one to stage a look. The heart saves a favorite preset. The info button gives credit and offers AI adaptation.
+2. Press ⌘3 and search for `Classic Chrome`. Each row shows a thumbnail rendered from the saved revision. Click the thumbnail or short name to preview, adjust strength, save a favorite or reset strength to 100%. Click **…** for the full name, settings, credits and AI adaptation of built-in looks.
 3. Adjust the strength below the photo. Click the proposal name to review individual operations. Hold the photo for a quick look at the original, or click the eye to keep it visible. Split comparison matches framing, with the original on the left and the edit on the right. Double-click to switch between fit and 2× at the pointer. Drag to pan. Zoom is relative to fit and goes up to 6×. Composition guides stay out of exports.
 4. Apply commits a single revision. Discard returns to the saved edit. Resolve a proposal before making manual adjustments, cropping or undoing. Press ⌘8 and click a revision for a read-only preview. Undo (⌘Z) and Redo (⇧⌘Z) each add a history record.
 5. Press ⌘E. Resolve any remaining proposal before exporting. The export panel renders the saved revision separately in sRGB. Output can use sRGB or Display P3. Choose JPEG, PNG, 16-bit TIFF or WebP. JPEG quality defaults to 92. Custom long edges start at 16 pixels and never enlarge a smaller photo. Save to a new file to preserve the original.
@@ -80,6 +82,12 @@ You cannot mark an offline original for deletion or mark it from a portable proj
 - **Import existing files.** In ⌘3, click **Preset** for XMP, ACV or PP3 and review skipped fields. Choose **LUT** for CUBE, 3DL, CSP or Hald CLUT PNG. Choose **Mask** for a grayscale PNG/TIFF aligned with the uncropped original. White applies all grading and black preserves the original. Invert to swap. LUTs and masks stay in the project. Extended formats upgrade its version.
 
 [Supported formats, limits and CLI/MCP exercises](portable-looks.md)
+
+## Adjust curves against the original
+
+Press ⌘5 to open Curves. The gray histogram behind the RGB master curve shows the original photo’s luma. Choose red, green, or blue to see that channel’s distribution. Input values run from black to white. Taller peaks indicate more pixels in that range. Each channel scales to its own highest peak.
+
+For example, if the gray histogram peaks near 25%, add a point in Shadows and drag it upward to inspect shadow detail. The source histogram stays fixed. Expand the histogram at the top of the sidebar to check the edited preview.
 
 ## Controls
 
@@ -130,7 +138,7 @@ Press G to open **Groups**. Shift-click or press ⇧← or ⇧→ to select a ra
 | Fine adjustments and reset | With a slider focused, use arrows for one step or Shift and arrows for ten. Double-click its title or track to reset |
 | Color wheels | Drag to adjust hue and amount together, or enter degrees and percentages below the wheel. Double-click to reset the selected zone |
 
-The toolbar distinguishes RAW, embedded previews and raster extensions. RAW white balance uses Kelvin. Rasters use relative warmth. Reopen portable Apple-decoded projects on Mac to retain their recorded decoder. CLI decoding depends on Rust format support.
+The toolbar distinguishes RAW, embedded previews and raster extensions. RAW white balance uses Kelvin. Rasters use relative warmth. Reopen portable Apple-decoded projects on Mac to retain their recorded decoder. The direct Mac distribution ships `lumasway-decode` beside the CLI for system-supported RAW and HEIC in the CLI and MCP. Copying just the CLI limits format support to Rust decoders. [Search by reference, review composition and grade a series](series-review.md)
 
 <a id="export-the-same-recipe"></a>
 
@@ -148,3 +156,14 @@ Pass the following arguments to the MCP tool `export_image`. Omitting `colorSpac
 ```json
 {"project":"scene.photoproj","out":"final-mcp.png","format":"png","colorSpace":"display-p3","maxEdge":2048}
 ```
+
+## Local masks, cropping and frames
+
+Press ⌘2 and expand Masks & Local Adjustments. Choose Linear, Radial or Rectangle to use an empty layer. The ellipsis menu also offers luminance, hue and four starting shapes. Position them manually and adjust exposure, warmth or saturation. Disabled layers still occupy one of the three slots. Enlarge the preview to see the selection in white over the uncropped original. Drag a geometric mask to move its center. Each release records one change.
+
+- For landscapes, start with bright sky. Move the gradient in A and narrow the luminance range in B to protect the mountains.
+- For a facade, adjust the rectangle’s half-width, vertical scale and direction. Rotation uses normalized image coordinates.
+- For airshows and sports, start with a wide or tall ellipse and rotate it along the motion. Duplicate and invert to work on the background. The copy includes adjustments. Reset adjustments only keeps the shape.
+- Invert A or B separately, or use Invert selection for the combined result. Quick intersections appear only when B is unused. Subject detection and brush editing remain in the overall mask tool under ⌘3.
+
+Press ⌘6 for Crop. Enter a custom width and height (1:20 through 20:1) or choose print and cinema ratios under More. A frame fits the cropped photo inside the original long edge. The first selection starts at 5% inset, adjustable from 0 to 30%. Off preserves settings. Reset clears them. See the [recipe example](studio-tools.md).

@@ -151,7 +151,7 @@ import Testing
         #expect(catalog.advisories?.contains { $0.id == id && $0.policyStatus == "externalAgentOnly" } == true)
     }
     #expect(byId["glm"]?.defaultModel == "glm-4.6v")
-    #expect(byId["minimax"]?.baseUrl == "https://api.minimaxi.com/v1")
+    #expect(byId["minimax"]?.baseUrl == "https://api.minimax.cn/v1")
     #expect(byId["kimi-global"]?.baseUrl == "https://api.moonshot.ai/v1")
     #expect(byId["anthropic"]?.defaultModel == "claude-sonnet-5-5")
     #expect(byId["xai"]?.defaultModel == "grok-4.7")

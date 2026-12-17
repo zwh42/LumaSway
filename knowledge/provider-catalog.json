@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.12",
-  "lastReviewed": "2026-12-12",
+  "catalogVersion": "2026.12.15",
+  "lastReviewed": "2026-12-15",
   "maintenancePolicy": {
     "reviewCadenceDays": 30,
     "singleSourceOfTruth": "knowledge/provider-catalog.json",
@@ -71,7 +71,7 @@
       },
       "docsUrl": "https://openrouter.ai/docs/guides/overview/auth/oauth",
       "referenceImplementations": ["opencode", "pi-mono"],
-      "lastVerified": "2026-12-12"
+      "lastVerified": "2026-12-15"
     },
     {
       "id": "glm",
@@ -95,9 +95,9 @@
         "en": "Official BigModel pay-as-you-go Open Platform API defaulting to multimodal `glm-4.6v`.",
         "zhCn": "智谱 BigModel 官方开放平台按量计费 API，默认使用多模态视觉模型 `glm-4.6v`。"
       },
-      "docsUrl": "https://docs.bigmodel.cn/cn/guide/start/quick-start",
+      "docsUrl": "https://docs.bigmodel.cn/cn/guide/develop/openai/introduction",
       "referenceImplementations": ["lumasway", "opencode"],
-      "lastVerified": "2026-12-07"
+      "lastVerified": "2026-12-15"
     },
     {
       "id": "deepseek",
@@ -111,32 +111,32 @@
       "protocol": "openAiChatCompletions",
       "authMethod": "apiKey",
       "baseUrl": "https://api.deepseek.com",
-      "defaultModel": "deepseek-chat",
+      "defaultModel": "deepseek-flash",
       "envVar": "DEEPSEEK_API_KEY",
       "altEnvVars": [],
       "supportsVision": false,
       "offline": false,
       "policyStatus": "official",
       "policyNote": {
-        "en": "Official DeepSeek Open Platform API (summary telemetry mode recommended because text models do not accept vision payloads).",
-        "zhCn": "DeepSeek 官方开放平台 API（文本模型不接收图像，建议使用直方图与色彩分析摘要模式）。"
+        "en": "This profile uses summaries only across Flash and V4 Pro.",
+        "zhCn": "DeepSeek 官方开放平台。为兼容 Flash 和 V4 Pro，此配置仅发送摘要。"
       },
-      "docsUrl": "https://api-docs.deepseek.com/",
+      "docsUrl": "https://api-docs.deepseek.com/quick_start/pricing/",
       "referenceImplementations": ["lumasway", "opencode", "pi-mono"],
-      "lastVerified": "2026-12-07"
+      "lastVerified": "2026-12-15"
     },
     {
       "id": "minimax",
       "vendor": "minimax",
       "displayName": {
-        "en": "MiniMax (Open Platform)",
-        "zhCn": "MiniMax（开放平台）"
+        "en": "MiniMax (China)",
+        "zhCn": "MiniMax（中国站）"
       },
       "category": "openPlatformApi",
       "region": "cn",
       "protocol": "openAiChatCompletions",
       "authMethod": "apiKey",
-      "baseUrl": "https://api.minimaxi.com/v1",
+      "baseUrl": "https://api.minimax.cn/v1",
       "defaultModel": "MiniMax-M4",
       "envVar": "MINIMAX_API_KEY",
       "altEnvVars": [],
@@ -144,12 +144,12 @@
       "offline": false,
       "policyStatus": "official",
       "policyNote": {
-        "en": "Official MiniMax China Open Platform OpenAI-compatible API (`api.minimaxi.com/v1`).",
-        "zhCn": "MiniMax 中国区官方开放平台 OpenAI 兼容 API（`api.minimaxi.com/v1`）。"
+        "en": "Official MiniMax China Open Platform OpenAI-compatible API (`api.minimax.cn/v1`).",
+        "zhCn": "MiniMax 中国区官方开放平台 OpenAI 兼容 API（`api.minimax.cn/v1`）。"
       },
-      "docsUrl": "https://platform.minimaxi.com/docs/api-reference/text-openai-api",
+      "docsUrl": "https://platform.minimax.cn/docs/api-reference/text-openai-api",
       "referenceImplementations": ["lumasway", "opencode"],
-      "lastVerified": "2026-12-07"
+      "lastVerified": "2026-12-15"
     },
     {
       "id": "kimi",
@@ -170,12 +170,12 @@
       "offline": false,
       "policyStatus": "official",
       "policyNote": {
-        "en": "Official Moonshot AI China Open Platform API (`api.moonshot.cn/v1`) without coding-agent client restrictions. Uses `kimi-k3.1-pro` after retirement of legacy `moonshot-v1` / `kimi-k2.5` IDs.",
-        "zhCn": "月之暗面中国区官方开放平台 API（`api.moonshot.cn/v1`），无编码代理客户端限制；在旧版 `moonshot-v1` / `kimi-k2.5` 退役后默认使用 `kimi-k3.1-pro`。"
+        "en": "Official Moonshot AI China Open Platform API (`api.moonshot.cn/v1`). Uses `kimi-k3.1-pro` after retirement of legacy `moonshot-v1` / `kimi-k2.5` IDs.",
+        "zhCn": "月之暗面中国区官方开放平台 API（`api.moonshot.cn/v1`）；在旧版 `moonshot-v1` / `kimi-k2.5` 退役后默认使用 `kimi-k3.1-pro`。"
       },
-      "docsUrl": "https://platform.moonshot.cn/docs",
+      "docsUrl": "https://platform.kimi.com/docs/get-api-key",
       "referenceImplementations": ["lumasway", "opencode", "pi-mono"],
-      "lastVerified": "2026-12-07"
+      "lastVerified": "2026-12-15"
     },
     {
       "id": "kimi-global",
@@ -196,12 +196,12 @@
       "offline": false,
       "policyStatus": "official",
       "policyNote": {
-        "en": "Official Moonshot AI international Open Platform API (`api.moonshot.ai/v1`) without coding-agent client restrictions.",
-        "zhCn": "月之暗面国际区官方开放平台 API（`api.moonshot.ai/v1`），无编码代理客户端限制。"
+        "en": "Official Moonshot AI international Open Platform API (`api.moonshot.ai/v1`).",
+        "zhCn": "月之暗面国际区官方开放平台 API（`api.moonshot.ai/v1`）。"
       },
-      "docsUrl": "https://platform.moonshot.ai/docs",
+      "docsUrl": "https://platform.kimi.ai/docs/get-your-api-key",
       "referenceImplementations": ["lumasway", "opencode", "pi-mono"],
-      "lastVerified": "2026-12-07"
+      "lastVerified": "2026-12-15"
     },
     {
       "id": "openai",
@@ -360,6 +360,318 @@
       "lastVerified": "2026-12-07"
     },
     {
+      "id": "zai",
+      "vendor": "zhipu",
+      "displayName": {
+        "en": "Z.AI GLM (Global)",
+        "zhCn": "Z.AI GLM（国际站）"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.z.ai/api/paas/v4",
+      "defaultModel": "glm-5.4",
+      "envVar": "ZAI_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard API key issued for this endpoint. Confirm the model ID and your account’s usage rights.",
+        "zhCn": "使用该端点对应的普通 API 密钥。请核对账号可用的模型 ID 和使用权限。"
+      },
+      "docsUrl": "https://docs.z.ai/guides/overview/quick-start",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "minimax-global",
+      "vendor": "minimax",
+      "displayName": {
+        "en": "MiniMax (Global)",
+        "zhCn": "MiniMax（国际站）"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.minimax.io/v1",
+      "defaultModel": "MiniMax-M4",
+      "envVar": "MINIMAX_GLOBAL_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard API key issued for this endpoint. Confirm the model ID and your account’s usage rights.",
+        "zhCn": "使用该端点对应的普通 API 密钥。请核对账号可用的模型 ID 和使用权限。"
+      },
+      "docsUrl": "https://platform.minimax.io/docs/api-reference/text-openai-api",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "siliconflow-global",
+      "vendor": "siliconflow",
+      "displayName": {
+        "en": "SiliconFlow (Global)",
+        "zhCn": "硅基流动（国际站）"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.siliconflow.com/v1",
+      "defaultModel": "deepseek-ai/DeepSeek-R1",
+      "envVar": "SILICONFLOW_GLOBAL_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard API key issued for this endpoint. Confirm the model ID and your account’s usage rights.",
+        "zhCn": "使用该端点对应的普通 API 密钥。请核对账号可用的模型 ID 和使用权限。"
+      },
+      "docsUrl": "https://docs.siliconflow.com/en/userguide/quickstart",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "bailian",
+      "vendor": "alibaba",
+      "displayName": {
+        "en": "Alibaba Cloud Model Studio · Qwen (Beijing)",
+        "zhCn": "阿里云百炼 · 千问（北京）"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "defaultModel": "qwen4-max",
+      "envVar": "DASHSCOPE_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a matching regional key. For a workspace-specific domain, use the custom Chat Completions connection.",
+        "zhCn": "密钥须匹配地域。使用业务空间专属域名时，请选自定义 Chat Completions 连接。"
+      },
+      "docsUrl": "https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "bailian-sg",
+      "vendor": "alibaba",
+      "displayName": {
+        "en": "Alibaba Cloud Model Studio · Qwen (Singapore)",
+        "zhCn": "阿里云百炼 · 千问（新加坡）"
+      },
+      "category": "openPlatformApi",
+      "region": "sg",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      "defaultModel": "qwen4-max",
+      "envVar": "DASHSCOPE_SG_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a matching regional key. For a workspace-specific domain, use the custom Chat Completions connection.",
+        "zhCn": "密钥须匹配地域。使用业务空间专属域名时，请选自定义 Chat Completions 连接。"
+      },
+      "docsUrl": "https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "volcengine",
+      "vendor": "bytedance",
+      "displayName": {
+        "en": "Volcengine Ark · Doubao",
+        "zhCn": "火山方舟 · 豆包"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+      "defaultModel": "doubao-seed-2-1-pro-260915",
+      "envVar": "ARK_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard Ark API key with an enabled model or endpoint ID. Agent Plan is separate.",
+        "zhCn": "使用方舟普通 API 密钥与已开通的模型或推理接入点 ID。Agent Plan 不适用。"
+      },
+      "docsUrl": "https://docs.volcengine.com/docs/ark/integrate-third-party-tools?lang=zh",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "hunyuan",
+      "vendor": "tencent",
+      "displayName": {
+        "en": "Tencent Hunyuan",
+        "zhCn": "腾讯混元"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.hunyuan.cloud.tencent.com/v1",
+      "defaultModel": "hunyuan-turbo",
+      "envVar": "HUNYUAN_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard API key issued for this endpoint. Confirm the model ID and your account’s usage rights.",
+        "zhCn": "使用该端点对应的普通 API 密钥。请核对账号可用的模型 ID 和使用权限。"
+      },
+      "docsUrl": "https://cloud.tencent.com/document/product/1729/116755",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "qianfan",
+      "vendor": "baidu",
+      "displayName": {
+        "en": "Baidu Qianfan · ERNIE",
+        "zhCn": "百度千帆 · 文心"
+      },
+      "category": "openPlatformApi",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://qianfan.baidubce.com/v2",
+      "defaultModel": "",
+      "envVar": "QIANFAN_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Enter an enabled model ID and a Qianfan v2 API key. AK/SK is unsupported.",
+        "zhCn": "请填写已开通的模型 ID 和千帆 v2 API Key。不支持 AK/SK。"
+      },
+      "docsUrl": "https://cloud.baidu.com/doc/qianfan-api/s/vmwbl43ut",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "mistral",
+      "vendor": "mistral",
+      "displayName": {
+        "en": "Mistral AI",
+        "zhCn": "Mistral AI"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.mistral.ai/v1",
+      "defaultModel": "mistral-large-latest",
+      "envVar": "MISTRAL_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard API key issued for this endpoint. Confirm the model ID and your account’s usage rights.",
+        "zhCn": "使用该端点对应的普通 API 密钥。请核对账号可用的模型 ID 和使用权限。"
+      },
+      "docsUrl": "https://docs.mistral.ai/resources/migration-guides",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "together",
+      "vendor": "together",
+      "displayName": {
+        "en": "Together AI",
+        "zhCn": "Together AI"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.together.ai/v1",
+      "defaultModel": "MiniMaxAI/MiniMax-M3.1-Flash",
+      "envVar": "TOGETHER_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard API key issued for this endpoint. Confirm the model ID and your account’s usage rights.",
+        "zhCn": "使用该端点对应的普通 API 密钥。请核对账号可用的模型 ID 和使用权限。"
+      },
+      "docsUrl": "https://docs.together.ai/docs/openai-api-compatibility",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "fireworks",
+      "vendor": "fireworks",
+      "displayName": {
+        "en": "Fireworks AI",
+        "zhCn": "Fireworks AI"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.fireworks.ai/inference/v1",
+      "defaultModel": "accounts/fireworks/models/glm-5p3-flash",
+      "envVar": "FIREWORKS_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard API key issued for this endpoint. Confirm the model ID and your account’s usage rights.",
+        "zhCn": "使用该端点对应的普通 API 密钥。请核对账号可用的模型 ID 和使用权限。"
+      },
+      "docsUrl": "https://docs.fireworks.ai/getting-started/quickstart",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
+      "id": "cerebras",
+      "vendor": "cerebras",
+      "displayName": {
+        "en": "Cerebras Inference",
+        "zhCn": "Cerebras 推理平台"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.cerebras.ai/v1",
+      "defaultModel": "qwen-3.8-27b",
+      "envVar": "CEREBRAS_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a standard API key issued for this endpoint. Confirm the model ID and your account’s usage rights.",
+        "zhCn": "使用该端点对应的普通 API 密钥。请核对账号可用的模型 ID 和使用权限。"
+      },
+      "docsUrl": "https://inference-docs.cerebras.ai/introduction",
+      "referenceImplementations": ["lumasway"],
+      "lastVerified": "2026-12-15"
+    },
+    {
       "id": "ollama",
       "vendor": "ollama",
       "displayName": {
@@ -473,6 +785,8 @@
     "https://open.bigmodel.cn/api/coding/paas/v4",
     "https://api.z.ai/api/coding/paas/v4",
     "https://api.minimaxi.com/anthropic",
+    "https://api.minimax.cn/anthropic",
+    "https://ark.cn-beijing.volces.com/api/plan/v3",
     "https://api.minimax.io/anthropic",
     "https://coding.dashscope.aliyuncs.com/v1",
     "https://coding-intl.dashscope.aliyuncs.com/v1",
@@ -632,10 +946,10 @@
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `custom`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `custom` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `zai`. A supported host can run `lumasway mcp` if its terms permit the task.",
+        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `zai` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
       },
-      "recommendedProfile": "custom",
+      "recommendedProfile": "zai",
       "recommendedMode": "mcp",
       "lastVerified": "2026-12-12"
     },
@@ -664,10 +978,10 @@
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `custom`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `custom` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `minimax-global`. A supported host can run `lumasway mcp` if its terms permit the task.",
+        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `minimax-global` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
       },
-      "recommendedProfile": "custom",
+      "recommendedProfile": "minimax-global",
       "recommendedMode": "mcp",
       "lastVerified": "2026-12-12"
     },
@@ -680,10 +994,10 @@
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `custom`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `custom` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `bailian`. A supported host can run `lumasway mcp` if its terms permit the task.",
+        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `bailian` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
       },
-      "recommendedProfile": "custom",
+      "recommendedProfile": "bailian",
       "recommendedMode": "mcp",
       "lastVerified": "2026-12-12"
     },
@@ -696,10 +1010,10 @@
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `custom`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `custom` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `bailian-sg`. A supported host can run `lumasway mcp` if its terms permit the task.",
+        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `bailian-sg` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
       },
-      "recommendedProfile": "custom",
+      "recommendedProfile": "bailian-sg",
       "recommendedMode": "mcp",
       "lastVerified": "2026-12-12"
     },
@@ -712,10 +1026,10 @@
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `custom`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `custom` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `volcengine`. A supported host can run `lumasway mcp` if its terms permit the task.",
+        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `volcengine` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
       },
-      "recommendedProfile": "custom",
+      "recommendedProfile": "volcengine",
       "recommendedMode": "mcp",
       "lastVerified": "2026-12-12"
     }

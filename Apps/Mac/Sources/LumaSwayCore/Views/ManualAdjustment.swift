@@ -6,7 +6,9 @@ import SwiftUI
 enum ManualAdjustment {
     static let light = ["light.exposure", "light.contrast", "light.highlights", "light.shadows",
                         "light.whites", "light.blacks", "light.dehaze", "light.rolloff"]
-    static let effects = ["detail.clarity", "detail.texture", "effects.vignette", "effects.grain", "effects.fade"]
+    static let film = ["film.mono"] + HslBandKey.allCases.map { "film." + $0.rawValue }
+    static let effects = ["film.bloom", "film.halation", "detail.clarity", "detail.texture", "effects.vignette", "effects.grain", "effects.fade"]
+    static let repairFields = ["radius", "opacity", "x", "y", "sourceX", "sourceY"]
     static let detail = ["detail.sharpness", "detail.denoise"]
     static func color(raw: Bool) -> [String] {
         (raw ? ["wb.kelvin", "wb.tint"] : ["color.warmth", "color.tint"]) + ["color.vibrance", "color.saturation"]
@@ -31,20 +33,36 @@ enum ManualAdjustment {
             "detail.sharpness": \.detailSharpness,
             "detail.denoise": \.detailDenoise,
             "effects.vignette": \.effectsVignette,
+            "film.bloom": \.filmSettings.bloom,
+            "film.halation": \.filmSettings.halation,
+            "film.mono": \.filmSettings.mono,
             "effects.grain": \.effectsGrain,
             "effects.fade": \.effectsFade,
             "grading.balance": \.grading.balance,
+            "frame.style": \.framing.styleValue,
+            "frame.inset": \.framing.inset,
+            "frame.tone": \.framing.tone,
             "lens.distortion": \.optics.distortion,
             "lens.vignette": \.optics.vignette,
             "lens.horizontal": \.optics.horizontal,
             "lens.vertical": \.optics.vertical,
             "geometry.straighten": \.geometryStraighten
         ]
-        for band in HslBandKey.allCases {
+        for (index,band) in HslBandKey.allCases.enumerated() {
+            paths["film." + band.rawValue] = \.filmSettings.bands[index]
             let prefix = "hsl.\(band.rawValue)"
             paths["\(prefix).hue"] = \.hsl[band].hue
             paths["\(prefix).sat"] = \.hsl[band].sat
             paths["\(prefix).lum"] = \.hsl[band].lum
+        }
+        for slot in 1...3 {
+            let prefix = "repair.\(slot)."
+            paths[prefix + "radius"] = \.[repair: slot].radius
+            paths[prefix + "opacity"] = \.[repair: slot].opacity
+            paths[prefix + "x"] = \.[repair: slot].x
+            paths[prefix + "y"] = \.[repair: slot].y
+            paths[prefix + "sourceX"] = \.[repair: slot].sourceX
+            paths[prefix + "sourceY"] = \.[repair: slot].sourceY
         }
         for slot in PointColor.slots {
             let prefix = "point.\(slot)."
@@ -83,11 +101,13 @@ enum ManualAdjustment {
     static func target(for id: String) -> InspectorTab? {
         if pointToggleSlot(id) != nil { return .color }
         if id.hasPrefix("local."), paths[id] != nil { return .pro }
+        if film.contains(id) || (id.hasPrefix("repair.") && paths[id] != nil) { return .pro }
         if light.contains(id) || effects.contains(id) || detail.contains(id)
             || color(raw: true).contains(id) || color(raw: false).contains(id) { return .pro }
         if paths[id] != nil && (id.hasPrefix("point.") || id.hasPrefix("hsl.") || id.hasPrefix("grading.")) { return .color }
         if CurveChannel.allCases.contains(where: { $0.controlId == id }) { return .curves }
         switch id {
+        case "frame.style", "frame.inset", "frame.tone": return .geometry
         case "lens.distortion", "lens.vignette", "lens.horizontal", "lens.vertical": return .geometry
         case "geometry.straighten", "geometry.rotate90", "geometry.flipH", "geometry.flipV", "geometry.crop": return .geometry
         case "look.lut", "look.mask": return .presets
@@ -138,6 +158,7 @@ struct ManualSlider: View {
             let format = switch id {
             case "light.exposure", "lens.vignette": "%+.2f"
             case _ where id.hasPrefix("local.") && hi <= 3: lo < 0 ? "%+.2f" : "%.2f"
+            case _ where id.hasPrefix("repair."): "%.3f"
             case "geometry.straighten": "%+.1f"
             case _ where id.hasPrefix("point.") && hi <= 1: "%.2f"
             default: lo < 0 ? "%+.0f" : "%.0f"

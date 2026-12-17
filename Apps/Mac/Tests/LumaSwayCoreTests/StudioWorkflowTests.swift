@@ -285,3 +285,20 @@ private func awaitFrame(_ vm: EditorViewModel, matching predicate: () -> Bool) a
         vm.discardTurn(id: try #require(vm.activeTurnId))
     }
 }
+
+@Test @MainActor func compositionPreviewCanBeDiscardedWithoutRevision() async throws {
+    let vm = EditorViewModel()
+    vm.loadBuiltInDemo()
+    try await awaitFrame(vm) { !vm.isOpening && vm.canvas.renderedImage != nil }
+    let first = try #require(vm.inspect)
+    let demo = URL(fileURLWithPath: first.projectPath).deletingLastPathComponent()
+    defer { if demo.lastPathComponent.hasPrefix("LumaSwayDemo-") { try? FileManager.default.removeItem(at: demo) } }
+    vm.selectTool(.analysis)
+    vm.refreshAnalysis(includeScopes: false)
+    try await awaitFrame(vm) { vm.analysisEnvelope != nil && !vm.isAnalyzing }
+    vm.previewComposition(intent: "minimal")
+    let turn = try #require(vm.activeTurn)
+    #expect(vm.inspect == first && vm.draftRecipe != first.recipe)
+    vm.discardTurn(id: turn.id)
+    #expect(vm.inspect == first && vm.draftRecipe == first.recipe)
+}

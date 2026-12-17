@@ -3,6 +3,7 @@ configs:
   Debug: debug
   Release: release
   AppStore: release
+  AppStoreBYOK: release
 options:
   bundleIdPrefix: com.lumasway
   deploymentTarget:
@@ -17,6 +18,10 @@ settings:
     MARKETING_VERSION: '0.1.0'
     CURRENT_PROJECT_VERSION: 1
     CODE_SIGN_STYLE: Automatic
+  configs:
+    AppStoreBYOK:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_REVIEWED_BYOK"
+      MARKETING_VERSION: '0.1.1'
 targets:
   LumaSway:
     type: application
@@ -29,7 +34,23 @@ targets:
       - ../Mac/Sources/LumaSwayCore/Models/BatchIngestModels.swift
       - ../Mac/Sources/LumaSwayCore/Models/CaptureInfo.swift
       - ../Mac/Sources/LumaSwayCore/Models/LocalAdjustmentLayer.swift
+      - ../Mac/Sources/LumaSwayCore/Models/PhotoFrame.swift
+      - ../Mac/Sources/LumaSwayCore/Models/SeriesGrade.swift
+      - ../Mac/Sources/LumaSwayCore/Models/ShootReport.swift
+      - ../Mac/Sources/LumaSwayCore/Models/CropEditSession.swift
+      - ../Mac/Sources/LumaSwayCore/Models/CropGeometry.swift
       - ../Mac/Sources/LumaSwayCore/State/LookImports.swift
+      - ../Mac/Sources/LumaSwayCore/State/LibrarySceneAnalyzer.swift
+      - ../Mac/Sources/LumaSwayCore/State/MacVisionCullingAnalyzer.swift
+      - ../Mac/Sources/LumaSwayCore/State/StoreFileAccess.swift
+      - ../Mac/Sources/LumaSwayCore/Bridge/GainMapExport.swift
+      - ../Mac/Sources/LumaSwayCore/Bridge/HDRGainMap.swift
+      - ../Mac/Sources/LumaSwayCore/Bridge/EDRInspection.swift
+      - ../Mac/Sources/LumaSwayCore/Views/ScopeImages.swift
+      - ../Mac/Sources/LumaSwayCore/Views/ToneCurveEditing.swift
+      - ../Mac/Sources/LumaSwayCore/Views/MaskBrush.swift
+      - ../Mac/Sources/LumaSwayCore/Views/VisionMaskView.swift
+      - ../Mac/Sources/LumaSwayCore/Views/PointColorPanel.swift
       - ../Mac/Sources/LumaSwayCore/Views/AgentRobotIcon.swift
       - path: Resources
         buildPhase: resources
@@ -38,6 +59,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lumasway.ios
+        # The JPEG is only used by hosted XCTest and UI-test launches.
+        LUMASWAY_FIXTURE_EXCLUSION_NO: rainy-street.jpg
+        EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) $(LUMASWAY_FIXTURE_EXCLUSION_$(ENABLE_TESTABILITY))"
         TARGETED_DEVICE_FAMILY: '1'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: 'ReleaseInfo.plist'
@@ -52,6 +76,8 @@ targets:
       configs:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+        AppStoreBYOK:
+          CURRENT_PROJECT_VERSION: 17
         AppStore:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY"
           CURRENT_PROJECT_VERSION: 4
@@ -96,6 +122,9 @@ targets:
     sources:
       - Tests
       - TestSupport
+      - path: ../../docs/guides/assets
+        type: folder
+        buildPhase: resources
       - path: ../../fixtures/ios/orientation.heic
         buildPhase: resources
       - path: ../../fixtures/raw-corpus.json

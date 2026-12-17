@@ -1,8 +1,10 @@
 import CoreImage
+import ImageIO
 import Foundation
 
 struct EDRFrame: Sendable {
     let image: CGImage
+    let base: CGImage
     let peak: Float
     let revision: UInt64
 }
@@ -40,6 +42,18 @@ actor EDRInspection {
               let image = CGImageCreateCopyWithContentHeadroom(peak, pixels)
         else { throw HDRGainMap.Failure.invalidInput }
         try Task.checkCancellation()
-        return EDRFrame(image: image, peak: peak, revision: revision)
+        // Render the saved SDR output independently, rather than relying on
+        // the system display mapping to approximate the SDR export.
+        let sdr = folder.appending(path: "base.tif")
+        _ = try session.export(to: sdr, format: "tiff16", colorSpace: "display-p3",
+                               quality: 92, maxEdge: 1440, checkingCancellation: true)
+        try Task.checkCancellation()
+        guard try session.inspect(includeStats: false).project.currentRevision == revision
+        else { throw HDRGainMap.Failure.changedRevision }
+        guard let source = CGImageSourceCreateWithData(try Data(contentsOf: sdr) as CFData, nil),
+              let base = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.width == base.width, image.height == base.height
+        else { throw HDRGainMap.Failure.invalidInput }
+        return EDRFrame(image: image, base: base, peak: peak, revision: revision)
     }
 }

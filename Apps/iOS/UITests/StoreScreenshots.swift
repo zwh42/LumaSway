@@ -23,38 +23,37 @@ import XCTest
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", region, "-ios.language", language,
                                "-camera-import-test-loopback"]
         app.launch()
-        let sample = app.buttons["library.sample"]
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND enabled == YES"),
-                                               object: sample)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 20), .completed)
-        sample.tap()
+        app.openTestJPEG()
 
         let adjust = app.buttons["mode.adjust"]
         XCTAssertTrue(adjust.waitForExistence(timeout: 15))
-        app.buttons["editor.histogram"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["editor.histogram.data"].firstMatch.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["editor.histogram"].exists)
         save("01-adjust", locale: locale)
 
-        app.buttons["editor.histogram"].tap()
         app.buttons["mode.chat"].tap()
-        app.buttons["chat.suggest-mono"].tap()
+        let tutorial = app.buttons["chat.learn.tutorial"]
+        XCTAssertTrue(tutorial.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !tutorial.isHittable { app.scrollViews["chat.timeline"].swipeUp() }
+        tutorial.tap()
+        app.buttons["learn.example"].tap()
+        app.buttons["learn.preview"].tap()
         XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 15))
         let apply = app.buttons["chat.apply"]
         let rendered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND enabled == YES"),
                                                 object: apply)
         XCTAssertEqual(XCTWaiter.wait(for: [rendered], timeout: 15), .completed)
         let timeline = app.scrollViews["chat.timeline"]
-        let message = app.staticTexts[language == "en" ? "Try black and white" : "试试黑白"]
-        XCTAssertTrue(message.exists)
+        let proposal = app.staticTexts["chat.proposal"]
+        for _ in 0..<3 where !apply.isHittable { timeline.swipeUp() }
         let visibleTop = timeline.frame.minY + 5
-        if message.frame.minY < visibleTop {
+        if proposal.frame.minY < visibleTop {
             let start = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
-            let distance = visibleTop - message.frame.minY + 14
+            let distance = visibleTop - proposal.frame.minY + 14
             let end = start.withOffset(CGVector(dx: 0, dy: distance))
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        XCTAssertGreaterThanOrEqual(message.frame.minY, timeline.frame.minY,
-                                    "The user message must be fully visible in the screenshot.")
+        XCTAssertGreaterThanOrEqual(proposal.frame.minY, timeline.frame.minY,
+                                    "The tutorial proposal must be fully visible in the screenshot.")
         XCTAssertTrue(apply.isHittable)
         XCTAssertTrue(timeline.frame.contains(apply.frame), "The Agent action must be fully visible in the screenshot.")
         save("02-agent", locale: locale)

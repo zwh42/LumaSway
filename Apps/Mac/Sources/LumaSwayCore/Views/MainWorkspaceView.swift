@@ -18,6 +18,7 @@ public struct MainWorkspaceView: View {
     @State private var isDropTargeted = false
 
     private struct ImportSnapshot: Equatable {
+        let vision: Bool
         let entries: [FavoritePhotoEntry]
         let revision: Int
     }
@@ -27,7 +28,7 @@ public struct MainWorkspaceView: View {
     }
 
     public var body: some View {
-        let imports = ImportSnapshot(entries: vm.favoriteLibrary.entries, revision: vm.library.revision)
+        let imports = ImportSnapshot(vision: vm.batchImport.enableVisionRefinement, entries: vm.favoriteLibrary.entries, revision: vm.library.revision)
         ZStack(alignment: .top) {
             if vm.showBatchImport {
                 BatchImportWorkspaceView(vm: vm)
@@ -60,8 +61,12 @@ public struct MainWorkspaceView: View {
         }
         // Keep classifying when the user starts editing or finishes a review.
         .task(id: imports, priority: .utility) {
+            guard imports.vision else {
+                vm.library.updateClassification(.init())
+                return
+            }
             await vm.favoriteLibrary.sceneIndex.update(imports.entries) { snapshot in
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, vm.batchImport.enableVisionRefinement else { return }
                 vm.library.updateClassification(snapshot)
             }
         }
@@ -123,7 +128,19 @@ public struct MainWorkspaceView: View {
                         .frame(width: 64)
                 }
                 VStack(spacing: 0) {
-                    CanvasView(vm: vm)
+                    GeometryReader { size in
+                        let horizontal = size.size.width >= 700
+                        let layout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                        layout {
+                            if let ref = vm.studioReference {
+                                StudioReferenceView(vm: vm, reference: ref, sideBySide: horizontal)
+                                    .frame(width: horizontal ? (size.size.width - 1) / 2 : nil,
+                                           height: horizontal ? nil : size.size.height * 0.45)
+                                Divider()
+                            }
+                            CanvasView(vm: vm)
+                        }
+                    }
                     if let turn = vm.activeTurn {
                         Divider()
                         ProposalBar(vm: vm, turn: turn)
@@ -418,17 +435,7 @@ private struct ProposalBar: View {
     }
 
     private var strength: some View {
-        HStack(spacing: 6) {
-            Slider(value: Binding(get: { turn.strength }, set: {
-                vm.updateTurnStrength(turnId: turn.id, strength: ($0 * 100).rounded() / 100)
-            }), in: 0...1)
-            .accessibilityLabel(vm.strings.strengthLabel)
-            .controlSize(.small)
-            .help(vm.strings.strengthLabel)
-            Text("\(Int((turn.strength * 100).rounded()))%")
-                .font(.callout.monospacedDigit())
-                .frame(width: 40, alignment: .trailing)
-        }
+        ProposalStrength(vm: vm, turn: turn)
     }
 
     private var buttons: some View {
@@ -440,5 +447,24 @@ private struct ProposalBar: View {
                 .disabled(turn.enabledOperationIds.isEmpty || vm.inspect?.readOnly != false)
         }
         .fixedSize()
+    }
+}
+
+struct ProposalStrength: View {
+    let vm: EditorViewModel
+    let turn: AgentTurn
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Slider(value: Binding(get: { turn.strength }, set: {
+                vm.updateTurnStrength(turnId: turn.id, strength: ($0 * 100).rounded() / 100)
+            }), in: 0...1)
+            .accessibilityLabel(vm.strings.strengthLabel)
+            .controlSize(.small)
+            .help(vm.strings.strengthLabel)
+            Text("\(Int((turn.strength * 100).rounded()))%")
+                .font(.callout.monospacedDigit())
+                .frame(width: 40, alignment: .trailing)
+        }
     }
 }

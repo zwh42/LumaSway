@@ -207,8 +207,8 @@ struct CameraImportSheet: View {
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 Text(language.text(
-                    "Connect the iPhone and an FTP-capable camera to the same trusted Wi-Fi network. FTP is unencrypted. Keep this screen open while sending.",
-                    "把 iPhone 和支持 FTP 的相机连到同一个可信 Wi‑Fi。FTP 传输未加密，发送时请保持此页面打开。"
+                    "Connect this iPhone and an FTP-capable camera or other device to the same trusted Wi-Fi network. FTP is unencrypted. Keep this screen open while sending.",
+                    "将 iPhone 和支持 FTP 的相机或其他设备连到同一个可信 Wi‑Fi。FTP 传输未加密，发送时请保持此页面打开。"
                 ))
                 if keepsPassword, receiver == nil {
                     Text(language.text("The password stays on this iPhone. If the host address changes, update the camera.",

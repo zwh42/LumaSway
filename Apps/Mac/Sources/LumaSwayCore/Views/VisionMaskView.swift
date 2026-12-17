@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
@@ -93,6 +95,7 @@ enum VisionMask: CaseIterable, Sendable, Identifiable {
     }
 }
 
+#if os(macOS)
 struct VisionMaskView: View {
     let vm: EditorViewModel
     private struct Request: Identifiable {
@@ -236,3 +239,4 @@ private struct VisionMaskPreview: View {
         }
     }
 }
+#endif

@@ -721,10 +721,7 @@ enum ExportSizeChoice: Hashable {
         let rect = recipe.geometryCrop.frame(in: rotated)
         let width = max(1, min(rect.width.rounded(), rotated.width - floor(rect.minX)))
         let height = max(1, min(rect.height.rounded(), rotated.height - floor(rect.minY)))
-        let longest = max(width, height)
-        guard maxEdge > 0, CGFloat(maxEdge) < longest else { return CGSize(width: width, height: height) }
-        let scale = CGFloat(maxEdge) / longest
-        return CGSize(width: max(1, (width * scale).rounded()), height: max(1, (height * scale).rounded()))
+        return recipe.framing.layout(CGSize(width: width, height: height), maxEdge: maxEdge).canvas
     }
 }
 
@@ -733,6 +730,7 @@ public struct ExportSheet: View {
     @Bindable var vm: EditorViewModel
     @State private var format = "jpeg"
     @State private var colorSpace = "srgb"
+    @State private var showQueue = false
     @State private var quality = 92.0
     @State private var sizeChoice = ExportSizeChoice.full
     @State private var customEdge = "1600"
@@ -755,6 +753,14 @@ public struct ExportSheet: View {
                         .accessibilityAddTraits(.isHeader)
                         .fixedSize()
                     Spacer(minLength: 0)
+                    Button(zh ? "批量导出…" : "Batch export…") { showQueue = true }
+                        .disabled(vm.isExporting)
+                        .sheet(isPresented: $showQueue) {
+                            BatchExportSheet(zh: zh, paths: [project.projectPath],
+                                             format: format.hasSuffix("-hdr") ? "jpeg" : format,
+                                             colorSpace: colorSpace, quality: Int(quality),
+                                             maxEdge: maxEdge == 0 ? nil : maxEdge).studioSheet()
+                        }
                     Text(verbatim: URL(fileURLWithPath: project.originalPath).lastPathComponent)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

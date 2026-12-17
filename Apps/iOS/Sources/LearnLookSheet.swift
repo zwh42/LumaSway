@@ -95,7 +95,7 @@ struct LearnLookInput: Transferable, Sendable {
     }
 
     @concurrent
-    private func write(to url: URL) async throws {
+    func write(to url: URL) async throws {
         try Task.checkCancellation()
         guard let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
             throw Failure.writeFailed

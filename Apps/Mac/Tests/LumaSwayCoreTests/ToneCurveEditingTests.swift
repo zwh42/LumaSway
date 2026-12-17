@@ -41,7 +41,13 @@ import Testing
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let session = try RustSession.create(inputURL: root.appendingPathComponent("docs/planning/ios-prototype/rainy-street.jpg"),
                                          projectDir: tmp.appendingPathComponent("curve.photoproj"))
-    let project = try session.inspect(includeStats: false).project
+    let input = try session.inspect(includeStats: true)
+    let project = input.project
+    let stats = try #require(input.stats)
+    #expect(stats.curveHistogram(.master) == stats.histogramLuma32)
+    #expect(stats.curveHistogram(.red) == stats.histogramR32)
+    #expect(stats.curveHistogram(.green) == stats.histogramG32)
+    #expect(stats.curveHistogram(.blue) == stats.histogramB32)
     var curve = [[0.0, 0.06], [1, 0.97]]
     for _ in 2..<32 {
         let x = try #require(ToneCurveEditing.midpoint(after: 0, in: curve))
@@ -62,4 +68,15 @@ import Testing
     #expect(result.recipe.curveRed == project.recipe.curveRed)
     _ = try session.undo()
     #expect(try session.inspect(includeStats: false).project.recipe == project.recipe)
+}
+
+@Test func toneCurveHistogramKeepsEdgeBinsAndOmitsMissingData() throws {
+    let size = CGSize(width: 240, height: 100)
+    #expect(CurveHistogram.area([], in: size) == nil)
+    #expect(CurveHistogram.area([0, 0], in: size) == nil)
+    let area = try #require(CurveHistogram.area([1, 0, 2], in: size))
+    #expect(area.contains(CGPoint(x: 1, y: 70)))
+    #expect(!area.contains(CGPoint(x: 1, y: 50)))
+    #expect(!area.contains(CGPoint(x: 120, y: 90)))
+    #expect(area.contains(CGPoint(x: 239, y: 25)))
 }

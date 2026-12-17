@@ -493,6 +493,13 @@ struct ProjectLibrary: Sendable {
         }
     }
 
+    func original(for project: MobileProject) throws -> (file: URL, digest: String) {
+        let manifest = try readManifest(in: project.directory)
+        guard manifest.portable else { throw ProjectTransferError.needsPortableCopy }
+        let file = try PortableProject.originalFile(in: project.directory, relativePath: manifest.originalPath)
+        return (file, manifest.originalSha256)
+    }
+
     private func readManifest(in directory: URL) throws -> Manifest {
         try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: directory.appending(path: "manifest.json")))
     }

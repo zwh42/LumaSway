@@ -186,6 +186,12 @@ extension EditRecipe {
         x = (x * w - left) / min(w - left, max(1, (crop.width * w).rounded()))
         y = (y * h - top) / min(h - top, max(1, (crop.height * h).rounded()))
         guard (0...1).contains(x), (0...1).contains(y) else { return nil }
+        if let frame, frame.style != 0 {
+            let layout = frame.layout(CGSize(width: min(w - left, max(1, (crop.width * w).rounded())),
+                                             height: min(h - top, max(1, (crop.height * h).rounded()))))
+            x = (layout.photo.minX + x * layout.photo.width) / layout.canvas.width
+            y = (layout.photo.minY + y * layout.photo.height) / layout.canvas.height
+        }
         return CGPoint(x: x, y: y)
     }
 }

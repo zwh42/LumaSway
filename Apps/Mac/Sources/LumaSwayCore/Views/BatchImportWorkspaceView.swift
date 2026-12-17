@@ -49,6 +49,7 @@ public struct BatchImportWorkspaceView: View {
     @AppStorage("libraryFocusAndHistogram") private var showDiagnostics = false
     @State private var compareInfoID: String?
     @State private var viewImportsAfterDismiss = false
+    @State private var showShootReview = false
     @State private var loupeScale: CGFloat = 1.0
     @State private var loupeGestureBaseScale: CGFloat = 1.0
     @State private var loupeOffset: CGSize = .zero
@@ -62,6 +63,31 @@ public struct BatchImportWorkspaceView: View {
 
     public init(vm: EditorViewModel) {
         self.vm = vm
+    }
+
+    @ViewBuilder private func duplicateResults(_ report: DuplicateCheck) -> some View {
+        let items = batch.itemIndex
+        Menu(zh ? "文件副本 · \(report.sets.count) 组" : "File copies · \(report.sets.count) sets") {
+            ForEach(report.sets.indices, id: \.self) { index in
+                Section(zh ? "第 \(index + 1) 组" : "Set \(index + 1)") {
+                    ForEach(report.sets[index].indices, id: \.self) { offset in
+                        let part = report.sets[index][offset]
+                        if let item = items[part.itemId] {
+                            let url = part.companion ? (item.companionURL ?? item.primaryURL) : item.primaryURL
+                            let label = "\(url.deletingLastPathComponent().lastPathComponent)/\(url.lastPathComponent)"
+                            Button(part.companion ? "\(label) · JPEG" : label) { batch.selectItem(item) }
+                                .help(url.path)
+                                .disabled(!batch.matchesFilter(item) || !batch.groupKindFilter.matches(batch.group(containing: item.id)?.kind ?? .single))
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(report.sets.isEmpty)
+        if !report.unreadable.isEmpty {
+            Text(zh ? "\(report.unreadable.count) 个文件为空或无法读取" :
+                    "\(report.unreadable.count) empty or unreadable files").font(.caption)
+        }
     }
 
     public var body: some View {
@@ -110,6 +136,9 @@ public struct BatchImportWorkspaceView: View {
             ImportSheet(vm: vm, viewImports: $viewImportsAfterDismiss) {
                 ReviewSettlementSheet(vm: vm)
             }
+        }
+        .sheet(isPresented: $showShootReview) {
+            if let catalog = batch.catalog { ShootReviewSheet(batch: batch, catalog: catalog, zh: zh) }
         }
         .sheet(isPresented: Bindable(batch).showImportSheet, onDismiss: finishImportSheet) {
             ImportSheet(vm: vm, viewImports: $viewImportsAfterDismiss) {
@@ -297,7 +326,7 @@ public struct BatchImportWorkspaceView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(zh ? "零大模型" : "Zero-LLM")
+                Text(batch.enableVisionRefinement ? "Vision" : (zh ? "无模型" : "Model-free"))
                     .font(.system(size: 9, weight: .semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -403,6 +432,14 @@ public struct BatchImportWorkspaceView: View {
                 .toggleStyle(.checkbox)
             }
 
+            Toggle(zh ? "下次扫描核对文件副本" : "Check copies on next scan",
+                   isOn: Bindable(batch).findDuplicates)
+                .font(.caption).toggleStyle(.checkbox)
+                .help(zh ? "逐个读取同大小文件，按 SHA-256 比较。点击重新扫描生效。" :
+                        "Read equal-size files and compare SHA-256 on the next scan. Use Rescan to run now.")
+            if let report = batch.catalog?.duplicateCheck {
+                duplicateResults(report)
+            }
             if let cat = batch.catalog {
                 HStack(spacing: 6) {
                     Image(systemName: "bolt")
@@ -521,7 +558,9 @@ public struct BatchImportWorkspaceView: View {
                 triageFilterChip(.motionBlur, label: zh ? "模糊/抖动" : "Blur", count: batch.motionBlurCount)
                 triageFilterChip(.unclearSubject, label: zh ? "主体不明" : "No Subject", count: batch.unclearSubjectCount)
                 triageFilterChip(.exposureIssue, label: zh ? "曝光异常" : "Exposure", count: batch.allItems.filter { $0.triage.hasIssue(.exposureIssue) }.count)
-                triageFilterChip(.possibleClosedEyes, label: zh ? "疑似闭眼" : "Possible Closed Eyes", count: batch.allItems.filter { $0.triage.hasIssue(.possibleClosedEyes) }.count)
+                if batch.enableVisionRefinement {
+                    triageFilterChip(.possibleClosedEyes, label: zh ? "疑似闭眼" : "Possible Closed Eyes", count: batch.allItems.filter { $0.triage.hasIssue(.possibleClosedEyes) }.count)
+                }
                 if batch.triageFilter != .all {
                     Button {
                         batch.triageFilter = .all
@@ -542,14 +581,9 @@ public struct BatchImportWorkspaceView: View {
 
             Toggle(isOn: Binding(
                 get: { batch.enableVisionRefinement },
-                set: { newVal in
-                    batch.enableVisionRefinement = newVal
-                    if newVal {
-                        batch.startVisionRefinement()
-                    }
-                }
+                set: { batch.enableVisionRefinement = $0 }
             )) {
-                Text(zh ? "Apple Vision 人眼/主体精筛（离线）" : "Apple Vision eye/subject refinement")
+                Text(zh ? "Apple Vision 题材与人眼精筛" : "Vision subjects & eye detail")
                     .font(.system(size: 11))
             }
             .toggleStyle(.checkbox)
@@ -800,6 +834,10 @@ public struct BatchImportWorkspaceView: View {
                 .frame(width: 210)
 
                 filterMenu
+                reviewIcon(zh ? "无模型选片与分类" : "Model-free shortlist and tags", symbol: "checklist", active: batch.shortlistIDs != nil) {
+                    showShootReview = true
+                }
+                .disabled(batch.isScanning || batch.isBackgroundAnalyzing)
             }
 
             Spacer(minLength: 0)
@@ -821,11 +859,14 @@ public struct BatchImportWorkspaceView: View {
     }
 
     private var filterMenu: some View {
-        let hasFilters = batch.activeFilter != .all || batch.groupKindFilter != .all
+        let hasFilters = batch.shortlistIDs != nil || batch.activeFilter != .all || batch.groupKindFilter != .all
             || batch.triageFilter != .all || batch.smartFilter != .all
             || batch.colorLabelFilter != nil || batch.minStarFilter > 0
         let title = zh ? "筛选与排序" : "Filter and Sort"
         return Menu {
+            if batch.shortlistIDs != nil {
+                Button(zh ? "退出候选筛选" : "Leave shortlist") { batch.shortlistIDs = nil }
+            }
             Picker(zh ? "标记" : "Mark", selection: Bindable(batch).activeFilter) {
                 Label(zh ? "全部（\(batch.allItems.count)）" : "All (\(batch.allItems.count))", systemImage: "photo.on.rectangle").tag(CullFilter.all)
                 Label(zh ? "保留（\(batch.pickedCount)）" : "Keep (\(batch.pickedCount))", systemImage: CullFlag.picked.reviewSymbol).tag(CullFilter.picked)
@@ -840,12 +881,12 @@ public struct BatchImportWorkspaceView: View {
                 }
             }
             Picker(zh ? "初筛质检" : "Quality Triage", selection: Bindable(batch).triageFilter) {
-                ForEach(TriageFilter.allCases) { filter in
+                ForEach(TriageFilter.allCases.filter { batch.enableVisionRefinement || $0 != .possibleClosedEyes }) { filter in
                     Label(filter.title(lang), systemImage: filter.reviewSymbol).tag(filter)
                 }
             }
             Picker(zh ? "照片类型" : "Photo Type", selection: Bindable(batch).smartFilter) {
-                ForEach(SmartPhotoFilter.allCases) { filter in
+                ForEach(SmartPhotoFilter.allCases.filter { batch.enableVisionRefinement || ($0 != .people && $0 != .detectedEyes) }) { filter in
                     Label(filter.title(lang), systemImage: filter.symbolName).tag(filter)
                 }
             }

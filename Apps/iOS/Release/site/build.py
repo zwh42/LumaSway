@@ -184,7 +184,7 @@ def build(out, config, draft, local_advisor_only=False, email_contact_only=False
             (out / Path(metadata[f"{section}Path"]).name).write_text(
                 page(lang, title, description, body, contact, draft, section), encoding="utf-8"
             )
-    description = "照片调色与可预览的对话方案。"
+    description = "照片调色、滑动对比与版本管理。"
     body = f'<p>{description}</p><p lang="en">Photo editing with reviewable suggestions.</p>'
     (out / "index.html").write_text(
         page("zh-Hans", "弄影 · LumaSway", description, body, contact, draft), encoding="utf-8"

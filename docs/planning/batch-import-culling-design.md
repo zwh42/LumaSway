@@ -6,7 +6,44 @@
 
 [简体中文](batch-import-culling-design.zh-CN.md) · [Current product scope](project-plan.zh-CN.md#scope) · [Capture One research and LumaSway design](#capture-one-culling)
 
+[Model-free photography roadmap](computational-photography.md) · The existing non-LLM workflow includes optional Apple Vision analysis. T10 will independently verify grouping, classification and culling with all model calls disabled.
+
 ---
+
+<a id="shoot-review"></a>
+
+## 2026-12-14 · Model-free review report, T10b–d
+
+[Usage](../guides/studio-tools.md) · [Rust core](../../crates/lumasway-imaging/src/ingest/review.rs) · [Research](computational-photography.md)
+
+The CLI `ingest review`, MCP `ingest_review_catalog`, C ABI `lumasway_ingest_review_json` and Mac library and pre-import checklists share report v1. It reads the catalog without opening paths or using scene labels, Vision scores or group covers. Thumbnail display requires previews separately. Library IDs replace folder-local scan IDs. Similarity can span folders, capture sequences cannot.
+
+| Field | Initial rules |
+| --- | --- |
+| `frames` | Each item has a source, tags, detail, noise, quality, reason and optional alternative. The oriented preview has a maximum edge of 512 px and minimum usable short edge of 48 px. In each 4×4 cell estimate noise from median absolute diagonal Haar response. Take the 95th percentile of the smaller gradient across two scales and subtract three noise units. Both values use 8-bit luma levels. Without a chosen cell use the 13th ordered detail and 9th noise value. Detail below 6 yields no quality score. Weight 100d/(d+32) at 75% and preview exposure at 25%. |
+| `links` | Combine hash and layout buckets with neighbors, testing up to six earlier candidates per photo. `truncated` signals capping. Match four edge directions on a 24×24 grid within ±6 cells. Require coverage, at least 68.5% agreement and a 2.5 point lead. Unverified fingerprint matches at 82% or above remain suggestions. Shifts go from left to right. Change cells use zero-based row-major left coordinates. Compare corresponding detail only at matching source and scale within one edge cell of an exact region translation. Skip the strongest change region. |
+| `sequences` | Keep burst and bracket groups. Require EXIF time, matching folder, camera model and focal length fields, and successive alignments. Three consistent shifts suggest a panorama. Three steady views with moving detail peaks suggest a focus stack. Five steady views at roughly one second or longer intervals with 10% tolerance suggest time lapse. Missing fields can match. Tracking or autofocus may produce false positives. |
+| `selectedIds`, `conflicts` | Honor locks, cover groups, add distinct views and finally similar alternatives. Ties follow catalog order. Excess locks stop additions. Hold brackets and suspected creative sequences for review. When checksums were requested, take at most one automatic selection per identical primary file set. Shared JPEG companions do not suppress RAW frames. |
+
+Tags include `portrait / landscape / square` for format, `long-lens / wide-angle` for 35 mm equivalents ≥85 / 1–28 mm, `low-key / high-key` for mean luma below 0.32 / above 0.68, `warm / cool / warm-accent` for OKLab b distribution, `open-top / vertical-lines` for edge distribution, and `clipped / noisy` for preview clipping (near-white ≥2% or near-black ≥15%) or noise ≥6. Also available are `unknown / similar / burst / bracket / panorama / focus-stack / time-lapse`. Thresholds are experimental.
+
+On macOS 26.7.3 arm64, workspace 0.3.2, strict workspace Clippy passed. Rust passed 223 tests, skipping Metal and external RAW corpus tests. Swift passed 152. The A–B–A fixture selected 01 and 02 at quota two, with 100% edge agreement between 01 and 03. Tests covered CLI/MCP report parity, Mac Swift/FFI full and progressive scans and repeated folder-local IDs. Synthetic images and simulated measurements checked geometry, texture ambiguity, noise, sequences and quota conflicts.
+
+A single release CLI run including JSON I/O on repeated fixture records with separate IDs and groups took about 0.07 s / 48 MiB for 1,000 items and 0.53 s / 377 MiB for 10,000. Both capped candidate searches. These figures exclude card reads, decoding and UI. Runtime model-call tracing, real-shoot accuracy, perspective and rotation, full-size focus checks, sensor headroom and broader UI coverage remain pending. See the [installed library smoke test](macos-ui-verification.md). Use desktop review until iOS offers a batch workspace.
+
+## 2026-12-13 · First T10a and T10b changes
+
+**Model-free review and file copies.** Vision subjects and eye detail are off by default for library and pre-import review. Opt in for the current session only. In Card & Folder Import, show the source sidebar, enable Check copies on next scan, then select a folder or rescan. Open File copies to locate matches. Only equal-size candidates need additional full reads. SHA-256 comparisons keep RAW and companion JPEG separate and leave groups, ratings and originals intact.
+
+CLI scans skip scene labels by default. For old catalogs, `--model-free` ignores scenes in filters. Regrouping clears labels and mixed measurements and refreshes group findings and covers. Add `--preserve-groups` to retain memberships. Vision may overwrite sharpness and issues. Untrusted measurements become `unknown-rescan-required`. No supplied catalog paths are opened. Rescan originals to restore missing evidence. On Mac, disabling Vision restores saved Rust readings for the current session. Explicit darkroom masking and AI editing are independent.
+
+```sh
+lumasway ingest scan --source ./shoot --find-duplicates --out scan.json --json
+lumasway ingest filter --catalog scan.json --model-free --query 35mm --json
+lumasway ingest regroup --catalog scan.json --model-free --preserve-groups --out clean.json --json
+```
+
+In MCP, use `findDuplicates: true` on `ingest_scan_and_group` and `modelFree: true` on `ingest_filter_catalog` and `ingest_regroup_catalog`. An explicit check still reads equal-size files with `--fast`. The optional `duplicateCheck` snapshot contains `sets` of matching components identified by `itemId` and `companion`, and `unreadable` for empty or failed reads.
 
 ## 01 Competitor Research: Algorithms & UX
 
@@ -170,3 +207,9 @@ The macOS Loupe inspector displays the measurements. CLI and MCP catalogs expose
 - macOS 26.7.3 (25G342) arm64, Xcode 27.2. The installed home and culling windows showed task titles. About showed the bilingual product name. Opening `portrait-3.jpg` in a five-JPEG folder started at frame 4. Verified right-arrow paging, the filmstrip, sources and histogram shortcuts, marking a favorite and filtering to it, and group comparison. The test mark was cleared and SHA-256 matched for all five JPEGs.
 - `lumasway ingest scan --source <folder> --fast --json` reported the same five photos and one group. All 16 Swift tests and 8 CLI/MCP end-to-end tests passed, as did `python3 scripts/verify_repo.py`. Swift coverage includes opening a paired JPEG, restoring saved marks, and comparing the catalog with CLI output.
 - Changes cover the Mac app scene, workspace and review views, favorites and settlement copy, review source handling and state, and `BatchIngestTests.swift`. The rebuilt `/Applications/LumaSway.app` passed `codesign --verify --deep --strict` and launched with `open`.
+
+### T10a / T10b first checks · 2026-12-13
+
+macOS 26.7.3 arm64, workspace 0.3.2. Rust ingest, CLI/MCP, FFI, Mac review state and controls, bridge, tests and bilingual docs. `cargo test --locked --workspace` passed 216 tests with two ignored. `swift test --package-path Apps/Mac` passed 152. `python3 scripts/verify_repo.py` passed.
+
+The Mac Swift/FFI test, CLI and MCP kept three single groups for the PNG–JPEG–PNG example and linked only 01 and 03. Original SHA-256 values were unchanged around the CLI/MCP run. Compare file and MCP measurements at f32 precision. Synthetic checks covered different RAW files with matching JPEGs, equal-size nonmatches and empty files. A simulated mixed catalog lost its cached people match and requested a rescan for contaminated evidence. The Mac test checked default opt-out, filter reset and group preservation. Hardware throughput, model call tracing, manual control checks and other devices remain unverified. Use desktop clients until iOS has batch review.

@@ -1,6 +1,6 @@
 //! Apple encodes only the gain map. Both renditions share one immutable Rust recipe.
 use lumasway_imaging::{
-    ExportFormat, ExportOptions, RenderOptions, decode_file, render_and_export,
+    ExportFormat, ExportOptions, RenderOptions, render_and_export,
 };
 use lumasway_store::ProjectStore;
 use serde_json::{Value, json};
@@ -52,7 +52,7 @@ pub fn export(
     let encoded = temp.path().join("result");
     let snapshot = store.inspect()?;
     let recipe = snapshot.recipe;
-    let source = decode_file(&original, None)?;
+    let source = store.decode_source(&original)?;
     if source.classification != snapshot.classification {
         return Err("This project requires the original platform decoder".into());
     }

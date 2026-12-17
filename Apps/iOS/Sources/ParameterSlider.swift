@@ -162,6 +162,10 @@ extension ControlSpec {
         case "detail.denoise": "square.dotted"
         case "grading.balance": "scale.3d"
         case "effects.vignette": "circle.dashed.inset.filled"
+        case _ where id.hasPrefix("repair."): "bandage"
+        case "film.bloom": "sun.haze"
+        case "film.halation": "sun.max"
+        case _ where id.hasPrefix("film."): "circle.lefthalf.filled"
         case "effects.grain": "aqi.medium"
         case "effects.fade": "circle.dotted"
         case "geometry.straighten": "level"
@@ -176,7 +180,7 @@ extension ControlSpec {
     }
 
     func formattedNumber(_ value: Double) -> String {
-        let digits = step.map { $0 < 0.1 ? 2 : ($0 < 1 ? 1 : 0) } ?? 0
+        let digits = id.hasPrefix("repair.") ? 3 : step.map { $0 < 0.1 ? 2 : ($0 < 1 ? 1 : 0) } ?? 0
         let threshold = pow(10.0, Double(-digits)) / 2
         let normalized = abs(value) < threshold ? 0.0 : value
         let signed = (min ?? 0) < 0

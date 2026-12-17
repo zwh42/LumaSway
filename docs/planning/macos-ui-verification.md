@@ -17,6 +17,35 @@
 
 [Mac 商店版签名、导出和重启验收 / Mac App Store sandbox verification](mac-store-verification.md)
 
+<a id="iphone-glm-live"></a>
+
+## 2026-12-18 · 光晕与柔光 / Halation and bloom
+
+[真机实网证据 / iPhone live run](ios-verification.md#iphone-glm-live). `crates/lumasway-ai/src/lib.rs` 使用控件目录中的中英文说明区分光晕和柔光，避免在显式 ID 列表中重复强调单个效果。`edit_scope.rs` 区分高光柔光与全局高光。共同提示词和限制适用于 Mac、iPhone 和 CLI，未修改渲染或界面布局。On macOS 26.7.3 with Xcode 27.3, `cargo test --workspace --locked` passed 239 tests with 2 ignored. The earlier Swift regression run passed 161 Swift Testing tests and 8 XCTest cases, with 1 skipped. Rebuilt the final Rust changes with `./scripts/build_macos_app.sh`. 正常退出原版，整体替换 `/Applications/LumaSway.app`，通过 `codesign --verify --deep --strict`，用 `open` 重新启动并核实进程和内置 CLI 0.3.2。No additional live calls from Mac or UI layout checks for this change.
+
+<a id="agent-control-coverage"></a>
+
+## 2026-12-17 · Agent 全目录验证 / Agent control catalog
+
+[跨端输入、实网和替身记录 / Cross-platform results](ios-verification.md#agent-control-coverage) · [使用示例](../guides/ai-providers-and-subscriptions.zh-CN.md) · [Examples](../guides/ai-providers-and-subscriptions.md)
+
+- **Mac** — macOS 26.7.3, Xcode 27.3. Updated `AgentConnections.swift`, `AgentConnectionOptions.swift`, `EditorModels.swift` and `AgentConnectionTests.swift` for typed values and reset operations. 用 `swift test --package-path Apps/Mac` 验证 161 项 Swift Testing 通过，9 项 XCTest 中 1 项条件跳过，零失败。用临时测试回放智谱街景配方，验证粘贴解析、RustSession 和 PNG 一致性。本轮未对 Mac 窗口做逐控件点击或多尺寸截图验收。
+- **CLI / MCP** — `cargo test --workspace --locked` passed 238 tests, 2 ignored. Used the same JPEG and Sony RAW with `recipe validate`, `recipe apply --dry-run`, `preview`, `recipe apply`, `export` and MCP `validate_plan`, `apply_plan` (dry run), `preview_plan`, `undo_project`, `redo_project`. 同一配方预览和导出的 PNG 字节一致，预览不新增版本，撤销及重做恢复对应配方，原片哈希不变。MCP writes previews only to new files outside the project. Tests in `e2e_cli_and_mcp.rs` cover the preview tool.
+
+- **本机更新 / Installed app** — `./scripts/build_macos_app.sh` built 0.3.2 (1). 正常退出旧版，完整替换 `/Applications/LumaSway.app`，通过 `codesign --verify --deep --strict /Applications/LumaSway.app`，用 `open /Applications/LumaSway.app` 启动并确认进程。All 202 control IDs from the installed CLI matched the live test inventory. Ran `python3 scripts/verify_provider_catalog.py`, `python3 scripts/verify_repo.py` and `git diff --check`.
+
+## 2026-12-17 · 画面取样、修复与批量导出 / Studio tools
+
+[操作与请求示例](../guides/studio-probes.zh-CN.md) · [Guide and examples](../guides/studio-probes.md) · macOS 26.7.3 arm64, Rust 1.100.1, iOS 27.2 Simulator. RawLab 15f9e4bf 为设计参考。未引入上游实现或素材。 / Design reference only, recorded in ThirdParty/UPSTREAM.lock.json and THIRD_PARTY_NOTICES.
+
+- **范围 / Files**　共享实现位于 contract 和 imaging 的 film、repair，color 的 spaces，store 的 probe、delivery、snapshot、series。CLI main、MCP、FFI 与两份 C 头同步。Mac 增加 CanvasProbe、PixelInspection、RevisionSnapshot、StudioReferenceView 和 BatchExportSheet，调整历史、组照、画布、检查器和 EDRInspection。iOS 在 EditorModel、ParameterSlider 复用同一配方。测试入口为 e2e_cli_and_mcp、StudioProbeTests、EDRInspectionTests、EditorTests。
+- **自动化 / Automated**　`LUMASWAY_RAW_CORPUS="$PWD/target/ios-raw-corpus" cargo test --locked --workspace -- --include-ignored --test-threads=1` 通过 236 项，含 Metal 对照、11 份 RAW 的元数据与对焦检查、CLI 与 MCP 取样、命名、冲突、模拟发布中断、同名保护和仅重试失败。另通过 `cargo clippy --locked --workspace --all-targets -- -D warnings`、`python3 scripts/verify_repo.py`、`git diff --check`。Cargo 另有 block 0.1.6 的未来兼容提示。
+- **Mac**　`swift test --package-path Apps/Mac` 通过 160 项。StudioProbeTests 使用《雨后街角》核对 Swift 桥接与 CLI 的读数及 HSL 操作，叠加柔光、光晕、黑白混合、修复后冻结版本。恢复初版、重放和撤销均通过，长边 512 PNG 与单张 CLI 输出字节一致。另验证裁切、相框、镜头、四向旋转的坐标往返和边界分块。EDRInspectionTests 核对同版本 SDR 与半浮点 EDR 的尺寸、位深、峰值及临时文件清理。
+- **iOS 模拟器 / Simulator**　`xcodebuild -project Apps/iOS/LumaSway.xcodeproj -scheme LumaSway -destination 'platform=iOS Simulator,id=F95C4E87-3B11-41DC-9456-EDFFC2AC4369' -parallel-testing-enabled NO -only-testing:LumaSwayTests/EditorTests/testFilmControlsRoundTripThroughDraft LUMASWAY_RUST_BIN="$PWD/target/ios-look-tools" CODE_SIGN_IDENTITY=- test` 通过。使用工作区已有的 build-std 工具链，检查 11 个胶片与 18 个修复控件和六项草稿值。未测真机。
+- **入口差异 / Boundaries**　固定标记、屏幕对照、100% 查看和手势只在 Mac 操作，机器端用 probe、compare、snapshot、recipe、export、batch-export 和对应 MCP 工具。100% 对整帧渲染结果分块显示，未验证超大照片内存上限。iOS 未增加上述画布手势、快照和导出队列。HDR 增益图仍使用原有单张导出，未做实屏亮度测量。DCP、镜头数据库、传感器去马赛克与专用捕获锐化不在本次验证范围。
+- **Mac 界面实测 / Live UI**　1220 × 770，浅色中文，使用菜单「打开示例照片」创建的临时《雨后街角》项目。在暖墙与天空固定两点，墙面向下拖 45 pt。仅新增 r1，红、橙、黄饱和度分别 −6、−23、−1。墙面 L*/C* 从 73.1/50.2 到 72.4/38.9，天空维持 77.1/9.4，与包内 CLI 对同一版本的读数一致。100% 查看为 1120 × 1400。命名 r0「原片 · 暖墙」后 CLI snapshot list 可见。另实测修复、清除与白平衡吸管，后者在同一坐标与 CLI 同为冷暖 −5、色调 −15。未覆盖深色、英文及所有尺寸。
+- **导出 / Export**　Mac 批量导出 r1，全尺寸 sRGB JPEG，质量 92，与同项目 `lumasway export --format jpeg --quality 92` 字节相同。使用包内 CLI 运行双语指南中的脚本，a 为示例 JPEG，b 为 `target/ios-raw-corpus/arw-sony-a7c2-aps-c.arw`，识别为 linearRaw / apple-raw。b 在 r1 设置 film.mono 40、orange −12、bloom 20、halation 15 和 repair.1.sourceX 0.7、opacity 1。长边 1600 的单图和批量 PNG 的 SHA-256 均为 `ae739a80137c9003720340b30e52b21fd82cb3bc81cc8288de88c701b1e9a1d6`。原片哈希不变。这是单份 RAW 的渲染验证。
+
 ## 2026-12-12 · 多选、选片图标和菜单快捷键 / Multiple selection and keyboard commands
 
 [图库和暗房快捷键](../guides/mac-darkroom.zh-CN.md) · [Keyboard shortcuts](../guides/mac-darkroom.md)
@@ -273,3 +302,71 @@ GitHub 发布流程在上传前检查签名、校验和及归档完整性。手�
 - **macOS arm64 · Rust / Mac Swift bridge / CLI / MCP.** `cargo test -p lumasway-contract -p lumasway-imaging lens` 通过 4 项，覆盖 XMP 参数范围、线性暗角补偿、投影边界和透视方向。`cd Apps/Mac && swift test --filter lens` 通过 3 项，检查滑块映射、旧配方复原、对焦点位置和导出。 / Four Rust and three Swift tests passed, including focus overlay, legacy recipe reset and export parity.
 - **同图验证 / Same input.** 在 `docs/planning/ios-prototype/rainy-street.jpg` 上导入手写 XMP，`LensManualDistortionAmount=20`、`PerspectiveHorizontal=5`、`PerspectiveVertical=-10`。`preset import --dry-run` 与 MCP `import_preset` 的三项操作一致。Mac 桥接测试再加入 `lens.vignette=0.5` EV，以 50% 强度提交、撤销、重做。Mac 和 CLI 导出的 240 px sRGB PNG 的 SHA-256 均为 `b29426e96059a21413323748911dc41a98a9f58c829e884cf88188dea4afe282`。 / CLI and MCP returned identical XMP operations. With added corner exposure at half plan strength, the Mac bridge and CLI exported identical PNGs after undo and redo.
 - **范围 / Scope.** 手动校正由 Rust 契约和 `imaging/src/lens.rs` 执行。Mac 的 `LensCorrectionControls.swift`、`CaptureInfo.swift` 和 `CanvasView.swift` 负责操作、对焦标记及对比视图。测试未进行窗口点击、实体镜头标定或外部配置文件匹配。 / These are bridge tests. They do not verify window interaction, physical lens calibration or automatic profile matching.
+
+## 2026-12-13 · 曲线与预设列表 / Curves and preset list
+
+- macOS 26.7.3 arm64，雨街样片 `rainy-street.jpg`。用独立 SwiftUI 宿主检查 250 pt 宽的四通道曲线（五点示例）和 280 × 600 pt 预设列表（经典纪实 65%）。主曲线使用原片亮度，R/G/B 使用各自的 32 档统计。列表显示短名、收藏、强度和重置。未实测鼠标连续拖动。
+- `swift test --package-path Apps/Mac --filter 'toneCurve|presetGallery|StudioWorkflowTests'` passed 11 retained tests plus one temporary rendering check. Checked edge bins, channel selection, 32-point editing, bilingual title uniqueness and search, proposal preview and apply. Built with `./scripts/build_macos_app.sh`, replaced the installed bundle, verified with `codesign --verify --deep --strict /Applications/LumaSway.app` and confirmed launch.
+- Files in Apps/Mac include ToneCurveEditorView, InspectorSidebarView, ProPanelView, PresetsGalleryView, MainWorkspaceView, ToneCurveEditingTests and PresetGalleryTests. Both Mac darkroom guides updated. These Mac display changes use existing Rust statistics and proposal strength. CLI/MCP keep full catalog names, IDs and recipe behavior. No new processing operations or CLI/MCP comparison in this check.
+
+## 2026-12-13 · 场景蒙版与相框 / Scene masks and framing
+
+- macOS 26.7.3 arm64，Darkroom 7.7.1，使用 `docs/planning/ios-prototype/rainy-street.jpg` 的临时副本 street.jpg（1120 × 1400，sRGB JPEG）。实测元数据、相框 1:1 与等宽并查看历史、切换裁切横竖比例、展开 Hue vs. Saturation、选择阴影分级、创建线性蒙版并附加亮度范围。预设和色彩仅查看入口。复制并反相菜单可见，自动化中断，未核实 Darkroom 的复制结果。未逐项测完订阅工具、导出、图库和所有子选项。原片与副本 SHA-256 均为 `5ad0d882d830dddf76f3fb04e59f827cb0851106c10740f22401e1f966d85714`。
+- Design references only. [Lightroom](https://helpx.adobe.com/lightroom/desktop/edit-photos/masking.html) documents feathered radial selections and range intersections. [Capture One](https://support.captureone.com/hc/en-us/articles/360002622857-Creating-a-Luma-Range-Mask) describes combining a gradient with a luma range. No third-party assets or source imported. Landscape, facade, airshow and sports are starting shapes, with no object recognition. No airshow or sports field shoot was tested.
+- Rust edits in lumasway-contract and lumasway-imaging (`lib.rs`, `local.rs`). Mac changes in LocalAdjustmentLayer, LocalLayersPanel, PhotoFrame, PhotoFrameControls, EditorModels, EditorViewModel, ManualAdjustment, StudioStyle, InspectorSidebarView, CanvasView, CaptureInfo, CropGeometry, CropEditorSheet, CropEditSession and SettingsAndExportSheets. Tests in LocalLayerTests, PhotoFrameTests and LookImportParityTests. Updated both languages of mac-darkroom and studio-tools.
+- `cargo test -p lumasway-contract -p lumasway-imaging` passed 91, ignored 2. `cargo test -p lumasway-cli --test e2e_cli_and_mcp local_mask_preview` passed. `swift test --package-path Apps/Mac` passed 151, including all nine starting masks, coverage generation, inversion, undo and frame dimensions. Mac RustSession, CLI and MCP produced identical sRGB PNGs with the rain sample, two layers including a rotated rectangle, lens correction and a square frame. SHA-256 `2a80097346c6f8abc7a630e19d94d108771b80c67802064f874006c2dab6feeb`. Also ran the studio-tools example via `project create`, `recipe apply`, `export --max-edge 480` (480 × 480) and `mask preview --slot 1 --max-edge 320` (16-bit grayscale). Mac-only picker, drag and overlay controls use the existing crop rectangle, local operations and coverage endpoints in CLI/MCP. No iOS UI changes or validation.
+- 安装版实机（中文，系统辅助功能树，未记录窗口尺寸）。运行 `./scripts/build_macos_app.sh`，正常退出旧版，完整替换 `/Applications/LumaSway.app`，通过 `codesign --verify --deep --strict /Applications/LumaSway.app`，用 `open /Applications/LumaSway.app` 启动。文件 → 打开示例照片 → ⌘2 → 蒙版与局部调整，选择建筑立面后确认矩形、纵向 1.90 和合成预览，打开放大窗口，复制并反相后第 2 层启用且反相为 1。⌘6 → 1:1 显示 1400 × 1400、留白 5%。自定义裁剪输入 7:3 得到 1120 × 480。最后一次切换方向与取消的自动化返回中断，未确认最终窗口状态。未实测连续拖动、浅深主题切换和英文布局。 / Installed Mac UI smoke test on the built-in demo. Verified the facade mask, overlay window, inverted copy, square frame and custom crop. Final orientation swap and cancellation were unconfirmed.
+
+### 2026-12-14 · T10 无模型清单 / Model-free checklist
+
+macOS 26.7.3 arm64，0.3.2 本机安装包，中文界面，沿用当前窗口和外观。使用仓库 `docs/planning/ios-prototype/rainy-street.jpg`，在图库限定该目录，进入选片并打开清单。在 Apple Vision 选项关闭时实测候选 1/1、证据不足 0、竖幅、偏暖、细节 75、噪声 3。点「在网格选中」返回，已选与待删除数量未变，恢复原图库范围和选中项。安装包内 CLI/MCP 另用 A–B–A 临时副本核对完整报告、重叠区域、锁定冲突和分类，原片 SHA-256 不变。未做双外观、英文、多窗口尺寸与实拍召回率复核。
+
+Installed Mac app, Chinese UI, current window and appearance. With Vision off, the repository street JPEG produced one suggestion, no unknowns, vertical format, warm color, detail 75 and noise 3. Select in grid preserved pick and deletion counts. Restored the previous scope and selection. Bundled CLI and MCP agreed on the three-file report, tags and lock conflicts. Source hashes stayed unchanged. Other appearances, languages, window sizes and real-shoot recall remain unverified.
+
+<a id="series-verification"></a>
+
+## 2026-12-14 · 按图检索、组照与构图 / Retrieval, series and composition
+
+[中文示例](../guides/series-review.zh-CN.md) · [English examples](../guides/series-review.md) · [基准方法 / Benchmark](../guides/studio-benchmark.md)
+
+macOS 26.7.3 arm64，Swift 6.4.2，Rust 1.100.1，直接分发构建。下列命令在仓库根目录执行。人像夹具与 RAW 语料先核验摘要。/ Direct Mac build. Run from the repository root with the verified portrait fixtures and CC0 RAW corpus installed. The optional portrait test is separate from model-free review.
+
+```sh
+export LUMASWAY_RAW_CORPUS="$PWD/target/ios-raw-corpus"
+export LUMASWAY_CULL_PORTRAITS="$PWD/target/cull-verification/portraits"
+export LUMASWAY_CULL_CLI="$PWD/target/release/lumasway"
+shasum -a 256 -c target/cull-verification/input-sha256.txt
+python3 scripts/fetch_raw_corpus.py --tier all --verify-only --out target/ios-raw-corpus
+cargo test --locked --workspace
+cargo test --locked -p lumasway-imaging -- --ignored
+cargo test --locked -p lumasway-ffi --features local-advisor-only
+cargo clippy --locked --workspace --all-targets -- -D warnings
+./scripts/build_macos_app.sh
+swift test --package-path Apps/Mac --no-parallel
+python3 scripts/benchmark_studio.py --cli target/release/lumasway --photos 100 --repeats 20 --out "$(mktemp -d)/report"
+```
+
+| 覆盖 / Scope | 实测与限制 / Results and limits |
+| --- | --- |
+| T10 · Rust、CLI、MCP | A–B–A 检索找回第 3 张，得分 100%。混有旧 Vision 结果的目录不用于生成模型特征。100 张合成图检索返回 99 项，选片清单保持不变。/ Duplicate ranked first. Cached scene and Vision data did not drive the ranking. No instrumented model or network call counts. |
+| T11 · 合成图 / Synthetic | 128 × 128 灰阶 135、110、1，指定格 5。110 获得 +0.65 EV，样本 ΔE00 中位数 9.8205 → 0.2199。极暗图和曝光锁不适配。实跑指南命令，仅 b 写入 r1 并撤销至 r2。/ Synthetic patch check only. Tested source mismatch, partial submission, retry and guarded undo after subsequent edits. Commits are per project. |
+| Mac 桥接与 CLI / Native bridge | 《雨后街角》两份临时项目，代表作饱和度 −10、对比度 +15，锁定对比度。Mac 与 CLI 的候选条目、处理后 JPEG 和色彩布局一致。/ Same recipe, plan entry, after-preview bytes and layout. Unconfirmed writes failed. A saved request replayed without another revision. |
+| T12 · 合成与实拍 / Layout | 同面积色块在不同位置测得不同质心。Mac、CLI、MCP 通过同源输入分别对照。现使用与 Mac 相同的线性工作图缩放顺序再测量，CLI 旧版预览统计可能变化，完整导出流程不变。/ Measured color placement on synthetic patches. Analysis uses the Mac working pyramid before rendering. Full-size export is unaffected. |
+| T06 · 系统解码 / Apple RAW | 安装包内 CLI 对 `fixtures/raw-corpus.json` 的 11 个样本逐个运行 `analyze --file … --json`，均为 `apple-raw`、`linearRaw`。JPEG 改名 ARW 返回 `embeddedPreview`。Sony α7C II +0.3 EV，Mac 与 CLI 的 512 px sRGB PNG SHA-256 均为 `b801c37fbf6f1f196d54329e252aeefef427f8652de5207caa7cd46ecf5c70d4`。/ Eleven decode checks, one matched RAW export. System camera support and the bundled helper are required for this path. No standalone cross-platform sensor decoder claim. |
+
+主要改动 / Implementation paths — `crates/lumasway-imaging/src/{ingest/review.rs,photo_analysis.rs,photo_analysis/layout.rs,apple_decode.rs,lib.rs}`, `lumasway-color/src/spaces.rs`, `lumasway-store/src/{series.rs,lib.rs}`, CLI `main.rs`, `mcp.rs` and `e2e_cli_and_mcp.rs`, FFI library and mirrored headers, Mac `ApplePhotoSource`, `MacAppleImageDecoder`, `RustEngineBridge`, `SeriesGrade`, `ShootReport`, `ShootReviewSheet`, `AnalysisScopesView`, `InspectorSidebarView`, `SeriesGradeSheet`, `EditorViewModel`, `LookImportParityTests`, `StudioWorkflowTests`, `Tools/LumaSwayDecode.swift`, build, packaging and benchmark scripts, bilingual guides, plan and product Skill.
+
+尚待验证的范围包括独立拍摄集的前十命中率、必留片召回、不同光线的人工返工与盲评、自动分组、跨机型色彩精度和资源预算。Mac 项目选择器与本机清单属于界面功能，CLI/MCP 显式传路径并自存请求和回执。商店沙盒、iOS 与其他平台未做本轮验证。/ Independent labels, blind preference, field rework, automatic grouping, camera accuracy and resource budgets remain open. The picker and saved local group are Mac-specific. CLI/MCP callers retain explicit paths, requests and receipts. Store sandbox, iOS and other platforms were outside this run.
+
+**安装版性能 / Installed CLI.** 100 张合成图、每项 20 次，12 项检查通过。下表单位为毫秒，每次启动独立进程。按图检索读取已有目录，组照规划只处理 1 个 128 × 128 目标并生成预览。/ 100 generated images, 20 fresh processes per task, 12 checks passed. Retrieval uses an existing catalog. Planning includes previews of one 128 × 128 target.
+
+| ms | 检索 / Search | 组照 / Plan | 元数据 / Metadata | 视觉 / Visual | 分析 / Analyze | 预览 / Preview | 导出 / Export |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| P50 | 9.253 | 5.617 | 9.573 | 25.065 | 38.862 | 27.035 | 16.293 |
+| P95 | 9.551 | 6.020 | 9.915 | 25.593 | 41.347 | 28.599 | 18.714 |
+
+单独对仓库 `rainy-street.jpg` 用改动前保留的本机 CLI 和安装版运行 `analyze --file … --json`，各 12 次，去掉头两次。中位耗时 75.15 → 53.95 ms。复用像素线性化结果并在工作尺寸测量。/ Local before-and-after check on one 1120 × 1400 JPEG, ten timed samples after two warmups. Includes process startup. Analysis resolution changed. This does not establish a full-resolution RAW or GPU budget.
+
+**原生界面 / Native UI.** 安装版中文浅色，1920 × 974 窗口，790 × 570 组照弹窗。`rainy-street.jpg` 1120 × 1400，⌘1、⌘2、⌘4、⌘7 切换。色彩构图暖 47.2%、冷 2.6%，第一块面积 4.40%、位置 (35%, 42%)，与 CLI 读数按显示精度一致。极简饱和度 −10 预览后放弃，仍为 r0。修正 Finder 项目包不可选和弹窗继承深色图表外观两处问题。复测选择 `b.photoproj`，当前与候选均可见，ΔE00 15.72 → 15.72，无改动时禁用写入。此处用跨内容输入测试空操作，不用于调色质量评价。单张照片以自身检索无结果，权重默认 50%，清除后恢复分类，候选始终 1/1。已恢复图库范围与选中项。/ Installed Chinese light UI, original selection restored. Verified scope values, preview discard, the native package picker, readable sheet and disabled no-op commit. Verified self-exclusion and shortlist stability. Actual commits and replay used temporary projects via the Swift bridge and command interfaces. English, dark appearance, VoiceOver and the full manual styling matrix remain to be checked in this round.
+
+**构建与回归 / Build and regression.** Rust 工作区 231 项通过，另行启用 Metal 对照和 RAW 元数据两项均通过。仅本机顾问配置 7 项通过。Swift Testing 157 项、XCTest 9 项通过。Clippy 严格检查通过，依赖 `block 0.1.6` 仍有未来兼容性提示。新增独立 Rust 模块通过 rustfmt，全仓 `cargo fmt --all -- --check` 仍有格式差异。正常退出后整包替换 `/Applications/LumaSway.app`，`codesign --verify --deep --strict /Applications/LumaSway.app`、目录比对、`open /Applications/LumaSway.app` 和安装版 4 张图冒烟通过。11 份 RAW 的 `analyze_photo` 与 CLI `analysis` 全字段相等。/ 231 workspace tests plus two opt-in checks passed, seven local-only checks passed, and 166 Mac tests passed. Full-tree formatting differences remain. The installed bundle matched the build, passed signature verification, launched and passed all 12 smoke checks. All eleven RAW analysis objects matched over stdio MCP and CLI.

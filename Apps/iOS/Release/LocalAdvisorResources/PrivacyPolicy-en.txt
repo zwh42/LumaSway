@@ -1,5 +1,5 @@
 Photos and projects
-LumaSway imports the photo or file you select. The original copy, edit revisions, and project thumbnails stay in the app’s storage. Editing, rendering and the built-in photo advisor run on your device. You choose where to save or share an export using the system sheet. If you save an editable project copy to Files, it includes the original, revisions, and project LUTs. Files you export stay at the destination you select.
+LumaSway imports the photo or file you select. The original copy, edit revisions, and project thumbnails stay in the app’s storage. Manual editing and rendering run on your device. Save to Photos requests add-only access to save a new copy. You can also save a file or use the system share sheet. If you save an editable project copy to Files, it includes the original, revisions, and project LUTs. Files you export stay at the destination you select.
 
 RAW originals in Photos
 When you use RAW original from Photos, the app requests Photos access to read the RAW file attached to the selected photo. You can limit access to specific photos in iOS Settings. Importing from the regular Photos picker uses the items provided by that picker.

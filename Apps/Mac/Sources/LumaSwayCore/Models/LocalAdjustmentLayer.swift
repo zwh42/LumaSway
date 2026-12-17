@@ -7,6 +7,11 @@ public struct LocalAdjustmentLayer: Codable, Equatable, Sendable {
         public var x = 0.5
         public var y = 0.5
         public var radius = 0.3
+        var stretch: Double?
+        var scaleY: Double {
+            get { stretch ?? 1 }
+            set { stretch = newValue == 1 ? nil : newValue }
+        }
         public var angle = 0.0
         public var center = 0.5
         public var feather = 0.5
@@ -41,6 +46,7 @@ public struct LocalAdjustmentLayer: Codable, Equatable, Sendable {
                 result[prefix + name + "kind"] = mask.appending(path: \.kind)
                 result[prefix + name + "x"] = mask.appending(path: \.x)
                 result[prefix + name + "y"] = mask.appending(path: \.y)
+                result[prefix + name + "stretch"] = mask.appending(path: \.scaleY)
                 result[prefix + name + "radius"] = mask.appending(path: \.radius)
                 result[prefix + name + "angle"] = mask.appending(path: \.angle)
                 result[prefix + name + "center"] = mask.appending(path: \.center)
@@ -65,5 +71,71 @@ extension EditRecipe {
             layers[slot - 1] = newValue
             localLayers = layers.allSatisfy { $0 == .init() } ? nil : layers
         }
+    }
+}
+
+enum MaskStart: CaseIterable {
+    case linear, radial, rectangle, luminance, hue, brightSky, facade, airshow, sports
+
+    func label(_ zh: Bool) -> String {
+        switch self {
+        case .linear: zh ? "线性" : "Linear"
+        case .radial: zh ? "径向" : "Radial"
+        case .rectangle: zh ? "矩形" : "Rectangle"
+        case .luminance: zh ? "亮度范围" : "Luminance"
+        case .hue: zh ? "色相范围" : "Hue"
+        case .brightSky: zh ? "风光 · 上方亮部" : "Landscape · bright sky"
+        case .facade: zh ? "建筑 · 竖向立面" : "Architecture · facade"
+        case .airshow: zh ? "航展 · 横向椭圆" : "Airshow · wide ellipse"
+        case .sports: zh ? "体育 · 竖向椭圆" : "Sports · tall ellipse"
+        }
+    }
+
+    var layer: LocalAdjustmentLayer {
+        var result = LocalAdjustmentLayer()
+        result.enabled = 1
+        switch self {
+        case .linear: result.a.kind = 0; result.a.angle = -90
+        case .radial: break
+        case .rectangle: result.a.kind = 4; result.a.feather = 0.1
+        case .luminance: result.a.kind = 2
+        case .hue: result.a.kind = 3; result.a.radius = 0.08
+        case .brightSky:
+            result.a.kind = 0
+            result.a.angle = -90
+            result.a.y = 0.45
+            result.combine = 3
+            result.b.kind = 2
+            result.b.center = 0.8
+            result.b.radius = 0.5
+        case .facade:
+            result.a.kind = 4
+            result.a.radius = 0.21
+            result.a.scaleY = 1.9
+            result.a.feather = 0.1
+        case .airshow:
+            result.a.radius = 0.27
+            result.a.scaleY = 0.38
+        case .sports:
+            result.a.radius = 0.16
+            result.a.scaleY = 1.8
+        }
+        return result
+    }
+}
+
+extension LocalAdjustmentLayer {
+    /// Complement of the combined coverage, before layer opacity.
+    var invertedSelection: Self {
+        var result = self
+        result.a.invert = 1 - a.invert
+        switch combine {
+        case 1, 3:
+            result.combine = combine == 1 ? 3 : 1
+            result.b.invert = 1 - b.invert
+        case 2: result.combine = 1
+        default: break
+        }
+        return result
     }
 }

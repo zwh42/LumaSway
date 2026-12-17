@@ -6,7 +6,46 @@
 
 [English](batch-import-culling-design.md) · [当前产品范围](project-plan.zh-CN.md#scope) · [Capture One 选片调研与弄影取舍](#capture-one-culling)
 
+[无模型计算摄影计划](computational-photography.zh-CN.md) · 下文记录的非大模型流程包含可选 Apple Vision。T10 新路线独立验证完全不调用模型的分组、分类和选片。
+
 ---
+
+<a id="shoot-review"></a>
+
+## 2026-12-14 · T10b–d 无模型选片报告
+
+[操作与示例](../guides/studio-tools.zh-CN.md) · [Rust 内核](../../crates/lumasway-imaging/src/ingest/review.rs) · [研究计划](computational-photography.zh-CN.md)
+
+**入口与边界。** `ingest review`、`ingest_review_catalog`、C ABI `lumasway_ingest_review_json` 和 Mac 的图库及导入前清单共用报告 v1。报告只读目录，不打开其中的路径，不读取题材、Vision 精筛或原推荐分。Mac 展示缩略图时另需读取预览。图库将各文件夹的扫描编号映射到本次图库标识，保留组界。跨文件夹可以查相似，不能拼接拍摄序列。原有 SHA-256 核对仍须在扫描时显式启用。
+
+| 报告字段 | 判读方法与首轮规则 |
+| --- | --- |
+| `frames` | 每张给出标识、预览来源、标签、细节、噪声、技术分、原因及可用备选。长边至多 512 像素，短边小于 48 时弃判。在 4×4 区域中，用对角 Haar 响应的绝对中位数估计噪声，两个尺度梯度的较小值取第 95 百分位，再减三倍噪声。细节和噪声均以 8 位预览灰度为单位。未指定区域时用 16 块排序后第 13 个细节值和第 9 个噪声值。细节低于 6 则技术分为空。局部细节按 100d/(d+32) 压缩，占 75%，预览曝光占 25%。仅为预选启发式，不衡量审美。 |
+| `links` | pHash、dHash、亮度布局分桶加时间邻域，每帧最多复核 6 个前序候选。超过预算时 `truncated` 为真。24×24 四方向边缘在横纵各 ±6 格内做平移搜索。匹配须有足够覆盖、边缘一致度至少 68.5% 且领先次优至少 2.5 个百分点。未对齐但指纹分达 82% 的仅提示相似。位移从左图到右图，变化格按左图行优先 0–15 编号。相同预览来源、尺度、整格映射误差不超过一个边缘格时才给出对应细节，排除最大变化格。 |
+| `sequences` | 保留连拍与包围分组。新增提示要求 EXIF 时间、同目录、相机型号与焦距字段一致及连续配准。三帧同向移动提示全景，三帧近静止且细节峰移动提示焦点堆栈，五帧近静止且间隔至少约一秒、偏差不超过 10% 提示延时。允许多标签。缺字段相等不能证明同一机身，跟拍、自动对焦和定时连拍均可能误报。 |
+| `selectedIds`、`conflicts` | 锁定、组覆盖、补充画面、相似备选依次处理，同分保留目录顺序。锁定超额只返回锁定项。包围与推测的创作序列默认整组留待人工处理。经过文件核对的相同主文件只自动选一张，伴生 JPEG 不参与此限制。视觉相似项仍可补足配额。所有结果不自动写回。 |
+
+**标签。** `portrait / landscape / square` 指画幅。`long-lens / wide-angle` 仅按 35 mm 等效焦距 ≥85 / 1–28 mm 判断。`low-key / high-key` 按预览均值 <0.32 / >0.68 判断。`warm / cool / warm-accent` 使用 OKLab b 轴和空间格数量。`open-top / vertical-lines` 反映上部边缘稀疏或竖向边缘偏多。`clipped / noisy` 提示近白 ≥2%、近黑 ≥15% 之一或噪声估计 ≥6。`unknown`、`similar` 和 `burst / bracket / panorama / focus-stack / time-lapse` 支持组合检索。以上均为实验阈值。
+
+**验证。** macOS 26.7.3 arm64，工作区 0.3.2。改动涉及 Rust ingest 与 review、CLI/MCP、FFI 与头文件、Swift 桥接、图库与导入状态、清单视图、双语说明及测试。运行 `cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --workspace`（223 通过，跳过 Metal 与外部 RAW 语料两项）、`swift test --package-path Apps/Mac`（152 通过）。A–B–A 样片按 2 张配额返回 01、02，01 与 03 边缘一致度 100%。覆盖 CLI/MCP 全报告及 Mac Swift/FFI 的完整扫描、后台补测与跨文件夹同名编号。合成图测试平移、周期纹理、噪声与模糊，模拟元数据和细节峰测试序列保护与冲突。未以真实拍摄集校准。
+
+**目录压力测试。** 将三条样片记录循环扩充并分配独立编号，每项单独成组，关闭副本核对。单次 release CLI `ingest review --catalog many.json --limit 30 --json`，含 JSON 读写。1,000 项约 0.07 秒、峰值约 48 MiB，10,000 项约 0.53 秒、377 MiB，均触发候选截断。仅代表重复记录的机器输出，未测读卡、真实扫描、Mac 界面延迟或 p95。
+
+**缺口。** 尚未验证模型调用计数、真实拍摄召回率、旋转与透视、原尺寸焦区或传感器通道余量。标记来自预览，未做语义判断或自动合成。iOS 无批量工作台，使用桌面端。界面验证包括 Swift 状态与桥接测试和[安装后图库实测](macos-ui-verification.md)。
+
+## 2026-12-13 · T10a 与 T10b 首批实现
+
+**无模型选片与跨组查重。** Mac 图库和导入选片默认关闭「Apple Vision 题材与人眼精筛」，开关仅在本次运行生效。打开「存储卡与文件夹导入」的来源侧栏，勾选「下次扫描核对文件副本」，再选择目录或重新扫描。展开「文件副本」定位照片。只对同大小文件追加完整读取，按 SHA-256 判断副本。RAW 和伴生 JPEG 分开列出，不改变分组、评级或原片。
+
+CLI 扫描默认不请求题材。对旧目录使用 `--model-free`，筛选时忽略 scenes，重分组时清除题材和混合测量，重算组内提示及封面。加 `--preserve-groups` 可保留分组。Vision 可能覆盖原始锐度和问题列表，丢失可信来源的项标为 `unknown-rescan-required`，不会按 JSON 中的路径打开文件。需要时从原片重新扫描。Mac 在当前会话关闭 Vision 时先恢复已保存的 Rust 读数。暗房中主动发起的蒙版与 AI 编辑不受此开关控制。
+
+```sh
+lumasway ingest scan --source ./shoot --find-duplicates --out scan.json --json
+lumasway ingest filter --catalog scan.json --model-free --query 35mm --json
+lumasway ingest regroup --catalog scan.json --model-free --preserve-groups --out clean.json --json
+```
+
+MCP 的 `ingest_scan_and_group` 传 `findDuplicates: true`，`ingest_filter_catalog` 和 `ingest_regroup_catalog` 传 `modelFree: true`。即使使用 `--fast`，显式查重仍会读取同大小文件。未查重时省略 `duplicateCheck`，已查时 `sets` 列出匹配的 `itemId` 和 `companion`，`unreadable` 列出空文件或读取失败项。结果只代表扫描时的文件内容。
 
 ## 01　竞品深度调研：底层算法与上层交互
 
@@ -249,3 +288,10 @@ macOS 大图右侧的初筛质检显示读数。CLI 和 MCP 的目录包含可�
 - macOS 26.7.3（25G342）arm64、Xcode 27.2。安装版首页与选片工作台无品牌标题，系统「关于」显示「弄影 · LumaSway」。从系统打开面板选择五张人像 JPEG 中的 `portrait-3.jpg`，定位到第 4 张。右方向键进入第 5 张，`T` 切换缩略图带，`S` 和 `I` 打开来源及直方图，`P` 标记后以 `⇧P` 筛到 1 张，`C` 打开同组对比。测试标记已清除，五张 JPEG 的 SHA-256 一致。
 - 同一目录以 `lumasway ingest scan --source <目录> --fast --json` 读出 5 张、1 组。16 项 Swift 测试通过，包括配对 JPEG 定位、恢复已有标记、与 CLI 的目录结果对照。8 项 CLI/MCP 端到端测试及 `python3 scripts/verify_repo.py` 通过。
 - 改动覆盖 macOS 的 `LumaSwayApp.swift`、`AppStrings.swift`、首页、主工作区、选片工作区、结算和收藏库、打开入口与选片状态、`BatchIngestTests.swift`，并同步双语说明和第三方设计参考。用 `./scripts/build_macos_app.sh` 构建并完整替换 `/Applications/LumaSway.app`，通过 `codesign --verify --deep --strict` 并经 `open` 启动。
+
+### T10a / T10b 首批验收 · 2026-12-13
+
+macOS 26.7.3 arm64，0.3.2 工作区。改动涉及 Rust ingest、CLI 与 MCP、FFI、Mac 选片状态与界面、桥接、测试和中英文说明。执行 `cargo test --locked --workspace`（216 通过，2 忽略）、`swift test --package-path Apps/Mac`（152 通过）及 `python3 scripts/verify_repo.py`（通过）。
+
+- 仓库样片副本。按[研究中的 A–B–A 步骤](computational-photography.zh-CN.md)添加 `--find-duplicates`。Mac Swift/FFI 测试与 CLI、MCP 均保留三个 single，只有 01 和 03 同属副本组。另用同大小异内容、重复伴生 JPEG、不同 RAW、空文件作 Rust 合成对照。CLI 与 MCP 实跑前后 SHA-256 不变。比较 JSON 文件与 MCP 时按原字段 f32 精度归一化。
+- 模拟旧目录。注入 people 与混合来源，开启无模型筛选后题材命中从 1 降为 0，污染项重分组后要求重扫。Mac 测试核对默认关闭、切换后复位筛选及保留组成员。未做真实卡吞吐、运行时模型调用计数、逐控件手动验收或跨设备测试。iOS 暂无批量工作台，可用桌面入口。

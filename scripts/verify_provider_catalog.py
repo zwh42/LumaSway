@@ -28,6 +28,8 @@ REVIEWED_IDS = {
     "mock", "openrouter", "glm", "deepseek", "minimax", "kimi", "kimi-global",
     "openai", "anthropic", "gemini", "siliconflow", "groq", "xai", "ollama",
     "lmstudio", "custom", "custom-anthropic",
+    "zai", "minimax-global", "siliconflow-global", "bailian", "bailian-sg", "volcengine",
+    "hunyuan", "qianfan", "mistral", "together", "fireworks", "cerebras",
 }
 RETIRED_IDS = {
     "chatgpt-codex", "github-copilot", "kimi-code", "kimi-code-global", "qwen-oauth",

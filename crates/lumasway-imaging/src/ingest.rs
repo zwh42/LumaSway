@@ -16,6 +16,7 @@
 //!   duplicate skip, optional XMP sidecars, and `lumasway-cull.json` manifest export.
 
 mod xmp;
+pub mod review;
 
 use crate::maker_note::CameraReleaseMode;
 use crate::photo_metadata::read_photo_exif;
@@ -181,6 +182,9 @@ pub struct ScanOptions {
     /// `analyze_items_visual_batch` in the background afterwards.
     #[serde(default)]
     pub metadata_only: bool,
+    /// Opt-in full reads of equal-size components, even during metadata-only scans.
+    #[serde(default)]
+    pub find_duplicates: bool,
     #[serde(default)]
     pub grouping: GroupingOptions,
 }
@@ -191,6 +195,7 @@ impl Default for ScanOptions {
             recursive: true,
             pair_raw_jpeg: true,
             metadata_only: false,
+            find_duplicates: false,
             grouping: GroupingOptions::default(),
         }
     }
@@ -199,6 +204,8 @@ impl Default for ScanOptions {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisualFingerprint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<review::Evidence>,
     pub phash: u64,
     pub dhash: u64,
     pub spatial_lab: Vec<f32>,
@@ -241,6 +248,13 @@ pub struct QualityIssue {
     pub reason_zh: String,
     pub reason_en: String,
     pub source: String,
+}
+
+fn unknown_triage() -> QualityTriage {
+    QualityTriage {
+        analysis_source: "unknown-rescan-required".into(),
+        ..Default::default()
+    }
 }
 
 fn default_rust_core_source() -> String {
@@ -316,7 +330,7 @@ pub struct QualityTriage {
     #[serde(default)]
     pub max_severity: Option<IssueSeverity>,
     /// Provenance (`"rust-core"` or `"rust-core+apple-vision"`).
-    #[serde(default = "default_rust_core_source")]
+    #[serde(default)]
     pub analysis_source: String,
 }
 
@@ -415,7 +429,7 @@ pub struct IngestPhotoItem {
     pub sequence_number: Option<u64>,
     pub metadata: IngestPhotoMetadata,
     pub fingerprint: VisualFingerprint,
-    #[serde(default)]
+    #[serde(default = "unknown_triage")]
     pub triage: QualityTriage,
     /// Optional on-device scene classification. An empty list means no reliable match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -494,6 +508,8 @@ pub struct IngestCatalog {
     pub summary: IngestSummary,
     pub items: Vec<IngestPhotoItem>,
     pub groups: Vec<PhotoGroup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicate_check: Option<DuplicateCheck>,
     pub elapsed_ms: u64,
 }
 
@@ -850,6 +866,7 @@ pub fn scan_and_group_directory_with_progress(
         item.id = format!("photo-{:05}", idx + 1);
     }
 
+    let duplicate_check = options.find_duplicates.then(|| check_file_copies(&items));
     let grouping = options.grouping.normalized();
     let mut groups = group_analyzed_items(&items, &grouping);
     apply_group_triage_and_cover_pass(&mut items, &mut groups);
@@ -863,6 +880,7 @@ pub fn scan_and_group_directory_with_progress(
 
     Ok(IngestCatalog {
         schema_version: "lumasway-ingest/v1".into(),
+        duplicate_check,
         source_dir: source_dir.display().to_string(),
         grouping,
         summary,
@@ -883,6 +901,27 @@ pub fn regroup_catalog(catalog: &IngestCatalog, options: &GroupingOptions) -> In
     refresh_catalog_review(&mut updated);
     updated.elapsed_ms = started.elapsed().as_millis() as u64;
     updated
+}
+
+/// A catalog supplied by a client is data, never authorization to open its paths.
+/// Vision can overwrite Rust measurements and remove issues, so dropping eye fields
+/// alone would leave contaminated scores. Require a new scan for those items.
+pub fn isolate_model_free_review(catalog: &mut IngestCatalog) {
+    for item in &mut catalog.items {
+        item.scenes = None;
+        let t = &item.triage;
+        if t.analysis_source != "rust-core"
+            || t.face_count.is_some()
+            || t.eye_detail.is_some()
+            || t.eye_point_norm.is_some()
+            || t.issues.iter().any(|issue| !matches!(issue.source.as_str(),
+                "rust-core" | "rust-core-group" | "rust-core-focus-exposure"))
+        {
+            item.fingerprint = metadata_only_fingerprint(&item.metadata);
+            item.triage = unknown_triage();
+        }
+    }
+    refresh_catalog_review(catalog);
 }
 
 /// Refresh quality findings and recommendations using cached analysis and the existing groups.
@@ -1129,6 +1168,7 @@ fn metadata_only_fingerprint(metadata: &IngestPhotoMetadata) -> VisualFingerprin
         other => other,
     };
     VisualFingerprint {
+        evidence: None,
         phash: 0,
         dhash: 0,
         spatial_lab: vec![0.0; 48],
@@ -1559,6 +1599,7 @@ pub fn compute_visual_fingerprint(img: &DynamicImage, source: &str) -> VisualFin
     let technical_score = (0.72 * sharpness_score + 0.28 * exposure_score).clamp(0.0, 100.0);
 
     VisualFingerprint {
+        evidence: review::measure(&sharpness_rgb),
         phash,
         dhash,
         spatial_lab,
@@ -3701,6 +3742,50 @@ fn files_have_same_sha256(a: &Path, b: &Path) -> Result<bool, std::io::Error> {
     Ok(sha256_file(a)? == sha256_file(b)?)
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileComponent {
+    pub item_id: String,
+    pub companion: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateCheck {
+    pub sets: Vec<Vec<FileComponent>>,
+    pub unreadable: Vec<FileComponent>,
+}
+
+// Only scan freshly discovered files. Regrouping and filtering a supplied JSON
+// catalog must never open paths. A shared JPEG says nothing about either RAW.
+fn check_file_copies(items: &[IngestPhotoItem]) -> DuplicateCheck {
+    let mut sizes = BTreeMap::<u64, Vec<(&Path, FileComponent)>>::new();
+    let mut unreadable = Vec::new();
+    for item in items {
+        for (companion, name) in [(false, Some(&item.primary_path)), (true, item.companion_path.as_ref())] {
+            let Some(name) = name else { continue };
+            let path = Path::new(name);
+            let part = FileComponent { item_id: item.id.clone(), companion };
+            match path.metadata() {
+                Ok(m) if m.is_file() && m.len() > 0 => sizes.entry(m.len()).or_default().push((path, part)),
+                _ => unreadable.push(part),
+            }
+        }
+    }
+    let mut sets = Vec::new();
+    for bucket in sizes.into_values().filter(|v| v.len() > 1) {
+        let mut hashes = BTreeMap::<[u8; 32], Vec<FileComponent>>::new();
+        for (path, part) in bucket {
+            match sha256_file(path) {
+                Ok(hash) => hashes.entry(hash).or_default().push(part),
+                Err(_) => unreadable.push(part),
+            }
+        }
+        sets.extend(hashes.into_values().filter(|v| v.len() > 1));
+    }
+    DuplicateCheck { sets, unreadable }
+}
+
 fn sha256_file(path: &Path) -> Result<[u8; 32], std::io::Error> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
@@ -3788,6 +3873,55 @@ mod tests {
         } else {
             dyn_img
         }
+    }
+
+    #[test]
+    fn copies_keep_capture_order_and_separate_companions() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (name, bytes) in [("01.arw", "raw1"), ("01.jpg", "jpeg"), ("02.jpg", "diff"),
+                              ("03.arw", "raw3"), ("03.jpg", "jpeg"), ("04.jpg", "")] {
+            std::fs::write(root.join(name), bytes).unwrap();
+        }
+        let mut opts = ScanOptions { metadata_only: true, ..Default::default() };
+        let before = scan_and_group_directory(root, &opts).unwrap();
+        assert!(before.duplicate_check.is_none());
+        opts.find_duplicates = true;
+        let cat = scan_and_group_directory(root, &opts).unwrap();
+        assert_eq!(cat.groups, before.groups);
+        let report = cat.duplicate_check.as_ref().unwrap();
+        assert_eq!(report.sets.len(), 1);
+        assert_eq!(report.sets[0].len(), 2);
+        assert!(report.sets[0].iter().all(|p| p.companion));
+        assert_eq!(report.unreadable.len(), 1);
+        assert_eq!(cat.duplicate_check, regroup_catalog(&cat, &opts.grouping).duplicate_check);
+    }
+
+    #[test]
+    fn model_free_review_invalidates_mixed_scores_and_never_reads_paths() {
+        let mut items = vec![make_synthetic_item("a", 10, 1, 0, 0), make_synthetic_item("b", 20, 1, 0, 0)];
+        let grouping = GroupingOptions::default();
+        let groups = group_analyzed_items(&items, &grouping);
+        assert_eq!(groups.len(), 1);
+        items[0].scenes = Some(vec!["people".into()]);
+        items[1].triage.analysis_source = "rust-core+apple-vision".into();
+        items[1].triage.focus_roi_sharpness = 100.0;
+        items[1].triage.face_count = Some(1);
+        let mut cat = IngestCatalog {
+            duplicate_check: None,
+            schema_version: "test".into(), source_dir: String::new(), grouping,
+            summary: build_summary(2, 0, false, &items, &groups), items, groups, elapsed_ms: 0,
+        };
+        cat.groups[0].recommended_cover_id = "b".into();
+        isolate_model_free_review(&mut cat);
+        assert!(cat.items[0].scenes.is_none());
+        assert_eq!(cat.groups[0].recommended_cover_id, "a");
+        assert_eq!(cat.summary.visual_fingerprinted_items, 1);
+        assert_eq!(cat.items[1].triage.analysis_source, "unknown-rescan-required");
+        assert!(cat.items[1].triage.face_count.is_none());
+        let first = serde_json::to_value(&cat).unwrap();
+        isolate_model_free_review(&mut cat);
+        assert_eq!(first, serde_json::to_value(&cat).unwrap());
     }
 
     fn make_synthetic_item(
@@ -4382,6 +4516,7 @@ mod tests {
             recursive: true,
             pair_raw_jpeg: true,
             metadata_only: true,
+            find_duplicates: false,
             grouping: GroupingOptions::default(),
         };
         let fast = scan_and_group_directory(&dir, &fast_opts).unwrap();

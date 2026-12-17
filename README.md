@@ -21,6 +21,7 @@
 
 - **Which frame is sharpest?** Group bursts on import and count each RAW + JPEG pair once. Compare 2–4 photos side by side in the library. Zoom in on the same detail across frames, then press `P` to keep your favorites in Picks. [Culling and comparison](docs/guides/studio-tools.md)
 - **Want the same palette across a series?** Choose a favorite shot as a reference and match its color, tone or both. You can also use a before-and-after pair of the same photo to estimate an editable preset for your next shoot. [Create your own presets](docs/guides/portable-looks.md)
+- **How do I keep differences in light across a series?** Choose a reference edit, lock controls and review each frame before writing. [Search by reference, review composition and grade a series](docs/guides/series-review.md)
 - **Need a darker sky without losing the foreground?** Apply a gradient mask to the sky, then fine-tune contrast with curves or individual colors with HSL. For a second opinion, [ask AI for a suggestion](docs/guides/ai-providers-and-subscriptions.md) and review each adjustment before applying it. [Local adjustments](docs/guides/studio-tools.md)
 - **Sharing today and refining later?** Export an sRGB JPEG for the web or a 16-bit TIFF for further editing. Reopen the `.photoproj` project to revisit your adjustments. [Cropping and composition](docs/guides/crop-and-photo-info.md) · [Export settings](docs/guides/mac-darkroom.md)
 
@@ -77,6 +78,8 @@ open build/LumaSway.app
 
 ## iOS
 
+**Bring your own API key.** In eligible regions, the iPhone App Store candidate offers 14 fixed API endpoints including DeepSeek, GLM, OpenRouter, Kimi and MiniMax. Confirm each request and preview edits before applying. [Endpoints and conditions](docs/research/ios-byok.md)
+
 Build the native iPhone app with the shared Rust engine and run its simulator tests. [iOS setup and testing](Apps/iOS/README.md) · [简体中文](Apps/iOS/README.zh-CN.md)
 
 ## Headless CLI & MCP Server
@@ -126,6 +129,15 @@ lumasway export --project scene.photoproj --out final.tif --format tiff16 --colo
 For MCP, call `ingest_scan_and_group` with `{"source":"./shoot","selectedFiles":["A.ARW","A.JPG","B.JPG"],"metadataOnly":true}`. Each file must be directly inside the source directory, just as with CLI `--file`. Omit the list to scan the folder or pass an empty array for zero photos.
 
 Even metadata-only groups can have a cover ID. The library shows a recommendation only when `fingerprint.hasVisualFeatures` is `true` for the cover and at least one other frame in the group. CLI and MCP leave the Mac library alone and never delete originals. For automation, create a separate manifest. If the photo you want has ID `photo-00001` in `tight.json`, save `[{"itemId":"photo-00001","flag":"picked","rating":4}]` as `picks.json` and run `lumasway ingest copy --catalog tight.json --decisions picks.json --scope picked-only --reference-only --dest ./review --json`. MCP’s `ingest_copy_batch` rescans the source folder. Use IDs from a fresh full scan of that folder in `decisions` and set `"scope":"picked-only"` and `"referenceOnly":true`. Both commands write a manifest and leave the originals and Mac library untouched.
+
+**Model-free review and file copies.** Use the checklist in library review or pre-import to combine visual tags, compare frames, inspect sequences and set a quota. [Steps and commands](docs/guides/studio-tools.md). Vision subjects and eye detail are off by default for library and pre-import review. Opt in for the current session only. In Card & Folder Import, show the source sidebar, enable Check copies on next scan, then select a folder or rescan. Open File copies to locate matches. Only equal-size candidates need additional full reads. SHA-256 comparisons keep RAW and companion JPEG separate and leave groups, ratings and originals intact.
+
+```sh
+lumasway ingest scan --source ./shoot --find-duplicates --out scan.json --json
+lumasway ingest review --catalog scan.json --limit 30 --per-group 2 --json
+lumasway ingest filter --catalog scan.json --model-free --query 35mm --json
+lumasway ingest regroup --catalog scan.json --model-free --preserve-groups --out clean.json --json
+```
 
 To classify subjects on macOS, use `--classify` or call `ingest_scan_and_group` with `{"source":"./shoot","metadataOnly":true,"classify":true}`. Both options default to off. Keep the packaged `lumasway-scenes` helper beside `lumasway`. The app build script creates both. Each readable result has an `items[].scenes` array such as `["street","architecture"]`. An empty array means no confident match. The field is absent if analysis was skipped or unavailable for that photo.
 

@@ -40,6 +40,18 @@ const FIELDS: &[(&[&str], &[&str])] = &[
         &["color grading", "split toning", "色彩分级", "分离色调"],
         &["grading."],
     ),
+    (&["local", "layer", "layers", "局部", "图层", "径向", "渐变"], &["local."]),
+    (&["point color", "point colour", "点颜色", "点色", "取样颜色"], &["point."]),
+    (&["imported mask", "look.mask", "导入蒙版", "全局蒙版"], &["look.mask"]),
+    (&["repair", "heal", "修复", "去污点"], &["repair."]),
+    (&["halation", "暖色光晕"], &["film.halation"]),
+    (&["bloom"], &["film.bloom"]),
+    (&["film", "胶片"], &["film."]),
+    (&["frame", "border", "相框", "边框"], &["frame."]),
+    (&["rotation", "rotate", "旋转"], &["geometry.rotate90"]),
+    (&["flip", "翻转"], &["geometry.flipH", "geometry.flipV"]),
+    (&["straighten", "拉直"], &["geometry.straighten"]),
+    (&["exif"], &["metadata.exif"]),
     (&["lut", "luts"], &["look.lut"]),
     (&["crop", "cropping", "裁剪", "裁切"], &["geometry.crop"]),
     (
@@ -117,6 +129,7 @@ const SUFFIX_LOCK: &[&str] = &[
 
 #[derive(Default)]
 pub(crate) struct EditScope {
+    exif_requested: bool,
     only: Vec<&'static str>,
     locked: Vec<&'static str>,
     // A numeric command for a single slider is resolved against the current recipe.
@@ -159,8 +172,15 @@ impl EditScope {
             .to_lowercase()
             .replace('’', "'")
             .replace('−', "-")
+            // Match named effects before the broader film and highlights locks.
+            .replace("胶片光晕", "暖色光晕")
+            .replace("高光柔光", "bloom")
+            .replace("film.halation", "halation")
+            .replace("film.bloom", "bloom")
+            .replace("film halation", "halation")
+            .replace("film bloom", "bloom")
             .replace(". ", "。");
-        let mut scope = Self::default();
+        let mut scope = Self { exif_requested: word_at(&s, "exif").is_some(), ..Self::default() };
         let mut exclusive_clause = None;
         let mut carry_lock = false;
         for clause in s.split(['。', '，', ',', ';', '；', '\n', '!', '！', '?', '？']) {
@@ -184,7 +204,10 @@ impl EditScope {
                 };
                 // "Preserve shadow detail" is a visual request. It does not lock
                 // the shadows slider. Likewise vibrance contains 饱和度 in Chinese.
-                if (ids == ["light.shadows"] && clause[pos..].starts_with("阴影细节"))
+                // "Only adjust local exposure" must not unlock global exposure.
+                if (matches!(ids, ["light.exposure"] | ["color.saturation"] | ["wb.kelvin", "color.warmth"])
+                    && first(&clause[..pos], &["local", "layer", "局部", "图层", "径向", "渐变"]).is_some())
+                    || (ids == ["light.shadows"] && clause[pos..].starts_with("阴影细节"))
                     || (ids == ["color.saturation"] && clause[..pos].ends_with("自然"))
                 {
                     continue;
@@ -218,7 +241,7 @@ impl EditScope {
     }
 
     pub(crate) fn allows(&self, id: &str) -> bool {
-        !is_local_control(id)
+        (id != "metadata.exif" || self.exif_requested)
             && (self.only.is_empty() || matches_id(&self.only, id))
             && !matches_id(&self.locked, id)
     }
@@ -257,19 +280,14 @@ impl EditScope {
     }
 }
 
-// Local selections and sampled color anchors are authored in the editor.
-// Do not expose the full per-slot catalog in every provider request.
-pub(crate) fn is_local_control(id: &str) -> bool {
-    matches!(id, "metadata.exif" | "look.mask")
-        || id.starts_with("local.")
-        || id.starts_with("point.")
-}
-
 fn numeric_target(req: &AiPlanRequest, id: &str, clause: &str) -> Option<f64> {
     let ControlValue::Number(base) = req.current_recipe.get(id)? else {
         return None;
     };
     let spec = control_spec(id)?;
+    if spec.kind != lumasway_contract::ControlValueKind::Number {
+        return None;
+    }
     let mut numbers = clause
         .split(|c: char| !c.is_ascii_digit() && !matches!(c, '.' | '+' | '-'))
         .filter(|part| part.bytes().any(|b| b.is_ascii_digit()));

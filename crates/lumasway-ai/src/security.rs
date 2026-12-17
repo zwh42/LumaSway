@@ -103,6 +103,7 @@ pub(crate) fn validate_exchange(
     if preset.auth_method == AuthMethod::None
         || !token.bytes().all(|b| b.is_ascii_graphic())
         || token.starts_with("sk-sp-")
+        || token.starts_with("sk-cp-")
     {
         return Err(AiError::OAuth(
             "invalid credential for this connection".into(),

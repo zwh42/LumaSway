@@ -1,3 +1,4 @@
 "CFBundleDisplayName" = "弄影";
 "NSLocalNetworkUsageDescription" = "通过同一 Wi‑Fi 网络接收相机原片。";
+"NSPhotoLibraryAddUsageDescription" = "将编辑后的照片作为新副本保存到系统相册。";
 "NSPhotoLibraryUsageDescription" = "从相册读取你选中照片的 RAW 原片。";

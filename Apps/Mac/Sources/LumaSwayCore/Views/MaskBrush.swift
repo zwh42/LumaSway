@@ -82,6 +82,7 @@ struct MaskBrush {
     mutating func reset() { self = Self(initial) }
 }
 
+#if os(macOS)
 struct MaskBrushEditor: View {
     @Binding var brush: MaskBrush?
     let original: CGImage
@@ -164,3 +165,4 @@ struct MaskBrushEditor: View {
         .accessibilityLabel(isMask ? (zh ? "灰度蒙版" : "Grayscale mask") : (zh ? "未裁剪原片" : "Uncropped photo"))
     }
 }
+#endif

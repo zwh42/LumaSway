@@ -19,10 +19,12 @@ struct PhotoCanvas: View {
     }
 
     let image: CGImage
+    let original: CGImage?
     let label: String
     let language: AppLanguage
     let project: ProjectInspect
     let recipe: EditRecipe
+    @Binding var showsHistogram: Bool
     let isScrubFrame: Bool
     let fitForToolPicker: Bool
     let adjustment: Adjustment?
@@ -30,9 +32,11 @@ struct PhotoCanvas: View {
     let onScrubbingChanged: (Bool) -> Void
 
     private enum DragPhase {
-        case waiting, ignored, adjusting(start: Double), choosing(start: Int, highlighted: Int)
+        case waiting, ignored, comparing, adjusting(start: Double), choosing(start: Int, highlighted: Int)
     }
 
+    @State private var split: CGFloat = 0.5
+    @State private var movedDivider = false
     @State private var zoom: CGFloat = 1
     @State private var position: CGSize = .zero
     @State private var phase: DragPhase = .waiting
@@ -54,21 +58,26 @@ struct PhotoCanvas: View {
         return recipe.projectedFocusPoint(cameraPoint, sourceSize: project.previewSourceSize(scrub: isScrubFrame))
     }
 
-    var body: some View {
+    private var interactiveCanvas: some View {
         GeometryReader { proxy in
             let viewport = proxy.size
             let scale = fitForToolPicker ? 1 : min(5, max(1, zoom * (pinch?.magnification ?? 1)))
             let offset = fitForToolPicker ? .zero : displayOffset(scale: scale, viewport: viewport)
-            Image(decorative: image, scale: 1, orientation: .up)
-                .resizable().scaledToFit()
-                .frame(width: viewport.width, height: viewport.height)
-                .scaleEffect(scale)
-                .offset(x: offset.width, y: offset.height)
-                .frame(width: viewport.width, height: viewport.height)
+            let bounds = photoBounds(in: viewport, scale: scale, offset: offset)
+            let divider = bounds.minX + bounds.width * split
+            photo(image, viewport: viewport, scale: scale, offset: offset)
+                .overlay {
+                    if let original {
+                        photo(original, viewport: viewport, scale: scale, offset: offset)
+                            .mask(alignment: .leading) { Rectangle().frame(width: divider) }
+                        dividerOverlay(bounds: bounds, x: divider)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .contentShape(Rectangle())
                 .gesture(pinchGesture(in: viewport))
-                .simultaneousGesture(drag(in: viewport))
-                .simultaneousGesture(originalHold)
+                .simultaneousGesture(drag(in: viewport, bounds: bounds))
+                .simultaneousGesture(originalHold, including: original == nil ? .all : .subviews)
                 .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
                     let target: CGFloat = zoom == 1 ? 2 : 1
                     position = anchoredPosition(scale: target, focus: tap.location, viewport: viewport)
@@ -107,6 +116,10 @@ struct PhotoCanvas: View {
                     }
                 }
         }
+    }
+
+    var body: some View {
+        interactiveCanvas
         .clipShape(.rect(cornerRadius: 5))
         .onChange(of: holdingOriginal) { _, active in
             if active { endDrag() }
@@ -125,29 +138,94 @@ struct PhotoCanvas: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(Double(zoom).formatted(.percent.precision(.fractionLength(0))))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: zoom = min(5, zoom + 0.5)
-            case .decrement: zoom = max(1, zoom - 0.5)
-            @unknown default: return
-            }
-            if zoom == 1 { position = .zero }
-        }
+        .accessibilityValue(canvasValue)
+        .accessibilityAdjustableAction(adjustCanvas)
         .accessibilityAction(named: Text(language.text("Fit photo", "适合画布"))) {
             zoom = 1
             position = .zero
         }
         .accessibilityIdentifier("editor.canvas")
         .overlay(alignment: .topTrailing) {
-            if !fitForToolPicker {
+            if !fitForToolPicker && original == nil {
                 CaptureInfoButton(project: project, language: language, cameraPoint: $cameraPoint,
-                                  pointVisibleInCrop: displayedFocus != nil)
+                                  showsHistogram: $showsHistogram, pointVisibleInCrop: displayedFocus != nil)
                     .id(project.originalSha256)
                     .padding(8)
             }
         }
+        .onChange(of: original != nil) { _, showing in
+            if showing { split = 0.5; movedDivider = false }
+        }
         .onChange(of: project.originalSha256) { cameraPoint = nil }
+    }
+
+    private var canvasValue: String {
+        guard original != nil else { return Double(zoom).formatted(.percent.precision(.fractionLength(0))) }
+        let percentage = Int((split * 100).rounded())
+        return language.text("Original \(percentage)%", "原片 \(percentage)%")
+    }
+
+    private func adjustCanvas(_ direction: AccessibilityAdjustmentDirection) {
+        if original != nil {
+            split = min(1, max(0, split + (direction == .increment ? 0.1 : -0.1)))
+            movedDivider = true
+            return
+        }
+        switch direction {
+        case .increment: zoom = min(5, zoom + 0.5)
+        case .decrement: zoom = max(1, zoom - 0.5)
+        @unknown default: return
+        }
+        if zoom == 1 { position = .zero }
+    }
+
+    private func photo(_ frame: CGImage, viewport: CGSize, scale: CGFloat, offset: CGSize) -> some View {
+        Image(decorative: frame, scale: 1, orientation: .up)
+            .resizable().scaledToFit()
+            .frame(width: viewport.width, height: viewport.height)
+            .scaleEffect(scale)
+            .offset(x: offset.width, y: offset.height)
+            .frame(width: viewport.width, height: viewport.height)
+    }
+
+    private func photoBounds(in viewport: CGSize, scale: CGFloat, offset: CGSize) -> CGRect {
+        let factor = min(viewport.width / CGFloat(image.width), viewport.height / CGFloat(image.height)) * scale
+        let width = CGFloat(image.width) * factor
+        let height = CGFloat(image.height) * factor
+        let rect = CGRect(x: (viewport.width - width) / 2 + offset.width,
+                          y: (viewport.height - height) / 2 + offset.height, width: width, height: height)
+        let visible = rect.intersection(CGRect(origin: .zero, size: viewport))
+        return visible.isNull ? .zero : visible
+    }
+
+    private func dividerOverlay(bounds: CGRect, x: CGFloat) -> some View {
+        ZStack {
+            Rectangle().fill(.white).frame(width: 2, height: bounds.height)
+                .shadow(color: .black, radius: 1).position(x: x, y: bounds.midY)
+            Image(systemName: "arrow.left.and.right").font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.black).frame(width: 36, height: 36)
+                .background(.white, in: Circle()).shadow(radius: 3)
+                .position(x: min(bounds.maxX - 16, max(bounds.minX + 16, x)), y: bounds.midY)
+            if bounds.height > 100 {
+                HStack {
+                    if split > 0.16 { comparisonTag(language.text("Original", "原片")) }
+                    Spacer()
+                    if split < 0.84 { comparisonTag(language.text("Edited", "修改后")) }
+                }
+                .frame(width: max(135, bounds.width - 16))
+                .position(x: bounds.midX, y: bounds.minY + 21)
+            }
+            if !movedDivider, bounds.height > 130 {
+                comparisonTag(language.text("↔ Drag to compare", "↔ 左右滑动对比"))
+                    .position(x: bounds.midX, y: bounds.maxY - 22)
+            }
+        }
+    }
+
+    private func comparisonTag(_ text: String) -> some View {
+        Text(text).font(.footnote.weight(.semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(.black.opacity(0.65), in: Capsule()).fixedSize()
     }
 
     @ViewBuilder private func readout(_ adjustment: Adjustment) -> some View {
@@ -201,10 +279,21 @@ struct PhotoCanvas: View {
             }
     }
 
-    private func drag(in viewport: CGSize) -> some Gesture {
+    private func drag(in viewport: CGSize, bounds: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .updating($translation) { value, state, _ in state = value.translation }
             .onChanged { value in
+                if original != nil, pinch == nil, bounds.width > 0 {
+                    if case .waiting = phase {
+                        let handle = bounds.minX + bounds.width * split
+                        if zoom == 1 || abs(value.startLocation.x - handle) < 28 { phase = .comparing }
+                    }
+                    if case .comparing = phase {
+                        split = min(1, max(0, (value.location.x - bounds.minX) / bounds.width))
+                        movedDivider = true
+                    }
+                    return
+                }
                 guard zoom == 1, pinch == nil, !holdingOriginal, let adjustment else { return }
                 tune(value.translation, adjustment: adjustment, viewport: viewport)
             }

@@ -27,6 +27,9 @@ import Testing
     }
     let result = try await engine.render(session: session, revision: 1, temporaryRoot: cache)
     #expect(try fm.contentsOfDirectory(atPath: cache.path).isEmpty)
+    #expect(result.base.width == result.image.width && result.base.height == result.image.height)
+    #expect(result.base.bitsPerComponent == 16)
+    #expect(!result.base.bitmapInfo.contains(.floatComponents))
     #expect(result.image.bitsPerComponent == 16)
     #expect(result.image.bitmapInfo.contains(.floatComponents))
     #expect(result.image.contentHeadroom > 1.01)

@@ -8,6 +8,8 @@
 //! - Canonical payload hashing and stable error/exit codes.
 
 pub mod exif;
+pub mod film;
+pub mod repair;
 pub mod import_preset;
 pub mod local;
 mod point_color;
@@ -347,6 +349,26 @@ impl LensCorrections {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PhotoFrame {
+    pub style: u8,
+    pub inset: f64,
+    pub tone: f64,
+}
+
+impl PhotoFrame {
+    fn is_neutral(&self) -> bool { *self == Self::default() }
+
+    fn validated<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let frame = Self::deserialize(d)?;
+        if frame.style > 7 || !(0.0..=30.0).contains(&frame.inset) || !(0.0..=100.0).contains(&frame.tone) {
+            return Err(serde::de::Error::custom("invalid photo frame"));
+        }
+        Ok(frame)
+    }
+}
+
 /// Complete non-destructive edit recipe persisted inside `.photoproj`.
 /// All newly added pro fields use `#[serde(default)]` for v1 backward compatibility.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -412,12 +434,18 @@ pub struct EditRecipe {
     pub effects_grain: f64,
     #[serde(default)]
     pub effects_fade: f64,
+    #[serde(default, skip_serializing_if = "film::Film::is_neutral")]
+    pub film: film::Film,
+    #[serde(default, skip_serializing_if = "repair::neutral", deserialize_with = "repair::deserialize")]
+    pub repairs: repair::Spots,
     #[serde(default)]
     pub look_lut: Option<LutRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look_mask: Option<MaskRef>,
     #[serde(default, skip_serializing_if = "local::is_default", deserialize_with = "local::deserialize")]
     pub local_layers: local::LocalLayers,
+    #[serde(default, skip_serializing_if = "PhotoFrame::is_neutral", deserialize_with = "PhotoFrame::validated")]
+    pub frame: PhotoFrame,
     #[serde(default)]
     pub geometry_rotate90: u16,
     #[serde(default, skip_serializing_if = "LensCorrections::is_neutral")]
@@ -469,9 +497,12 @@ impl Default for EditRecipe {
             effects_vignette: 0.0,
             effects_grain: 0.0,
             effects_fade: 0.0,
+            film: film::Film::default(),
+            repairs: repair::Spots::default(),
             look_lut: None,
             look_mask: None,
             local_layers: local::LocalLayers::default(),
+            frame: PhotoFrame::default(),
             geometry_rotate90: 0,
             lens: LensCorrections::default(),
             geometry_straighten: 0.0,
@@ -535,10 +566,15 @@ impl EditRecipe {
             "detail.denoise" => Some(ControlValue::Number(self.detail_denoise)),
             "effects.vignette" => Some(ControlValue::Number(self.effects_vignette)),
             "effects.grain" => Some(ControlValue::Number(self.effects_grain)),
+            _ if id.starts_with("repair.") => repair::get(self.repairs, id).map(ControlValue::Number),
+            _ if id.starts_with("film.") => self.film.get(id).map(ControlValue::Number),
             "effects.fade" => Some(ControlValue::Number(self.effects_fade)),
             "look.mask" => Some(ControlValue::MaskRef(self.look_mask.clone())),
             _ if id.starts_with("local.") => local::get(&self.local_layers, id),
             "look.lut" => Some(ControlValue::LutRef(self.look_lut.clone())),
+            "frame.style" => Some(ControlValue::Number(f64::from(self.frame.style))),
+            "frame.inset" => Some(ControlValue::Number(self.frame.inset)),
+            "frame.tone" => Some(ControlValue::Number(self.frame.tone)),
             "geometry.rotate90" => Some(ControlValue::Number(f64::from(self.geometry_rotate90))),
             "lens.vignette" => Some(ControlValue::Number(self.lens.vignette)),
             "lens.distortion" => Some(ControlValue::Number(self.lens.distortion)),
@@ -560,7 +596,7 @@ impl EditRecipe {
         let mut seen = std::collections::HashSet::new();
         edits.iter().filter_map(|edit| {
             let id = edit.control_id();
-            if id.starts_with("geometry.") || id.starts_with("lens.") || !seen.insert(id) {
+            if id.starts_with("geometry.") || id.starts_with("lens.") || id.starts_with("repair.") || !seen.insert(id) {
                 return None;
             }
             let value = self.get(id)?;
@@ -1095,6 +1131,8 @@ fn control_specs() -> &'static [ControlSpec] {
             ];
 
             local::add_controls(&mut list);
+            film::add_controls(&mut list);
+            repair::add_controls(&mut list);
             // 8-Band HSL Color Mixer (24 controls)
             let hsl_bands = [
                 ("red", "Red", "红色"),
@@ -1305,6 +1343,26 @@ fn control_specs() -> &'static [ControlSpec] {
                 default_value: ControlValue::CropRect(CropRect::default()),
                 render_order: 85,
             });
+            let mut style = num_spec(
+                "frame.style", ControlGroup::Geometry, AudienceLevel::Pro,
+                "Frame", "相框", "Frame", "相框",
+                "0 off, 1 equal, 2 square, 3 4:5, 4 5:4, 5 9:16, 6 2:1, 7 16:9", "0 关闭，1 等宽，2 方形，3 至 7 分别为 4:5、5:4、9:16、2:1、16:9", None, None,
+                "index", InputApplicability::All, 0.0, 7.0, 1.0, 0.0, 86,
+            );
+            style.interpolation = InterpolationMode::Discrete;
+            list.push(style);
+            list.push(num_spec(
+                "frame.inset", ControlGroup::Geometry, AudienceLevel::Pro,
+                "Inset", "留白宽度", "Inset", "留白宽度",
+                "Minimum margin as a percentage of the short output edge.", "最窄边距占输出短边的百分比。", None, None,
+                "percent", InputApplicability::All, 0.0, 30.0, 1.0, 0.0, 86,
+            ));
+            list.push(num_spec(
+                "frame.tone", ControlGroup::Geometry, AudienceLevel::Pro,
+                "Frame darkness", "相框深浅", "Frame darkness", "相框深浅",
+                "White to black in output space.", "从白到黑，使用输出色彩空间。", None, None,
+                "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 86,
+            ));
             list.push(ControlSpec {
                 id: "metadata.exif".into(),
                 group: ControlGroup::Metadata,
@@ -1385,12 +1443,12 @@ fn parse_and_validate_value(
                     reason: "value must be finite".into(),
                 });
             }
-            if spec.group == ControlGroup::Local && spec.interpolation == InterpolationMode::Discrete
+            if (spec.group == ControlGroup::Local || spec.id == "frame.style") && spec.interpolation == InterpolationMode::Discrete
                 && v.fract() != 0.0
             {
                 return Err(ContractError::InvalidValue {
                     id: spec.id.clone(),
-                    reason: "local choice must be an integer".into(),
+                    reason: "choice must be an integer".into(),
                 });
             }
             if let Some(min) = spec.min
@@ -1633,9 +1691,14 @@ fn apply_default(recipe: &mut EditRecipe, id: &str) {
         "detail.denoise" => recipe.detail_denoise = 0.0,
         "effects.vignette" => recipe.effects_vignette = 0.0,
         "effects.grain" => recipe.effects_grain = 0.0,
+        _ if id.starts_with("repair.") => repair::set(&mut recipe.repairs, id, None),
+        _ if id.starts_with("film.") => recipe.film.set(id, 0.0),
         "effects.fade" => recipe.effects_fade = 0.0,
         "look.lut" => recipe.look_lut = None,
         "look.mask" => recipe.look_mask = None,
+        "frame.style" => recipe.frame.style = 0,
+        "frame.inset" => recipe.frame.inset = 0.0,
+        "frame.tone" => recipe.frame.tone = 0.0,
         "geometry.rotate90" => recipe.geometry_rotate90 = 0,
         "lens.vignette" => recipe.lens.vignette = 0.0,
         "lens.distortion" => recipe.lens.distortion = 0.0,
@@ -1685,9 +1748,14 @@ fn apply_value(recipe: &mut EditRecipe, id: &str, value: ControlValue) {
         ("detail.denoise", ControlValue::Number(v)) => recipe.detail_denoise = v,
         ("effects.vignette", ControlValue::Number(v)) => recipe.effects_vignette = v,
         ("effects.grain", ControlValue::Number(v)) => recipe.effects_grain = v,
+        (key, ControlValue::Number(v)) if key.starts_with("repair.") => repair::set(&mut recipe.repairs, key, Some(v)),
+        (key, ControlValue::Number(v)) if key.starts_with("film.") => recipe.film.set(key, v),
         ("effects.fade", ControlValue::Number(v)) => recipe.effects_fade = v,
         ("look.lut", ControlValue::LutRef(lut)) => recipe.look_lut = lut,
         ("look.mask", ControlValue::MaskRef(mask)) => recipe.look_mask = mask,
+        ("frame.style", ControlValue::Number(v)) => recipe.frame.style = v as u8,
+        ("frame.inset", ControlValue::Number(v)) => recipe.frame.inset = v,
+        ("frame.tone", ControlValue::Number(v)) => recipe.frame.tone = v,
         ("geometry.rotate90", ControlValue::Number(deg)) => recipe.geometry_rotate90 = deg as u16,
         ("lens.vignette", ControlValue::Number(v)) => recipe.lens.vignette = v,
         ("lens.distortion", ControlValue::Number(v)) => recipe.lens.distortion = v,
@@ -1854,10 +1922,17 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
         detail_denoise: lerp(base.detail_denoise, target.detail_denoise, t),
         effects_vignette: lerp(base.effects_vignette, target.effects_vignette, t),
         effects_grain: lerp(base.effects_grain, target.effects_grain, t),
+        repairs: repair::blend(base.repairs, target.repairs, t),
+        film: base.film.blend(target.film, t),
         effects_fade: lerp(base.effects_fade, target.effects_fade, t),
         look_lut,
         look_mask: if t >= 0.5 { &target.look_mask } else { &base.look_mask }.clone(),
         local_layers: local::blend(&base.local_layers, &target.local_layers, t),
+        frame: PhotoFrame {
+            style: if t >= 0.5 { target.frame.style } else { base.frame.style },
+            inset: lerp(base.frame.inset, target.frame.inset, t),
+            tone: lerp(base.frame.tone, target.frame.tone, t),
+        },
         geometry_rotate90: if t >= 0.5 { target.geometry_rotate90 } else { base.geometry_rotate90 },
         lens: LensCorrections {
             vignette: lerp(base.lens.vignette, target.lens.vignette, t),
@@ -1963,6 +2038,16 @@ pub fn schema_document() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_rejects_unknown_styles_and_invalid_insets() {
+        for (id, v) in [("frame.style", 1.5), ("frame.style", 8.0), ("frame.inset", 31.0), ("frame.tone", -1.0)] {
+            let plan = sample_plan(vec![EditOperation::Set {
+                id: id.into(), value: serde_json::json!(v), reason: None,
+            }]);
+            assert!(validate_plan(&plan, InputClassification::Raster, &[]).is_err());
+        }
+    }
 
     fn sample_plan(ops: Vec<EditOperation>) -> EditPlan {
         EditPlan {

@@ -31,3 +31,5 @@ python3 scripts/benchmark_studio.py \
 ## 回归记录
 
 2026-12-13 在 macOS 26.7.3 arm64 上使用 4 张图、每项执行 1 次。修改前的 release 二进制（SHA-256 前缀 `15189f4b`）复现了 XMP 描述丢失。更新后的 debug CLI（`d669c993`）通过全部 7 项检查。0、−1、+1 EV 下的通道最大误差依次为 0、1、0。CLI 和 MCP 导出 PNG 的哈希前缀均为 `66b06fa2`。本轮快速测试仅用于核对正确性。
+
+新增按图检索与单目标组照规划耗时。12 项检查包含检索不改清单、CLI/MCP 构图与组照预览一致、灰块曝光适配、跨入口重试和撤销。 [2026-12-14](../planning/macos-ui-verification.md#series-verification)

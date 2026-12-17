@@ -1,0 +1,17 @@
+LumaSway for iPhone 0.1.1 (17) · Review guide
+
+No LumaSway account, subscription, sign-in or purchase is needed. Use the center plus to import a test photo. Adjust exposure, drag a point in Curves, undo or redo, and drag the Split divider. Tap Done to save a revision. Export creates a new file. Save to Photos requests add-only access when you choose it. Camera import works with a compatible FTP camera on the same trusted Wi-Fi network.
+
+Agent has two distinct paths.
+1. No credentials needed to review the proposal and rendering workflow. Go to Agent → Text tutorial → Use example → Preview. Inspect the four adjustments, change their strength, then apply or discard. This local tool parses exposure and color settings. It does not simulate a network response.
+2. Optional external service. On an eligible storefront, choose Agent → Connect API key · BYOK. Search 14 fixed endpoints by name, alias, region, model or host (e.g. moonshot global). Confirm adult eligibility (18+) and authorized use in your region before connecting. Enter your own provider key. Key-prefix hints are local. No model SDK, custom hosts or analytics are included. Find models requests the provider catalog and allows local filtering. OpenRouter also supports browser authorization with PKCE. Choose a suggested instruction or write one. Inspect the recipient and data summary. Cancel sends no photo request. Confirm to send directly to the selected provider. A reduced preview requires a separate choice. The user reviews the proposed settings before saving. Remove the key in Settings.
+
+Third-party access is user-provided. There is no shared or embedded key, developer relay, credit sale or provider subscription sold in the app. A live provider call needs the user's own service access and may consume quota. StoreKit disables external Agent access on the China mainland storefront and while storefront eligibility is unknown. All editing and rendering remain local. See the attached review guide for the request fields and privacy links.
+
+简体中文
+
+无需注册弄影账号。点首页加号选择一张测试照片，进入曲线添加并拖动控制点，试用撤销、重做和滑动对比。点「完成」保存版本，导出生成新文件。选择「保存到照片」时会请求添加照片权限。兼容相机可在同一可信 Wi-Fi 下通过 FTP 传图。
+
+在 Agent 中选择「文字教程」→「填入示例」→ 预览，查看四项调整并应用或放弃。此流程在本机解析参数，无需服务商凭据。
+
+可用地区另有「接入 API Key · BYOK」。可按名称、别名、区域、模型和域名搜索 14 个固定端点，例如「月之暗面 国际」。确认已满 18 岁且有权在所在地区使用该服务后再连接。密钥格式仅在本机匹配。可使用自己的 API 密钥或 OpenRouter 网页授权。选择示例只会填入文字。发送前可查看接收方、发送内容并取消。照片预览需单独选择。第三方请求可能消耗账户额度。设备钥匙串内的密钥可在设置中删除。中国大陆店面和店面未知时关闭外部 Agent。

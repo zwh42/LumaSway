@@ -2116,3 +2116,415 @@ fn local_mask_preview_cli_and_mcp_match_and_never_replace_files() {
     }
     assert_eq!(fs::read(manifest).unwrap(), saved);
 }
+
+#[test]
+fn model_free_copies_and_cached_review_match_over_stdio() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().to_str().unwrap();
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    let png = fs::read(repo.join("guides/assets/grading-source.png")).unwrap();
+    for name in ["01.png", "03.png"] {
+        fs::write(dir.path().join(name), &png).unwrap();
+    }
+    fs::copy(
+        repo.join("planning/ios-prototype/rainy-street.jpg"),
+        dir.path().join("02.jpg"),
+    )
+    .unwrap();
+    // The scanner orders by capture time, falling back to mtime before filename.
+    for (i, name) in ["01.png", "02.jpg", "03.png"].iter().enumerate() {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + i as u64);
+        fs::File::open(dir.path().join(name))
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+    let mut cat = cli_result(&["ingest", "scan", "--source", source, "--find-duplicates"]);
+    let scan = mcp_call(
+        "ingest_scan_and_group",
+        json!({"source":source,"findDuplicates":true}),
+    );
+    assert_eq!(
+        cat["duplicateCheck"],
+        scan["structuredContent"]["duplicateCheck"]
+    );
+    assert_eq!(cat["groups"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        cat["duplicateCheck"]["sets"],
+        json!([[
+            {"itemId":"photo-00001","companion":false},{"itemId":"photo-00003","companion":false}
+        ]])
+    );
+    cat["items"][0]["scenes"] = json!(["people"]);
+    cat["items"][0]["triage"]["analysisSource"] = json!("rust-core+apple-vision");
+    let file = dir.path().join("old.json");
+    fs::write(&file, serde_json::to_vec(&cat).unwrap()).unwrap();
+    let path = file.to_str().unwrap();
+    let report = cli_result(&["ingest", "review", "--catalog", path, "--limit", "2"]);
+    let mcp = mcp_call(
+        "ingest_review_catalog",
+        json!({"catalog":cat,"options":{"limit":2}}),
+    );
+    assert_eq!(report, mcp["structuredContent"]);
+    assert_eq!(report["selectedIds"], json!(["photo-00001", "photo-00002"]));
+    assert_eq!(report["links"][0]["alignment"]["agreementPct"], 100);
+    let search = cli_result(&[
+        "ingest",
+        "review",
+        "--catalog",
+        path,
+        "--reference-id",
+        "photo-00001",
+        "--color-weight",
+        "25",
+    ]);
+    let hits = mcp_call(
+        "ingest_review_catalog",
+        json!({"catalog":cat,"options":{"referenceId":"photo-00001","colorWeight":25}}),
+    );
+    assert_eq!(search, hits["structuredContent"]);
+    assert_eq!(search["referenceHits"][0]["scorePct"], 100);
+    assert_eq!(search["referenceHits"][0]["itemId"], "photo-00003");
+    let custom = cli_result(&[
+        "ingest",
+        "review",
+        "--catalog",
+        path,
+        "--limit",
+        "1",
+        "--per-group",
+        "1",
+        "--tag",
+        "portrait",
+        "--tag",
+        "warm",
+        "--exclude",
+        "photo-00003",
+    ]);
+    assert_eq!(custom["selectedIds"], json!(["photo-00002"]));
+    let conflict = mcp_call(
+        "ingest_review_catalog",
+        json!({"catalog":cat,
+        "options":{"limit":1,"locked":["photo-00001","photo-00003"]}}),
+    );
+    assert_eq!(
+        conflict["structuredContent"]["conflicts"],
+        json!(["locked-over-limit"])
+    );
+    let filtered = cli_result(&[
+        "ingest",
+        "filter",
+        "--catalog",
+        path,
+        "--model-free",
+        "--query",
+        "people",
+    ]);
+    let mcp = mcp_call(
+        "ingest_filter_catalog",
+        json!({"catalog":cat,"modelFree":true,"query":"people"}),
+    );
+    assert_eq!(filtered, mcp["structuredContent"]);
+    assert_eq!(filtered["matchedCount"], 0);
+    let clean = cli_result(&[
+        "ingest",
+        "regroup",
+        "--catalog",
+        path,
+        "--model-free",
+        "--preserve-groups",
+    ]);
+    let mcp = mcp_call(
+        "ingest_regroup_catalog",
+        json!({"catalog":cat,"modelFree":true,"preserveGroups":true}),
+    );
+    assert_eq!(clean, mcp["structuredContent"]);
+    assert_eq!(
+        clean["items"][0]["triage"]["analysisSource"],
+        "unknown-rescan-required"
+    );
+    assert_eq!(fs::read(dir.path().join("01.png")).unwrap(), png);
+}
+
+#[test]
+fn series_preview_resume_conflict_and_guarded_undo() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("source.png");
+    write_test_png(&file);
+    let original = fs::read(&file).unwrap();
+    let request = dir.path().join("request.json");
+    let path = request.to_str().unwrap();
+    let create = |name: &str| {
+        let p = dir.path().join(name);
+        cli_result(&[
+            "project",
+            "create",
+            "--project",
+            p.to_str().unwrap(),
+            "--input",
+            file.to_str().unwrap(),
+        ]);
+        p
+    };
+    let reference = create("a.photoproj");
+    let b = create("b.photoproj");
+    let c = create("c.photoproj");
+    let change = |p: &std::path::Path, rev: u64, id: &str, ops: Value| {
+        let asset =
+            cli_result(&["inspect", "--project", p.to_str().unwrap()])["project"]["assetId"]
+                .clone();
+        let plan = json!({"schemaVersion":1,"assetId":asset,"baseRevision":rev,"requestId":id,"operations":ops});
+        let result = mcp_call("apply_plan", json!({"project":p,"plan":plan}));
+        assert_eq!(result["isError"], false, "{result}");
+    };
+    change(
+        &reference,
+        0,
+        "grade",
+        json!([
+            {"op":"set","id":"light.exposure","value":0.4},
+            {"op":"set","id":"color.warmth","value":5},
+            {"op":"set","id":"light.contrast","value":12},
+            {"op":"set","id":"color.saturation","value":-8},
+            {"op":"set","id":"geometry.flipH","value":1}
+        ]),
+    );
+    let input = json!({"action":"plan","reference":reference,"targets":[b,c],"batchId":"test",
+        "locks":["light.contrast"],"previews":true});
+    fs::write(&request, input.to_string()).unwrap();
+    let plan = cli_result(&["series", "--request", path]);
+    assert_eq!(
+        plan,
+        mcp_call("grade_series", json!({"request":input}))["structuredContent"]
+    );
+    let first = &plan["rows"][0];
+    assert_ne!(first["beforeJpeg"], first["afterJpeg"]);
+    assert_eq!(
+        first["entry"]["plan"]["operations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        first["entry"]["plan"]["operations"][0]["id"],
+        "color.saturation"
+    );
+    let entries: Vec<_> = plan["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["entry"].clone())
+        .collect();
+    let apply = json!({"action":"apply","entries":entries});
+    fs::write(&request, apply.to_string()).unwrap();
+    assert_eq!(run_json(&["series", "--request", path, "--json"]).0, 2);
+    assert_eq!(
+        mcp_call("grade_series", json!({"request":apply}))["isError"],
+        true
+    );
+    let read = |p: &std::path::Path| {
+        cli_result(&["inspect", "--project", p.to_str().unwrap()])["project"].clone()
+    };
+    assert_eq!(read(&b)["currentRevision"], 0);
+    // Interrupt after the first successful entry. The persisted request must resume.
+    let partial = json!({"action":"apply","entries":[entries[0]]});
+    assert_eq!(
+        mcp_call("grade_series", json!({"request":partial,"confirm":true}))["structuredContent"]["rows"]
+            [0]["status"],
+        "applied"
+    );
+    let resumed = cli_result(&["series", "--request", path, "--confirm"]);
+    assert_eq!(resumed["rows"][0]["status"], "replayed");
+    assert_eq!(resumed["rows"][1]["status"], "applied");
+    assert_eq!(read(&b)["currentRevision"], 1);
+    assert_eq!(read(&c)["recipe"]["colorSaturation"], -8.);
+    change(
+        &c,
+        1,
+        "manual",
+        json!([{"op":"set","id":"light.exposure","value":0.5}]),
+    );
+    let undo = json!({"action":"undo","entries":entries});
+    let result = mcp_call("grade_series", json!({"request":undo,"confirm":true}));
+    assert_eq!(result["structuredContent"]["rows"][0]["status"], "undone");
+    assert_eq!(result["structuredContent"]["rows"][1]["status"], "conflict");
+    assert_eq!(read(&b)["recipe"]["colorSaturation"], 0.);
+    assert_eq!(read(&c)["recipe"]["lightExposure"], 0.5);
+    assert_eq!(read(&c)["currentRevision"], 2);
+    assert_eq!(fs::read(&file).unwrap(), original);
+}
+
+#[test]
+fn color_layout_and_candidate_match_stdio_without_committing() {
+    let dir = tempdir().unwrap();
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/planning/ios-prototype/rainy-street.jpg");
+    let project = dir.path().join("street.photoproj");
+    let p = project.to_str().unwrap();
+    let created = cli_result(&[
+        "project",
+        "create",
+        "--project",
+        p,
+        "--input",
+        src.to_str().unwrap(),
+    ]);
+    let cli = cli_result(&["analyze", "--project", p]);
+    let analysis = mcp_call("analyze_photo", json!({"project":p}));
+    assert_eq!(cli, analysis["structuredContent"]);
+    let layout = &cli["analysis"]["composition"]["colorLayout"];
+    assert_eq!(layout["advice"][1]["intent"], "minimal");
+    let plan = json!({"schemaVersion":1,"assetId":created["assetId"],"baseRevision":0,
+        "requestId":"try-layout","operations":[layout["advice"][1]["operation"]]});
+    let candidate = mcp_call("analyze_photo", json!({"project":p,"plan":plan}));
+    assert!(!candidate["isError"].as_bool().unwrap());
+    assert_ne!(
+        candidate["structuredContent"]["analysis"]["composition"]["colorLayout"],
+        *layout
+    );
+    assert_eq!(
+        cli_result(&["inspect", "--project", p])["project"]["currentRevision"],
+        0
+    );
+}
+
+#[test]
+fn studio_probes_and_resumable_delivery_preserve_frozen_output() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let original = dir.join("photo.png");
+    write_test_png(&original);
+    let bytes = fs::read(&original).unwrap();
+    let a = dir.join("a.photoproj");
+    let b = dir.join("b.photoproj");
+    let job = dir.join("exports");
+    let input = dir.join("call.json");
+    let file = input.to_str().unwrap();
+    for p in [&a, &b] {
+        cli_result(&[
+            "project",
+            "create",
+            "--input",
+            original.to_str().unwrap(),
+            "--project",
+            p.to_str().unwrap(),
+        ]);
+    }
+    let patch = json!({"x":0.7,"y":0.24,"width":0.05,"height":0.05});
+    for probe in [
+        json!({"mode":"whiteBalance","x":0.1,"y":0.17}),
+        json!({"mode":"monitor","regions":[patch,patch]}),
+        json!({"mode":"target","region":patch,"axis":"sat","delta":-30}),
+    ] {
+        let data = json!({"project":a,"probe":probe});
+        fs::write(&input, data.to_string()).unwrap();
+        let result = cli_result(&["probe", "--request", file]);
+        assert_eq!(result, mcp_call("probe_photo", data)["structuredContent"]);
+        if probe["mode"] == "target" {
+            assert!(!result["operations"].as_array().unwrap().is_empty());
+        }
+    }
+    let create =
+        json!({"action":"create","projects":[a,b],"job":job,"format":"png","colorSpace":"srgb"});
+    fs::write(&input, create.to_string()).unwrap();
+    assert_eq!(
+        run_json(&["batch-export", "--request", file, "--json"]).0,
+        2
+    );
+    assert!(!job.exists());
+    let frozen = cli_result(&["batch-export", "--request", file, "--confirm"]);
+    assert_eq!(frozen["rows"][1]["revision"], 0);
+    let step = |data: Value| {
+        mcp_call("batch_export", json!({"request":data,"confirm":true}))["structuredContent"]
+            .clone()
+    };
+    let first = step(json!({"action":"run","job":job,"index":0}));
+    assert_eq!(first["rows"][0]["status"], "done", "{first}");
+    assert_eq!(first["rows"][1]["status"], "pending");
+    let asset =
+        cli_result(&["inspect", "--project", b.to_str().unwrap()])["project"]["assetId"].clone();
+    let change = json!({"schemaVersion":1,"assetId":asset,"baseRevision":0,"requestId":"change","operations":[{"op":"set","id":"light.exposure","value":1}]});
+    assert_eq!(
+        mcp_call("apply_plan", json!({"project":b,"plan":change}))["isError"],
+        false
+    );
+    let snapshot = json!({"action":"name","project":b,"revision":0,"name":"Neutral"});
+    fs::write(&input, snapshot.to_string()).unwrap();
+    assert_eq!(run_json(&["snapshot", "--request", file, "--json"]).0, 2);
+    assert_eq!(
+        cli_result(&["snapshot", "--request", file, "--confirm"])["names"]["0"],
+        "Neutral"
+    );
+    assert_eq!(
+        mcp_call(
+            "edit_snapshot",
+            json!({"request":{"action":"list","project":b}})
+        )["structuredContent"]["names"]["0"],
+        "Neutral"
+    );
+    let restore =
+        json!({"action":"restore","project":b,"revision":0,"baseRevision":0,"requestId":"restore"});
+    assert_eq!(
+        mcp_call("edit_snapshot", json!({"request":restore,"confirm":true}))["isError"],
+        true
+    );
+    // Simulate a crash between publishing and the final journal write.
+    let journal = job.join(".lumasway-export.json");
+    let mut interrupted: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    interrupted["rows"][0]["status"] = json!("publishing");
+    fs::write(&journal, interrupted.to_string()).unwrap();
+    let output = job.join("0001.png");
+    let second = job.join("0002.png");
+    let time = fs::metadata(&output).unwrap().modified().unwrap();
+    fs::write(&second, b"existing").unwrap();
+    let run = step(json!({"action":"run","job":job}));
+    assert_eq!(run["rows"][0]["status"], "done");
+    assert_eq!(run["rows"][1]["status"], "failed");
+    assert_eq!(fs::read(&second).unwrap(), b"existing");
+    fs::remove_file(&second).unwrap();
+    fs::write(&input, json!({"action":"retry","job":job}).to_string()).unwrap();
+    let retry = cli_result(&["batch-export", "--request", file, "--confirm"]);
+    assert_eq!(retry["rows"][1]["status"], "done", "{retry}");
+    assert_eq!(time, fs::metadata(&output).unwrap().modified().unwrap());
+    assert_eq!(fs::read(&output).unwrap(), fs::read(&second).unwrap());
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+}
+
+#[test]
+fn agent_preview_is_identical_across_cli_and_mcp_and_does_not_commit() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("test.png");
+    write_test_png(&source);
+    let project = dir.path().join("scene.photoproj");
+    let p = project.to_str().unwrap();
+    let info = cli_result(&["project", "create", "--project", p, "--input", source.to_str().unwrap()]);
+    let candidate = json!({
+        "schemaVersion":1, "assetId":info["assetId"], "baseRevision":0, "requestId":"preview",
+        "operations":[
+            {"op":"set","id":"local.2.enabled","value":1},
+            {"op":"set","id":"local.2.exposure","value":0.35},
+            {"op":"set","id":"point.3.hue","value":15},
+            {"op":"set","id":"geometry.flipH","value":true},
+            {"op":"set","id":"geometry.crop","value":{"x":0.05,"y":0.05,"width":0.9,"height":0.9}},
+            {"op":"reset","id":"curve.master"}
+        ]
+    });
+    let plan = dir.path().join("plan.json");
+    fs::write(&plan, candidate.to_string()).unwrap();
+    let a = dir.path().join("a.png");
+    let b = dir.path().join("b.png");
+    cli_result(&["preview", "--project", p, "--plan", plan.to_str().unwrap(),
+        "--strength", "0.8", "--out", a.to_str().unwrap()]);
+    let mut args = json!({"project":p,"plan":candidate,"strength":0.8,"out":b});
+    let result = mcp_call("preview_plan", args.clone());
+    assert_eq!(result["structuredContent"]["outPath"], json!(b), "{result}");
+    assert_eq!(fs::read(&a).unwrap(), fs::read(&b).unwrap());
+    assert_eq!(mcp_call("preview_plan", args.clone())["isError"], true);
+    args["out"] = json!(project.join("bad.png"));
+    assert_eq!(mcp_call("preview_plan", args.clone())["isError"], true);
+    args["out"] = json!(dir.path().join("stale.png"));
+    args["plan"]["baseRevision"] = json!(1);
+    assert_eq!(mcp_call("preview_plan", args)["isError"], true);
+    assert_eq!(cli_result(&["inspect", "--project", p])["project"]["currentRevision"], 0);
+}

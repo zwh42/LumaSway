@@ -37,6 +37,8 @@ public struct InspectorSidebarView: View {
     @State private var expandColorSection = true
     @State private var expandLightSection = true
     @State private var expandPresenceSection = true
+    @State private var expandRepair = false
+    @State private var expandFilm = false
     @State private var expandDetailSection = false
     @State private var expandLocalSection = false
     @State private var localSlot = 1
@@ -85,6 +87,7 @@ public struct InspectorSidebarView: View {
     private var toolPanel: some View {
         VStack(spacing: 0) {
             histogramPanel
+            CanvasProbePanel(vm: vm)
             Divider()
             toolHeaderBar
                 .padding(.horizontal, 14)
@@ -392,6 +395,11 @@ public struct InspectorSidebarView: View {
         if ManualAdjustment.light.contains(id) { expandLightSection = true }
         if ManualAdjustment.color(raw: vm.inspect?.isRaw == true).contains(id) { expandColorSection = true }
         if ManualAdjustment.effects.contains(id) { expandPresenceSection = true }
+        if id.hasPrefix("repair."), let slot = Int(id.split(separator: ".")[1]) {
+            vm.repairSlot = slot
+            expandRepair = true
+        }
+        if ManualAdjustment.film.contains(id) { expandFilm = true }
         if ManualAdjustment.detail.contains(id) { expandDetailSection = true }
         if id.hasPrefix("local."), let slot = Int(id.split(separator: ".")[1]) {
             localSlot = slot
@@ -451,7 +459,6 @@ public struct InspectorSidebarView: View {
             AnalysisScopesView(vm: vm)
                 .padding(6)
                 .background(Color(white: 0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .environment(\.colorScheme, .dark)
         case .history:
             RevisionHistoryView(vm: vm)
         }
@@ -461,6 +468,10 @@ public struct InspectorSidebarView: View {
 
     private var adjustToolContent: some View {
         VStack(alignment: .leading, spacing: 14) {
+            compactSection(zh ? "蒙版与局部调整" : "Masks & Local Adjustments", icon: "square.on.circle", isExpanded: $expandLocalSection) {
+                LocalLayersPanel(vm: vm, slot: $localSlot, second: $editSecondMask)
+            }
+
             // Light
             compactSection(vm.strings.sectionLight, icon: "sun.max", isExpanded: $expandLightSection) {
                 VStack(spacing: 4) {
@@ -478,16 +489,34 @@ public struct InspectorSidebarView: View {
                 }
             }
 
-            compactSection(zh ? "局部调整" : "Local Adjustments", icon: "square.on.circle", isExpanded: $expandLocalSection) {
-                LocalLayersPanel(vm: vm, slot: $localSlot, second: $editSecondMask)
-            }
-
             // Presence & Effects
             compactSection(vm.strings.sectionEffects, icon: "square.3.layers.3d", isExpanded: $expandPresenceSection) {
                 VStack(spacing: 4) {
                     ForEach(ManualAdjustment.effects, id: \.self) { id in
                         ManualSlider(vm: vm, id: id)
                     }
+                }
+            }
+
+            compactSection(zh ? "污点修复" : "Spot repair", icon: "bandage", isExpanded: $expandRepair) {
+                VStack(spacing: 4) {
+                    RepairSlotPicker(vm: vm)
+                    Button(zh ? "在照片上取样" : "Sample on photo") {
+                        vm.showSplitCompare = false
+                        vm.pointColorSlot = nil
+                        vm.probeTool = .repair
+                        vm.probeHint = nil
+                    }.disabled(!vm.canAdjust)
+                    ForEach(ManualAdjustment.repairFields, id: \.self) { field in
+                        ManualSlider(vm: vm, id: "repair.\(vm.repairSlot)." + field)
+                    }
+                }
+            }
+            compactSection(zh ? "黑白混合" : "Black & white mix", icon: "circle.lefthalf.filled", isExpanded: $expandFilm) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(zh ? "先调高黑白强度，再按原色调整灰阶。" : "Raise the mix first, then adjust gray levels by source color.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    ForEach(ManualAdjustment.film, id: \.self) { id in ManualSlider(vm: vm, id: id) }
                 }
             }
 
@@ -598,6 +627,7 @@ public struct InspectorSidebarView: View {
             ToneCurveEditorView(
                 points: $vm.draftRecipe[selectedCurveChannel],
                 accentColor: accent,
+                sourceHistogram: vm.stats?.curveHistogram(selectedCurveChannel) ?? [],
                 strings: vm.strings,
                 onLiveChange: { vm.requestInteractiveRender() },
                 onCommit: { vm.commitCurve(channel: selectedCurveChannel, points: $0) }
@@ -717,6 +747,9 @@ public struct InspectorSidebarView: View {
             }
 
             ManualSlider(vm: vm, id: "geometry.straighten")
+            Divider()
+            PhotoFrameControls(vm: vm)
+            Divider()
             LensCorrectionControls(vm: vm)
         }
     }

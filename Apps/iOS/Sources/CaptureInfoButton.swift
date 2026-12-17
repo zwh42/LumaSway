@@ -17,6 +17,7 @@ struct CaptureInfoButton: View {
     let project: ProjectInspect
     let language: AppLanguage
     @Binding var cameraPoint: CGPoint?
+    @Binding var showsHistogram: Bool
     let pointVisibleInCrop: Bool
 
     @State private var showingInfo = false
@@ -46,6 +47,8 @@ struct CaptureInfoButton: View {
         .sheet(isPresented: $showingInfo) {
             NavigationStack {
                 List {
+                    Toggle(language.text("Show RGB histogram", "显示 RGB 直方图"), isOn: $showsHistogram)
+                        .accessibilityIdentifier("editor.histogram")
                     if let capture {
                         focusSection(capture)
                         Section(language.text("Original photo", "原片记录")) {

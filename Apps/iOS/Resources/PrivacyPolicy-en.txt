@@ -1,5 +1,5 @@
 Photos and projects
-LumaSway imports the photo or file you select. The original copy, edit revisions, and project thumbnails stay in the app’s storage. Editing, rendering and the built-in photo advisor run on your device. You choose where to save or share an export using the system sheet. If you save an editable project copy to Files, it includes the original, revisions, and project LUTs. Files you export stay at the destination you select.
+LumaSway imports the photo or file you select. The original copy, edit revisions, and project thumbnails stay in the app’s storage. Manual editing and rendering run on your device. Save to Photos requests add-only access to save a new copy. You can also save a file or use the system share sheet. If you save an editable project copy to Files, it includes the original, revisions, and project LUTs. Files you export stay at the destination you select.
 
 RAW originals in Photos
 When you use RAW original from Photos, the app requests Photos access to read the RAW file attached to the selected photo. You can limit access to specific photos in iOS Settings. Importing from the regular Photos picker uses the items provided by that picker.
@@ -8,7 +8,7 @@ Wi-Fi camera import
 Camera import starts a temporary receiver on the iPhone when you choose Start Wi-Fi receiver. The camera sends originals over FTP on the local Wi-Fi network. FTP is unencrypted. The receiver uses a temporary password by default. If you enable Reuse camera password, the password is stored only in this iPhone’s Keychain. Turn the option off while the receiver is stopped to delete it. Closing the camera import screen discards unimported photos.
 
 Optional external AI
-You can configure an external AI endpoint. Before each photo-related request, LumaSway asks your permission to send your message, edit recipe, image statistics and diagnoses, the controls and LUT catalog, and selected proposal context. If you choose to attach a preview, the request also includes a JPEG of up to 1024 pixels on the longest edge with location and camera metadata removed. The selected provider receives and processes these data under its own terms. Its service may operate in another country or region. Use the built-in advisor to keep requests on the device.
+You can configure an external AI endpoint. Before each photo-related request, LumaSway asks your permission to send your message, edit recipe, image statistics and diagnoses, the controls and LUT catalog, and selected proposal context. If you choose to attach a preview, the request also includes a JPEG of up to 1024 pixels on the longest edge with location and camera metadata removed. The selected provider receives and processes these data under its own terms. Its service may operate in another country or region. Manual editing works without a model connection.
 
 Provider keys
 The app stores a saved API key in the device’s Keychain and uses it to authenticate to the configured endpoint. You can remove the saved key in Settings. Finding available models contacts that endpoint for a model list using your key. Model discovery sends no project or photo data.

@@ -37,7 +37,7 @@ pub(super) struct CachedMask {
     mask: Arc<Mask>,
 }
 
-pub(super) fn known_assets(luts: &[LutRecord], masks: &[MaskRecord]) -> Vec<String> {
+pub fn known_assets(luts: &[LutRecord], masks: &[MaskRecord]) -> Vec<String> {
     // LUT references use plain SHA-256. Keep them separate from mask references.
     luts.iter()
         .filter(|lut| is_digest(&lut.sha256))

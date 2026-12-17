@@ -6,6 +6,10 @@ struct CropEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var recipe: EditRecipe
     @State private var aspect: CropAspect
+    @State private var customRatio: Double?
+    @State private var editingRatio = false
+    @State private var customWidth = "3"
+    @State private var customHeight = "2"
     @State private var guide: CompositionGuide = .automatic
     @State private var preview: CGImage?
     @State private var previewRotation: UInt16?
@@ -42,7 +46,7 @@ struct CropEditorSheet: View {
                 Color(white: 0.08)
                 if let preview, previewRotation == recipe.geometryRotate90 {
                     CropCanvas(image: preview, source: source, rect: $recipe.geometryCrop,
-                               lockedRatio: aspect.ratio(in: source), guide: guide, language: vm.language)
+                               lockedRatio: customRatio ?? aspect.ratio(in: source), guide: guide, language: vm.language)
                         .padding(12)
                 } else if failure == nil {
                     ProgressView().controlSize(.small)
@@ -54,14 +58,14 @@ struct CropEditorSheet: View {
                 ForEach(CropAspect.primary, id: \.self) { choice in
                     Button(choice.label(vm.language)) { select(choice) }
                         .buttonStyle(.bordered)
-                        .tint(aspect == choice ? StudioStyle.tint : .secondary)
+                        .tint(customRatio == nil && aspect == choice ? StudioStyle.tint : .secondary)
                         .overlay {
-                            if aspect == choice {
+                            if customRatio == nil && aspect == choice {
                                 RoundedRectangle(cornerRadius: 5).strokeBorder(StudioStyle.tint, lineWidth: 1.5)
                                     .allowsHitTesting(false)
                             }
                         }
-                        .accessibilityAddTraits(aspect == choice ? .isSelected : [])
+                        .accessibilityAddTraits(customRatio == nil && aspect == choice ? .isSelected : [])
                 }
                 let other = !CropAspect.primary.contains(aspect)
                 Menu(other ? aspect.rawValue : (zh ? "更多" : "More")) {
@@ -70,9 +74,38 @@ struct CropEditorSheet: View {
                     }
                 }
                 .fixedSize()
+                Button(customRatio.map { String(format: "%.3g:1", $0) } ?? (zh ? "自定义" : "Custom")) {
+                    editingRatio = true
+                }
+                .popover(isPresented: $editingRatio) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(zh ? "自定义裁切比例" : "Custom crop ratio").font(.headline)
+                        HStack {
+                            TextField(zh ? "宽" : "Width", text: $customWidth)
+                            Text(":")
+                            TextField(zh ? "高" : "Height", text: $customHeight)
+                        }
+                        let value = CropAspect.customRatio(width: customWidth, height: customHeight)
+                        if value == nil {
+                            Text(zh ? "比例范围为 1:20 到 20:1" : "Use a ratio from 1:20 to 20:1").font(.caption)
+                        }
+                        Button(zh ? "锁定比例" : "Lock ratio") {
+                            guard let value else { return }
+                            aspect = .free
+                            customRatio = value
+                            recipe.geometryCrop = recipe.geometryCrop.fitted(to: value, in: source)
+                            editingRatio = false
+                        }.disabled(value == nil)
+                    }.padding().frame(width: 220)
+                }
                 Spacer()
-                Button(zh ? "切换横竖幅" : "Swap aspect", systemImage: "rectangle.2.swap") { select(aspect.swapped) }
-                    .labelStyle(.iconOnly).disabled(aspect == aspect.swapped)
+                Button(zh ? "切换横竖幅" : "Swap aspect", systemImage: "rectangle.2.swap") {
+                    if let customRatio {
+                        swapCustom()
+                        recipe.geometryCrop = recipe.geometryCrop.fitted(to: 1 / customRatio, in: source)
+                    } else { select(aspect.swapped) }
+                }
+                    .labelStyle(.iconOnly).disabled(customRatio == nil && aspect == aspect.swapped)
                     .help(zh ? "切换裁框横竖幅" : "Swap landscape and portrait framing")
             }
             HStack {
@@ -95,6 +128,7 @@ struct CropEditorSheet: View {
             Divider()
             HStack {
                 Button(zh ? "重置裁框" : "Reset crop", systemImage: "arrow.counterclockwise") {
+                    customRatio = nil
                     recipe.geometryCrop = .identity
                     aspect = .free
                 }
@@ -128,13 +162,21 @@ struct CropEditorSheet: View {
     }
 
     private func select(_ choice: CropAspect) {
+        customRatio = nil
         aspect = choice
         if let r = choice.ratio(in: source) {
             recipe.geometryCrop = recipe.geometryCrop.fitted(to: r, in: source)
         }
     }
 
+    private func swapCustom() {
+        guard let customRatio else { return }
+        self.customRatio = 1 / customRatio
+        (customWidth, customHeight) = (customHeight, customWidth)
+    }
+
     private func rotate(clockwise: Bool) {
+        swapCustom()
         recipe.rotateCrop(clockwise: clockwise)
         aspect = aspect.swapped
     }

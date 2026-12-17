@@ -14,18 +14,27 @@ extension EditRecipe {
         input.lookLut = nil
         input.lookMask = nil
         input.effectsFade = 0
+        input.filmSettings.mono = 0
         input.effectsGrain = 0
         input.effectsVignette = 0
         return input
     }
 }
 
+#if os(macOS)
 extension CanvasViewport {
     /// CGImage cropping uses top-left coordinates, just like the SwiftUI tap.
     func pointColor(at tap: CGPoint, in preview: CGImage) -> PointColor? {
         guard visible.contains(tap), frame.width > 0, frame.height > 0 else { return nil }
         let x = floor((tap.x - frame.minX) * CGFloat(preview.width) / frame.width)
         let y = floor((tap.y - frame.minY) * CGFloat(preview.height) / frame.height)
+        return PointColor.sample(x: x, y: y, in: preview)
+    }
+}
+#endif
+
+extension PointColor {
+    static func sample(x: CGFloat, y: CGFloat, in preview: CGImage) -> PointColor? {
         guard let pixel = preview.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
@@ -36,6 +45,7 @@ extension CanvasViewport {
     }
 }
 
+#if os(macOS)
 struct PointColorPanel: View {
     @Bindable var vm: EditorViewModel
     @Environment(\.revealedControl) private var revealed
@@ -147,3 +157,4 @@ struct PointColorPanel: View {
         .help(label)
     }
 }
+#endif

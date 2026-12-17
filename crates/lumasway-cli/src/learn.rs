@@ -238,7 +238,7 @@ pub(crate) fn match_reference(args: MatchArgs, out: Option<PathBuf>) -> Result<V
     let store = ProjectStore::open(&args.project).map_err(store_error)?;
     let info = store.inspect().map_err(store_error)?;
     let original = store.resolve_original_path().map_err(store_error)?;
-    let source = lumasway_imaging::decode_file(&original, None)
+    let source = store.decode_source(&original)
         .map_err(|err| CliErr::new(ErrorCode::ErrIoOrRender, err.to_string()))?;
     if source.classification != info.classification {
         return Err(invalid(

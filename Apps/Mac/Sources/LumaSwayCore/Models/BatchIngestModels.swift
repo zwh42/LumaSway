@@ -111,6 +111,7 @@ public struct GroupingOptions: Codable, Equatable, Sendable {
 public struct ScanOptions: Codable, Equatable, Sendable {
     public var recursive: Bool
     public var pairRawJpeg: Bool
+    public var findDuplicates: Bool?
     public var metadataOnly: Bool
     public var grouping: GroupingOptions
 
@@ -118,16 +119,24 @@ public struct ScanOptions: Codable, Equatable, Sendable {
         recursive: Bool = true,
         pairRawJpeg: Bool = true,
         metadataOnly: Bool = false,
+        findDuplicates: Bool = false,
         grouping: GroupingOptions = GroupingOptions()
     ) {
         self.recursive = recursive
         self.pairRawJpeg = pairRawJpeg
+        self.findDuplicates = findDuplicates
         self.metadataOnly = metadataOnly
         self.grouping = grouping
     }
 }
 
 public struct VisualFingerprint: Codable, Equatable, Sendable {
+    public struct Evidence: Codable, Equatable, Sendable {
+        public let width, height: Int
+        public let edges: String
+        public let detail, noise: [UInt8]
+    }
+    public var evidence: Evidence? = nil
     public let phash: UInt64
     public let dhash: UInt64
     public let spatialLab: [Float]
@@ -388,7 +397,7 @@ public struct IngestPhotoMetadata: Codable, Equatable, Sendable {
 }
 
 public struct IngestPhotoItem: Codable, Identifiable, Equatable, Sendable {
-    public let id: String
+    public internal(set) var id: String
     public let primaryPath: String
     public let companionPath: String?
     public let displayName: String
@@ -475,15 +484,15 @@ public enum GroupKind: String, Codable, Sendable {
 }
 
 public struct PhotoGroup: Codable, Identifiable, Equatable, Sendable {
-    public let id: String
+    public internal(set) var id: String
     public let index: Int
     public let kind: GroupKind
     public let labelZh: String
     public let labelEn: String
     public let reasonZh: String
     public let reasonEn: String
-    public let itemIds: [String]
-    public let recommendedCoverId: String
+    public internal(set) var itemIds: [String]
+    public internal(set) var recommendedCoverId: String
     public let startTimeIso: String?
     public let endTimeIso: String?
     public let durationSecs: Double
@@ -581,12 +590,27 @@ public struct IngestSummary: Codable, Equatable, Sendable {
     }
 }
 
+public struct DuplicateCheck: Codable, Equatable, Sendable {
+    public struct Component: Codable, Equatable, Sendable {
+        public let itemId: String
+        public let companion: Bool
+    }
+    public var sets: [[Component]]
+    public var unreadable: [Component]
+
+    mutating func remove(_ ids: Set<String>) {
+        sets = sets.map { $0.filter { !ids.contains($0.itemId) } }.filter { $0.count > 1 }
+        unreadable.removeAll { ids.contains($0.itemId) }
+    }
+}
+
 public struct IngestCatalog: Codable, Equatable, Sendable {
     public let schemaVersion: String
     public let sourceDir: String
     public let grouping: GroupingOptions
     public let summary: IngestSummary
     public var items: [IngestPhotoItem]
+    public var duplicateCheck: DuplicateCheck?
     public var groups: [PhotoGroup]
     public let elapsedMs: UInt64
 }

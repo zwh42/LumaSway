@@ -230,7 +230,22 @@ public enum JSONValue: Codable, Equatable, Sendable {
         case .string(let s): return s
         case .bool(let b): return b ? "On" : "Off"
         case .array(let a): return "\(a.count) pts"
-        case .object: return "LUT/Rect"
+        case .object(let fields):
+            if fields.isEmpty { return "—" }
+            if case .string(let hash) = fields["sha256"] {
+                let prefix = String(hash.prefix(8))
+                if case .number(let strength) = fields["strength"] {
+                    return prefix + " · " + strength.formatted(.percent.precision(.fractionLength(0...1)))
+                }
+                return fields["inverted"] == .bool(true) ? "1 − " + prefix : prefix
+            }
+            return fields.keys.sorted().compactMap { key in
+                guard let value = fields[key] else { return nil }
+                if case .number(let number) = value {
+                    return key + " " + number.formatted(.number.precision(.fractionLength(0...4)))
+                }
+                return key + " " + value.shortDisplay
+            }.joined(separator: " · ")
         case .null: return "Reset"
         }
     }
@@ -521,7 +536,40 @@ public struct LensCorrections: Codable, Equatable, Sendable {
     public var vertical = 0.0
 }
 
+struct RepairSpot: Codable, Equatable, Sendable {
+    var x = 0.5, y = 0.5, sourceX = 0.5, sourceY = 0.5, radius = 0.015, opacity = 0.0
+}
+
+struct FilmSettings: Codable, Equatable, Sendable {
+    var bloom = 0.0
+    var halation = 0.0
+    var mono = 0.0
+    var bands = Array(repeating: 0.0, count: 8)
+}
+
 public struct EditRecipe: Codable, Equatable, Sendable {
+    var repairs: [RepairSpot]? = nil
+    subscript(repair number: Int) -> RepairSpot {
+        get {
+            guard let repairs, repairs.indices.contains(number - 1) else { return RepairSpot() }
+            return repairs[number - 1]
+        }
+        set {
+            guard (1...3).contains(number) else { return }
+            var updated = repairs ?? []
+            if updated.count != 3 { updated = Array(repeating: RepairSpot(), count: 3) }
+            updated[number - 1] = newValue
+            repairs = updated.allSatisfy { $0 == RepairSpot() } ? nil : updated
+        }
+    }
+    var film: FilmSettings? = nil
+    var filmSettings: FilmSettings {
+        get {
+            guard let film, film.bands.count == 8 else { return FilmSettings() }
+            return film
+        }
+        set { film = newValue == FilmSettings() ? nil : newValue }
+    }
     public var schemaVersion: UInt32
     public var renderVersion: UInt32
     public var lightExposure: Double
@@ -574,6 +622,7 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var lookLut: LutRef?
     public var lookMask: MaskRef? = nil
     public var localLayers: [LocalAdjustmentLayer]? = nil
+    var frame: PhotoFrame? = nil
     public var lens: LensCorrections? = nil
     public var optics: LensCorrections {
         get { lens ?? LensCorrections() }
@@ -910,7 +959,27 @@ public struct SkinToneAnalysisData: Codable, Equatable, Sendable {
     public let note: LocalizedText
 }
 
+struct ColorLayout: Codable, Equatable, Sendable {
+    struct Accent: Codable, Equatable, Sendable {
+        let center: [Double]
+        let areaRatio: Double
+        let hueDegrees: Int
+        let touchesBorder: Bool
+    }
+    struct Advice: Codable, Equatable, Sendable {
+        let intent, evidence: String
+        let edit, nextShot: LocalizedText
+        let operation: EditOperationPayload?
+    }
+    let version: Int
+    let warmRatio, coolRatio, borderBrightRatio, interiorBrightRatio: Double
+    let warmGrid, coolGrid: [Double]
+    let accents: [Accent]
+    let advice: [Advice]
+}
+
 public struct CompositionAnalysisData: Codable, Equatable, Sendable {
+    let colorLayout: ColorLayout?
     public let edgeDensity: Float
     public let orientations12: [Float]
     public let dominantAngleDegrees: UInt16

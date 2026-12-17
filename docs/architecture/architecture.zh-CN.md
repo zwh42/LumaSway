@@ -50,7 +50,7 @@
 
 ### 拍摄信息与 RAW 解码
 
-[Rust 解码器](../../crates/lumasway-imaging/src/lib.rs)读取 JPEG、PNG、TIFF、WebP、BMP 和 QOI。RAW 文件先尝试调用方提供的 `RawDecoder`。若仅栅格回退成功，则标为 `EmbeddedPreview`。Apple 平台可使用系统 RAW 解码器，独立 CLI 仍可能无法解码同一份原片。以每张图实际返回的解码器与输入分类为准。
+[Rust 解码器](../../crates/lumasway-imaging/src/lib.rs)读取 JPEG、PNG、TIFF、WebP、BMP 和 QOI。RAW 文件先尝试调用方提供的 `RawDecoder`。若仅栅格回退成功，则标为 `EmbeddedPreview`。Mac 直接下载版的 CLI/MCP 可调用同目录中的 `lumasway-decode` 解码系统支持的 RAW 和 HEIC。仅复制 CLI 时仍受 Rust 格式支持限制。与 Mac 共用 `ApplePhotoSource`，经本机管道读取扩展线性 Rec.2020 浮点像素。以每张图实际返回的解码器与输入分类为准。
 
 [拍摄信息读取器](../../crates/lumasway-imaging/src/photo_metadata.rs)无需去马赛克即可读取相机记录。CLI `photo-info`、MCP `photo_info`、Apple 界面和批量选片读取同一组允许的字段，排除 GPS、机主姓名和序列号。可识别的 [MakerNote](../../crates/lumasway-imaging/src/maker_note.rs) 包括 Sony FocusLocation、Nikon AFInfo2 0400/0401 和 Fujifilm FocusPixel。坐标 `focusPointNorm` 从转正后原片的左上角起算，显示时跟随几何变换。EXIF 主体位置和图像检测结果单独处理，缺失的相机对焦点保持未知。
 

@@ -18,17 +18,25 @@ import XCTest
         let provider = app.descendants(matching: .any)["provider.profile"].firstMatch
         XCTAssertTrue(provider.waitForExistence(timeout: 8))
         provider.tap()
-        let ollama = app.buttons["Ollama (Local)"]
-        XCTAssertTrue(ollama.waitForExistence(timeout: 8))
-        ollama.tap()
+        let providerOption = app.buttons["provider.option.custom"]
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("custom")
+        providerOption.tap()
+        let endpoint = app.textFields["provider.endpoint"]
+        XCTAssertTrue(endpoint.waitForExistence(timeout: 8))
+        endpoint.tap()
+        endpoint.typeText("http://127.0.0.1:11434/v1")
+        let model = app.textFields["provider.model"]
+        model.tap()
+        model.typeText("ios-qa")
+        let key = app.secureTextFields["provider.key"]
+        key.tap()
+        key.typeText("synthetic-ios-qa-key")
         app.buttons["provider.save"].tap()
 
-        let sample = app.buttons["library.sample"]
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND enabled == YES"),
-                                               object: sample)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 12), .completed)
-        if !sample.isHittable { app.swipeUp() }
-        sample.tap()
+        app.openTestJPEG()
         let chat = app.buttons["mode.chat"]
         XCTAssertTrue(chat.waitForExistence(timeout: 15))
         chat.tap()

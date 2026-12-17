@@ -2,7 +2,7 @@
 
 [English](ai-providers-and-subscriptions.md) · [返回首页](../../README.zh-CN.md) · [服务商目录](../../knowledge/provider-catalog.json) · [协议和授权调研](../research/agent-integrations.zh-CN.md)
 
-**目录版本 `2026.12.12`**。适用于 Mac、iOS、`lumasway` CLI 和共享 Rust 内核。先决定由哪个应用持有账号，再决定是否向模型发送照片。
+**目录版本 `2026.12.15`**。适用于 Mac、iOS、`lumasway` CLI 和共享 Rust 内核。先决定由哪个应用持有账号，再决定是否向模型发送照片。
 
 ## 选择接入方式
 
@@ -15,7 +15,7 @@
 | 在弄影中直接向模型提问 | 独立的开放平台 API 密钥、OpenRouter 授权或有权使用的兼容端点 | 默认发送文字、调色配方与照片摘要。附图需要逐次主动选择。 |
 | 继续在已有 Agent 里工作 | 从宿主启动受限 MCP 或 ACP，通过 Mac 粘贴方案预览 | 账号由宿主管理。弄影提供本地工具，宿主自行决定给模型的上下文。 |
 
-**已有订阅或 Coding Plan。** 目录有 17 个可用配置，另列 15 条 `externalAgentOnly` 提示。旧版 5 个社区 OAuth 入口和 7 个 Coding Plan 入口已移出可用列表。弄影不再借用其他客户端身份登录、交换订阅凭据或将其作为通用推理服务。开放平台 API 需要单独授权，可能独立计费。只有当你的账号、产品、地区和任务均允许时，才在相应宿主里调用工具。安装了 CC Switch 或支持某种协议，本身不授予订阅使用权。[逐项调研与官方依据](../research/agent-integrations.zh-CN.md)
+**已有订阅或 Coding Plan。** 目录有 29 个可用配置，另列 15 条 `externalAgentOnly` 提示。旧版 5 个社区 OAuth 入口和 7 个 Coding Plan 入口已移出可用列表。弄影不再借用其他客户端身份登录、交换订阅凭据或将其作为通用推理服务。开放平台 API 需要单独授权，可能独立计费。只有当你的账号、产品、地区和任务均允许时，才在相应宿主里调用工具。安装了 CC Switch 或支持某种协议，本身不授予订阅使用权。[逐项调研与官方依据](../research/agent-integrations.zh-CN.md)
 
 升级保留本地旧凭据，已停用的配置不能用来发起新请求。要删除以前保存在 CLI 凭据文件中的条目，使用 `lumasway auth logout --profile 旧配置ID --json`，将“旧配置ID”换成原来的标识。此命令只清除本地存储的对应项。系统钥匙串、环境变量和服务端授权需分别管理。
 
@@ -30,8 +30,12 @@
 
 ## iPhone 上的构建差异
 
-- `AppStore` 使用本机画面顾问，关闭外部模型配置、授权和附图请求入口。照片编辑、[内置预设](../../knowledge/grading-styles.json)和本地分析无需密钥。
-- `Debug` 和 `Release` 供开发验证。未配置服务时按提示进入设置或使用本机顾问。在「设置 → 服务商」里选择 API、本机服务或兼容地址，点「查找模型」或填入模型 ID。iPhone 上的 `127.0.0.1` 指向手机本身。OpenRouter 也可用浏览器一次性授权码流程，回到 App 验证并保存到设备钥匙串。重试时再次确认并按需重新附图。[iOS 运行说明](../../Apps/iOS/README.zh-CN.md)
+商店配置 AppStoreBYOK 0.1.1（17）限定 14 个固定端点。仅面向符合服务条款和地区条件的成年用户。开发配置不共用这个发行白名单。 搜索「月之暗面 国际」「智谱」「guiji」或主机名。空格分隔的词可匹配不同字段。密钥只填入安全输入框，格式提示在本机生成。若切换服务商，需要重新确认端点和使用资格。查找模型后可按名称筛选。
+
+iOS 的服务商请求和 OpenRouter 授权使用 Apple Security.framework 验证 TLS 连接。原生连接器初始化失败时 HTTPS 请求会失败，不回退到明文。Mac 与 CLI 继续使用原有的 Rust TLS 栈。
+
+- `AppStore`、中国大陆或未知商店地区均关闭外部 Agent 入口。手动编辑、[预设](../../knowledge/grading-styles.json)和本地学习风格无需密钥。iPhone 不再提供内置顾问。
+- `Debug`、`Release` 和 `AppStoreBYOK` 在可用地区提供 [Agent → 接入 API Key · BYOK](../research/ios-byok.zh-CN.md)。选择服务商和站点，填入该服务的密钥和模型，或使用 OpenRouter 授权。进入 Agent 时只检查配置和对应钥匙串条目。示例只填文字，每次发送均需确认，附图须主动选择。
 - 发行前核对实际构建和地区要求，区分 App 内模型功能和开发测试能力。弄影不代售服务商额度，不用密钥输入区引导外部购买。[Apple 中国大陆合规信息](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/)
 
 ## 用 CC Switch、MCP 或 ACP 接入现有 Agent
@@ -57,13 +61,24 @@ MCP
 
 **ACP 只做文字拆解。** 在「接入方式 → ACP」复制配置，按宿主要求合并。在支持 [ACP v1 stdio](https://agentclientprotocol.com/protocol/v1/transports) 的宿主中，将本地可执行文件设为 `lumasway`，参数设为 `["acp"]`。依次协商 `initialize`、`session/new`（`cwd` 为绝对路径，`mcpServers` 为空数组）、`session/prompt`。只接受直接提供的中英文文字教程（最多 16 KiB），按已渲染 RGB 照片生成参数。此模式不访问会话目录和模型凭据，不调用外部工具，不接受图片、资源链接或文件输入。宿主可从 `session/update` 的文字内容取结果。
 
-**把结果带回弄影。** 在 Mac 打开目标照片，处理完当前预览，在「接入方式 → 粘贴方案」粘贴含 `operations` 数组的纯 JSON。去掉 Markdown 代码围栏、协议外层和说明文字。限 64 KiB，只接受数值或点曲线的 `set` 操作，每个控件只出现一次。文件、LUT、蒙版、构图和元数据均不在接收范围。以下示例将曝光目标设为 +0.3 EV。
+**把结果带回弄影。** 在 Mac 打开目标照片，处理完当前预览，在「接入方式 → 粘贴方案」粘贴含 `operations` 数组的纯 JSON。去掉 Markdown 代码围栏、协议外层和说明文字。限 64 KiB，每项控件只能出现一次。支持 `set` 和 `reset`，包括裁剪、翻转、点颜色、局部图层、修复、相框和导出 EXIF。LUT 和蒙版须先导入当前项目，粘贴 JSON 时用项目中的 SHA-256 引用。粘贴方案不会加载外部文件。以下示例将曝光目标设为 +0.3 EV。
 
 ```json
 {"operations":[{"op":"set","id":"light.exposure","value":0.3}]}
 ```
 
 点「校验并预览」，检查参数，再选择应用或放弃。此流程不自动把照片发给外部 Agent，也不会自动提交项目。
+
+## 让 Agent 调用修图控件
+
+在 Mac 或 iPhone 选择服务商，或使用 CLI 的 `ai plan`。模型按当前输入类型、已导入资源和参数锁定范围生成候选。JPEG 与内嵌预览使用相对色温，完整 RAW 使用开尔文。用 `lumasway schema --json` 或 MCP 的 `list_controls` 查看当前控件。离线顾问只覆盖内置规则能理解的指令。
+
+- 局部提亮可以说「启用第 2 层径向蒙版，中心 (0.4, 0.6)，半径 0.25，局部曝光 +0.35 EV，全局曝光不变」。坐标以正向原片左上角为原点，裁切前归一化。修复时分别指出取样位置和需要修复的位置。
+- 「给灯光增加轻微胶片光晕」对应暖色光晕 `film.halation`，在亮暗交界处产生暖色边缘。「只调高光柔光」对应 `film.bloom`，让高光向周围扩散。
+- 试试「第 1 个点颜色选择 sRGB (180, 90, 45)，色度提高 10」。已有蒙版可说「反相第 1 张导入蒙版」。编号从 1 起，在本机解析。导出 EXIF 需在指令中明确写出 EXIF 和目标值。设置将替换整组导出字段，先核对再应用。
+- 完整 MCP 的 `preview_plan` 接受 `project`、`plan`、新文件路径 `out`、可选 `strength`（0 到 1）与 `maxEdge`（1 到 8000，默认 1600）。预览为项目外的 PNG 或 JPEG。受限目录模式不读写项目。
+
+[智谱实测与复测步骤](../planning/ios-verification.md#agent-control-coverage)
 
 ## 可用的服务商配置
 
@@ -78,6 +93,10 @@ MCP
 | `glm`、`deepseek`、`minimax` | `GLM_API_KEY`、`DEEPSEEK_API_KEY`、`MINIMAX_API_KEY` |
 | `kimi`、`kimi-global` | `KIMI_API_KEY`、`MOONSHOT_GLOBAL_API_KEY` |
 | `siliconflow`、`groq`、`xai` | `SILICONFLOW_API_KEY`、`GROQ_API_KEY`、`XAI_API_KEY` |
+| `zai`、`minimax-global`、`siliconflow-global` | `ZAI_API_KEY`、`MINIMAX_GLOBAL_API_KEY`、`SILICONFLOW_GLOBAL_API_KEY` |
+| `bailian`、`bailian-sg`、`volcengine` | `DASHSCOPE_API_KEY`、`DASHSCOPE_SG_API_KEY`、`ARK_API_KEY` |
+| `hunyuan`、`qianfan`、`mistral` | `HUNYUAN_API_KEY`、`QIANFAN_API_KEY`、`MISTRAL_API_KEY` |
+| `together`、`fireworks`、`cerebras` | `TOGETHER_API_KEY`、`FIREWORKS_API_KEY`、`CEREBRAS_API_KEY` |
 | `custom`、`custom-anthropic` | 连接专用密钥或指定环境变量名 |
 
 选用远程服务前，核对[OpenAI API 支持地区](https://developers.openai.com/api/docs/supported-countries)或 [Anthropic 商业条款](https://www.anthropic.com/legal/commercial-terms)等适用条件。发送客户照片前，还要核查实际处理方如何使用和保留数据，可参考 [Groq 数据说明](https://console.groq.com/docs/your-data)和 [OpenRouter 路由与数据收集](https://openrouter.ai/docs/guides/privacy/data-collection)。
@@ -124,7 +143,7 @@ lumasway provider profile list --json
 
 ## 发送范围与凭据管理
 
-- **文字摘要**包括你的请求、调色参数、直方图、亮度分位数、高光与暗部溢出比例及可用的色彩分析。模型还可能收到可用控件、风格信息和 LUT 的名称、标题与哈希。模型请求会排除配方内的导出 EXIF、蒙版引用和项目内部 LUT 路径。注意提示词、教程和 LUT 名称也可能包含个人信息。
+- **文字摘要**包括你的请求、调色参数、直方图、亮度分位数、高光与暗部溢出比例及可用的色彩分析。模型还可能收到局部参数、点颜色样值、可用控件、风格、LUT 哈希、蒙版编号和反相状态。已有导出 EXIF、蒙版哈希、资源文件名、标题和路径留在本机。你在提示词和教程里自行写入的信息会随请求发送。
 - **图片**须逐次选择。CLI 需同时传入 `--input-mode preview --allow-media-to 配置名`，配置名与 `--profile` 一致。使用 `--reference` 时也要明确授权。启用后发送长边最多 1024 像素、移除 EXIF/GPS 的 JPEG 预览。人物、地点等画面内容仍然可识别。Agent 本机拆解的修前修后照片不随参数细化草稿发送。
 - **请求与日志。** 请求发往所选服务，系统代理、网关、聚合商和实际推理方也可能参与处理。内置本机服务直接连接回环，省略鉴权头。CLI `--stream` 会将服务商输出写入标准错误流，`--json` 在标准输出返回完整结果，`--out` 可保存通过校验的操作计划。注意终端记录、流式文字和保存的方案是否包含私人信息。
 - **密钥存放。** Mac 手填密钥按服务商和端点存入钥匙串，测试、查找模型和发送可复用会话副本。锁屏、睡眠、切换用户或退出应用会清理会话副本。本地临时签名更新后，系统可能再次要求登录密码。可用 `LUMASWAY_CODESIGN_IDENTITY` 指定稳定的[签名身份](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)。iOS 钥匙串条目关闭 iCloud 同步。

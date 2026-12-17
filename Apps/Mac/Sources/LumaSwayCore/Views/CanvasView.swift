@@ -119,6 +119,7 @@ public struct CanvasView: View {
         geometry.geometryFlipH = draft.geometryFlipH
         geometry.geometryFlipV = draft.geometryFlipV
         geometry.geometryStraighten = draft.geometryStraighten
+        geometry.frame = draft.frame
         geometry.geometryCrop = draft.geometryCrop
         guard geometry != .neutral else { return nil }
         return ComparisonRequest(project: project.projectPath, geometry: geometry)
@@ -206,6 +207,12 @@ public struct CanvasView: View {
             }
         }
         .onDisappear { finishPeek() }
+        .onChange(of: vm.probeTool) { _, tool in
+            if tool != .off { proofSettings.enabled = false }
+        }
+        .onChange(of: vm.pointColorSlot != nil || vm.showSplitCompare || proofSettings.enabled) { _, exclusive in
+            if exclusive { vm.probeTool = .off; vm.probeHint = nil }
+        }
         .task(id: pointRequest) {
             pointFrame = nil
             guard let request = pointRequest else { return }
@@ -319,6 +326,11 @@ public struct CanvasView: View {
             .updating($holding) { event, state, _ in
                 if case .second(true, _) = event { state = true }
             })
+        .overlay {
+            if let project = vm.inspect, !vm.peekingOriginal, vm.pointColorSlot == nil, !split, !proofSettings.enabled {
+                CanvasProbeOverlay(vm: vm, frame: rect, project: project).id(project.projectPath)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(vm.peekingOriginal ? vm.strings.holdOriginal : split ? vm.strings.compareSplit : editLabel)
         .accessibilityHint(zh ? "双击缩放，拖动平移，按住查看原片。" : "Double-click to zoom, drag to pan, hold to see the original.")
@@ -414,8 +426,8 @@ public struct CanvasView: View {
         if let project = vm.inspect {
             let recipe = vm.peekingOriginal ? EditRecipe.neutral : vm.draftRecipe
             let frame = recipe.geometryCrop.frame(in: project.pixelSize(after: recipe.geometryRotate90))
-            let width = max(1, Int(frame.width.rounded()))
-            let height = max(1, Int(frame.height.rounded()))
+            let size = recipe.framing.layout(CGSize(width: max(1, frame.width.rounded()), height: max(1, frame.height.rounded()))).canvas
+            let width = Int(size.width), height = Int(size.height)
             Text(verbatim: "\(width) × \(height) px")
                 .font(.system(size: 11).monospacedDigit())
                 .lineLimit(1)

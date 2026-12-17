@@ -19,6 +19,8 @@ const FIELDS: [(&str, &str); 8] = [
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     pub catalog: IngestCatalog,
+    #[serde(default, rename = "modelFree")]
+    pub model_free: bool,
     #[serde(default)]
     pub filters: Vec<String>,
     #[serde(default)]
@@ -164,7 +166,7 @@ fn topic(term: &str) -> &str {
     }
 }
 
-fn search(item: &IngestPhotoItem, fields: &[Option<String>], terms: &[&str]) -> bool {
+fn search(item: &IngestPhotoItem, fields: &[Option<String>], terms: &[&str], model_free: bool) -> bool {
     if terms.is_empty() {
         return true;
     }
@@ -192,7 +194,7 @@ fn search(item: &IngestPhotoItem, fields: &[Option<String>], terms: &[&str]) -> 
     let text = tokens.join("\n").to_lowercase();
     terms.iter().all(|t| {
         text.contains(*t)
-            || item.scenes.as_ref().is_some_and(|scenes| {
+            || !model_free && item.scenes.as_ref().is_some_and(|scenes| {
                 scenes.iter().any(|s| s == topic(t))
                     || (scenes.is_empty()
                         && matches!(*t, "未分类" | "未识别题材" | "uncategorized"))
@@ -212,7 +214,7 @@ pub(crate) fn run(request: Request) -> Result<Value, String> {
     let mut ids = Vec::new();
     'items: for item in &request.catalog.items {
         let fields = values(item);
-        if !search(item, &fields, &terms) {
+        if !search(item, &fields, &terms, request.model_free) {
             continue;
         }
         // A row failing one constraint still contributes to that field's alternatives.

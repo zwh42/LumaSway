@@ -171,6 +171,35 @@ public final class EditorViewModel {
     // Canvas interaction state
     public var showExifEditor = false
     var cropEditor: CropEditSession?
+    var snapshotNames: [String:String] = [:]
+    var studioReference: StudioReference?
+    func snapshot(_ action: String, revision: UInt64? = nil, name: String? = nil) {
+        guard let project = inspect, action == "list" || canAdjust else { return }
+        do {
+            let request = SnapshotRequest(project: project.projectPath, action: action, revision: revision, name: name,
+                                          baseRevision: project.currentRevision, requestId: UUID().uuidString)
+            snapshotNames = try RustSession.snapshot(request).names
+            if action == "restore" { refreshInspection() }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    var repairSlot = 1
+    var maskPositionSlot = 1
+    var maskPositionSecond = false
+    var probeTool = ProbeTool.off
+    var probePins: [CGPoint] = []
+    var probeBaseline: EditRecipe?
+    var probeHint: String?
+    var probeSession: RustSession? { session }
+
+    func commitProbe(_ operations: [EditOperationPayload], title: String) {
+        guard let project = inspect, let session, canAdjust, !operations.isEmpty else { return }
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: project.assetId,
+                                   baseRevision: project.currentRevision, requestId: nextRequestId(prefix: "probe"),
+                                   summary: title, intentUnderstanding: nil, operations: operations)
+        commitPlan(plan, strength: 1, session: session)
+    }
+
     var pointColorSlot: Int?
     public var showSplitCompare: Bool = false
     public var splitPosition: CGFloat = 0.5
@@ -484,8 +513,8 @@ public final class EditorViewModel {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.jpeg, .png, .tiff, .webP, .bmp, .heic, .rawImage]
         panel.message = language == .zhCN
-            ? "直接进入暗房。要将照片加入图库并在本机分类，请选择「导入照片」。"
-            : "Open directly in the darkroom. Choose Import Photos to add photos to the library and classify them on this Mac."
+            ? "直接进入暗房。要将照片加入图库，请选择「导入照片」。"
+            : "Open directly in the darkroom. Choose Import Photos to add photos to the library."
         if panel.runModal() == .OK, let url = panel.url {
             openPhoto(at: url)
         }
@@ -688,6 +717,13 @@ public final class EditorViewModel {
         }
         self.showExifEditor = false
         self.cropEditor = nil
+        snapshotNames = [:]
+        studioReference = nil
+        repairSlot = 1
+        probeTool = .off
+        probePins = []
+        probeBaseline = nil
+        probeHint = nil
         self.session = newSession
         self.inspect = env.project
         self.stats = env.stats
@@ -776,6 +812,7 @@ public final class EditorViewModel {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.jpeg, .png, .tiff, .webP, .bmp, .heic, .rawImage]
         if panel.runModal() == .OK, let url = panel.url {
+            self.referenceCompare = nil
             self.referencePhotoURL = url
             self.analysisMode = .compare
             refreshAnalysis(includeScopes: true)
@@ -783,10 +820,28 @@ public final class EditorViewModel {
     }
 
     public func clearReferencePhoto() {
+        if case .file = studioReference { studioReference = nil }
         referencePhotoURL = nil
         referenceCompare = nil
         analysisMode = .current
         refreshAnalysis(includeScopes: true)
+    }
+
+    func previewComposition(intent: String) {
+        guard canAdjust, !isGeneratingAI, !isAnalyzing, analysisMode != .reference,
+              let project = inspect, draftRecipe == project.recipe,
+              let advice = analysisEnvelope?.analysis.composition.colorLayout?.advice.first(where: { $0.intent == intent }),
+              let operation = advice.operation else { return }
+        let label = language == .zhCN ? "构图评片" : "Composition review"
+        let summary = advice.edit.text(for: language)
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: project.assetId,
+                                   baseRevision: project.currentRevision, requestId: UUID().uuidString,
+                                   summary: summary, intentUnderstanding: advice.evidence, operations: [operation])
+        appendAndPreviewTurn(AgentTurn(
+            id: plan.requestId, userPrompt: label, providerLabel: language == .zhCN ? "本地测量" : "Local measurements",
+            intentUnderstanding: summary, summary: summary, citations: [], plan: plan,
+            enabledOperationIds: [operation.controlId], strength: 1, status: .staged
+        ))
     }
 
     public func applyDetectedHorizonStraighten() {
@@ -841,6 +896,35 @@ public final class EditorViewModel {
     }
 
     // MARK: - Direct Parameter Edits & Commits
+
+    func commitLayer(_ layer: LocalAdjustmentLayer, slot: Int, summary: String) {
+        guard let session, let project = inspect, canAdjust, LocalAdjustmentLayer.slots.contains(slot) else { return }
+        var target = project.recipe
+        target[local: slot] = layer
+        let operations = LocalAdjustmentLayer.paths.keys.sorted().compactMap { id -> EditOperationPayload? in
+            guard id.hasPrefix("local.\(slot)."), let path = LocalAdjustmentLayer.paths[id],
+                  project.recipe[keyPath: path] != target[keyPath: path] else { return nil }
+            return EditOperationPayload(op: "set", id: id, value: .number(target[keyPath: path]))
+        }
+        guard !operations.isEmpty else { return }
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: project.assetId,
+            baseRevision: project.currentRevision, requestId: nextRequestId(prefix: "mask"),
+            summary: summary, intentUnderstanding: nil, operations: operations)
+        commitPlan(plan, strength: 1, session: session)
+    }
+
+    func chooseFrame(_ index: Int, label: String) {
+        guard let session, let project = inspect, canAdjust else { return }
+        var ops = [EditOperationPayload(op: "set", id: "frame.style", value: .number(Double(index)))]
+        if index != 0 && draftRecipe.frame == nil {
+            ops.append(EditOperationPayload(op: "set", id: "frame.inset", value: .number(5)))
+        }
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: project.assetId,
+            baseRevision: project.currentRevision, requestId: nextRequestId(prefix: "frame"),
+            summary: (language == .zhCN ? "相框 " : "Frame ") + label,
+            intentUnderstanding: nil, operations: ops)
+        commitPlan(plan, strength: 1, session: session)
+    }
 
     public func commitScalarChange(id: String, value: Double, summary: String? = nil) {
         guard let session, let project = inspect else { return }

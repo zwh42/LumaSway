@@ -9,12 +9,6 @@ extension View {
     func photoGlass<S: InsettableShape>(in shape: S, interactive: Bool = false) -> some View {
         glassEffect(.regular.interactive(interactive), in: shape)
     }
-
-    @ViewBuilder
-    func libraryGlassButton(prominent: Bool = false) -> some View {
-        if prominent { buttonStyle(.glassProminent) }
-        else { buttonStyle(.glass) }
-    }
 }
 
 /// Extends the displayed preview beneath the controls. The photo canvas renders its own unmodified frame.

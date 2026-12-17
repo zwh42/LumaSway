@@ -17,11 +17,15 @@ pub struct LocalMask {
     pub x: f64,
     pub y: f64,
     pub radius: f64,
+    #[serde(skip_serializing_if = "unit_stretch")]
+    pub stretch: f64,
     pub angle: f64,
     pub center: f64,
     pub feather: f64,
     pub invert: f64,
 }
+
+fn unit_stretch(v: &f64) -> bool { *v == 1.0 }
 
 impl Default for LocalMask {
     fn default() -> Self {
@@ -30,6 +34,7 @@ impl Default for LocalMask {
             x: 0.5,
             y: 0.5,
             radius: 0.3,
+            stretch: 1.,
             angle: 0.,
             center: 0.5,
             feather: 0.5,
@@ -122,6 +127,7 @@ fn field_mut<'a>(layer: &'a mut LocalLayer, field: &str) -> Option<&'a mut f64> 
                 "kind" => &mut mask.kind,
                 "x" => &mut mask.x,
                 "y" => &mut mask.y,
+                "stretch" => &mut mask.stretch,
                 "radius" => &mut mask.radius,
                 "angle" => &mut mask.angle,
                 "center" => &mut mask.center,
@@ -315,10 +321,21 @@ pub(crate) fn add_controls(out: &mut Vec<ControlSpec>) {
                 "蒙版类型",
                 "choice",
                 0.,
-                3.,
+                4.,
                 1.,
-                "0 linear, 1 radial, 2 luminance, 3 hue.",
-                "0 线性，1 径向，2 亮度，3 色相。",
+                "0 linear, 1 radial, 2 luminance, 3 hue, 4 rectangle.",
+                "0 线性，1 径向，2 亮度，3 色相，4 矩形。",
+            );
+            mask(
+                "stretch",
+                "Vertical scale",
+                "纵向比例",
+                "ratio",
+                0.1,
+                3.,
+                0.01,
+                "Height relative to width in normalized coordinates, before rotation.",
+                "旋转前归一化坐标中的高度与宽度之比。",
             );
             mask(
                 "x",
@@ -443,7 +460,7 @@ mod tests {
             .iter()
             .filter(|s| s.group == ControlGroup::Local)
             .collect();
-        assert_eq!(specs.len(), 66);
+        assert_eq!(specs.len(), 72);
         for spec in &specs {
             assert_eq!(base.get(&spec.id).unwrap(), spec.default_value);
         }

@@ -77,6 +77,7 @@ public enum MacVisionCullingAnalyzer {
             return triage
         }
 
+        guard !Task.isCancelled else { return triage }
         // 1. Run synchronous VNImageRequestHandler requests (Faces, Foreground Mask, Attention Saliency).
         let faceLandmarksReq = VNDetectFaceLandmarksRequest()
         let faceQualityReq = VNDetectFaceCaptureQualityRequest()
@@ -86,8 +87,10 @@ public enum MacVisionCullingAnalyzer {
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         // Perform independently so an unsupported mask on an abstract frame never aborts face/saliency.
         try? handler.perform([faceLandmarksReq, faceQualityReq, saliencyReq])
+        guard !Task.isCancelled else { return triage }
         try? handler.perform([fgMaskReq])
 
+        guard !Task.isCancelled else { return triage }
         // 2. macOS 15 native aesthetics / utility-shot check.
         var isUtilityShot = false
         var aestheticsScore: Float?

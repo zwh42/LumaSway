@@ -848,14 +848,15 @@ public final class RustSession: @unchecked Sendable {
     }
 
     public static func ingestRegroup(
-        catalog: IngestCatalog, grouping: GroupingOptions, preserveGroups: Bool = false
+        catalog: IngestCatalog, grouping: GroupingOptions, preserveGroups: Bool = false, modelFree: Bool = false
     ) throws -> IngestCatalog {
         struct Req: Encodable {
             let catalog: IngestCatalog
             let grouping: GroupingOptions
             let preserveGroups: Bool
+            let modelFree: Bool
         }
-        let encoded = try JSONEncoder().encode(Req(catalog: catalog, grouping: grouping, preserveGroups: preserveGroups))
+        let encoded = try JSONEncoder().encode(Req(catalog: catalog, grouping: grouping, preserveGroups: preserveGroups, modelFree: modelFree))
         let jsonStr = String(decoding: encoded, as: UTF8.self)
         var errPtr: UnsafeMutablePointer<CChar>?
         let rawPtr = jsonStr.withCString { cReq in
@@ -865,6 +866,64 @@ public final class RustSession: @unchecked Sendable {
             throw BridgeError.rustError(takeError(errPtr))
         }
         return try JSONDecoder().decode(IngestCatalog.self, from: data)
+    }
+
+    #if os(macOS)
+    static func snapshot(_ request: SnapshotRequest) throws -> SnapshotRequest.Response {
+        let data = try JSONEncoder().encode(request)
+        var error: UnsafeMutablePointer<CChar>?
+        let result = String(decoding: data, as: UTF8.self).withCString {
+            lumasway_snapshot_json($0, request.action != "list", &error)
+        }
+        guard let text = takeString(result) else { throw BridgeError.rustError(takeError(error)) }
+        return try JSONDecoder().decode(SnapshotRequest.Response.self, from: Data(text.utf8))
+    }
+
+    static func exportJob(_ request: ExportJobRequest) throws -> ExportJobReport {
+        let data = try JSONEncoder().encode(request)
+        var error: UnsafeMutablePointer<CChar>?
+        let result = String(decoding: data, as: UTF8.self).withCString {
+            lumasway_batch_export_json($0, request.action != "status", &error)
+        }
+        guard let text = takeString(result) else { throw BridgeError.rustError(takeError(error)) }
+        return try JSONDecoder().decode(ExportJobReport.self, from: Data(text.utf8))
+    }
+
+    func probe(_ request: CanvasProbe) throws -> CanvasProbe.Result {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        let data = try JSONEncoder().encode(request)
+        var error: UnsafeMutablePointer<CChar>?
+        let result = String(decoding: data, as: UTF8.self).withCString {
+            lumasway_session_probe_json(handle, $0, &error)
+        }
+        guard let text = Self.takeString(result) else { throw BridgeError.rustError(Self.takeError(error)) }
+        return try JSONDecoder().decode(CanvasProbe.Result.self, from: Data(text.utf8))
+    }
+
+    #endif
+
+    static func series(_ request: SeriesRequest, confirm: Bool = false) throws -> SeriesReport {
+        let data = try JSONEncoder().encode(request)
+        var error: UnsafeMutablePointer<CChar>?
+        let result = String(decoding: data, as: UTF8.self).withCString {
+            lumasway_series_json($0, confirm, &error)
+        }
+        guard let text = takeString(result) else { throw BridgeError.rustError(takeError(error)) }
+        return try JSONDecoder().decode(SeriesReport.self, from: Data(text.utf8))
+    }
+
+    static func reviewShoot(_ catalog: IngestCatalog, options: ShootReviewOptions) throws -> ShootReport {
+        struct Request: Encodable {
+            let catalog: IngestCatalog
+            let options: ShootReviewOptions
+        }
+        let data = try JSONEncoder().encode(Request(catalog: catalog, options: options))
+        var error: UnsafeMutablePointer<CChar>?
+        let result = String(decoding: data, as: UTF8.self).withCString {
+            lumasway_ingest_review_json($0, &error)
+        }
+        guard let text = takeString(result) else { throw BridgeError.rustError(takeError(error)) }
+        return try JSONDecoder().decode(ShootReport.self, from: Data(text.utf8))
     }
 
     public static func ingestAnalyzeItems(items: [IngestPhotoItem]) throws -> [IngestPhotoItem] {

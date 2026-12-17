@@ -14,6 +14,10 @@ use lumasway_contract::{EditRecipe, InputClassification, LocalizedText};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
+mod layout;
+pub use layout::{Accent, Advice, ColorLayout};
+pub const SCRUB_PREVIEW_MAX_EDGE: u32 = 768;
+pub const WORK_PREVIEW_MAX_EDGE: u32 = 1600;
 const ANALYSIS_MAX_EDGE: u32 = 512;
 const OKLAB_HUE_CHROMA_MIN: f64 = 0.02;
 const ACCENT_CHROMA_MIN: f64 = 0.075;
@@ -151,6 +155,8 @@ pub struct SkinToneAnalysis {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompositionAnalysis {
+    #[serde(default)]
+    pub color_layout: Option<ColorLayout>,
     pub edge_density: f32,
     pub orientations_12: [f32; 12],
     pub dominant_angle_degrees: u16,
@@ -308,6 +314,64 @@ impl PhotoAnalysis {
     }
 }
 
+pub fn build_working_copy(src: &DecodedImage, max_edge: u32) -> DecodedImage {
+    let longest = src.width.max(src.height);
+    if longest <= max_edge || max_edge == 0 {
+        return src.clone();
+    }
+    let scale = f64::from(max_edge) / f64::from(longest);
+    let nw = ((f64::from(src.width) * scale).round() as u32).max(1);
+    let nh = ((f64::from(src.height) * scale).round() as u32).max(1);
+
+    // Bilinear downsample directly in Linear Rec.2020 f32 so slider previews preserve full headroom.
+    let mut out = Vec::with_capacity((nw * nh) as usize);
+    let sw = src.width as usize;
+    let sh = src.height as usize;
+    for y in 0..nh {
+        let fy = (y as f32 + 0.5) * (sh as f32 / nh as f32) - 0.5;
+        let y0 = (fy.floor().max(0.0) as usize).min(sh - 1);
+        let y1 = (y0 + 1).min(sh - 1);
+        let ty = (fy - y0 as f32).clamp(0.0, 1.0);
+        for x in 0..nw {
+            let fx = (x as f32 + 0.5) * (sw as f32 / nw as f32) - 0.5;
+            let x0 = (fx.floor().max(0.0) as usize).min(sw - 1);
+            let x1 = (x0 + 1).min(sw - 1);
+            let tx = (fx - x0 as f32).clamp(0.0, 1.0);
+
+            let p00 = src.pixels[y0 * sw + x0];
+            let p10 = src.pixels[y0 * sw + x1];
+            let p01 = src.pixels[y1 * sw + x0];
+            let p11 = src.pixels[y1 * sw + x1];
+            let mut rgb = [0.0f32; 3];
+            for k in 0..3 {
+                let top = p00[k] + (p10[k] - p00[k]) * tx;
+                let bot = p01[k] + (p11[k] - p01[k]) * tx;
+                rgb[k] = top + (bot - top) * ty;
+            }
+            out.push(rgb);
+        }
+    }
+
+    DecodedImage {
+        width: nw,
+        height: nh,
+        pixels: out,
+        classification: src.classification,
+        decoder: src.decoder.clone(),
+        scene_referred: src.scene_referred,
+        source_icc_bytes: src.source_icc_bytes.clone(),
+    }
+}
+
+/// Both cached sessions and standalone analyses use the same linear preview pyramid.
+pub fn analysis_input(src: &DecodedImage) -> std::borrow::Cow<'_, DecodedImage> {
+    match src.width.max(src.height) {
+        0..=SCRUB_PREVIEW_MAX_EDGE => std::borrow::Cow::Borrowed(src),
+        n if n <= WORK_PREVIEW_MAX_EDGE => std::borrow::Cow::Owned(build_working_copy(src, SCRUB_PREVIEW_MAX_EDGE)),
+        _ => std::borrow::Cow::Owned(build_working_copy(&build_working_copy(src, WORK_PREVIEW_MAX_EDGE), SCRUB_PREVIEW_MAX_EDGE)),
+    }
+}
+
 /// Render the decoded photo with `recipe` at up to 512 px in display sRGB and run full analysis.
 pub fn render_photo_analysis(
     decoded: &DecodedImage,
@@ -315,8 +379,9 @@ pub fn render_photo_analysis(
     assets: Option<&crate::RenderAssets>,
     include_scopes: bool,
 ) -> Result<(PhotoAnalysis, Option<BroadcastScopes>), ImagingError> {
+    let input = analysis_input(decoded);
     let rendered = render_cpu(
-        decoded,
+        &input,
         recipe,
         assets,
         RenderOptions {
@@ -324,7 +389,10 @@ pub fn render_photo_analysis(
             max_edge: Some(ANALYSIS_MAX_EDGE),
         },
     )?;
-    let analysis = analyze_rendered_photo(&rendered, decoded.classification, &decoded.decoder)?;
+    let mut analysis = analyze_rendered_photo(&rendered, decoded.classification, &decoded.decoder)?;
+    if let Some(layout) = &mut analysis.composition.color_layout {
+        layout.advise(recipe);
+    }
     let scopes = include_scopes.then(|| compute_broadcast_scopes(&rendered));
     Ok((analysis, scopes))
 }
@@ -342,6 +410,7 @@ pub fn analyze_rendered_photo(
         return Err(ImagingError::InvalidDimensions);
     }
 
+    let mut layout = layout::LayoutMeter::new(w, h);
     let mut lum_hist = [0u32; 256];
     let mut zones_raw = [0u32; 11];
     let mut hue_hist_raw = [0u32; 36];
@@ -404,7 +473,8 @@ pub fn analyze_rendered_photo(
         sum_g += f64::from(px[1]);
         sum_b += f64::from(px[2]);
 
-        let xyz = srgb_to_xyz_d65(px);
+        let linear = px.map(lumasway_color::srgb_to_linear);
+        let xyz = lumasway_color::spaces::linear_srgb_to_xyz_d65(linear);
         sum_xyz[0] += xyz[0];
         sum_xyz[1] += xyz[1];
         sum_xyz[2] += xyz[2];
@@ -424,15 +494,17 @@ pub fn analyze_rendered_photo(
         let s_bin = ((s_hsv * 20.0) as usize).min(19);
         sat_hist_raw[s_bin] += 1;
 
+        let mut ok = [0.; 3];
         let mut is_chromatic = false;
         let mut ok_ab = [0.0_f64; 2];
         if v_hsv >= 0.04 && (v_hsv >= 0.15 || spread >= (8.0 / 255.0)) {
-            let ok = srgb_to_oklab(px);
+            ok = lumasway_color::spaces::linear_srgb_to_oklab(linear);
             if oklab_chroma(ok) >= OKLAB_HUE_CHROMA_MIN {
                 is_chromatic = true;
                 ok_ab = [ok[1], ok[2]];
             }
         }
+        layout.add(idx, l255, h_deg, ok);
         if is_chromatic {
             chromatic_count += 1;
             let h_bin = ((h_deg / 10.0) as usize).min(35);
@@ -600,6 +672,7 @@ pub fn analyze_rendered_photo(
         .unwrap_or(0);
 
     let composition = CompositionAnalysis {
+        color_layout: layout.finish(),
         edge_density: edges.density,
         orientations_12: edges.orientations,
         dominant_angle_degrees,
@@ -2539,7 +2612,7 @@ fn normalize_scope_u8(counts: &[u32]) -> Vec<u8> {
         .collect()
 }
 
-fn encode_base64(bytes: &[u8]) -> String {
+pub fn encode_base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     let mut i = 0;

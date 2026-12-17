@@ -11,6 +11,10 @@ struct AdjustPanel: View {
     private var currentID: String { model.activeToolID }
     private var toolName: String {
         switch model.specialty {
+        case .local: language.text("Local layers", "局部图层")
+        case .frame: language.text("Frame", "相框")
+        case .point: language.text("Point color", "点颜色")
+        case .analysis: language.text("Analysis & match", "评片与对色")
         case .geometry: language.text("Crop & rotate", "裁切与旋转")
         case .grading: language.text("Color wheels", "分区色轮")
         case .lut: language.text("Custom LUT", "自定义 LUT")
@@ -57,28 +61,29 @@ struct AdjustPanel: View {
                 .accessibilityIdentifier("adjust.star")
             }
             .buttonStyle(.plain)
-            ScrollView {
-                switch model.specialty {
-                case .geometry: GeometryControls(model: model, language: language)
-                case .lut: lutChooser
-                case .mask: maskChooser
-                case .grading: GradingWheels(model: model, language: language)
-                case nil:
-                    if let control = model.activeControl {
-                        if let channel = CurveChannel.allCases.first(where: { $0.controlId == control.id }) {
-                            CurveTool(model: model, control: control, channel: channel, language: language)
-                        } else {
-                            scalarTool(control)
-                        }
+            if model.specialty == nil, let control = model.activeControl,
+               let channel = CurveChannel.allCases.first(where: { $0.controlId == control.id }) {
+                CurveTool(model: model, channel: channel, language: language)
+                    .id(channel)
+                    .frame(height: max(150, maximumHeight - 104))
+            } else {
+                ScrollView {
+                    switch model.specialty {
+                    case .frame, .local, .point: StudioControls(model: model, language: language).id(model.specialty)
+                    case .analysis: MobileAnalysis(model: model, language: language)
+                    case .geometry: GeometryControls(model: model, language: language)
+                    case .lut: lutChooser
+                    case .mask: maskChooser
+                    case .grading: GradingWheels(model: model, language: language)
+                    case nil:
+                        if let control = model.activeControl { scalarTool(control) }
                     }
                 }
+                .frame(maxHeight: max(72, maximumHeight - 94))
             }
-            .frame(minHeight: model.activeControl?.kind == "curvePoints" && model.specialty == nil
-                   ? min(222, max(72, maximumHeight - 94)) : nil,
-                   maxHeight: max(72, maximumHeight - 94))
             HStack(spacing: 8) {
                 if model.specialty == nil, let control = model.activeControl {
-                    Button(language.text("Reset", "重置")) {
+                    Button(language.text("Reset", "重置"), systemImage: "arrow.counterclockwise") {
                         if control.kind == "number" {
                             model.setNumber(nil, for: control, language: language)
                         } else {
@@ -86,21 +91,22 @@ struct AdjustPanel: View {
                         }
                     }
                 }
-                Button(language.text("Cancel", "取消")) {
+                Button(language.text("Cancel", "取消"), systemImage: "xmark") {
                     model.interactive = false
-                    model.manualDraft = nil
+                    model.discardManualDraft()
                     model.comparison = .result
                     model.showsAdjustmentControls = false
                 }
                 .accessibilityIdentifier("adjust.cancel")
                 Spacer(minLength: 4)
-                Button(language.text("Done", "完成")) { Task { await model.commitPreview() } }
+                Button(language.text("Done", "完成"), systemImage: "checkmark") { Task { await model.commitPreview() } }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!model.canApplyPreview || model.manualDraft == nil)
+                    .disabled(!model.canApplyPreview)
                     .accessibilityIdentifier("adjust.apply")
             }
             .buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .font(.footnote.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.large)
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
     }
@@ -140,7 +146,12 @@ struct AdjustPanel: View {
                     nudge(control, scale: scale, direction: -1)
                     Text(readout)
                         .font(.title2.weight(.medium).monospacedDigit())
-                        .frame(minWidth: 94)
+                        .frame(minWidth: 94, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) {
+                            model.setNumber(nil, for: control, language: language)
+                        }
+                        .accessibilityHint(language.text("Double-tap the number to reset this adjustment.", "双击数值重置这一项。"))
                         .accessibilityIdentifier("adjust.value")
                     nudge(control, scale: scale, direction: 1)
                 }
@@ -212,6 +223,7 @@ struct AdjustPanel: View {
         let selected = model.previewMask
         return VStack(alignment: .leading, spacing: 8) {
             LookImportButton(model: model, language: language, kind: .mask)
+            PaintMaskButton(model: model, language: language)
             Text(selected?.inverted == true
                  ? language.text("Black applies all adjustments. White protects the original.", "黑色区域应用所有调色，白色区域保留原片。")
                  : language.text("Match the uncropped photo. White applies all adjustments, black protects the original.",
@@ -240,8 +252,13 @@ private struct GeometryControls: View {
     let model: EditorModel
     let language: AppLanguage
 
+    @State private var cropEditor = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Button(language.text("Crop & guides", "自由裁切与辅助线"), systemImage: "crop") { cropEditor = true }
+                .disabled(model.lastRenderedRequest != model.previewRequest || model.displayedComparison != .result)
+                .sheet(isPresented: $cropEditor) { MobileCrop(model: model, language: language, recipe: model.displayFrame.recipe) }
             HStack {
                 Button(language.text("Rotate 90°", "旋转 90°"), systemImage: "rotate.right") {
                     model.rotateClockwise(label: language.text("Rotate", "旋转"))
@@ -292,164 +309,6 @@ private struct GeometryControls: View {
             }
         }
         .accessibilityLabel(name)
-    }
-}
-
-private struct CurveTool: View {
-    let model: EditorModel
-    let control: ControlSpec
-    let channel: CurveChannel
-    let language: AppLanguage
-    @State private var selected = 1
-    @State private var distribution: (recipe: EditRecipe, stats: ImageStats)?
-
-    private var points: [[Double]] { model.curvePoints(channel) }
-
-    var body: some View {
-        let recipe = model.curveInputRecipe(channel)
-        let stats = distribution.flatMap { $0.recipe == recipe ? $0.stats : nil }
-        VStack(spacing: 3) {
-            Picker(language.text("Curve channel", "曲线通道"), selection: Binding(
-                get: { channel }, set: { model.selectControl($0.controlId) }
-            )) {
-                ForEach(CurveChannel.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("adjust.curve.channel")
-            Canvas { context, size in
-                var grid = Path()
-                for division in 1...3 {
-                    let x = size.width * CGFloat(division) / 4
-                    let y = size.height * CGFloat(division) / 4
-                    grid.move(to: CGPoint(x: x, y: 0))
-                    grid.addLine(to: CGPoint(x: x, y: size.height))
-                    grid.move(to: CGPoint(x: 0, y: y))
-                    grid.addLine(to: CGPoint(x: size.width, y: y))
-                }
-                context.stroke(grid, with: .color(.secondary.opacity(0.25)), lineWidth: 0.6)
-                if let stats {
-                    let bins = histogram(stats)
-                    let peak = bins.max() ?? 0
-                    if peak > 0 {
-                        let step = size.width / CGFloat(bins.count)
-                        var bars = Path()
-                        for (index, value) in bins.enumerated() {
-                            let height = size.height * CGFloat(value / peak)
-                            bars.addRect(CGRect(x: CGFloat(index) * step, y: size.height - height,
-                                                width: step, height: height))
-                        }
-                        context.fill(bars, with: .color(histogramColor.opacity(0.22)))
-                    }
-                }
-                func position(_ pair: [Double]) -> CGPoint {
-                    CGPoint(x: pair[0] * size.width, y: (1 - pair[1]) * size.height)
-                }
-                var line = Path()
-                line.move(to: position(points[0]))
-                for pair in points.dropFirst() { line.addLine(to: position(pair)) }
-                context.stroke(line, with: .color(.studioInk), lineWidth: 1.5)
-                for (index, pair) in points.enumerated() {
-                    let point = position(pair)
-                    let radius: CGFloat = index == indexToEdit ? 4.5 : 3
-                    let circle = CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius)
-                    context.fill(Path(ellipseIn: circle), with: .color(index == indexToEdit ? .studioInk : .white))
-                    context.stroke(Path(ellipseIn: circle), with: .color(.studioInk), lineWidth: 1)
-                }
-            }
-            .frame(height: 78)
-            .background(Color.white)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(stats == nil ? language.text("Curve graph", "曲线图")
-                                : language.text("\(channel.label) input histogram and curve", "\(channel.label) 输入直方图与曲线"))
-            .accessibilityIdentifier("adjust.curve.histogram")
-            HStack {
-                Menu(language.text("Point \(indexToEdit + 1)", "点 \(indexToEdit + 1)")) {
-                    ForEach(points.indices, id: \.self) { index in
-                        Button(language.text("Point \(index + 1)", "点 \(index + 1)")) { selected = index }
-                    }
-                }
-                Spacer()
-                Button(language.text("Add", "添加"), action: addPoint).disabled(points.count >= 32)
-                Button(language.text("Remove", "删除"), action: removePoint).disabled(!isInterior)
-            }
-            .font(.footnote).buttonStyle(.bordered)
-            if isInterior {
-                let previous = points[indexToEdit - 1][0]
-                let next = points[indexToEdit + 1][0]
-                let margin = min(0.005, (next - previous) / 4)
-                let range = min(previous + margin, points[indexToEdit][0])...max(next - margin, points[indexToEdit][0])
-                pointSlider(label: language.text("Input", "输入"), component: 0, range: range)
-            }
-            pointSlider(label: language.text("Output", "输出"), component: 1, range: 0...1)
-        }
-        .onChange(of: control.id) { _, _ in selected = 1 }
-        .task(id: recipe) {
-            if let stats = await model.curveInputStats(recipe), !Task.isCancelled {
-                distribution = (recipe, stats)
-            }
-        }
-    }
-
-    private func histogram(_ stats: ImageStats) -> [Float] {
-        switch channel {
-        case .master: zip(zip(stats.histogramR32, stats.histogramG32), stats.histogramB32).map { $0.0.0 + $0.0.1 + $0.1 }
-        case .red: stats.histogramR32
-        case .green: stats.histogramG32
-        case .blue: stats.histogramB32
-        }
-    }
-
-    private var histogramColor: Color {
-        switch channel {
-        case .master: .studioInk
-        case .red: .red
-        case .green: .green
-        case .blue: .blue
-        }
-    }
-
-    private var indexToEdit: Int { min(selected, points.count - 1) }
-    private var isInterior: Bool { indexToEdit > 0 && indexToEdit < points.count - 1 }
-
-    private func pointSlider(label: String, component: Int, range: ClosedRange<Double>) -> some View {
-        let value = points[indexToEdit][component]
-        return HStack {
-            Text(label).font(.footnote)
-            ParameterSlider(value: Binding(get: { value }, set: { value in
-                var updated = points
-                updated[indexToEdit][component] = value
-                stage(updated)
-            }), scale: ParameterScale(range: range), label: label,
-               readout: value.formatted(.number.precision(.fractionLength(2))), onEditingChanged: { model.interactive = $0 })
-                .accessibilityIdentifier("adjust.curve.\(component)")
-            Text(value.formatted(.number.precision(.fractionLength(2))))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        }
-    }
-
-    private func addPoint() {
-        var updated = points
-        guard let index = (1..<updated.count).max(by: {
-            updated[$0][0] - updated[$0 - 1][0] < updated[$1][0] - updated[$1 - 1][0]
-        }), updated.count < 32 else { return }
-        let left = updated[index - 1]
-        let right = updated[index]
-        updated.insert([(left[0] + right[0]) / 2, (left[1] + right[1]) / 2], at: index)
-        selected = index
-        stage(updated)
-    }
-
-    private func removePoint() {
-        guard isInterior else { return }
-        var updated = points
-        updated.remove(at: indexToEdit)
-        selected = max(0, indexToEdit - 1)
-        stage(updated)
-    }
-
-    private func stage(_ updated: [[Double]]) {
-        let payload = JSONValue.array(updated.map { .array($0.map(JSONValue.number)) })
-        model.stage(EditOperationPayload(op: "set", id: control.id, value: payload), label: language.text("Curves", "曲线"))
     }
 }
 

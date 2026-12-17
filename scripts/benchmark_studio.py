@@ -155,6 +155,43 @@ class Studio:
         checks["updatedRating"] = any(node.get(rating) == "4" or (node.tag == rating and node.text == "4")
                                       for node in packet.iter())
 
+    def check_series(self, checks, report):
+        # Same patches at two brightness levels. Reuse the reviewed entry verbatim.
+        projects, hashes = [], {}
+        for value in (135, 110):
+            src = self.root / f"gray-{value}.png"
+            write_png(src, [bytes([value] * 128 * 3)] * 128)
+            hashes[src] = sha256(src)
+            project = src.with_suffix(".photoproj")
+            self.cli("project", "create", "--input", src, "--project", project)
+            projects.append(str(project))
+        reference, target = projects
+        plan = {"action": "plan", "reference": reference, "targets": [target],
+                "batchId": "bench", "matchCell": 5, "previews": True}
+        path = self.root / "series.json"
+        path.write_text(json.dumps(plan))
+        group = self.cli("series", "--request", path)
+        checks["seriesParity"] = group == self.mcp("grade_series", request=plan)
+        row = group["rows"][0]
+        report["patchDeltaE00"] = [row["deltaBefore"], row["deltaAfter"]]
+        checks["adaptExposure"] = (row["exposure"] == "adapted" and row["deltaAfter"] < 0.5
+                                   and row["deltaAfter"] < row["deltaStyle"]
+                                   and row["beforeJpeg"] != row["afterJpeg"])
+        action = {"action": "apply", "entries": [row["entry"]]}
+        path.write_text(json.dumps(action))
+        applied = self.cli("series", "--request", path, "--confirm")
+        replay = self.mcp("grade_series", request=action, confirm=True)
+        action["action"] = "undo"
+        undo = self.mcp("grade_series", request=action, confirm=True)
+        state = self.cli("inspect", "--project", target)["project"]
+        checks["seriesReplayUndo"] = (applied["rows"][0]["status"] == "applied"
+                                      and replay["rows"][0]["status"] == "replayed"
+                                      and undo["rows"][0]["status"] == "undone"
+                                      and state["currentRevision"] == 2 and state["recipe"]["lightExposure"] == 0
+                                      and all(sha256(src) == digest for src, digest in hashes.items()))
+        path.write_text(json.dumps(plan))
+        return path
+
     def run(self, args, report):
         checks = report["checks"]
         self.check_color(checks, report)
@@ -175,7 +212,20 @@ class Studio:
         for catalog in (cli, mcp):
             catalog.pop("elapsedMs", None)
         checks["sameCatalog"] = len(cli["items"]) == args.photos and cli == mcp
+        series = self.check_series(checks, report)
+        analysis = self.cli("analyze", "--project", project)
+        checks["layoutParity"] = (analysis["analysis"]["composition"]["colorLayout"]["version"] == 1
+                                  and analysis == self.mcp("analyze_photo", project=str(project)))
+        cache = self.root / "catalog.json"
+        catalog = self.cli(*scan, "--out", cache)
+        ref = catalog["items"][0]["id"]
+        review = ("ingest", "review", "--catalog", cache, "--reference-id", ref)
+        ranked = self.cli(*review)
+        checks["referenceSearch"] = (len(ranked["referenceHits"]) == args.photos - 1
+                                     and ranked["selectedIds"] == self.cli("ingest", "review", "--catalog", cache)["selectedIds"])
         tasks = {
+            "reviewByReference": review,
+            "planSeries": ("series", "--request", series),
             "scanMetadata": (*scan, "--fast"),
             "scanVisual": scan,
             "analyze": ("analyze", "--project", project),

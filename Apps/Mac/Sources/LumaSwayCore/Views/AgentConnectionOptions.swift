@@ -168,7 +168,7 @@ struct AgentConnectionOptions: View {
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityLabel(zh ? "外部调色方案" : "External adjustments")
             Text(vm.canAdjust
-                 ? (zh ? "仅接受数值与点曲线。请勿粘贴密钥、账号或服务配置。" : "Numeric adjustments and point curves only. Keep credentials and settings out.")
+                 ? (zh ? "支持设置和重置参数。请先导入 LUT 和蒙版，勿粘贴密钥或账号。" : "Set or reset controls. Import LUTs and masks first. Keep credentials out.")
                  : (zh ? "请先打开目标照片并完成当前预览。" : "Open a target photo and finish the current preview first."))
                 .font(.callout).foregroundStyle(.secondary)
         }
