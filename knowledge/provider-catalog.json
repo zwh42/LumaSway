@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.15",
-  "lastReviewed": "2026-12-15",
+  "catalogVersion": "2026.12.18",
+  "lastReviewed": "2026-12-18",
   "maintenancePolicy": {
     "reviewCadenceDays": 30,
     "singleSourceOfTruth": "knowledge/provider-catalog.json",
@@ -58,6 +58,7 @@
         "authorizeUrl": "https://openrouter.ai/auth",
         "tokenUrl": "https://openrouter.ai/api/v1/auth/keys",
         "scopes": [],
+        "extraAuthorizeParams": {"key_label": "LumaSway", "limit": "5", "expiration": "30-days"},
         "tokenExchangeKind": "openRouterPkceKey"
       },
       "extraHeaders": {
@@ -71,7 +72,102 @@
       },
       "docsUrl": "https://openrouter.ai/docs/guides/overview/auth/oauth",
       "referenceImplementations": ["opencode", "pi-mono"],
-      "lastVerified": "2026-12-15"
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "huggingface",
+      "vendor": "huggingface",
+      "displayName": {
+        "en": "Hugging Face Inference Providers",
+        "zhCn": "Hugging Face Inference Providers"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKeyOrDeviceCode",
+      "baseUrl": "https://router.huggingface.co/v1",
+      "defaultModel": "Qwen/Qwen3.5-9B",
+      "envVar": "HF_TOKEN",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "oauth": {
+        "clientId": "",
+        "deviceCodeUrl": "https://huggingface.co/oauth/device",
+        "tokenUrl": "https://huggingface.co/oauth/token",
+        "scopes": [
+          "inference-api"
+        ],
+        "tokenExchangeKind": "standardOAuth"
+      },
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a fine-grained inference token or authorize a public OAuth app for inference. Hugging Face may route requests to another provider.",
+        "zhCn": "使用仅有推理权限的令牌或通过设备码授权公开 OAuth 应用。Hugging Face 可能将请求转交其他推理服务。"
+      },
+      "docsUrl": "https://huggingface.co/docs/hub/en/oauth",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "vercel",
+      "vendor": "vercel",
+      "displayName": {
+        "en": "Vercel AI Gateway",
+        "zhCn": "Vercel AI Gateway"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://ai-gateway.vercel.sh/v1",
+      "defaultModel": "google/gemini-2.5-flash",
+      "envVar": "AI_GATEWAY_API_KEY",
+      "altEnvVars": [
+        "VERCEL_OIDC_TOKEN"
+      ],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a dedicated AI Gateway key. Vercel may route requests to upstream providers. Keep deployment OIDC tokens on the server.",
+        "zhCn": "请使用专用 AI Gateway 密钥。Vercel 可能将请求转发至上游。部署环境的 OIDC 令牌应留在服务器。"
+      },
+      "docsUrl": "https://vercel.com/docs/ai-gateway/authentication-and-byok",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "opencode",
+      "vendor": "opencode",
+      "displayName": {
+        "en": "OpenCode Console",
+        "zhCn": "OpenCode Console"
+      },
+      "category": "openPlatformApi",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://opencode.ai/inference/openai/v1",
+      "defaultModel": "qwen3.8-omni-flash",
+      "envVar": "OPENCODE_API_KEY",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Use a Console API key for a paid model permitted for this use. Free chat models require OpenCode. Requests may reach upstream providers.",
+        "zhCn": "使用 Console API 密钥和允许该用途的付费模型。免费聊天模型仅限 OpenCode 客户端。请求可能转交上游。"
+      },
+      "docsUrl": "https://opencode.ai/docs/console/models/",
+      "referenceImplementations": [
+        "opencode"
+      ],
+      "lastVerified": "2026-12-18"
     },
     {
       "id": "glm",
@@ -456,12 +552,12 @@
       "offline": false,
       "policyStatus": "official",
       "policyNote": {
-        "en": "Use a matching regional key. For a workspace-specific domain, use the custom Chat Completions connection.",
-        "zhCn": "密钥须匹配地域。使用业务空间专属域名时，请选自定义 Chat Completions 连接。"
+        "en": "Use a regional key restricted to the required models. A trusted backend can issue a temporary key for one request on iPhone.",
+        "zhCn": "请使用对应地域的专用密钥，仅授权所需模型。可从可信后端获取临时密钥，在 iPhone 上仅供本次使用。"
       },
       "docsUrl": "https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope",
       "referenceImplementations": ["lumasway"],
-      "lastVerified": "2026-12-15"
+      "lastVerified": "2026-12-18"
     },
     {
       "id": "bailian-sg",
@@ -482,12 +578,12 @@
       "offline": false,
       "policyStatus": "official",
       "policyNote": {
-        "en": "Use a matching regional key. For a workspace-specific domain, use the custom Chat Completions connection.",
-        "zhCn": "密钥须匹配地域。使用业务空间专属域名时，请选自定义 Chat Completions 连接。"
+        "en": "Use a regional key restricted to the required models. A trusted backend can issue a temporary key for one request on iPhone.",
+        "zhCn": "请使用对应地域的专用密钥，仅授权所需模型。可从可信后端获取临时密钥，在 iPhone 上仅供本次使用。"
       },
       "docsUrl": "https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope",
       "referenceImplementations": ["lumasway"],
-      "lastVerified": "2026-12-15"
+      "lastVerified": "2026-12-18"
     },
     {
       "id": "volcengine",

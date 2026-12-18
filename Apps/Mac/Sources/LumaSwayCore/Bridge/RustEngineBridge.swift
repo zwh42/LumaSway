@@ -18,6 +18,12 @@ public enum BridgeError: LocalizedError, Sendable {
     }
 }
 
+struct PhotoEditsOnly: Error {
+    static func allows(_ prompt: String, model: String) -> Bool {
+        lumasway_photo_edit_allowed(prompt, model)
+    }
+}
+
 public struct AgentPlanFailure: Error, Sendable {
     public let exitCode: Int32
     public let httpStatus: UInt16
@@ -39,6 +45,43 @@ private func releaseRustRgbaBuffer(
     guard let info else { return }
     let box = Unmanaged<RustRgbaBox>.fromOpaque(info).takeRetainedValue()
     lumasway_buffer_free(box.buffer)
+}
+
+/// Borrow key bytes for a single synchronous FFI call. Never encode them as
+/// part of the model, configuration preview or photo request.
+public final class ProviderCredential: @unchecked Sendable {
+    private var bytes: Data
+    let grant: UInt64
+    let allowed: (@convention(c) (UInt64) -> Bool)?
+
+    init(_ bytes: Data, grant: UInt64 = 0, allowed: (@convention(c) (UInt64) -> Bool)? = nil) {
+        self.bytes = bytes
+        self.grant = grant
+        self.allowed = allowed
+    }
+
+    deinit { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }
+
+    fileprivate static func withBytes<T>(_ credential: ProviderCredential?, fallback: String?,
+                                          _ body: (LumaSwayCredential) -> T) -> T {
+        guard let value = credential ?? fallback.flatMap({ $0.isEmpty ? nil : Self(Data($0.utf8)) }) else {
+            return body(LumaSwayCredential())
+        }
+        if value.bytes.isEmpty {
+            return body(LumaSwayCredential(bytes: nil, len: 0, grant: value.grant, allowed: value.allowed))
+        }
+        return value.bytes.withUnsafeBytes { buffer in
+            body(LumaSwayCredential(bytes: buffer.bindMemory(to: UInt8.self).baseAddress, len: buffer.count,
+                                    grant: value.grant, allowed: value.allowed))
+        }
+    }
+
+    func openRouterLimits() throws -> Data {
+        let result = Self.withBytes(self, fallback: nil) { lumasway_openrouter_limits_json($0) }
+        guard let result else { throw BridgeError.rustError("Key limits unavailable") }
+        defer { lumasway_string_free(result) }
+        return Data(bytes: result, count: strlen(result))
+    }
 }
 
 /// Safe Swift facade over `liblumasway_ffi.a` using zero-copy CGImage ownership transfer.
@@ -117,6 +160,44 @@ public final class RustSession: @unchecked Sendable {
         return try JSONDecoder().decode(ProviderAuthStatus.self, from: data)
     }
 
+    struct PrivateDeviceGrant: Decodable, Sendable {
+        let status: String
+        let intervalSecs: UInt64?
+        let accessToken: String?
+        let refreshToken: String?
+        let expiresAt: UInt64?
+    }
+
+    static func validPublicClientID(_ value: String) -> Bool {
+        value.range(of: #"^(?!hf_|sk-)[A-Za-z0-9_-]{4,128}$"#, options: .regularExpression) != nil
+    }
+
+    private static func privateDeviceResult<T: Decodable>(_ raw: UnsafeMutablePointer<CChar>?) throws -> T {
+        guard let raw else { throw BridgeError.rustError("Hugging Face authorization failed") }
+        defer { lumasway_secret_free(raw) }
+        let bytes = Data(bytesNoCopy: raw, count: strlen(raw), deallocator: .none)
+        return try JSONDecoder().decode(T.self, from: bytes)
+    }
+
+    static func refreshHFLogin(_ client: String, _ refresh: String) throws -> PrivateDeviceGrant {
+        try client.withCString { id in
+            try refresh.withCString { try privateDeviceResult(lumasway_auth_hf_refresh_json(id, $0)) }
+        }
+    }
+
+    static func beginHFLogin(clientID: String) throws -> DeviceLoginSession {
+        try clientID.withCString { try privateDeviceResult(lumasway_auth_hf_device_json($0, nil)) }
+    }
+
+    static func pollHFLogin(_ session: DeviceLoginSession) throws -> PrivateDeviceGrant {
+        var data = try JSONEncoder().encode(session)
+        data.append(0)
+        defer { data.resetBytes(in: 0..<data.count) }
+        return try data.withUnsafeBytes {
+            try privateDeviceResult(lumasway_auth_hf_device_json(nil, $0.bindMemory(to: CChar.self).baseAddress))
+        }
+    }
+
     public static func startDeviceLogin(_ profile: String) throws -> DeviceLoginSession {
         var errPtr: UnsafeMutablePointer<CChar>?
         let rawPtr = profile.withCString { cProfile in
@@ -153,19 +234,17 @@ public final class RustSession: @unchecked Sendable {
             let profile: String
             let model: String?
             let baseUrl: String?
-            let apiKey: String?
         }
         let body = Req(
             profile: profile,
             model: model?.isEmpty == true ? nil : model,
-            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl,
-            apiKey: apiKey?.isEmpty == true ? nil : apiKey
+            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl
         )
         let encoded = try JSONEncoder().encode(body)
         let jsonStr = String(decoding: encoded, as: UTF8.self)
         var errPtr: UnsafeMutablePointer<CChar>?
-        let rawPtr = jsonStr.withCString { cReq in
-            lumasway_provider_test_json(cReq, &errPtr)
+        let rawPtr = ProviderCredential.withBytes(nil, fallback: apiKey) { secret in
+            jsonStr.withCString { lumasway_provider_test_with_credential_json($0, &errPtr, secret) }
         }
         guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
             throw BridgeError.rustError(takeError(errPtr))
@@ -176,26 +255,25 @@ public final class RustSession: @unchecked Sendable {
     public static func discoverProviderModels(
         profile: String,
         baseUrl: String? = nil,
-        apiKey: String? = nil
+        apiKey: String? = nil,
+        credential: ProviderCredential? = nil
     ) throws -> [DiscoveredModel] {
         struct Req: Encodable {
             let profile: String
             let model: String?
             let baseUrl: String?
-            let apiKey: String?
         }
         struct Env: Decodable { let models: [DiscoveredModel] }
         let body = Req(
             profile: profile,
             model: nil,
-            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl,
-            apiKey: apiKey?.isEmpty == true ? nil : apiKey
+            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl
         )
         let encoded = try JSONEncoder().encode(body)
         let jsonStr = String(decoding: encoded, as: UTF8.self)
         var errPtr: UnsafeMutablePointer<CChar>?
-        let rawPtr = jsonStr.withCString { cReq in
-            lumasway_provider_models_json(cReq, &errPtr)
+        let rawPtr = ProviderCredential.withBytes(credential, fallback: apiKey) { secret in
+            jsonStr.withCString { lumasway_provider_models_with_credential_json($0, &errPtr, secret) }
         }
         guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
             throw BridgeError.rustError(takeError(errPtr))
@@ -221,18 +299,16 @@ public final class RustSession: @unchecked Sendable {
         struct Req: Encodable {
             let profile: String
             let baseUrl: String?
-            let apiKeyDraft: String?
         }
         let body = Req(
             profile: profile,
-            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl,
-            apiKeyDraft: apiKeyDraft?.isEmpty == true ? nil : apiKeyDraft
+            baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl
         )
         let encoded = try JSONEncoder().encode(body)
         let jsonStr = String(decoding: encoded, as: UTF8.self)
         var errPtr: UnsafeMutablePointer<CChar>?
-        let rawPtr = jsonStr.withCString { cReq in
-            lumasway_provider_preview_config_json(cReq, &errPtr)
+        let rawPtr = ProviderCredential.withBytes(nil, fallback: apiKeyDraft) { secret in
+            jsonStr.withCString { lumasway_provider_preview_config_with_credential_json($0, &errPtr, secret) }
         }
         guard let raw = takeString(rawPtr), let data = raw.data(using: .utf8) else {
             throw BridgeError.rustError(takeError(errPtr))
@@ -638,7 +714,10 @@ public final class RustSession: @unchecked Sendable {
         model: String?,
         baseUrl: String?,
         apiKey: String?,
+        credential: ProviderCredential? = nil,
         sendPreview: Bool,
+        referenceAfter: URL? = nil,
+        referenceBefore: URL? = nil,
         prompt: String,
         requestId: String,
         expectedAssetId: String? = nil,
@@ -651,8 +730,9 @@ public final class RustSession: @unchecked Sendable {
             let profile: String
             let model: String?
             let baseUrl: String?
-            let apiKey: String?
             let sendPreview: Bool
+            let referenceAfter: String?
+            let referenceBefore: String?
             let prompt: String
             let requestId: String
             let expectedAssetId: String?
@@ -668,8 +748,9 @@ public final class RustSession: @unchecked Sendable {
             profile: profile,
             model: model?.isEmpty == true ? nil : model,
             baseUrl: baseUrl?.isEmpty == true ? nil : baseUrl,
-            apiKey: apiKey?.isEmpty == true ? nil : apiKey,
             sendPreview: sendPreview,
+            referenceAfter: referenceAfter?.path,
+            referenceBefore: referenceBefore?.path,
             prompt: prompt,
             requestId: requestId,
             expectedAssetId: expectedAssetId,
@@ -679,39 +760,31 @@ public final class RustSession: @unchecked Sendable {
         let jsonStr = String(decoding: encoded, as: UTF8.self)
         var errPtr: UnsafeMutablePointer<CChar>?
         var failure = LumaSwayAiFailure(exit_code: 0, http_status: 0)
-        let rawPtr: UnsafeMutablePointer<CChar>? = jsonStr.withCString { cReq in
-            if let onToken {
-                let box = Unmanaged.passRetained(TokenStreamBox(onToken))
-                defer { box.release() }
+        let rawPtr = ProviderCredential.withBytes(credential, fallback: apiKey) { secret in
+            jsonStr.withCString { cReq in
+                let box = onToken.map { Unmanaged.passRetained(TokenStreamBox($0)) }
+                defer { box?.release() }
                 let callback: LumaSwayAiTokenCallback = { context, bytes, len in
                     guard let context, let bytes, len > 0 else { return }
                     let holder = Unmanaged<TokenStreamBox>.fromOpaque(context).takeUnretainedValue()
-                    let buffer = UnsafeBufferPointer(start: bytes, count: len)
-                    let chunk = String(decoding: buffer, as: UTF8.self)
-                    if !chunk.isEmpty {
-                        holder.callback(chunk)
-                    }
+                    let chunk = String(decoding: UnsafeBufferPointer(start: bytes, count: len), as: UTF8.self)
+                    if !chunk.isEmpty { holder.callback(chunk) }
                 }
-                if classifyFailures {
-                    return lumasway_session_ai_plan_streaming_json(
-                        handle, cReq, box.toOpaque(), callback, &failure, &errPtr
+                return withUnsafeMutablePointer(to: &failure) { status in
+                    lumasway_session_ai_plan_streaming_with_credential_json(
+                        handle, cReq, box?.toOpaque(), box == nil ? nil : callback,
+                        classifyFailures ? status : nil, &errPtr, secret
                     )
                 }
-                return lumasway_session_ai_plan_streaming_json(
-                    handle, cReq, box.toOpaque(), callback, nil, &errPtr
-                )
             }
-            if classifyFailures {
-                return lumasway_session_ai_plan_with_status_json(handle, cReq, &failure, &errPtr)
-            }
-            return lumasway_session_ai_plan_json(handle, cReq, &errPtr)
         }
         guard let raw = Self.takeString(rawPtr), let data = raw.data(using: .utf8) else {
+            let message = Self.takeError(errPtr)
+            if message == "PHOTO_EDITS_ONLY" { throw PhotoEditsOnly() }
             if classifyFailures, failure.exit_code != 0 {
-                if let errPtr { lumasway_string_free(errPtr) }
                 throw AgentPlanFailure(exitCode: failure.exit_code, httpStatus: failure.http_status)
             }
-            throw BridgeError.rustError(Self.takeError(errPtr))
+            throw BridgeError.rustError(message)
         }
         return try JSONDecoder().decode(AiPlanResponse.self, from: data)
     }
@@ -1026,7 +1099,12 @@ public enum KeychainVault {
         var query = baseQuery(provider: provider, endpoint: endpoint)
         query[kSecUseAuthenticationContext as String] = context
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+        query[kSecReturnAttributes as String] = true
+        var attributes: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &attributes)
+        // A protected item may need the user's approval when it is actually read.
+        // Keep the connection available without prompting during startup.
+        return status == errSecSuccess || status == errSecInteractionNotAllowed
     }
 
     public static func removeKey(forProvider provider: String, endpoint: String) -> Bool {
@@ -1049,5 +1127,68 @@ public enum KeychainVault {
         guard let data = result as? Data, let key = String(data: data, encoding: .utf8),
               !key.isEmpty else { throw KeychainReadError(status: errSecDecode) }
         return key
+    }
+}
+
+/// An OAuth item is one atomic Keychain value. The space in the prefix makes
+/// it invalid as a raw bearer token, including on older app versions.
+struct HFLogin: Codable, Equatable, Sendable {
+    enum Failure: Error {
+        case signIn, retry, invalid
+        func message(_ language: AppLanguage) -> String {
+            if case .retry = self {
+                return language == .zhCN ? "暂时无法续期，请稍后重试。已保留原登录。" : "Could not renew access. Your saved login is intact. Try again later."
+            }
+            return language == .zhCN ? "登录已失效，请在设置中重新授权。" : "Your login is no longer valid. Sign in again in Settings."
+        }
+    }
+    private static let prefix = "LumaSway-HF/1 "
+    let client: String
+    let access: String
+    let refresh: String?
+    let expires: UInt64?
+
+    init(client: String, result: RustSession.PrivateDeviceGrant) throws {
+        guard result.status == "authorized", let access = result.accessToken else { throw Failure.signIn }
+        self.client = client
+        self.access = access
+        self.refresh = result.refreshToken
+        self.expires = result.expiresAt
+        try validate()
+    }
+
+    private func validate() throws {
+        guard RustSession.validPublicClientID(client),
+              [access, refresh].compactMap({ $0 }).allSatisfy({
+                  (1...8192).contains($0.utf8.count) && $0.utf8.allSatisfy { (33...126).contains($0) }
+              }) else { throw Failure.invalid }
+    }
+
+    func encoded() throws -> String {
+        Self.prefix + (try JSONEncoder().encode(self)).base64EncodedString()
+    }
+
+    static func stored(_ raw: String, provider: String, endpoint: String) throws -> Self? {
+        guard raw.hasPrefix(prefix) else { return nil }
+        guard provider == "huggingface", endpoint == "https://router.huggingface.co/v1",
+              let data = Data(base64Encoded: String(raw.dropFirst(prefix.count))),
+              let login = try? JSONDecoder().decode(Self.self, from: data) else { throw Failure.invalid }
+        try login.validate()
+        return login
+    }
+
+    typealias Renew = @Sendable (String, String) throws -> RustSession.PrivateDeviceGrant
+
+    func current(now: UInt64 = UInt64(Date().timeIntervalSince1970),
+                 renew: Renew = RustSession.refreshHFLogin) throws -> Self {
+        guard let expires, expires <= now + 60 else { return self }
+        guard let refresh else {
+            guard expires > now else { throw Failure.signIn }
+            return self
+        }
+        let grant: RustSession.PrivateDeviceGrant
+        do { grant = try renew(client, refresh) }
+        catch { throw Failure.retry }
+        return try Self(client: client, result: grant)
     }
 }

@@ -49,7 +49,7 @@ Open a photo and start editing. The photo stays centered, with **Looks, Tools, a
 
 ## Implementation and acceptance
 
-The iPhone design supports [T08](project-plan.zh-CN.md#work). Dedicated iPad layouts, batch queues, masking, expansion, and generative repair follow their own scope.
+The iPhone design supports [T08](project-plan.zh-CN.md#work). Dedicated iPad layouts, batch queues and masking follow their own scope. AI may only suggest edits to existing photos. AI image generation, generative expansion and generative repair are excluded.
 
 | Stage | Deliverable | Acceptance |
 | --- | --- | --- |

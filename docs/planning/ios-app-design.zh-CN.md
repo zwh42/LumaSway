@@ -49,7 +49,7 @@
 
 ## 实现顺序与验收
 
-iOS 设计对应 [T08](project-plan.zh-CN.md#work)。本轮定义 iPhone 编辑体验。iPad 专属布局、批量队列、蒙版、扩图和生成式修复留给各自后续范围。
+iOS 设计对应 [T08](project-plan.zh-CN.md#work)。本轮定义 iPhone 编辑体验。iPad 专属布局、批量队列和蒙版另行规划。AI 只提修图建议，禁止 AI 生图、扩图和生成式修复。
 
 | 阶段 | 交付 | 通过条件 |
 | --- | --- | --- |

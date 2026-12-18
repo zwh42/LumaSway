@@ -14,7 +14,7 @@
 
 use lumasway_ai::{
     AiError, AiInputMode, AiPlanRequest, AuthStore, DeviceLoginSession, discover_local_runtimes,
-    discover_provider_models, find_provider, inspect_api_key_mismatch_hint,
+    discover_provider_models_authorized, find_provider, inspect_api_key_mismatch_hint,
     open_in_default_browser, poll_device_login_once, provider_advisories,
     provider_catalog, provider_presets, resolve_request_url, run_loopback_browser_login,
     start_device_login, test_provider_connection,
@@ -22,8 +22,7 @@ use lumasway_ai::{
 use lumasway_ai::oauth::{redeem_openrouter_code, start_openrouter_code_login};
 #[cfg(feature = "local-advisor-only")]
 use lumasway_ai::propose_local_plan_streaming as propose_plan_streaming;
-#[cfg(not(feature = "local-advisor-only"))]
-use lumasway_ai::propose_plan_streaming;
+
 use lumasway_color::{TargetColorSpace, display_srgb_to_linear_rec2020};
 use lumasway_contract::{
     EditPlan, EditRecipe, InputClassification, apply_plan_with_strength, control_catalog,
@@ -233,7 +232,7 @@ fn session_result(
 }
 
 fn to_c_string(s: String) -> *mut c_char {
-    let clean = s.replace('\0', " ");
+    let clean = if s.contains('\0') { s.replace('\0', " ") } else { s };
     CString::new(clean)
         .map(CString::into_raw)
         .unwrap_or(ptr::null_mut())
@@ -439,6 +438,54 @@ pub unsafe extern "C" fn lumasway_auth_browser_login_json(
     }
 }
 
+fn private_grant_json(grant: &mut lumasway_ai::oauth::DeviceGrant) -> Option<String> {
+    let encoded = serde_json::to_string(&grant).ok();
+    if let lumasway_ai::oauth::DeviceGrant::Authorized { access_token, refresh_token, .. } = grant {
+        zeroize::Zeroize::zeroize(access_token);
+        if let Some(refresh) = refresh_token { zeroize::Zeroize::zeroize(refresh); }
+    }
+    encoded
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_auth_hf_refresh_json(
+    client_id: *const c_char, refresh_token: *const c_char,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Option<String> {
+        require_external_providers().ok()?;
+        let client = unsafe { read_c_str(client_id, "client ID").ok()? };
+        let token = zeroize::Zeroizing::new(unsafe { read_c_str(refresh_token, "refresh").ok()? });
+        let preset = find_provider("huggingface")?;
+        let mut grant = lumasway_ai::oauth::renew_public_device_login(&preset, &client, &token).ok()?;
+        private_grant_json(&mut grant)
+    }));
+    result.ok().flatten().map_or_else(ptr::null_mut, to_c_string)
+}
+
+/// Native OAuth never reads or writes the desktop credential file. Private
+/// values live only for the transaction and must be released with secret_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_auth_hf_device_json(
+    client_id: *const c_char,
+    session_json: *const c_char,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Option<String> {
+        require_external_providers().ok()?;
+        let preset = find_provider("huggingface")?;
+        if session_json.is_null() {
+            let client = unsafe { read_c_str(client_id, "client ID").ok()? };
+            let login = lumasway_ai::oauth::begin_public_device_login(&preset, &client).ok()?;
+            serde_json::to_string(&login).ok()
+        } else {
+            let raw = zeroize::Zeroizing::new(unsafe { read_c_str(session_json, "session").ok()? });
+            let session = serde_json::from_str(&raw).ok()?;
+            let mut grant = lumasway_ai::oauth::poll_public_device_login(&preset, &session).ok()?;
+            private_grant_json(&mut grant)
+        }
+    }));
+    result.ok().flatten().map_or_else(ptr::null_mut, to_c_string)
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_auth_start_device_login_json(
     profile: *const c_char,
@@ -520,16 +567,27 @@ pub unsafe extern "C" fn lumasway_provider_test_json(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
+    unsafe { lumasway_provider_test_with_credential_json(request_json, err_out, LumaSwayCredential::default()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_provider_test_with_credential_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+    credential: LumaSwayCredential,
+) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         require_external_providers()?;
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req: FfiProviderTestRequest =
             serde_json::from_str(&raw).map_err(|_| "invalid provider test JSON")?;
+        let key = unsafe { credential.borrow()? };
+        if !credential.permitted() { return Err("authorization expired".into()); }
         let result = test_provider_connection(
             &req.profile,
             req.model.as_deref(),
             req.base_url.as_deref(),
-            req.api_key.as_deref(),
+            key.or(req.api_key.as_deref()),
         )
         .map_err(|e| e.to_string())?;
         serde_json::to_string(&result).map_err(|e| e.to_string())
@@ -547,20 +605,75 @@ pub unsafe extern "C" fn lumasway_provider_test_json(
     }
 }
 
+/// The caller owns the bytes until this synchronous call returns. Unlike the
+/// legacy JSON ABI, neither a JSON parser nor the edit request owns the secret.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LumaSwayCredential {
+    bytes: *const u8,
+    len: usize,
+    grant: u64,
+    allowed: Option<extern "C" fn(u64) -> bool>,
+}
+
+impl LumaSwayCredential {
+    fn permitted(&self) -> bool {
+        self.allowed.is_none_or(|check| check(self.grant))
+    }
+
+    unsafe fn borrow(&self) -> Result<Option<&str>, String> {
+        if self.bytes.is_null() && self.len == 0 {
+            return Ok(None);
+        }
+        if self.bytes.is_null() || !(1..=8192).contains(&self.len) {
+            return Err("invalid credential".into());
+        }
+        let data = unsafe { std::slice::from_raw_parts(self.bytes, self.len) };
+        let text = std::str::from_utf8(data).map_err(|_| "invalid credential")?;
+        if !text.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err("invalid credential".into());
+        }
+        Ok(Some(text))
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_openrouter_limits_json(credential: LumaSwayCredential) -> *mut c_char {
+    catch_unwind(|| {
+        require_external_providers().ok()?;
+        let key = unsafe { credential.borrow() }.ok()??;
+        if !credential.permitted() { return None; }
+        let result = lumasway_ai::transport::openrouter_limits_authorized(Some(key), &|| credential.permitted()).ok()?;
+        serde_json::to_string(&result).ok().map(to_c_string)
+    }).ok().flatten().unwrap_or(ptr::null_mut())
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_provider_models_json(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe { lumasway_provider_models_with_credential_json(request_json, err_out, LumaSwayCredential::default()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_provider_models_with_credential_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+    credential: LumaSwayCredential,
 ) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         require_external_providers()?;
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req: FfiProviderTestRequest =
             serde_json::from_str(&raw).map_err(|_| "invalid model discovery JSON")?;
-        let models = discover_provider_models(
+        let key = unsafe { credential.borrow()? };
+        if !credential.permitted() { return Err("authorization expired".into()); }
+        let models = discover_provider_models_authorized(
             &req.profile,
             req.base_url.as_deref(),
-            req.api_key.as_deref(),
+            key.or(req.api_key.as_deref()),
+            &|| credential.permitted(),
         )
         .map_err(|e| e.to_string())?;
         serde_json::to_string(&json!({ "models": models })).map_err(|e| e.to_string())
@@ -611,6 +724,15 @@ pub unsafe extern "C" fn lumasway_provider_preview_config_json(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
+    unsafe { lumasway_provider_preview_config_with_credential_json(request_json, err_out, LumaSwayCredential::default()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_provider_preview_config_with_credential_json(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+    credential: LumaSwayCredential,
+) -> *mut c_char {
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         require_external_providers()?;
         let raw = unsafe { read_c_str(request_json, "request_json")? };
@@ -632,9 +754,7 @@ pub unsafe extern "C" fn lumasway_provider_preview_config_json(
             }
             resolve_request_url(effective_base, preset.protocol)
         };
-        let key_hint = req
-            .api_key_draft
-            .as_deref()
+        let key_hint = unsafe { credential.borrow()? }.or(req.api_key_draft.as_deref())
             .and_then(|k| inspect_api_key_mismatch_hint(&preset.id, k));
         serde_json::to_string(&json!({
             "resolvedEndpoint": resolved,
@@ -1724,6 +1844,8 @@ struct FfiAiRequest {
     api_key: Option<String>,
     #[serde(default)]
     send_preview: bool,
+    reference_after: Option<PathBuf>,
+    reference_before: Option<PathBuf>,
     prompt: String,
     request_id: String,
     expected_asset_id: Option<String>,
@@ -1738,6 +1860,18 @@ pub struct LumaSwayAiFailure {
 
 pub type LumaSwayAiTokenCallback =
     unsafe extern "C" fn(context: *mut c_void, utf8_bytes: *const u8, len: usize);
+
+/// Local preflight before showing a send dialog or looking up credentials.
+/// # Safety
+/// Both arguments must be NUL-terminated UTF-8 strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_photo_edit_allowed(prompt: *const c_char, model: *const c_char) -> bool {
+    catch_unwind(|| {
+        let Ok(prompt) = (unsafe { read_c_str(prompt, "prompt") }) else { return false };
+        let Ok(model) = (unsafe { read_c_str(model, "model") }) else { return false };
+        lumasway_ai::check_photo_edit(&prompt, &model).is_ok()
+    }).unwrap_or(false)
+}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lumasway_session_ai_plan_json(
@@ -1776,12 +1910,29 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
     failure_out: *mut LumaSwayAiFailure,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
+    unsafe { lumasway_session_ai_plan_streaming_with_credential_json(session, request_json, token_context, on_token, failure_out, err_out, LumaSwayCredential::default()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_with_credential_json(
+    session: *const LumaSwaySession,
+    request_json: *const c_char,
+    token_context: *mut c_void,
+    on_token: Option<LumaSwayAiTokenCallback>,
+    failure_out: *mut LumaSwayAiFailure,
+    err_out: *mut *mut c_char,
+    credential: LumaSwayCredential,
+) -> *mut c_char {
     let mut failure = LumaSwayAiFailure { exit_code: 1, http_status: 0 };
     let res = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         let s = unsafe { session.as_ref().ok_or("null session")? };
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req_in: FfiAiRequest =
             serde_json::from_str(&raw).map_err(|_| "invalid AI request JSON")?;
+        if let Err(error) = lumasway_ai::check_photo_edit(&req_in.prompt, req_in.model.as_deref().unwrap_or_default()) {
+            failure.exit_code = error.error_code().exit_code();
+            return Err("PHOTO_EDITS_ONLY".into());
+        }
         if cfg!(feature = "local-advisor-only") && (req_in.profile != "mock" || req_in.send_preview) {
             failure.exit_code = 3;
             return Err("This build uses the on-device photo advisor.".into());
@@ -1799,7 +1950,15 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
         }
 
         let assets = s.store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
-        let stats = if req_in.expected_revision.is_some() {
+        if !req_in.send_preview && (req_in.reference_after.is_some() || req_in.reference_before.is_some()) {
+            failure.exit_code = 8;
+            return Err("Reference photos require explicit preview consent".into());
+        }
+        let reference = lumasway_ai::ReferenceLook::load(
+            req_in.reference_after.as_deref(), req_in.reference_before.as_deref(), info.classification,
+            req_in.prompt.chars().any(|c| ('一'..='鿿').contains(&c)),
+        )?;
+        let stats = if req_in.expected_revision.is_some() || reference.is_some() {
             let rendered = render_cpu(
                 &s.images.scrub_decoded, &info.recipe, Some(&assets),
                 RenderOptions { target_color_space: TargetColorSpace::Srgb, max_edge: None },
@@ -1842,7 +2001,7 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
             luts: info.luts,
             masks: info.masks,
             preview_jpeg,
-            reference_jpeg: None,
+            reference,
         };
         let mut token_cb = |chunk: &str| {
             if let Some(cb) = on_token
@@ -1857,13 +2016,25 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_json(
         } else {
             None
         };
-        let resp = propose_plan_streaming(&req, stream_arg).map_err(|error| {
+        #[cfg(not(feature = "local-advisor-only"))]
+        let response = {
+            let key = unsafe { credential.borrow()? };
+            lumasway_ai::propose_plan_authorized(&req, key.or(req.api_key.as_deref()), stream_arg, || credential.permitted())
+        };
+        #[cfg(feature = "local-advisor-only")]
+        let response = {
+            let _ = credential;
+            propose_plan_streaming(&req, stream_arg)
+        };
+        let resp = response.map_err(|error| {
             failure.exit_code = error.error_code().exit_code();
             failure.http_status = match &error {
                 AiError::AuthFailed(status) | AiError::Transient { status, .. } => *status,
                 _ => 0,
             };
-            if failure_out.is_null() {
+            if matches!(error, AiError::PhotoEditsOnly) {
+                "PHOTO_EDITS_ONLY".into()
+            } else if failure_out.is_null() {
                 error.to_string()
             } else {
                 "Could not prepare an edit proposal.".into()
@@ -2267,6 +2438,15 @@ pub unsafe extern "C" fn lumasway_ingest_copy_json_with_progress(
             unsafe { set_err(err_out, "internal panic in lumasway_ingest_copy_json") };
             ptr::null_mut()
         }
+    }
+}
+
+/// Consume the private, NUL-terminated buffer produced by an OAuth call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_secret_free(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        let mut bytes = unsafe { CString::from_raw(ptr) }.into_bytes_with_nul();
+        zeroize::Zeroize::zeroize(&mut bytes);
     }
 }
 

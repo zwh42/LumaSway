@@ -5,7 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum LearningSource: String, Identifiable, Sendable {
-    case pair, tutorial
+    case pair, tutorial, reference
     var id: String { rawValue }
 }
 
@@ -105,15 +105,41 @@ struct LearnLookInput: Transferable, Sendable {
     }
 }
 
+/// Bind approval to this immutable selection, never to a mutable picker URL.
+struct AgentReferences: Equatable, Sendable {
+    private let id = UUID()
+    let before: LearnLookInput?
+    let after: LearnLookInput
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+
+    func withFiles<T: Sendable>(_ use: (URL, URL?) throws -> T) async throws -> T {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let finished = folder.appending(path: "after.png")
+        let original = folder.appending(path: "before.png")
+        try await after.write(to: finished)
+        try await before?.write(to: original)
+        try Task.checkCancellation()
+        return try use(finished, before == nil ? nil : original)
+    }
+}
+
 struct LearnLookSheet: View {
     let model: EditorModel
     let language: AppLanguage
     let source: LearningSource
+    let visionAvailable: Bool
+    let canConfigure: Bool
+    @State private var useVision = false
+    private var attachToAgent: Bool { source == .reference && visionAvailable && useVision }
 
     private enum Side: String { case before, after }
     private let textLimit = 16 * 1024
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var includeBefore = false
     @State private var before: LearnLookInput?
     @State private var after: LearnLookInput?
     @State private var selectedSide = Side.before
@@ -126,6 +152,7 @@ struct LearnLookSheet: View {
 
     private var title: String {
         switch source {
+        case .reference: language.text("Match a reference", "参考图修图")
         case .pair: language.text("Before and after", "修前修后")
         case .tutorial: language.text("Learn from a tutorial", "从文字教程学习")
         }
@@ -134,6 +161,7 @@ struct LearnLookSheet: View {
     private var trimmed: String { tutorial.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var ready: Bool {
         switch source {
+        case .reference: after != nil && (!includeBefore || before != nil)
         case .pair: before != nil && after != nil
         case .tutorial: !trimmed.isEmpty && trimmed.utf8.count <= textLimit
         }
@@ -143,6 +171,26 @@ struct LearnLookSheet: View {
         NavigationStack {
             Form {
                 switch source {
+                case .reference:
+                    Section {
+                        Picker(language.text("References", "参考图"), selection: $includeBefore) {
+                            Text(language.text("Finished photo", "一张成片")).tag(false)
+                            Text(language.text("Before & after", "修前修后")).tag(true)
+                        }.pickerStyle(.segmented)
+                            .accessibilityIdentifier("learn.references")
+                        if includeBefore { reference(.before, input: before) }
+                        reference(.after, input: after)
+                        if includeBefore, before != nil, after != nil {
+                            Button(language.text("Swap photos", "交换照片"), systemImage: "arrow.up.arrow.down") {
+                                (before, after) = (after, before)
+                            }
+                        }
+                    } footer: {
+                        Text(includeBefore
+                             ? language.text("Use two versions of one photo with matching framing.", "请选择同一张照片、相同构图的修前和修后版本。")
+                             : language.text("Choose a finished photo from any scene. Use the suggested slider directions to match its look.",
+                                             "可选不同场景的成片。参考调高、调低的建议，逐项调整自己的照片。"))
+                    }
                 case .pair:
                     Section {
                         reference(.before, input: before)
@@ -155,14 +203,40 @@ struct LearnLookSheet: View {
                     }
                 case .tutorial: instructions
                 }
-                Section {
-                    Label(source == .pair
-                          ? language.text("Analysis runs on this device. Temporary previews are deleted after analysis. Neither photo is sent to an AI provider.",
-                                          "在本机分析，两张照片均不会发送给 AI 服务商。分析结束后会删除临时预览。")
-                          : language.text("Your text is parsed on this device. It stays out of the chat and isn’t sent to an AI provider.",
-                                          "在本机解析。教程原文不会写入对话，也不会发送给 AI 服务商。"),
-                          systemImage: "lock.shield")
-                        .font(.footnote).foregroundStyle(.secondary)
+                if source == .reference {
+                    Section {
+                        if visionAvailable {
+                            Picker(language.text("Analysis", "分析方式"), selection: $useVision) {
+                                Text(language.text("On iPhone", "本机分析")).tag(false)
+                                Text(language.text("Vision model", "视觉模型")).tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("learn.method")
+                        }
+                        if attachToAgent {
+                            Text(language.text("Attach the applied photo and references for one request. Check the recipient and previews in Chat before sending. AI suggests edits only.",
+                                               "仅本次附加当前已应用版本和参考图。回到对话后可补充要求，发送前核对接收方和预览。AI 只提修图建议。"))
+                        } else {
+                            Label(language.text("Analyze on this iPhone. Photos stay on this device.", "本机分析，照片不会发送给模型。"),
+                                  systemImage: "lock.shield")
+                                .accessibilityIdentifier("learn.local")
+                            if canConfigure && !visionAvailable {
+                                Text(language.text("To use AI, select a model that accepts photos and enable previews in Agent settings.",
+                                                   "如需 AI 分析，请在 Agent 设置中选用支持图片的模型，并允许附加预览。"))
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } else {
+                    Section {
+                        Label(source == .pair
+                              ? language.text("Analysis runs on this device. Temporary previews are deleted after analysis. Neither photo is sent to an AI provider.",
+                                              "在本机分析，两张照片均不会发送给 AI 服务商。分析结束后会删除临时预览。")
+                              : language.text("Your text is parsed on this device. It stays out of the chat and isn’t sent to an AI provider.",
+                                              "在本机解析。教程原文不会写入对话，也不会发送给 AI 服务商。"),
+                              systemImage: "lock.shield")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             .disabled(operation != nil)
@@ -177,7 +251,7 @@ struct LearnLookSheet: View {
                     if operation != nil {
                         ProgressView().accessibilityLabel(language.text("Preparing preview", "正在准备预览"))
                     } else {
-                        Button(language.text("Preview", "预览"), action: preview)
+                        Button(attachToAgent ? language.text("Attach", "附加") : language.text("Preview", "预览"), action: preview)
                             .disabled(!ready || model.busy || model.info.readOnly)
                             .accessibilityIdentifier("learn.preview")
                     }
@@ -212,7 +286,8 @@ struct LearnLookSheet: View {
     }
 
     private func reference(_ side: Side, input: LearnLookInput?) -> some View {
-        let name = side == .before ? language.text("Before", "修前") : language.text("After", "修后")
+        let name = side == .before ? language.text("Before", "修前")
+            : (source == .reference && !includeBefore ? language.text("Finished photo", "参考成片") : language.text("After", "修后"))
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
                                                   : AnyLayout(HStackLayout(spacing: 16))
         return layout {
@@ -301,6 +376,29 @@ struct LearnLookSheet: View {
         guard ready else { return }
         perform {
             switch source {
+            case .reference:
+                guard let after else { return }
+                if !attachToAgent {
+                    if includeBefore {
+                        guard let before else { return }
+                        try await LearnLookInput.withPair(before, after) { first, second in
+                            try await model.learnPair(before: first, after: second, language: language)
+                        }
+                    } else {
+                        try await model.matchReference(after, language: language)
+                    }
+                    break
+                }
+                model.references = AgentReferences(before: includeBefore ? before : nil, after: after)
+                model.sendPhoto = true
+                model.followUp = false
+                if model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    model.prompt = includeBefore
+                        ? language.text("Compare before and after. Adapt the edits to my photo, one control at a time.",
+                                        "比较修前和修后，为当前照片逐项调整参数。")
+                        : language.text("Match the finished photo’s look. Explain which controls to raise or lower and why.",
+                                        "参考成片的风格，告诉我当前照片的哪些参数该调高或调低，并说明原因。")
+                }
             case .pair:
                 guard let before, let after else { return }
                 try await LearnLookInput.withPair(before, after) { first, second in

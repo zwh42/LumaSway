@@ -7,6 +7,8 @@ description: Non-destructive photo editing via the lumasway CLI and MCP server. 
 
 Drive **LumaSway (`lumasway`)** deterministically from any external coding or multimodal agent. The original image is never modified. Every edit is stored as a versioned, idempotent revision inside a `.photoproj` bundle.
 
+**Photo editing only / 只修原片。** Work from the user’s existing photo. Never call image generators, generative fill or outpainting, including as a fallback. References guide slider changes only. For a generation request, explain the limit and offer a local edit to the original. A policy refusal (exit 8) must not be retried through another provider.
+
 ## First-principles grading decision protocol (read before proposing edits)
 
 Before choosing sliders or presets, ground every plan in LumaSway's first-principles color-grading handbook ([English](../../docs/guides/color-grading-first-principles.md) · [简体中文](../../docs/guides/color-grading-first-principles.zh-CN.md)):
@@ -31,7 +33,7 @@ Before choosing sliders or presets, ground every plan in LumaSway's first-princi
 
 ## Recommended headless workflow (CLI)
 
-Always pass `--json` when invoking `lumasway` from an agent. Check the JSON envelope (`ok`, `result`, `error.code`, `error.retryable`) and exit codes (`0` ok, `1` internal, `2` schema/input, `3` unsupported/read-only, `4` auth, `5` transient network, `6` revision/idempotency conflict, `7` I/O or render error, `8` privacy policy refusal).
+Always pass `--json` when invoking `lumasway` from an agent. Check the JSON envelope (`ok`, `result`, `error.code`, `error.retryable`) and exit codes (`0` ok, `1` internal, `2` schema/input, `3` unsupported/read-only, `4` auth, `5` transient network, `6` revision/idempotency conflict, `7` I/O or render error, `8` policy refusal).
 
 1. **Discover capabilities and presets:**
    ```sh
@@ -170,6 +172,8 @@ For `export_image`, use `colorSpace` of `srgb` (default) or `display-p3`. Omit `
 - Local editing, `inspect`, `analyze`, `compare`, `preset`, `preview`, `export`, and `lumasway mcp` make **zero network requests**.
 - `lumasway ai plan --profile mock` runs offline using local image diagnosis for deterministic testing.
 - Manage OpenRouter authorization, allowed API profiles and local runtimes via `lumasway provider list --json`, `lumasway provider models --profile <id> --json`, `lumasway provider local --json`, `lumasway provider profile list|save|delete --json`, `lumasway auth login --profile <id>` (OpenRouter browser PKCE or `--api-key-stdin`), `lumasway auth status --json`, `lumasway provider test --profile <id> --json`, and `lumasway auth logout --profile <id> --json`. See [Model connection guide](../../docs/guides/ai-providers-and-subscriptions.md).
+- For local reference work use MCP `match_reference` or `learn_preset`. With explicit per-request permission for **all** images and the chosen profile, `ai plan` accepts `--reference finished.jpg` and optionally `--reference-before original.jpg`. The current applied edit goes first. Check multi-image support and review the returned operations before applying. [Examples](../../docs/guides/ai-providers-and-subscriptions.md#vision-reference)
+- Explain reference `directions` relative to the applied values. For `previewed: false`, give the user the control, direction and visual cue. Never infer numeric values from advice. Skip apply when `plan.operations` is empty.
 - Sending a scrubbed 1024px sRGB preview image to an external provider requires explicit opt-in: `--input-mode preview --allow-media-to <profile>`.
 
 For quality findings and recommended covers in existing groups, pass `--preserve-groups` or call `ingest_regroup_catalog` with `preserveGroups: true`. Use `triage.focusExposure` for near-white and near-black percentages from the analyzed preview. macOS Vision can supply `triage.eyeDetail` for eye sharpness and bilateral opening ratios. Both fields are optional. Cached measurements feed the same review logic through the CLI and MCP. `triage.eyePointNorm` is a display coordinate. [Culling measurements](../../docs/planning/batch-import-culling-design.md#objective-culling)

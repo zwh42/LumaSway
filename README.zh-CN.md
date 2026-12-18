@@ -1,8 +1,9 @@
 <h1 align="center">弄影 · LumaSway</h1>
 
 <p align="center">
-  <strong>在 Mac 上挑出连拍里最清晰的一张，把喜欢的色调带到整组照片。</strong><br>
-  弄影是一款开源的 RAW 与 JPEG 照片编辑器。选片和调色都能离线完成，调整单独保存，原片保持不变。
+  <strong>修光影，留真景。</strong><br>
+  弄影是一款开源的 Mac RAW 与 JPEG 照片编辑器。AI 只提修图建议，不生成图片。<br>
+  离线选片，把喜欢的色调带到整组照片。调整单独保存，原片保持不变。
 </p>
 
 <p align="center">

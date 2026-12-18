@@ -29,7 +29,7 @@
 | 订阅 / Coding Plan 与 BYOK 用户 | 在 App 或 CLI 通过浏览器 PKCE 登录（ChatGPT Codex、OpenRouter）、设备码登录（GitHub Copilot、Kimi Code、Qwen OAuth）或官方 Coding Plan / 开放平台 API Key（智谱 GLM/Z.AI、MiniMax、阿里云百炼、火山方舟、Anthropic、Gemini、DeepSeek、Ollama）发起修图建议。 | 每次请求前清楚展示发送对象、图片与否、参数差异和白话理由，凭据存本机钥匙串或 `0600` `auth.json`，应用或丢弃由用户决定。 |
 | 外部 Agent | 无窗口通过 `lumasway` CLI、`lumasway mcp`（stdio JSON-RPC 2.0）和 `skills/lumasway/SKILL.md` 完成发现、分析、规划、预览、校验、应用、撤销与导出。 | 纯本地执行零外部 API 费用，与 GUI 共用同一 Rust 渲染与存储内核，同图同配方结果逐像素一致。 |
 
-**范围优先级。** v1 交付单图 `.photoproj` 项目、非破坏性调整（基础 + 专业双层参数）、3D `.cube` LUT、RAW 与主流光栅格式（JPEG/PNG/TIFF/WebP/BMP，含可选平台 HEIC/AVIF/JXL）、sRGB/Display P3 导出、App 内通用 OpenAI 兼容 BYOK 适配、完整跨平台 Rust CLI、stdio MCP Server、Agent Skill 和中英文双语界面/文档。后续按里程碑推进 `wgpu` GPU 并行渲染管线、macOS SwiftUI 完整界面、iOS/Windows/Android 原生壳、1D/Log LUT 与批量队列。生成式移除/扩图和云盘另行立项。
+**范围优先级。** v1 交付单图 `.photoproj` 项目、非破坏性调整（基础 + 专业双层参数）、3D `.cube` LUT、RAW 与主流光栅格式（JPEG/PNG/TIFF/WebP/BMP，含可选平台 HEIC/AVIF/JXL）、sRGB/Display P3 导出、App 内通用 OpenAI 兼容 BYOK 适配、完整跨平台 Rust CLI、stdio MCP Server、Agent Skill 和中英文双语界面/文档。后续按里程碑推进 `wgpu` GPU 并行渲染管线、macOS SwiftUI 完整界面、iOS/Windows/Android 原生壳、1D/Log LUT 与批量队列。云盘另行立项。弄影只对已有照片提供修图建议与本机配方渲染，禁止接入 AI 生图、生成式填充、移除与扩图。
 
 <a id="upstream"></a>
 
@@ -268,7 +268,7 @@ iOS 相机导入作为项目库的次级入口。首个真机目标为 Sony α7C
 
 **目标。** 让摄影爱好者能从一次拍摄中选出值得精修的照片，修好一张后把风格带到同组照片，最后编排、导出并复盘。先验证三个问题：能否缩短选片时间且少漏掉好照片？能否减少逐张重复调色？评片建议能否帮助用户做出具体的编辑或拍摄决定？
 
-**起点与范围。** v0.3.2 已有[同组推荐与 RAW+JPEG 配对](batch-import-culling-design.zh-CN.md)、[题材检索、多图比较、对色和局部调整](../guides/studio-tools.zh-CN.md)、[色彩测量与参考图取样](../guides/color-grading-first-principles.zh-CN.md#paired-sampling)。后续沿用单图 `.photoproj` 和版本化配方，以清单关联多张照片。检索和编排限于用户选定的拍摄、目录或项目。专业图库、商业交付和人像精修仍按[第 01 节](#scope)排除，生成式移除与扩图另行立项。
+**起点与范围。** v0.3.2 已有[同组推荐与 RAW+JPEG 配对](batch-import-culling-design.zh-CN.md)、[题材检索、多图比较、对色和局部调整](../guides/studio-tools.zh-CN.md)、[色彩测量与参考图取样](../guides/color-grading-first-principles.zh-CN.md#paired-sampling)。后续沿用单图 `.photoproj` 和版本化配方，以清单关联多张照片。检索和编排限于用户选定的拍摄、目录或项目。专业图库、商业交付和人像精修仍按[第 01 节](#scope)排除，AI 生图、生成式移除与扩图均不属于产品范围。
 
 **技术路线。** [无模型计算摄影调研](computational-photography.zh-CN.md) / [English](computational-photography.md) 汇总论文、技术文档、开源实现、摄影工程博客和本机复现。先把“拍摄顺序”“画面相似”“技术质量”和“用户取舍”分别记录。举例来说，街拍途中两次经过同一橱窗，时间轴保留两次经过，按图检索能找到两组，行人位置变化单独展示。摄影者决定哪一个瞬间值得留下。
 

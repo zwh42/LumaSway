@@ -2,6 +2,8 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import ImageIO
+import LocalAuthentication
+import Security
 import XCTest
 @testable import LumaSway
 
@@ -468,11 +470,35 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let base = editor.info.currentRevision
         let beforeInput = try await LearnLookInput.load(before)
         let afterInput = try await LearnLookInput.load(after)
+        try await editor.matchReference(afterInput, language: .zhCN)
+        let single = try XCTUnwrap(editor.currentCandidate)
+        XCTAssertEqual(single.learningSource, .reference)
+        XCTAssertFalse(single.generatedByAI)
+        XCTAssertNil(editor.references)
+        XCTAssertFalse(editor.sendPhoto)
+        XCTAssertEqual(single.plan.baseRevision, base)
+        // Single-reference fitting targets the look, not the source adjustment.
+        let expected = try project.session.matchLook(reference: after, mode: .full, protectSkin: true, language: .zhCN)
+        XCTAssertEqual(single.plan.operations, expected.operations)
+        XCTAssertFalse(single.directions.isEmpty)
+        await editor.render(editor.previewRequest)
+        for hint in single.directions {
+            let change = try XCTUnwrap(editor.displayFrame.changes.first { $0.id == hint.id })
+            guard case let .number(from) = change.before, case let .number(to) = change.after else {
+                return XCTFail("Expected a numeric control for \(hint.id)")
+            }
+            XCTAssertNotEqual(from, to)
+            XCTAssertEqual(hint.direction, to > from ? .increase : .decrease)
+            XCTAssertTrue(hint.previewed)
+        }
+        XCTAssertNotEqual(editor.displayFrame.recipe, editor.info.recipe)
+        XCTAssertEqual(editor.info.currentRevision, base)
         try await LearnLookInput.withPair(beforeInput, afterInput) { first, second in
             try await editor.learnPair(before: first, after: second, language: .en)
         }
         let proposal = try XCTUnwrap(editor.currentCandidate)
         XCTAssertEqual(proposal.learningSource, .pair)
+        XCTAssertTrue(proposal.directions.contains { $0.id == "light.exposure" && $0.direction == .increase })
         XCTAssertEqual(proposal.plan.baseRevision, base)
         XCTAssertFalse(proposal.plan.operations.isEmpty)
         await editor.render(editor.previewRequest)
@@ -1446,9 +1472,9 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let apps = catalog.providers.filter { $0.mobileGroup == .openAPI && !$0.baseUrl.isEmpty }
         #if LUMASWAY_REVIEWED_BYOK
         XCTAssertEqual(Set(apps.map(\.id)), MobileAPI.reviewed)
-        XCTAssertEqual(catalog.providers.count, 14)
+        XCTAssertEqual(catalog.providers.count, 17)
         #else
-        XCTAssertEqual(apps.count, 24)
+        XCTAssertEqual(apps.count, 27)
         #endif
         XCTAssertEqual(Set(apps.map(\.baseUrl)).count, apps.count)
         for id in apps.map(\.id) {
@@ -1462,6 +1488,95 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             XCTAssertEqual(config.modelSetup { _ in true }, .configured)
             if id == "deepseek" { XCTAssertEqual(config.model, "deepseek-flash") }
         }
+    }
+
+    func testPublicGatewayListsWithoutCredentials() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LUMASWAY_QA_PUBLIC_LISTS"] == "1")
+        for id in ["huggingface", "vercel", "opencode"] {
+            let preset = try XCTUnwrap(ProviderConfiguration.catalog.get().providers.first { $0.id == id })
+            var config = ProviderConfiguration(profile: id, endpoint: preset.baseUrl, model: preset.defaultModel,
+                                               eligibleAccount: true, oneTimeKey: true)
+            XCTAssertTrue(preset.publicModelList)
+            do {
+                let models = try await AgentConnection().models(config, draft: "", language: .en, grant: AgentAccess.generation)
+                XCTAssertTrue(models.contains { $0.id == config.model }, id)
+                if id == "opencode" { XCTAssertFalse(models.contains { $0.id.hasSuffix("-free") }) }
+                config.updateImageInput(from: models)
+                XCTAssertEqual(config.imageInput, true, id)
+                XCTAssertFalse(config.canAttachPhoto)
+                print("PUBLIC MODEL LIST \(id) \(models.count)")
+            } catch { XCTFail("Public model list unavailable for \(id): \(error)") }
+        }
+    }
+
+    func testSavedLoginRestoresWithoutWritingSecretsToPreferences() async throws {
+        let config = ProviderConfiguration(profile: "huggingface", endpoint: "https://router.huggingface.co/v1",
+                                           model: "Qwen/Qwen3.5-9B", eligibleAccount: true)
+        let login = try HFLogin(client: "public-test", result: .init(status: "authorized", intervalSecs: nil,
+            accessToken: "synthetic-access", refreshToken: "synthetic-refresh", expiresAt: 4_000_000_000))
+        let saved = try JSONEncoder().encode(config)
+        for secret in [login.access, try XCTUnwrap(login.refresh), login.client] {
+            XCTAssertNil(saved.range(of: Data(secret.utf8)))
+        }
+        let restored = ProviderConfiguration.effective(saved: saved)
+        XCTAssertEqual(restored.model, config.model)
+        XCTAssertEqual(restored.modelSetup { $0.keyAccount == config.keyAccount }, .configured)
+        XCTAssertEqual(restored.modelSetup { _ in false }, .missingKey)
+        XCTAssertFalse(restored.canAttachPhoto)
+        let item = try login.encoded()
+        try ProviderKeyStore.validate(Data(item.utf8), restored)
+        let reopened = try XCTUnwrap(HFLogin.stored(item, provider: restored.profile, endpoint: restored.requestEndpoint))
+        XCTAssertEqual(try reopened.current(now: 10) { _, _ in throw HFLogin.Failure.retry }, login)
+        XCTAssertThrowsError(try HFLogin.stored(item, provider: restored.profile, endpoint: "https://other.example/v1"))
+        let expired = try HFLogin(client: login.client, result: .init(status: "authorized", intervalSecs: nil,
+            accessToken: login.access, refreshToken: nil, expiresAt: 9))
+        XCTAssertThrowsError(try expired.current(now: 10)) { XCTAssertEqual($0 as? HFLogin.Failure, .signIn) }
+
+        let id = UUID()
+        let keys = ProviderKeyStore(isolatedTestID: id)
+        defer { try? keys.delete() }
+        let possible = LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+        do {
+            try await keys.save(login.access, for: config, mode: .everyUse, language: .en,
+                                grant: AgentAccess.generation, login: login)
+            XCTAssertTrue(possible)
+            let newStore = ProviderKeyStore(isolatedTestID: id)
+            XCTAssertEqual(try newStore.protection(for: restored), .everyUse)
+            XCTAssertEqual(restored.modelSetup(hasKey: newStore.contains), .configured)
+            try await newStore.save("", for: restored, mode: .everyUse, language: .en, grant: AgentAccess.generation)
+            try newStore.delete()
+            XCTAssertEqual(restored.modelSetup(hasKey: keys.contains), .missingKey)
+        } catch AgentSecurityError.passcode {
+            XCTAssertFalse(possible)
+            XCTAssertFalse(keys.contains(for: restored))
+        }
+    }
+
+    func testDeviceOAuthIsPinnedAndRequiresPublicClientID() throws {
+        let catalog = try ProviderConfiguration.catalog.get().providers
+        let hf = try XCTUnwrap(catalog.first { $0.id == "huggingface" })
+        XCTAssertEqual(hf.baseUrl, "https://router.huggingface.co/v1")
+        XCTAssertTrue(hf.acceptsApiKey)
+        XCTAssertEqual(catalog.filter(\.supportsDeviceOAuth).map(\.id), ["huggingface"])
+        var target = ProviderConfiguration(profile: hf.id, endpoint: hf.baseUrl, model: hf.defaultModel)
+        XCTAssertTrue(target.canAuthorizeDevice)
+        XCTAssertFalse(target.canAuthorizeOpenRouter)
+        XCTAssertFalse(target.canAttachPhoto)
+        target.oneTimeKey = true
+        XCTAssertFalse(target.canAuthorizeDevice)
+        target.oneTimeKey = nil
+        target.endpoint = "https://other.example/v1"
+        XCTAssertFalse(target.canAuthorizeDevice)
+        XCTAssertThrowsError(try target.validate())
+        XCTAssertTrue(RustSession.validPublicClientID("example-public-client"))
+        XCTAssertFalse(RustSession.validPublicClientID("hf_synthetic_not_client"))
+        XCTAssertFalse(RustSession.validPublicClientID("https://other.example"))
+        XCTAssertThrowsError(try RustSession.beginHFLogin(clientID: ""))
+        XCTAssertTrue(AgentAccess.looksLikeSecret("hf_synthetic_example_only"))
+        XCTAssertEqual(MobileAPI.issuer(of: "hf_synthetic"), "huggingface")
+        XCTAssertEqual(MobileAPI.results(catalog, query: "设备码").first?.id, "huggingface")
+        XCTAssertEqual(MobileAPI.results(catalog, query: "zen").first?.id, "opencode")
+        XCTAssertEqual(MobileAPI.results(catalog, query: "Vercel").first?.id, "vercel")
     }
 
     func testMobileProviderSearchAndCredentialHints() throws {
@@ -1497,6 +1612,103 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         #endif
     }
 
+    // A separate, synthetic Keychain namespace exercises routing without ever
+    // prompting for a real account. Only the test target writes these fixtures.
+    private func stageCredential(_ value: String, config: ProviderConfiguration, namespace: UUID,
+                                 mode: KeyProtection? = .everyUse) throws {
+        let service = "com.lumasway.ios.agent.test." + namespace.uuidString + (mode.map { ".v2." + $0.rawValue } ?? "")
+        let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service, kSecAttrAccount as String: config.keyAccount,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecAttrSynchronizable as String: false, kSecValueData as String: Data(value.utf8)]
+        let status = SecItemAdd(item as CFDictionary, nil)
+        XCTAssertEqual(status, errSecSuccess)
+    }
+
+    func testProtectionRequiresPasscodeAndHasNoSilentFallback() async throws {
+        let id = UUID()
+        let keys = ProviderKeyStore(isolatedTestID: id)
+        let config = ProviderConfiguration(profile: "openrouter", endpoint: "https://openrouter.ai/api/v1", model: "test", eligibleAccount: true)
+        defer { try? keys.delete() }
+        let possible = LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+        do {
+            try await keys.save("synthetic-device-test", for: config, mode: .everyUse, language: .en, grant: AgentAccess.generation)
+            XCTAssertTrue(possible)
+            XCTAssertEqual(try keys.protection(for: config), .everyUse)
+            #if targetEnvironment(simulator)
+            // Simulator Keychain can return bytes without honoring access-control
+            // constraints. Check the explicit local-auth gate separately.
+            let session = try AgentAccess.context(for: config.keyAccount, mode: .everyUse, grant: AgentAccess.generation)
+            session.context.interactionNotAllowed = true
+            do {
+                try await session.authenticate("Verify a synthetic test key")
+                XCTFail("Unauthenticated access must fail")
+            } catch AgentSecurityError.authentication {}
+            #else
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            let request: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "com.lumasway.ios.agent.test." + id.uuidString + ".v2.everyUse",
+                kSecUseAuthenticationContext as String: context, kSecAttrSynchronizable as String: false,
+                kSecAttrAccount as String: config.keyAccount, kSecReturnData as String: true]
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(request as CFDictionary, &result)
+            XCTAssertEqual(status, errSecInteractionNotAllowed)
+            XCTAssertTrue(result == nil)
+            #endif
+        } catch AgentSecurityError.passcode {
+            XCTAssertFalse(possible)
+            XCTAssertFalse(keys.contains(for: config))
+        }
+    }
+
+    func testCredentialLifecycleAndLegacyIsolation() throws {
+        defer { AgentAccess.lock(); AgentAccess.resume() }
+        let generation = AgentAccess.generation
+        let now = ContinuousClock.now
+        let first = try AgentAccess.context(for: "first", mode: .fiveMinutes, grant: generation, now: now)
+        XCTAssertTrue(try AgentAccess.context(for: "first", mode: .fiveMinutes, grant: generation, now: now + .seconds(299)) === first)
+        XCTAssertFalse(try AgentAccess.context(for: "first", mode: .fiveMinutes, grant: generation, now: now + .seconds(300)) === first)
+        let second = try AgentAccess.context(for: "second", mode: .everyUse, grant: generation)
+        XCTAssertFalse(try AgentAccess.context(for: "second", mode: .everyUse, grant: generation) === second)
+        XCTAssertEqual(KeyProtection.currentBiometrics.flags, .biometryCurrentSet)
+        XCTAssertEqual(KeyProtection.everyUse.flags, .userPresence)
+        AgentAccess.lock(background: true)
+        XCTAssertThrowsError(try AgentAccess.check(AgentAccess.generation))
+        AgentAccess.resume()
+        XCTAssertThrowsError(try AgentAccess.check(generation))
+        let config = ProviderConfiguration(profile: "openrouter", endpoint: "https://openrouter.ai/api/v1")
+        let id = UUID()
+        let keys = ProviderKeyStore(isolatedTestID: id)
+        defer { try? keys.delete() }
+        try stageCredential("previous", config: config, namespace: id, mode: nil)
+        XCTAssertTrue(keys.contains(for: config))
+        XCTAssertThrowsError(try keys.protection(for: config)) { error in
+            guard case AgentSecurityError.migration = error else { return XCTFail() }
+        }
+        try stageCredential("replacement", config: config, namespace: id)
+        XCTAssertThrowsError(try keys.protection(for: config)) { error in
+            guard case AgentSecurityError.conflict = error else { return XCTFail() }
+        }
+        try keys.delete()
+        XCTAssertFalse(keys.contains(for: config))
+    }
+
+    func testAgentRejectsCredentialPasteAndKeepsHistoryBounded() throws {
+        for token in ["sk-or-v1-synthetic-sample", "Bearer example-only", "api_key=example-only", "gsk_syntheticexample"] {
+            XCTAssertTrue(AgentAccess.looksLikeSecret("调亮照片 " + token))
+        }
+        XCTAssertFalse(AgentAccess.looksLikeSecret("Adjust shadows, no sky changes"))
+        let config = ProviderConfiguration(profile: "openrouter", endpoint: "https://openrouter.ai/api/v1", model: "test")
+        XCTAssertThrowsError(try ProviderKeyStore.validate(Data("test".utf8), config))
+        let history = AgentActivity()
+        for index in 0...35 { history.record(config, .summary, tokens: UInt64(index)) }
+        XCTAssertEqual(history.entries.count, 30)
+        XCTAssertEqual(history.entries.first?.tokens, 35)
+        history.clear()
+        XCTAssertTrue(history.entries.isEmpty)
+    }
+
     func testProviderEndpointAndSecretIsolation() throws {
         #if LUMASWAY_REVIEWED_BYOK
         let settings = ProviderConfiguration(profile: "openrouter", endpoint: "https://openrouter.ai/api/v1",
@@ -1512,13 +1724,14 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertNoThrow(try ProviderConfiguration(profile: "ollama", endpoint: "http://[::1]:11434/v1").validate())
         #endif
         XCTAssertEqual(ProviderConfiguration.normalizedEndpoint(" HTTPS://example.invalid/v1/ "), "https://example.invalid/v1")
-        let keys = ProviderKeyStore()
+        let id = UUID()
+        let keys = ProviderKeyStore(isolatedTestID: id)
         guard !keys.contains(for: settings) else { throw XCTSkip("Preserve an existing credential.") }
         defer { try? keys.delete(for: settings) }
-        try keys.save("synthetic-test-key", for: settings)
+        try stageCredential("synthetic-test-key", config: settings, namespace: id)
         XCTAssertEqual(settings.modelSetup(hasKey: keys.contains), .configured)
         XCTAssertTrue(keys.contains(for: settings))
-        XCTAssertEqual(try keys.load(for: settings), "synthetic-test-key")
+        XCTAssertEqual(try keys.protection(for: settings), .everyUse)
         var other = settings
         other.endpoint += "/other"
         XCTAssertFalse(keys.contains(for: other))
@@ -1528,16 +1741,22 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(other.modelSetup(hasKey: keys.contains), .missingKey)
         #endif
         #if LUMASWAY_REVIEWED_BYOK
-        XCTAssertThrowsError(try keys.load(for: other))
+        XCTAssertThrowsError(try other.validate())
         #else
-        XCTAssertNil(try keys.load(for: other))
+        XCTAssertNil(try keys.protection(for: other))
         #endif
         var sameTarget = settings
         sameTarget.endpoint += "/"
-        XCTAssertEqual(try keys.load(for: sameTarget), "synthetic-test-key")
+        sameTarget.model = "another-model"
+        let reopened = ProviderKeyStore(isolatedTestID: id)
+        XCTAssertEqual(try reopened.protection(for: sameTarget), .everyUse)
+        XCTAssertEqual(sameTarget.modelSetup(hasKey: reopened.contains), .configured)
+        var otherProvider = settings
+        otherProvider.profile = "deepseek"
+        XCTAssertFalse(reopened.contains(for: otherProvider))
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(settings), as: UTF8.self).contains("synthetic-test-key"))
         try keys.delete(for: settings)
-        XCTAssertNil(try keys.load(for: settings))
+        XCTAssertNil(try keys.protection(for: settings))
         XCTAssertEqual(settings.modelSetup(hasKey: keys.contains), .missingKey)
     }
 
@@ -1562,8 +1781,38 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(lmStudio.mobileGroup, .local)
         XCTAssertFalse(ProviderConfiguration(profile: lmStudio.id, endpoint: lmStudio.baseUrl).requiresKey)
         XCTAssertFalse(ProviderConfiguration(profile: "deepseek").canAttachPhoto)
-        XCTAssertTrue(ProviderConfiguration(profile: "custom-anthropic").canAttachPhoto)
+        XCTAssertFalse(ProviderConfiguration(profile: "custom-anthropic").canAttachPhoto)
         #endif
+    }
+
+    func testPhotoPermissionRequiresExactModelAndDestination() throws {
+        let preset = try XCTUnwrap(ProviderConfiguration.catalog.get().providers.first { $0.id == "glm" })
+        var config = ProviderConfiguration(profile: preset.id, endpoint: preset.baseUrl, model: preset.defaultModel)
+        let old = try JSONEncoder().encode(config)
+        XCTAssertFalse(try JSONDecoder().decode(ProviderConfiguration.self, from: old).canAttachPhoto)
+        XCTAssertEqual(config.imageInput, true)
+        config.setPhotoPermission(true)
+        XCTAssertTrue(try JSONDecoder().decode(ProviderConfiguration.self, from: JSONEncoder().encode(config)).canAttachPhoto)
+        var changed = config
+        changed.endpoint += "/other"
+        XCTAssertFalse(changed.canAttachPhoto)
+        changed = config
+        changed.model = "unknown-vision"
+        XCTAssertFalse(changed.canAttachPhoto)
+        changed.setPhotoPermission(true)
+        XCTAssertFalse(changed.canAttachPhoto)
+        let inferred = try JSONDecoder().decode(DiscoveredModel.self, from: Data(#"{"id":"unknown-vision","supportsVision":true}"#.utf8))
+        changed.updateImageInput(from: [inferred])
+        XCTAssertNil(changed.imageInput)
+        changed.updateImageInput(from: [.init(declaredImageInput: true, id: changed.model, supportsVision: true)])
+        XCTAssertFalse(changed.canAttachPhoto)
+        changed.setPhotoPermission(true)
+        XCTAssertTrue(changed.canAttachPhoto)
+        changed.updateImageInput(from: [.init(declaredImageInput: false, id: changed.model, supportsVision: false)])
+        XCTAssertFalse(changed.canAttachPhoto)
+        config.updateImageInput(from: [.init(declaredImageInput: false, id: config.model, supportsVision: false)])
+        XCTAssertFalse(config.canAttachPhoto)
+        XCTAssertEqual(config.imageInput, false)
     }
 
     func testAgentSetupUsesOnlyTheConfiguredProviderAndNeverReadsKeysForLocalOrInvalidProfiles() {
@@ -1599,6 +1848,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(url.path, "/auth")
         let items = url.queryItems ?? []
         XCTAssertEqual(items.first { $0.name == "code_challenge_method" }?.value, "S256")
+        XCTAssertEqual(items.first { $0.name == "limit" }?.value, "5")
+        XCTAssertEqual(items.first { $0.name == "expiration" }?.value, "30-days")
         XCTAssertFalse(items.contains { $0.name == "code_verifier" || $0.name == "callback_url" })
     }
 
@@ -1621,7 +1872,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             let echo = base.appending(path: "qa-echo").appending(path: UUID().uuidString.lowercased()).appending(path: "v1")
             let unsafe = ProviderConfiguration(profile: profile, endpoint: echo.absoluteString)
             do {
-                _ = try await ProviderModelDiscovery().list(unsafe, key: "synthetic-ios-qa-key")
+                _ = try await AgentConnection().models(unsafe, draft: "synthetic-ios-qa-key", language: .en, grant: AgentAccess.generation)
                 XCTFail("Reject the entire response when a model ID contains the credential")
             } catch {
                 XCTAssertTrue(String(describing: error).contains("blocked a response containing a credential"))
@@ -1631,13 +1882,16 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         var target = base.appending(path: route).appending(path: UUID().uuidString.lowercased())
         if profile == "custom" { target.append(path: "v1") }
         let configuration = ProviderConfiguration(profile: profile, endpoint: target.absoluteString)
-        let models = try await ProviderModelDiscovery().list(configuration, key: "synthetic-ios-qa-key")
-        XCTAssertEqual(models, [expected])
-        let keys = ProviderKeyStore()
+        let models = try await AgentConnection().models(configuration, draft: "synthetic-ios-qa-key", language: .en, grant: AgentAccess.generation)
+        XCTAssertEqual(models.map(\.id), [expected])
+        let id = UUID()
+        let keys = ProviderKeyStore(isolatedTestID: id)
         defer { try? keys.delete(for: configuration) }
-        try keys.save("synthetic-ios-qa-key", for: configuration)
+        try stageCredential("unused-saved-credential", config: configuration, namespace: id)
         var selected = configuration
-        selected.model = try XCTUnwrap(models.first)
+        selected.oneTimeKey = true
+        selected.model = try XCTUnwrap(models.first?.id)
+        XCTAssertEqual(selected.modelSetup { _ in XCTFail("One-time must not load a saved key"); return false }, .configured)
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
         let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
@@ -1647,13 +1901,18 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         editor.send(configuration: selected, language: .en)
         XCTAssertNil(editor.pendingPrompt)
         let consent = try XCTUnwrap(editor.prepareAgentRequest(configuration: selected, language: .en))
-        editor.send(configuration: selected, language: .en, approved: consent)
+        let connection = try AgentConnection(singleUse: consent, input: "synthetic-ios-qa-key")
+        editor.send(configuration: selected, language: .en, approved: consent, connection: connection)
         let deadline = ContinuousClock.now + .seconds(10)
         while editor.pendingPrompt != nil && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertNil(editor.providerIssue)
         XCTAssertEqual(editor.currentCandidate?.plan.operations.first?.controlId, "light.exposure")
+        do {
+            _ = try await connection.propose(consent, session: project.session, language: .en, grant: AgentAccess.generation)
+            XCTFail("Credentials must not be replayable")
+        } catch AgentSecurityError.expired {}
         XCTAssertEqual(try project.session.inspect().project.currentRevision, 0)
     }
 
@@ -1894,6 +2153,44 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         }
     }
 
+    func testReferenceApproval() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        var config = ProviderConfiguration(profile: "ollama", endpoint: "http://127.0.0.1:1/v1", model: "test")
+        let source = try await LearnLookInput.load(photo)
+        model.prompt = "Match my references"
+        model.references = AgentReferences(before: nil, after: source)
+        model.sendPhoto = true
+        XCTAssertThrowsError(try model.prepareAgentRequest(configuration: config, language: .en))
+        config.updateImageInput(from: [.init(declaredImageInput: true, id: "test", supportsVision: true)])
+        config.setPhotoPermission(true)
+        model.prompt = "生成一张猫的照片"
+        XCTAssertThrowsError(try model.prepareAgentRequest(configuration: config, language: .zhCN)) { error in
+            let issue = ProviderIssue.from(error, language: .zhCN)
+            XCTAssertEqual(issue.message, AppStrings(.zhCN).photoEditsOnly)
+            XCTAssertNil(issue.recovery)
+        }
+        XCTAssertTrue(model.turns.isEmpty)
+        model.prompt = "Match my references"
+        let consent = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
+        XCTAssertNotNil(consent.references)
+        model.references = AgentReferences(before: source, after: source)
+        model.send(configuration: config, language: .en, approved: consent)
+        XCTAssertNil(model.pendingPrompt)
+        let pair = try XCTUnwrap(model.references)
+        let folder = try await pair.withFiles { @Sendable after, before in
+            XCTAssertNotNil(before)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: after.path))
+            return after.deletingLastPathComponent()
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        model.sendPhoto = false
+        XCTAssertNil(model.references)
+    }
+
     func testRemoteAgentRequiresApprovalForExactRequest() throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1906,6 +2203,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         #else
         let config = ProviderConfiguration(profile: "ollama", endpoint: "http://127.0.0.1:1/v1", model: "test")
         #endif
+        model.prompt = "sk-or-v1-synthetic-example"
+        XCTAssertThrowsError(try model.prepareAgentRequest(configuration: config, language: .en))
         model.prompt = "Lift the shadows"
         let approval = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .en))
         model.send(configuration: config, language: .en)
@@ -1914,6 +2213,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertNotNil(model.providerIssue)
 
         model.sendPhoto = true
+        XCTAssertThrowsError(try model.prepareAgentRequest(configuration: config, language: .en))
         model.send(configuration: config, language: .en, approved: approval)
         XCTAssertNil(model.pendingPrompt)
         XCTAssertTrue(model.sendPhoto)
@@ -1927,19 +2227,19 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
 
     func testLocalProviderSummaryAndExplicitMediaWhenStubIsStaged() async throws {
         let stubURL = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
-        guard let contents = try? String(contentsOf: stubURL, encoding: .utf8) else {
+        guard let contents = ProcessInfo.processInfo.environment["IOS_PROVIDER_CATALOG_STUB_URL"] ??
+                (try? String(contentsOf: stubURL, encoding: .utf8)) else {
             throw XCTSkip("Run scripts/test_ios_provider_stub.py and stage its URL in the test app’s Documents/LumaSway QA directory.")
         }
         let endpoint = contents.trimmingCharacters(in: .whitespacesAndNewlines)
         let configuration = ProviderConfiguration(profile: "ollama", endpoint: endpoint, model: "ios-qa")
-        let models = try await ProviderModelDiscovery().list(configuration, key: nil)
-        XCTAssertEqual(models, ["ios-qa"])
+        let models = try await AgentConnection().models(configuration, draft: "", language: .en, grant: AgentAccess.generation)
+        XCTAssertEqual(models.map(\.id), ["ios-qa"])
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
         let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
         let project = try library.create(from: photo)
         let session = project.session
-        let assetID = project.inspection.project.assetId
         let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
         model.prompt = "QA summary"
         let consent = try XCTUnwrap(model.prepareAgentRequest(configuration: configuration, language: .en))
@@ -1951,12 +2251,60 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertNil(model.providerIssue)
         XCTAssertEqual(model.currentCandidate?.generatedByAI, true)
         XCTAssertEqual(model.currentCandidate?.plan.baseRevision, 0)
-        let preview = try await Task.detached {
-            try session.proposeAiPlan(profile: "ollama", model: "ios-qa", baseUrl: endpoint, apiKey: nil,
-                sendPreview: true, prompt: "QA preview", requestId: "preview", expectedAssetId: assetID, expectedRevision: 0)
-        }.value
-        XCTAssertEqual(preview.inputMode, "preview")
-        XCTAssertGreaterThan(preview.sentImageBytes, 0)
+        var enabled = configuration
+        enabled.updateImageInput(from: models)
+        XCTAssertTrue(enabled.imageInput == true)
+        XCTAssertFalse(enabled.canAttachPhoto)
+        enabled.setPhotoPermission(true)
+        model.prompt = "QA preview"
+        let noAttachment = try XCTUnwrap(model.prepareAgentRequest(configuration: enabled, language: .en))
+        XCTAssertFalse(noAttachment.attachPreview)
+        model.sendPhoto = true
+        let withAttachment = try XCTUnwrap(model.prepareAgentRequest(configuration: enabled, language: .en))
+        XCTAssertTrue(withAttachment.attachPreview)
+        model.send(configuration: enabled, language: .en, approved: withAttachment)
+        XCTAssertFalse(model.sendPhoto)
+        let timeout = ContinuousClock.now + .seconds(10)
+        while model.pendingPrompt != nil && ContinuousClock.now < timeout {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertNil(model.pendingPrompt)
+        XCTAssertNil(model.providerIssue)
+        XCTAssertEqual(AgentActivity.shared.entries.first?.operation, .preview)
+        let original = try await LearnLookInput.load(photo)
+        let context = try XCTUnwrap(CGContext(data: nil, width: 320, height: 400, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.draw(original.image, in: CGRect(x: 0, y: 0, width: 320, height: 400))
+        context.setFillColor(gray: 1, alpha: 0.15)
+        context.fill(CGRect(x: 0, y: 0, width: 320, height: 400))
+        let finished = try await LearnLookInput.prepare(XCTUnwrap(context.makeImage()))
+        for count in [2, 3] {
+            model.prompt = "QA reference \(count)"
+            model.sendPhoto = true
+            model.references = AgentReferences(before: count == 3 ? original : nil, after: finished)
+            let consent = try XCTUnwrap(model.prepareAgentRequest(configuration: enabled, language: .en))
+            model.send(configuration: enabled, language: .en, approved: consent)
+            XCTAssertNil(model.references)
+            let end = ContinuousClock.now + .seconds(15)
+            while model.pendingPrompt != nil && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertNil(model.providerIssue)
+            XCTAssertEqual(model.currentCandidate?.prompt, consent.input)
+        }
+        let preview = try XCTUnwrap(model.currentCandidate)
+        XCTAssertEqual(preview.directions.first?.direction, .increase)
+        model.prompt = "QA reference 2 advice only"
+        model.sendPhoto = true
+        model.references = AgentReferences(before: nil, after: finished)
+        let advice = try XCTUnwrap(model.prepareAgentRequest(configuration: enabled, language: .en))
+        model.send(configuration: enabled, language: .en, approved: advice)
+        let end = ContinuousClock.now + .seconds(15)
+        while model.pendingPrompt != nil && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(model.providerIssue)
+        XCTAssertEqual(model.turns.last?.state, .advice)
+        XCTAssertEqual(model.turns.last?.directions.first?.direction, .decrease)
+        XCTAssertEqual(model.currentCandidate?.id, preview.id)
+        model.updateStrength(0.5)
+        XCTAssertEqual(model.currentCandidate?.strength, 0.5)
         XCTAssertEqual(try session.inspect().project.currentRevision, 0)
         XCTAssertEqual(try session.applyPlan(preview.plan).committedRevision, 1)
     }
@@ -1964,7 +2312,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
     func testLoopbackLateResponsesAfterStopAndRevisionChange() async throws {
         struct GateState: Decodable { let received: Bool }
         let stubURL = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
-        guard let contents = try? String(contentsOf: stubURL, encoding: .utf8) else {
+        guard let contents = ProcessInfo.processInfo.environment["IOS_PROVIDER_CATALOG_STUB_URL"] ??
+                (try? String(contentsOf: stubURL, encoding: .utf8)) else {
             throw XCTSkip("Start the local provider substitute and stage its URL.")
         }
         let endpoint = contents.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2026,7 +2375,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
 
     func testProviderFailuresKeepTheDraftAndRequireNewConsentOnRetry() async throws {
         let stubURL = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
-        guard let contents = try? String(contentsOf: stubURL, encoding: .utf8) else {
+        guard let contents = ProcessInfo.processInfo.environment["IOS_PROVIDER_CATALOG_STUB_URL"] ??
+                (try? String(contentsOf: stubURL, encoding: .utf8)) else {
             throw XCTSkip("Start the local provider substitute and stage its URL.")
         }
         let endpoint = contents.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2076,7 +2426,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
 
     func testFollowUpRecoveryKeepsOnlyTheCurrentProposalAndRequiresFreshConsent() async throws {
         let stubURL = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
-        guard let contents = try? String(contentsOf: stubURL, encoding: .utf8) else {
+        guard let contents = ProcessInfo.processInfo.environment["IOS_PROVIDER_CATALOG_STUB_URL"] ??
+                (try? String(contentsOf: stubURL, encoding: .utf8)) else {
             throw XCTSkip("Start the local provider substitute and stage its URL.")
         }
         let endpoint = contents.trimmingCharacters(in: .whitespacesAndNewlines)

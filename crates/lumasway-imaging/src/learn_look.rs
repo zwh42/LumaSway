@@ -318,8 +318,43 @@ pub fn learn_look(
     classification: InputClassification,
     zh: bool,
 ) -> Result<LearnedLook, String> {
-    let (source, a) = sample(before, zh)?;
-    let (destination, b) = sample(after, zh)?;
+    fit_samples(sample(before, zh)?, sample(after, zh)?, classification, zh)
+}
+
+/// Keep the JPEG and fit tied to the same decoded pixels. A failed fit is
+/// advisory for vision models (e.g. an edit with a crop or a local mask).
+pub struct PairReference {
+    pub image: DecodedImage,
+    sample: (DecodedImage, f64),
+}
+
+impl PairReference {
+    pub fn load(path: &Path, zh: bool) -> Result<Self, String> {
+        let (image, profile) = read_reference(path, zh)?;
+        let aspect = f64::from(image.width()) / f64::from(image.height());
+        let grid = image.resize_exact(EDGE, EDGE, FilterType::Triangle);
+        let small = if image.width().max(image.height()) > 1024 {
+            image.resize(1024, 1024, FilterType::Triangle)
+        } else {
+            image
+        };
+        Ok(Self {
+            image: linear_samples(small, profile.as_deref(), zh)?,
+            sample: (linear_samples(grid, profile.as_deref(), zh)?, aspect),
+        })
+    }
+
+    pub fn estimate(self, after: Self, classification: InputClassification) -> Result<LearnedLook, String> {
+        fit_samples(self.sample, after.sample, classification, false)
+    }
+}
+
+fn fit_samples(
+    (source, a): (DecodedImage, f64),
+    (destination, b): (DecodedImage, f64),
+    classification: InputClassification,
+    zh: bool,
+) -> Result<LearnedLook, String> {
     let neutral = EditRecipe::default();
     let current = render(&source, &neutral)?;
     let target = render(&destination, &neutral)?;

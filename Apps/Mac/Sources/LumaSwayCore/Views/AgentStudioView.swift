@@ -151,8 +151,7 @@ public struct AgentStudioView: View {
             .accessibilityValue(vm.providers.first { $0.id == vm.selectedProviderId }?.displayName.text(for: vm.language) ?? vm.selectedProviderId)
             .help(vm.strings.aiSettings)
 
-            let selectedPreset = vm.providers.first(where: { $0.id == vm.selectedProviderId })
-            if vm.selectedProviderId != "mock" && selectedPreset?.supportsVision != false {
+            if vm.canSendPhoto {
                 Toggle(vm.strings.aiSendPreviewToggle, isOn: $vm.aiSendPreview)
                     .toggleStyle(.checkbox)
                     .font(.caption)
@@ -354,21 +353,24 @@ private struct AgentTurnCard: View {
                     .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
                 }
 
-                // 3. Per-Action List with Rationale & Selective Checkbox
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(
-                        "\(vm.strings.actionsHeader) (\(turn.enabledOperationIds.count)/\(turn.plan.operations.count))",
-                        systemImage: "checklist"
-                    )
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.primary.opacity(0.75))
+                ReferenceAdviceList(directions: turn.directions, controls: vm.controls, language: vm.language)
+                if turn.status != .advice {
+                    // 3. Per-Action List with Rationale & Selective Checkbox
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(
+                            "\(vm.strings.actionsHeader) (\(turn.enabledOperationIds.count)/\(turn.plan.operations.count))",
+                            systemImage: "checklist"
+                        )
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.primary.opacity(0.75))
 
-                    ForEach(turn.plan.operations) { op in
-                        actionRow(op)
+                        ForEach(turn.plan.operations) { op in
+                            actionRow(op)
+                        }
                     }
                 }
 
-                if turn.status != .discarded {
+                if turn.status != .discarded && turn.status != .advice {
                     HStack {
                         SaveLookButton(vm: vm, turn: turn)
                         #if !LUMASWAY_LOCAL_ADVISOR_ONLY
@@ -406,6 +408,9 @@ private struct AgentTurnCard: View {
     @ViewBuilder
     private var statusPill: some View {
         switch turn.status {
+        case .advice:
+            Text(vm.language == .zhCN ? "仅供参考" : "Advice only")
+                .font(.caption).foregroundStyle(.secondary)
         case .staged:
             Label(vm.language == .zhCN ? "实时预览中" : "Live Preview", systemImage: "eye")
                 .font(.system(size: 10, weight: .semibold))
@@ -433,7 +438,9 @@ private struct AgentTurnCard: View {
     private func actionRow(_ op: EditOperationPayload) -> some View {
         let isEnabled = turn.enabledOperationIds.contains(op.controlId)
         let spec = vm.controlSpec(for: op.controlId)
-        let label = spec?.plainLabel.text(for: vm.language) ?? op.controlId
+        let name = spec?.plainLabel.text(for: vm.language) ?? op.controlId
+        let hint = turn.directions.first { $0.id == op.controlId && $0.previewed }
+        let label = hint?.title(spec?.label.text(for: vm.language) ?? name, language: vm.language) ?? name
         let recipe = turn.appliedRecipe ?? vm.draftRecipe
         let live = ManualAdjustment.binding(for: op.controlId, recipe: .constant(recipe))?.wrappedValue
         let valText: String

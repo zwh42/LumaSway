@@ -132,6 +132,225 @@ import XCTest
     }
     #endif
 
+    func testReferenceEntryWithoutAProvider() {
+        let app = launch(language: "zh-CN", clearAgentSettings: true)
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        waitForLabel("修光影，留真景。", on: app.staticTexts["chat.slogan"])
+        waitForLabel("只修原片，不用 AI 生图。", on: app.staticTexts["chat.photoOnly"])
+        let reference = app.buttons["chat.learn.reference"]
+        waitEnabled(reference)
+        XCTAssertTrue(reference.isHittable)
+        reference.tap()
+        waitEnabled(app.buttons["learn.after.photos"])
+        XCTAssertTrue(app.buttons["learn.after.files"].exists)
+        XCTAssertFalse(app.buttons["learn.before.photos"].exists)
+        XCTAssertFalse(app.segmentedControls["learn.method"].exists)
+        XCTAssertTrue(app.staticTexts["learn.local"].exists)
+        XCTAssertFalse(app.buttons["learn.preview"].isEnabled)
+        app.segmentedControls["learn.references"].buttons["修前修后"].tap()
+        waitEnabled(app.buttons["learn.before.current"])
+        app.buttons["learn.before.current"].tap()
+        XCTAssertFalse(app.buttons["learn.preview"].isEnabled)
+        app.buttons["取消"].tap()
+        XCTAssertFalse(app.buttons["chat.consent.send"].exists)
+        XCTAssertFalse(app.staticTexts["chat.proposal"].exists)
+    }
+
+    func testPhotoPermissionIsOptInAndAttachmentStillNeedsConsent() {
+        let app = launch(language: "en")
+        waitEnabled(app.buttons["library.settings"])
+        app.buttons["library.settings"].tap()
+        app.buttons["provider.profile"].tap()
+        waitEnabled(app.buttons["provider.option.deepseek"])
+        app.buttons["provider.option.deepseek"].tap()
+        let photos = app.switches["provider.photo-permission"].switches.firstMatch
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        XCTAssertFalse(photos.isEnabled)
+        app.buttons["provider.profile"].tap()
+        waitEnabled(app.buttons["provider.option.glm"])
+        app.buttons["provider.option.glm"].tap()
+        let eligibility = app.switches["provider.eligible"].switches.firstMatch
+        if eligibility.waitForExistence(timeout: 3), eligibility.value as? String == "0" { eligibility.tap() }
+        let once = app.switches["provider.one-time"].switches.firstMatch
+        if once.value as? String == "0" { once.tap() }
+        waitEnabled(photos)
+        XCTAssertEqual(photos.value as? String, "0")
+        if !photos.isHittable { app.swipeUp() }
+        photos.tap()
+        XCTAssertEqual(photos.value as? String, "1")
+        app.buttons["provider.save"].tap()
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        waitEnabled(app.buttons["chat.attach"])
+        let reference = app.buttons["chat.learn.reference"]
+        waitEnabled(reference)
+        reference.tap()
+        let method = app.segmentedControls["learn.method"]
+        waitEnabled(method.buttons["Vision model"])
+        XCTAssertTrue(method.buttons["On iPhone"].isSelected)
+        method.buttons["Vision model"].tap()
+        waitForLabel("Attach", on: app.buttons["learn.preview"])
+        app.segmentedControls["learn.references"].buttons["Before & after"].tap()
+        waitEnabled(app.buttons["learn.before.photos"])
+        app.buttons["Cancel"].tap()
+        XCTAssertFalse(app.buttons["chat.attach"].isSelected)
+        app.buttons["chat.attach"].tap()
+        waitEnabled(app.buttons["chat.attach.confirm"])
+        app.buttons["chat.attach.confirm"].tap()
+        app.buttons["chat.suggest-light"].tap()
+        waitEnabled(app.buttons["chat.send"])
+        app.buttons["chat.send"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '1024'")).firstMatch.waitForExistence(timeout: 6))
+        app.buttons["chat.consent.cancel"].tap()
+        waitEnabled(app.buttons["chat.send"])
+        let prompt = app.textViews["chat.prompt"].exists ? app.textViews["chat.prompt"] : app.textFields["chat.prompt"]
+        prompt.tap()
+        prompt.typeText(" Generate an image of a cat")
+        app.buttons["chat.send"].tap()
+        XCTAssertTrue(app.staticTexts["chat.provider.issue"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["chat.provider.issue"].label.contains("AI image generation"))
+        XCTAssertFalse(app.buttons["chat.consent.send"].exists)
+        XCTAssertFalse(app.buttons["chat.provider.retry"].exists)
+    }
+
+    func testDeviceCodeAuthorizationCanCancelWithoutConnecting() {
+        let app = launch(language: "en", clearAgentSettings: true)
+        waitEnabled(app.buttons["library.settings"])
+        app.buttons["library.settings"].tap()
+        app.buttons["provider.profile"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("Hugging Face")
+        waitEnabled(app.buttons["provider.option.huggingface"])
+        app.buttons["provider.option.huggingface"].tap()
+        let eligibility = app.switches["provider.eligible"].switches.firstMatch
+        if eligibility.waitForExistence(timeout: 3), eligibility.value as? String == "0" { eligibility.tap() }
+        let login = app.buttons["provider.hf.authorize"]
+        waitEnabled(login)
+        login.tap()
+        let field = app.textFields["provider.hf.client"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["provider.hf.begin"].isEnabled)
+        field.tap()
+        field.typeText("example-public-client")
+        waitEnabled(app.buttons["provider.hf.begin"])
+        app.buttons["provider.hf.cancel"].tap()
+        waitEnabled(login)
+        let once = app.switches["provider.one-time"].switches.firstMatch
+        once.tap()
+        XCTAssertFalse(login.exists)
+    }
+
+    #if targetEnvironment(simulator)
+    func testSavedManualAPIKeySurvivesRelaunchWithoutSending() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ISOLATED_MANUAL_KEY_UI"] == "1",
+                          "Use a fresh, dedicated simulator with no existing keys.")
+        let app = launch()
+        let settings = app.buttons["library.settings"]
+        waitEnabled(settings)
+        settings.tap()
+        app.buttons["provider.profile"].tap()
+        waitEnabled(app.buttons["provider.option.deepseek"])
+        app.buttons["provider.option.deepseek"].tap()
+        let eligibility = app.switches["provider.eligible"].switches.firstMatch
+        if eligibility.waitForExistence(timeout: 3), eligibility.value as? String == "0" { eligibility.tap() }
+        let field = app.secureTextFields["provider.key"]
+        let saved = app.staticTexts["provider.key.saved"]
+        waitEnabled(field)
+        guard !app.buttons["provider.key.remove"].exists else {
+            return XCTFail("Use an empty test simulator")
+        }
+        field.tap()
+        field.typeText("sk-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())
+        waitEnabled(app.buttons["provider.save"])
+        app.buttons["provider.save"].tap()
+        waitEnabled(settings)
+        app.terminate()
+        app.launch()
+        waitEnabled(settings)
+        settings.tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["provider.key.remove"].exists)
+        waitEnabled(app.buttons["provider.save"])
+        app.buttons["provider.save"].tap()
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        waitEnabled(app.buttons["chat.security"])
+        app.buttons["chat.suggest-light"].tap()
+        waitEnabled(app.buttons["chat.send"])
+        app.buttons["chat.send"].tap()
+        waitEnabled(app.buttons["chat.consent.send"])
+        XCTAssertFalse(app.secureTextFields["chat.consent.key"].exists)
+        app.buttons["chat.consent.cancel"].tap()
+        app.terminate()
+        app.launch()
+        waitEnabled(settings)
+        settings.tap()
+        waitEnabled(app.buttons["provider.key.remove"])
+        app.buttons["provider.key.remove"].tap()
+        app.buttons["Remove"].tap()
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        waitEnabled(settings)
+        settings.tap()
+        waitEnabled(field)
+        XCTAssertFalse(app.buttons["provider.save"].isEnabled)
+        XCTAssertFalse(saved.exists)
+    }
+    #endif
+
+    func testOneTimeCredentialConsentWithoutSending() {
+        // Do not override ios.agent via the launch domain. This case exercises
+        // reading back the settings that the user just saved.
+        let app = launch(language: "en")
+        waitEnabled(app.buttons["library.settings"])
+        app.buttons["library.settings"].tap()
+        app.buttons["provider.profile"].tap()
+        waitEnabled(app.buttons["provider.option.deepseek"])
+        app.buttons["provider.option.deepseek"].tap()
+        let eligibility = app.switches["provider.eligible"].switches.firstMatch
+        if eligibility.waitForExistence(timeout: 3), eligibility.value as? String == "0" { eligibility.tap() }
+        let once = app.switches["provider.one-time"].switches.firstMatch
+        XCTAssertTrue(once.waitForExistence(timeout: 4))
+        if once.value as? String == "0" { once.tap() }
+        XCTAssertFalse(app.secureTextFields["provider.key"].exists)
+        waitEnabled(app.buttons["provider.save"])
+        app.buttons["provider.save"].tap()
+        waitEnabled(app.buttons["library.settings"])
+        app.terminate()
+        app.launch()
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        waitEnabled(app.buttons["chat.security"])
+        app.buttons["chat.suggest-light"].tap()
+        waitEnabled(app.buttons["chat.send"])
+        app.buttons["chat.send"].tap()
+        let field = app.secureTextFields["chat.consent.key"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["chat.consent.send"].isEnabled)
+        app.buttons["chat.consent.cancel"].tap()
+        waitEnabled(app.buttons["chat.send"])
+    }
+
+    func testKeyPrivacyAndLockWithoutNetwork() {
+        let app = launch(language: "zh-CN", clearAgentSettings: true)
+        waitEnabled(app.buttons["library.settings"])
+        app.buttons["library.settings"].tap()
+        let security = app.buttons["provider.security"]
+        waitEnabled(security)
+        security.tap()
+        let lock = app.buttons["security.lock"]
+        waitEnabled(lock)
+        lock.tap()
+        XCTAssertTrue(app.staticTexts["下次使用已保存的密钥时需验证身份。"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["security.limits"].exists)
+        app.buttons["security.history"].tap()
+        XCTAssertTrue(app.staticTexts["暂无最近请求"].waitForExistence(timeout: 4))
+    }
+
     func testProviderSearchMatchesIssuerAndRegion() {
         let app = launch(language: "en", clearAgentSettings: true)
         waitEnabled(app.buttons["library.settings"])

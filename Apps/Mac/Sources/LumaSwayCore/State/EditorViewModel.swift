@@ -225,11 +225,19 @@ public final class EditorViewModel {
             guard oldValue != selectedProviderId else { return }
             customModelId = ""
             customBaseUrl = ""
+            imageInputModels = []
             aiSendPreview = false
         }
     }
-    public var customModelId: String = ""
-    public var customBaseUrl: String = ""
+    public var customModelId: String = "" {
+        didSet { if oldValue != customModelId { aiSendPreview = false } }
+    }
+    public var customBaseUrl: String = "" {
+        didSet { if oldValue != customBaseUrl { aiSendPreview = false; imageInputModels = [] } }
+    }
+    var imageInputModels: [DiscoveredModel] = [] {
+        didSet { if !canSendPhoto { aiSendPreview = false } }
+    }
     public var aiSendPreview: Bool = false
     #endif
     public var aiPrompt: String = "" {
@@ -303,6 +311,9 @@ public final class EditorViewModel {
             .store(in: &keySessionObservers)
         #endif
         loadStaticMetadata()
+        #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+        restoreConnection()
+        #endif
     }
 
     public func loadStaticMetadata() {
@@ -1340,12 +1351,28 @@ public final class EditorViewModel {
     }
 
     public func requestAiProposal(forceOfflineMock: Bool = false) {
+        requestProposal(prompt: aiPrompt, forceOfflineMock: forceOfflineMock)
+    }
+
+    #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+    func requestReferenceProposal(after: URL, before: URL?, prompt: String) {
+        guard canAdjust, canSendPhoto else { return }
+        requestProposal(prompt: prompt, forceOfflineMock: false, after: after, before: before)
+    }
+    #endif
+
+    private func requestProposal(prompt input: String, forceOfflineMock: Bool, after: URL? = nil, before: URL? = nil) {
         guard !isGeneratingAI, inspect?.readOnly == false, let session else { return }
-        let prompt = aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
 
         guard !AgentInput.looksSensitive(prompt) else {
             errorMessage = AgentInput.warning(language == .zhCN)
+            return
+        }
+        let requestedModel = forceOfflineMock || selectedProviderId == "mock" ? "" : currentConnection.model
+        guard PhotoEditsOnly.allows(prompt, model: requestedModel) else {
+            errorMessage = strings.photoEditsOnly
             return
         }
         #if LUMASWAY_LOCAL_ADVISOR_ONLY
@@ -1362,16 +1389,17 @@ public final class EditorViewModel {
         }
         let destination = currentConnection
         let provider = providers.first { $0.id == providerId }
-        let model = customModelId.isEmpty ? nil : customModelId
+        let model = providerId == "mock" || destination.model.isEmpty ? nil : destination.model
         let baseUrl = provider?.baseUrl.isEmpty == true && !customBaseUrl.isEmpty ? customBaseUrl : nil
         let credentialEndpoint = provider?.baseUrl.isEmpty == true ? customBaseUrl : provider?.baseUrl ?? ""
         let acceptsApiKey = provider?.acceptsApiKey == true
-        let sendPreview = (providerId == "mock" || provider?.supportsVision == false) ? false : aiSendPreview
+        let sendPreview = !forceOfflineMock && canSendPhoto && (aiSendPreview || after != nil)
         aiSendPreview = false
         #endif
         let reqId = nextRequestId(prefix: "ai")
 
         let requestedRevision = inspect?.currentRevision
+        let requestedAsset = inspect?.assetId
         proposalRequest = reqId
         isGeneratingAI = true
         streamingOutputText = ""
@@ -1394,8 +1422,12 @@ public final class EditorViewModel {
                         baseUrl: baseUrl,
                         apiKey: apiKey,
                         sendPreview: sendPreview,
+                        referenceAfter: after,
+                        referenceBefore: before,
                         prompt: prompt,
                         requestId: reqId,
+                        expectedAssetId: requestedAsset,
+                        expectedRevision: requestedRevision,
                         onToken: { chunk in
                             DispatchQueue.main.async {
                                 MainActor.assumeIsolated {
@@ -1436,15 +1468,17 @@ public final class EditorViewModel {
                         plan: response.plan,
                         enabledOperationIds: Set(response.plan.operations.map(\.controlId)),
                         strength: 1.0,
-                        status: .staged,
+                        status: after != nil && response.plan.operations.isEmpty ? .advice : .staged,
                         usage: response.usage,
+                        directions: response.directions ?? [],
                         streamedOutput: self.streamingOutputText
                     )
-                    self.aiPrompt = ""
+                    if after == nil && self.aiPrompt == input { self.aiPrompt = "" }
                     #if !LUMASWAY_LOCAL_ADVISOR_ONLY
                     if providerId != "mock" { self.verifiedConnection = destination }
                     #endif
-                    self.appendAndPreviewTurn(turn)
+                    if turn.status == .advice { self.agentTurns.append(turn) }
+                    else { self.appendAndPreviewTurn(turn) }
                 }
             } catch {
                 await MainActor.run {
@@ -1458,6 +1492,8 @@ public final class EditorViewModel {
     }
 
     func providerErrorMessage(_ error: Error) -> String {
+        if error is PhotoEditsOnly { return strings.photoEditsOnly }
+        if let failure = error as? HFLogin.Failure { return failure.message(language) }
         if let keychainError = error as? KeychainReadError { return keychainError.message(for: language) }
         let raw = error.localizedDescription
         if raw.contains("missing API key") || raw.contains("missing credentials") {

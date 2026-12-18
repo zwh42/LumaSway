@@ -184,6 +184,7 @@ struct LibraryView: View {
                 guard externalProvidersAllowed != allowed else { return }
                 externalProvidersAllowed = allowed
                 if !allowed {
+                    AgentAccess.lock()
                     showSettings = false
                     editor?.sendPhoto = false
                     editor?.cancelRequest()
@@ -199,7 +200,18 @@ struct LibraryView: View {
             if ready { restoreProject(incomingProjectCopies.removeFirst(), openInEditor: true) }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { discardTransientImageCaches() }
+            if phase == .background {
+                AgentAccess.lock(background: true)
+                editor?.cancelRequest()
+                discardTransientImageCaches()
+            } else if phase == .active { AgentAccess.resume() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+            AgentAccess.lock(background: true)
+            editor?.cancelRequest()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            if scenePhase == .active { AgentAccess.resume() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             discardTransientImageCaches()
@@ -265,7 +277,7 @@ struct LibraryView: View {
                 language: language, preferredLanguage: $preferredLanguage, configuration: configuration,
                 presets: externalProvidersAllowed ? providers : [], startWithAPI: editor != nil && configuration.isUnconfigured && externalProvidersAllowed
             ) { value in
-                if configuration != value { editor?.sendPhoto = false; editor?.cancelRequest() }
+                if configuration != value { AgentAccess.lock(); editor?.sendPhoto = false; editor?.cancelRequest() }
                 providerData = (try? JSONEncoder().encode(value)) ?? Data()
             }
         }

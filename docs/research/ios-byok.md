@@ -4,6 +4,8 @@
 
 **Store build 0.1.1 (17)** offers 14 fixed endpoints including regional variants. These cover DeepSeek, GLM, Z.AI, OpenRouter, Kimi (CN/global), MiniMax (CN/global), SiliconFlow (CN/global), Groq, Volcengine Ark, Tencent Hunyuan and Baidu Qianfan. External access requires an eligible adult account (18+) in a supported region. Arbitrary endpoints are disabled. The full 24-entry table below describes the development catalog.
 
+**Unreleased build** adds Hugging Face, Vercel AI Gateway and OpenCode Console for 17 AppStoreBYOK destinations. Hugging Face device sign-in requires a public OAuth app ID. [Sign-in guide](../guides/ai-providers-and-subscriptions.md)
+
 Try “moonshot global”, “智谱” or “guiji”. Space-separated words can match different fields. Enter credentials only in the secure field. Format hints run on device. Switching providers requires a new check of the destination and eligibility. Model search filters the fetched list locally.
 
 Open **Agent → Connect API key · BYOK**. Check the issuer, region and destination, enter an authorized API key, confirm the model ID and save. **Find models** contacts the endpoint without a photo. Access varies by account. Enter a model ID for Qianfan or a deployment ID for Ark if needed. Use a custom endpoint for a Bailian workspace-specific domain. Select MiniMax China again and reconfigure its key after the change to `api.minimax.cn`. Keys do not migrate between hosts.

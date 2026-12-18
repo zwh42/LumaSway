@@ -130,6 +130,7 @@ const SUFFIX_LOCK: &[&str] = &[
 #[derive(Default)]
 pub(crate) struct EditScope {
     exif_requested: bool,
+    reference: bool,
     only: Vec<&'static str>,
     locked: Vec<&'static str>,
     // A numeric command for a single slider is resolved against the current recipe.
@@ -181,6 +182,10 @@ impl EditScope {
             .replace("film bloom", "bloom")
             .replace(". ", "。");
         let mut scope = Self { exif_requested: word_at(&s, "exif").is_some(), ..Self::default() };
+        if req.reference.is_some() {
+            scope.exif_requested = false;
+            scope.reference = true;
+        }
         let mut exclusive_clause = None;
         let mut carry_lock = false;
         for clause in s.split(['。', '，', ',', ';', '；', '\n', '!', '！', '?', '？']) {
@@ -242,15 +247,19 @@ impl EditScope {
 
     pub(crate) fn allows(&self, id: &str) -> bool {
         (id != "metadata.exif" || self.exif_requested)
+            && !(self.reference && matches_id(&["geometry.", "lens.", "frame.", "repair.", "look.mask"], id))
             && (self.only.is_empty() || matches_id(&self.only, id))
             && !matches_id(&self.locked, id)
     }
 
     pub(crate) fn enforce(&self, ops: &mut Vec<EditOperation>, zh: bool) -> Option<String> {
-        if self.only.is_empty() && self.locked.is_empty() {
+        let original_count = ops.len();
+        if self.reference || !self.only.is_empty() || !self.locked.is_empty() {
+            ops.retain(|op| self.allows(op.control_id()));
+        }
+        if self.only.is_empty() && self.locked.is_empty() && original_count == ops.len() {
             return None;
         }
-        ops.retain(|op| self.allows(op.control_id()));
         if let Some((id, target)) = self.exact {
             ops.clear();
             ops.push(EditOperation::Set {

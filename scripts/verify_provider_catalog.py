@@ -23,8 +23,9 @@ CATALOG_PATH = ROOT / "knowledge" / "provider-catalog.json"
 
 ALLOWED_CATEGORIES = {"offline", "openPlatformApi", "local"}
 ALLOWED_PROTOCOLS = {"offlineMock", "openAiChatCompletions", "anthropicMessages"}
-ALLOWED_AUTH_METHODS = {"none", "apiKey", "apiKeyOrPkceBrowser"}
+ALLOWED_AUTH_METHODS = {"none", "apiKey", "apiKeyOrPkceBrowser", "apiKeyOrDeviceCode"}
 REVIEWED_IDS = {
+    "huggingface", "vercel", "opencode",
     "mock", "openrouter", "glm", "deepseek", "minimax", "kimi", "kimi-global",
     "openai", "anthropic", "gemini", "siliconflow", "groq", "xai", "ollama",
     "lmstudio", "custom", "custom-anthropic",
@@ -147,6 +148,13 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
             errors.append(f"provider `{pid}` has invalid policyStatus: {pstatus!r}")
 
         base_url = p.get("baseUrl", "")
+        gateways = {
+            "huggingface": ("https://router.huggingface.co/v1", "HF_TOKEN", []),
+            "vercel": ("https://ai-gateway.vercel.sh/v1", "AI_GATEWAY_API_KEY", ["VERCEL_OIDC_TOKEN"]),
+            "opencode": ("https://opencode.ai/inference/openai/v1", "OPENCODE_API_KEY", []),
+        }
+        if pid in gateways and (base_url, p.get("envVar"), p.get("altEnvVars")) != gateways[pid]:
+            errors.append(f"unexpected gateway credential binding for {pid}")
         if base_url in restricted:
             errors.append(f"provider `{pid}` points to a retired endpoint")
         if pid not in {"custom", "custom-anthropic"} and not base_url:
@@ -173,11 +181,18 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
                 or oauth.get("tokenUrl") != "https://openrouter.ai/api/v1/auth/keys"
                 or oauth.get("tokenExchangeKind") != "openRouterPkceKey"
                 or oauth.get("clientId") != "lumasway-pkce"
-                or set(oauth) - {"authorizeUrl", "tokenUrl", "tokenExchangeKind", "clientId", "scopes"}
+                or set(oauth) - {"authorizeUrl", "tokenUrl", "tokenExchangeKind", "clientId", "scopes", "extraAuthorizeParams"}
+                or oauth.get("extraAuthorizeParams") != {"key_label": "LumaSway", "limit": "5", "expiration": "30-days"}
                 or oauth.get("scopes")
             ):
                 errors.append("unexpected OpenRouter OAuth configuration")
-        elif oauth is not None or auth_method == "apiKeyOrPkceBrowser":
+        elif pid == "huggingface":
+            expected = {"clientId": "", "deviceCodeUrl": "https://huggingface.co/oauth/device",
+                        "tokenUrl": "https://huggingface.co/oauth/token", "scopes": ["inference-api"],
+                        "tokenExchangeKind": "standardOAuth"}
+            if auth_method != "apiKeyOrDeviceCode" or oauth != expected:
+                errors.append("unexpected Hugging Face device OAuth configuration")
+        elif oauth is not None or auth_method in {"apiKeyOrPkceBrowser", "apiKeyOrDeviceCode"}:
             errors.append(f"provider `{pid}` lacks approval for OAuth")
         if p.get("visionHeaders") or (p.get("extraHeaders") and (
             pid != "openrouter" or set(p["extraHeaders"]) - {"HTTP-Referer", "X-Title"}

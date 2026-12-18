@@ -1,6 +1,6 @@
 import Foundation
 
-struct ModelConnection: Equatable {
+struct ModelConnection: Codable, Equatable {
     let provider: String
     let endpoint: String
     let model: String
@@ -17,6 +17,60 @@ extension EditorViewModel {
         return ModelConnection(provider: selectedProviderId, endpoint: base.isEmpty ? customBaseUrl : base,
                                model: customModelId.isEmpty ? preset?.defaultModel ?? "" : customModelId)
     }
+
+    #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+    private static let savedConnectionKey = "agent.lastSavedConnection.v1"
+
+    private func validPreference(_ connection: ModelConnection) -> Bool {
+        guard let preset = providers.first(where: { $0.id == connection.provider }), preset.id != "mock",
+              !connection.model.isEmpty, connection.model.utf8.count <= 512,
+              !AgentInput.looksSensitive(connection.model), !AgentInput.looksSensitive(connection.endpoint),
+              !connection.model.contains(where: { $0.isNewline }),
+              let url = URLComponents(string: connection.endpoint), let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.scheme == "https" || (url.scheme == "http" && ["localhost","127.0.0.1","[::1]"].contains(host))
+        else { return false }
+        return preset.baseUrl.isEmpty || preset.baseUrl == connection.endpoint
+    }
+
+    func rememberConnection(in defaults: UserDefaults = .standard) {
+        let value = currentConnection
+        guard validPreference(value), let data = try? JSONEncoder().encode(value) else {
+            defaults.removeObject(forKey: Self.savedConnectionKey)
+            return
+        }
+        defaults.set(data, forKey: Self.savedConnectionKey)
+    }
+
+    func forgetConnection(in defaults: UserDefaults = .standard) {
+        guard let data = defaults.data(forKey: Self.savedConnectionKey),
+              let saved = try? JSONDecoder().decode(ModelConnection.self, from: data),
+              saved.provider == currentConnection.provider, saved.endpoint == currentConnection.endpoint else { return }
+        defaults.removeObject(forKey: Self.savedConnectionKey)
+    }
+
+    func restoreConnection(from defaults: UserDefaults = .standard) {
+        guard let data = defaults.data(forKey: Self.savedConnectionKey),
+              let saved = try? JSONDecoder().decode(ModelConnection.self, from: data),
+              validPreference(saved), let preset = providers.first(where: { $0.id == saved.provider }) else { return }
+        selectedProviderId = saved.provider
+        customModelId = saved.model == preset.defaultModel ? "" : saved.model
+        customBaseUrl = preset.baseUrl.isEmpty ? saved.endpoint : ""
+        aiSendPreview = false
+        verifiedConnection = nil
+    }
+
+    var canSendPhoto: Bool {
+        let target = currentConnection
+        guard let preset = providers.first(where: { $0.id == target.provider }),
+              preset.id != "mock", !target.model.isEmpty, !target.endpoint.isEmpty else { return false }
+        if let declared = imageInputModels.first(where: { $0.id == target.model })?.declaredImageInput {
+            return declared
+        }
+        return preset.category != "local" && preset.supportsVision
+            && target.endpoint == preset.baseUrl && target.model == preset.defaultModel
+    }
+    #endif
 
     var connectionHint: ConnectionHint? {
         let target = currentConnection

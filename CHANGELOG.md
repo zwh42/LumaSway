@@ -2,20 +2,45 @@
 
 ## Unreleased · 未发布
 
-- Agent can propose all 202 recipe parameters across JPEG and full RAW, including local layers, point color, repair, imported masks and frames. [Live iPhone tests](docs/planning/ios-verification.md#iphone-glm-live) cover preview, export, undo and redo. The iPhone app can save a new copy directly to Photos.
-- Agent 支持 JPEG 和完整 RAW 合计 202 个配方参数，覆盖局部图层、点颜色、修复、已导入蒙版和相框。[真机联网测试](docs/planning/ios-verification.md#iphone-glm-live)覆盖预览、导出、撤销和重做。iPhone 可直接将成片保存为相册新副本。
+## v0.4.0
 
-- On iPhone, swipe through a single strip of coded thumbnails, starting with [A01–A10 and B01–B10](docs/guides/color-grading-first-principles.md#featured-looks). The 20 new editable recipes bring the shared Mac, iPhone, CLI and MCP catalog to 68.
-- iPhone 风格面板改为连续横滑，用编号区分系列，从 [A01–A10 和 B01–B10](docs/guides/color-grading-first-principles.zh-CN.md#featured-looks) 开始。两组各 10 款可编辑配方，iPhone、Mac、CLI 与 MCP 共用的目录增至 68 款。
+**Refine the light. Keep the moment.**
 
-- [Sample colors and export a series](docs/guides/studio-probes.md) with pinned readings, targeted HSL, white balance picking, named snapshots, a reference view, full-size inspection and a resumable export queue on Mac. Film mixing and repair controls share the same recipe across Mac, iPhone, CLI and MCP.
-- Mac 新增[画面取样与批量导出](docs/guides/studio-probes.zh-CN.md)，支持固定读数、定向 HSL、白平衡吸管、命名快照、参考图对照、原尺寸查看和导出续跑。Mac、iPhone、CLI 与 MCP 共用胶片效果和污点修复配方。
+**修光影，留真景。**
 
-- iPhone now puts photo import front and center, pairs comparison icons with labels and supports direct curve editing. Eligible builds add [BYOK setup for 14 fixed API endpoints in the App Store candidate](docs/research/ios-byok.md).
-- iPhone 首页突出选照片，原片对比加入图标，曲线支持直接拖动。适用版本新增[自带密钥接入 14 个固定 API 端点](docs/research/ios-byok.zh-CN.md)。
+### Reference-guided editing · 参考图修图
 
-- [Find frames by reference and grade a series](docs/guides/series-review.md) with control locks, previews and guarded undo. Composition advice now cites measured color placement or bright edges. The bundled Mac CLI and MCP share Apple RAW and HEIC decoding with the app.
-- [按图检索、评片与组照调色](docs/guides/series-review.zh-CN.md)支持锁定参数、逐张预览和安全撤销。构图建议标出点睛色或亮边依据。Mac 配套 CLI 和 MCP 与 App 共用 Apple RAW 和 HEIC 解码。
+- Open a photo, press ⌘L on Mac and choose **Match Reference** or **Before & After**. One finished photo gives you slider directions. A pair with the same framing helps estimate which settings changed. Review each adjustment and change the strength before applying. [Mac and CLI guide](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/guides/ai-providers-and-subscriptions.md#vision-reference)
+- 在 Mac 打开照片，按 ⌘L，选择「参考图对色」或「修前修后」。一张成片可参考参数调节方向，同一构图的修前修后图可帮助估算调整量。逐项预览、调节强度后再应用。[Mac 和 CLI 使用说明](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/guides/ai-providers-and-subscriptions.zh-CN.md#vision-reference)
+
+- AI suggests edits to your photo. LumaSway renders the recipe locally and does not generate images with AI. Advice without slider values stays in the conversation and leaves your preview unchanged.
+- AI 只提修图建议，不生成图片。弄影在本机根据原片和配方渲染。没有明确数值的建议只在对话里展示，不会改动当前预览。
+
+- Choose local analysis or explicitly share metadata-stripped previews with a compatible vision model. The CLI accepts `ai plan --reference` and optional `--reference-before`. Model and endpoint permissions are checked before sharing previews.
+- 默认可在本机分析。选用视觉模型时，授权后仅发送移除元数据的图片预览和分析所需信息。CLI 支持 `ai plan --reference` 和可选的 `--reference-before`，传图前检查模型与端点权限。
+
+- On iPhone, **Agent → Match a reference** supports one photo or a pair without a model. The vision option appears on eligible builds with preview permission. This GitHub release ships iOS source and macOS Apple Silicon downloads. [iPhone guide](https://github.com/zwh42/LumaSway/blob/v0.4.0/Apps/iOS/README.md)
+- iPhone 的「Agent → 参考图修图」支持单图和双图，无需配置模型即可本机分析。适用版本开启照片预览权限后，可切换至视觉模型。本次 GitHub 发布包括 iOS 源码和适用于 Apple Silicon 的 Mac 下载包。[iPhone 使用说明](https://github.com/zwh42/LumaSway/blob/v0.4.0/Apps/iOS/README.zh-CN.md)
+
+### More changes since v0.3.2 · 其他更新
+
+- The provider catalog adds Hugging Face, Vercel AI Gateway and OpenCode Console. iPhone settings offer one-time key entry and controls for saved credentials.
+- 服务商目录新增 Hugging Face、Vercel AI Gateway 和 OpenCode Console。iPhone 支持单次输入密钥和管理已保存的凭据。
+
+- Agent can propose all 202 recipe parameters across JPEG and full RAW, including local layers, point color, repair, imported masks and frames. [Live iPhone tests](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/planning/ios-verification.md#iphone-glm-live) cover preview, export, undo and redo. The iPhone app can save a new copy directly to Photos.
+- Agent 支持 JPEG 和完整 RAW 合计 202 个配方参数，覆盖局部图层、点颜色、修复、已导入蒙版和相框。[真机联网测试](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/planning/ios-verification.md#iphone-glm-live)覆盖预览、导出、撤销和重做。iPhone 可直接将成片保存为相册新副本。
+
+- On iPhone, swipe through a single strip of coded thumbnails, starting with [A01–A10 and B01–B10](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/guides/color-grading-first-principles.md#featured-looks). The 20 new editable recipes bring the shared Mac, iPhone, CLI and MCP catalog to 68.
+- iPhone 风格面板改为连续横滑，用编号区分系列，从 [A01–A10 和 B01–B10](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/guides/color-grading-first-principles.zh-CN.md#featured-looks) 开始。两组各 10 款可编辑配方，iPhone、Mac、CLI 与 MCP 共用的目录增至 68 款。
+
+- [Sample colors and export a series](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/guides/studio-probes.md) with pinned readings, targeted HSL, white balance picking, named snapshots, a reference view, full-size inspection and a resumable export queue on Mac. Film mixing and repair controls share the same recipe across Mac, iPhone, CLI and MCP.
+- Mac 新增[画面取样与批量导出](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/guides/studio-probes.zh-CN.md)，支持固定读数、定向 HSL、白平衡吸管、命名快照、参考图对照、原尺寸查看和导出续跑。Mac、iPhone、CLI 与 MCP 共用胶片效果和污点修复配方。
+
+- iPhone now puts photo import front and center, pairs comparison icons with labels and supports direct curve editing. The iOS source includes [BYOK setup and preview permissions](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/research/ios-byok.md).
+- iPhone 首页突出选照片，原片对比加入图标，曲线支持直接拖动。iOS 源码包含[自带密钥接入和预览授权](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/research/ios-byok.zh-CN.md)。
+
+- [Find frames by reference and grade a series](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/guides/series-review.md) with control locks, previews and guarded undo. Composition advice now cites measured color placement or bright edges. The bundled Mac CLI and MCP share Apple RAW and HEIC decoding with the app.
+- [按图检索、评片与组照调色](https://github.com/zwh42/LumaSway/blob/v0.4.0/docs/guides/series-review.zh-CN.md)支持锁定参数、逐张预览和安全撤销。构图建议标出点睛色或亮边依据。Mac 配套 CLI 和 MCP 与 App 共用 Apple RAW 和 HEIC 解码。
 
 ## v0.3.2
 

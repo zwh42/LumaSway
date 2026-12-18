@@ -65,6 +65,8 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
     var endpoint = ""
     var model = ""
     var eligibleAccount: Bool?
+    var oneTimeKey: Bool?
+    var usesOneTimeKey: Bool { requiresKey && oneTimeKey == true }
 
     var preset: ProviderPreset? { (try? Self.catalog.get())?.providers.first { $0.id == profile } }
     var isUnconfigured: Bool { profile.isEmpty || profile == "mock" }
@@ -73,10 +75,57 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
         guard let preset, let group = preset.mobileGroup else { return false }
         return group != .local && !preset.baseUrl.isEmpty
     }
-    var canAttachPhoto: Bool { !isUnconfigured && preset?.supportsVision == true && preset?.mobileGroup != nil }
+    // Optional for older saved settings. Permission is scoped to the exact model
+    // and destination, never inherited from a previous connection.
+    struct PhotoOption: Codable, Equatable, Sendable {
+        let account: String
+        let model: String
+        let declaredInput: Bool?
+        var enabled: Bool
+    }
+    var photoOption: PhotoOption?
+    var selectedModel: String {
+        let id = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? preset?.defaultModel ?? "" : id
+    }
+
+    private var matchingOption: PhotoOption? {
+        guard photoOption?.account == keyAccount, photoOption?.model == selectedModel else { return nil }
+        return photoOption
+    }
+
+    /// nil means unknown. Never use a provider-wide flag for an arbitrary model.
+    var imageInput: Bool? {
+        guard !isUnconfigured, let preset, preset.mobileGroup != nil, !selectedModel.isEmpty,
+              !requestEndpoint.isEmpty else { return nil }
+        if let declared = matchingOption?.declaredInput { return declared }
+        guard hasFixedEndpoint, requestEndpoint == preset.baseUrl,
+              selectedModel == preset.defaultModel else { return nil }
+        return preset.supportsVision ? true : nil
+    }
+
+    var canAttachPhoto: Bool { matchingOption?.enabled == true && imageInput == true }
+
+    mutating func updateImageInput(from models: [DiscoveredModel]) {
+        let declared = models.first { $0.id == selectedModel }?.declaredImageInput
+        let wasEnabled = canAttachPhoto
+        photoOption = PhotoOption(account: keyAccount, model: selectedModel, declaredInput: declared, enabled: false)
+        setPhotoPermission(wasEnabled)
+    }
+
+    mutating func setPhotoPermission(_ enabled: Bool) {
+        photoOption = PhotoOption(account: keyAccount, model: selectedModel,
+                                  declaredInput: matchingOption?.declaredInput, enabled: enabled && imageInput == true)
+    }
+
     var requestEndpoint: String { Self.normalizedEndpoint(endpoint) }
     var host: String { URLComponents(string: requestEndpoint)?.host ?? "" }
     var keyAccount: String { "\(profile)|\(requestEndpoint)" }
+    var canAuthorizeDevice: Bool {
+        profile == "huggingface" && !usesOneTimeKey && preset?.supportsDeviceOAuth == true
+            && hasFixedEndpoint && requestEndpoint == preset?.baseUrl
+    }
+
     var canAuthorizeOpenRouter: Bool {
         guard profile == "openrouter", let preset, preset.supportsBrowserOAuth else { return false }
         return requestEndpoint == preset.baseUrl
@@ -90,7 +139,7 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
     func modelSetup(hasKey: (Self) -> Bool) -> ModelSetup {
         guard Self.allowsExternalProviders, !isUnconfigured else { return .needsSetup }
         do { try validate() } catch { return .needsSetup }
-        if requiresKey && !hasKey(self) { return .missingKey }
+        if requiresKey && !usesOneTimeKey && !hasKey(self) { return .missingKey }
         if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && preset?.defaultModel.isEmpty != false {
             return .needsSetup
         }
@@ -108,6 +157,7 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
+        if AgentAccess.looksLikeSecret(model) || AgentAccess.looksLikeSecret(endpoint) { throw AgentSecurityError.secret }
         if isUnconfigured { throw ProviderConfigurationError.missingKey }
         guard Self.allowsExternalProviders else { throw ProviderConfigurationError.localAdvisorOnly }
         guard let preset, preset.mobileGroup != nil else { throw ProviderConfigurationError.profile }
@@ -142,23 +192,26 @@ struct OpenRouterCodeLogin: Decodable, Identifiable, Sendable {
     static func begin() throws -> Self {
         guard ProviderConfiguration.allowsExternalProviders,
               let raw = lumasway_auth_openrouter_code_login_json() else { throw Failure.begin }
-        defer { lumasway_string_free(raw) }
+        defer { lumasway_secret_free(raw) }
         return try JSONDecoder().decode(Self.self, from: Data(String(cString: raw).utf8))
     }
 
     func redeem(_ code: String) async throws -> String {
         try await ProviderConfiguration.checkBeforeConnection()
+        let grant = AgentAccess.generation
         let apiKey = try await Task.detached(priority: .userInitiated) {
+            try AgentAccess.check(grant)
             let result = code.withCString { codePointer in
                 codeVerifier.withCString { verifierPointer in
                     lumasway_auth_redeem_openrouter_code(codePointer, verifierPointer)
                 }
             }
             guard let result else { throw Failure.redeem }
-            defer { lumasway_string_free(result) }
+            defer { lumasway_secret_free(result) }
             return String(cString: result)
         }.value
         try Task.checkCancellation()
+        try AgentAccess.check(grant)
         return apiKey
     }
 }
@@ -198,6 +251,14 @@ struct ProviderIssue: Equatable {
     var recovery: Recovery? = nil
 
     static func from(_ error: Error, language: AppLanguage, retryPrompt: String? = nil) -> Self {
+        if error is PhotoEditsOnly { return Self(message: AppStrings(language).photoEditsOnly) }
+        if let failure = error as? HFLogin.Failure {
+            if case .retry = failure { return Self(message: failure.message(language), recovery: retryPrompt.map(Recovery.retry)) }
+            return Self(message: failure.message(language), recovery: .settings)
+        }
+        if let security = error as? AgentSecurityError {
+            return Self(message: security.message(language), recovery: .settings)
+        }
         let retry = retryPrompt.map(Recovery.retry)
         if let configuration = error as? ProviderConfigurationError {
             switch configuration {
@@ -226,6 +287,9 @@ struct ProviderIssue: Equatable {
         }
         if let failure = error as? AgentPlanFailure {
             switch (failure.exitCode, failure.httpStatus) {
+            case (8, _):
+                return Self(message: language.text("Photo input was blocked. Check the model or send without a preview.",
+                                                   "照片输入已被拦截。请检查模型，或改为不附预览发送。"), recovery: .settings)
             case (4, _):
                 return Self(message: language.text("The provider refused access. Check the key and model permissions.",
                                                    "服务商拒绝访问。请检查密钥和模型权限。"), recovery: .settings)
@@ -255,70 +319,9 @@ struct ProviderIssue: Equatable {
     }
 }
 
-struct ProviderModelDiscovery: Sendable {
-    func list(_ configuration: ProviderConfiguration, key: String?) async throws -> [String] {
-        try configuration.validate()
-        guard !configuration.isUnconfigured else { return [] }
-        if configuration.requiresKey, key?.isEmpty != false { throw ProviderConfigurationError.missingKey }
-        try await ProviderConfiguration.checkBeforeConnection()
-        let models = try await Task.detached(priority: .userInitiated) {
-            try RustSession.discoverProviderModels(profile: configuration.profile, baseUrl: configuration.requestEndpoint, apiKey: key)
-        }.value
-        try Task.checkCancellation()
-        return Set(models.map(\.id).filter { !$0.isEmpty }).sorted()
-    }
-}
-
-struct ProviderKeyStore: Sendable {
-    private let service = "com.lumasway.ios.agent"
-
-    private func query(_ configuration: ProviderConfiguration) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: configuration.keyAccount,
-         kSecAttrSynchronizable as String: kCFBooleanFalse!]
-    }
-
-    func contains(for configuration: ProviderConfiguration) -> Bool {
-        SecItemCopyMatching(query(configuration) as CFDictionary, nil) == errSecSuccess
-    }
-
-    func load(for configuration: ProviderConfiguration) throws -> String? {
-        try configuration.validate()
-        var request = query(configuration)
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        request[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw ProviderConfigurationError.keychain(status) }
-        return (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
-    }
-
-    func save(_ key: String, for configuration: ProviderConfiguration) throws {
-        let request = query(configuration)
-        try configuration.validate()
-        let values: [String: Any] = [kSecValueData as String: Data(key.utf8),
-                                     kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        var status = SecItemUpdate(request as CFDictionary, values as CFDictionary)
-        if status == errSecItemNotFound {
-            var insert = request
-            insert.merge(values) { _, value in value }
-            status = SecItemAdd(insert as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw ProviderConfigurationError.keychain(status) }
-    }
-
-    func delete(for configuration: ProviderConfiguration) throws {
-        let status = SecItemDelete(query(configuration) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw ProviderConfigurationError.keychain(status) }
-    }
-}
-
-// This is a distribution filter on the shared Rust catalog, never a second
-// source of URLs, auth schemes, models or protocol capabilities.
 enum MobileAPI {
     static let reviewed: Set<String> = [
+        "huggingface", "vercel", "opencode",
         "deepseek", "glm", "zai", "openrouter", "kimi", "kimi-global",
         "minimax", "minimax-global", "siliconflow", "siliconflow-global",
         "groq", "volcengine", "hunyuan", "qianfan"
@@ -342,6 +345,9 @@ enum MobileAPI {
         case "openrouter": "openrouter 开放路由 模型聚合 路由器"
         case "kimi", "kimi-global": "月之暗面 yuezhianmian moonshot kimi"
         case "minimax", "minimax-global": "稀宇 稀宇科技 海螺 hailuo xiyu minimax"
+        case "huggingface": "hugging face hf oauth device code 设备码 令牌 推理"
+        case "vercel": "vercel ai gateway 网关"
+        case "opencode": "open code zen console 控制台"
         case "siliconflow", "siliconflow-global": "硅基流动 guijiliudong siliconflow 模型聚合"
         case "volcengine": "豆包 火山 方舟 字节跳动 doubao huoshan fangzhou bytedance ark"
         case "hunyuan": "腾讯混元 tencent tengxun hunyuan"
@@ -393,6 +399,7 @@ enum MobileAPI {
 
     // Never send a key to discover its issuer. Generic sk- prefixes are ambiguous.
     static func issuer(of key: String) -> String? {
+        if key.hasPrefix("hf_") { return "huggingface" }
         if key.hasPrefix("sk-or-v1-") { return "openrouter" }
         if key.hasPrefix("gsk_") { return "groq" }
         if key.hasPrefix("sk-ant-") { return "anthropic" }

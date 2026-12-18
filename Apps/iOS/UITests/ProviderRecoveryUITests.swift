@@ -31,9 +31,9 @@ import XCTest
         let model = app.textFields["provider.model"]
         model.tap()
         model.typeText("ios-qa")
-        let key = app.secureTextFields["provider.key"]
-        key.tap()
-        key.typeText("synthetic-ios-qa-key")
+        let once = app.switches["provider.one-time"].switches.firstMatch
+        XCTAssertTrue(once.waitForExistence(timeout: 5))
+        if once.value as? String == "0" { once.tap() }
         app.buttons["provider.save"].tap()
 
         app.openTestJPEG()
@@ -47,8 +47,17 @@ import XCTest
         prompt.typeText("QA summary")
         app.buttons["chat.send"].tap()
         let consent = app.buttons["chat.consent.send"]
+        func sendOnce() {
+            let key = app.secureTextFields["chat.consent.key"]
+            XCTAssertTrue(key.waitForExistence(timeout: 5))
+            XCTAssertFalse(consent.isEnabled)
+            key.tap()
+            key.typeText("synthetic-ios-qa-key")
+            XCTAssertTrue(consent.isEnabled)
+            consent.tap()
+        }
         XCTAssertTrue(consent.waitForExistence(timeout: 8))
-        consent.tap()
+        sendOnce()
         XCTAssertTrue(app.staticTexts["chat.proposal"].waitForExistence(timeout: 12))
 
         let follow = app.buttons["chat.follow"]
@@ -62,7 +71,7 @@ import XCTest
         XCTAssertEqual(attachment.label, "Lift exposure gently")
         XCTAssertTrue(consent.waitForExistence(timeout: 8))
         XCTAssertTrue(consent.isHittable)
-        consent.tap()
+        sendOnce()
 
         let retry = app.buttons["chat.provider.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 12))
@@ -80,7 +89,7 @@ import XCTest
         retry.tap()
         XCTAssertTrue(attachment.waitForExistence(timeout: 8))
         XCTAssertTrue(consent.isHittable)
-        consent.tap()
+        sendOnce()
         let result = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
                 app.staticTexts["chat.proposal"].exists &&

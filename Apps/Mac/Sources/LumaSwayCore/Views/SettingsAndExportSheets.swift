@@ -11,7 +11,8 @@ public struct AiSettingsSheet: View {
     @State private var isAuthenticating: Bool = false
     @State private var isTesting: Bool = false
     @State private var isSyncingModels: Bool = false
-    @State private var discoveredModels: [DiscoveredModel] = []
+    private var discoveredModels: [DiscoveredModel] { vm.imageInputModels }
+    @State private var deviceClientID = ProcessInfo.processInfo.environment["LUMASWAY_HF_CLIENT_ID"] ?? ""
     @State private var activeDeviceSession: DeviceLoginSession?
     @State private var devicePollTask: Task<Void, Never>?
     @State private var feedbackMessage: String?
@@ -89,7 +90,6 @@ public struct AiSettingsSheet: View {
                 }
                 .onChange(of: vm.selectedProviderId) {
                     cancelDevicePoll()
-                    discoveredModels = []
                     feedbackMessage = nil
                     resetCredentialDraft()
                     vm.refreshAuthStatuses()
@@ -154,6 +154,14 @@ public struct AiSettingsSheet: View {
                             .padding(.vertical, 2)
                         }
 
+                        if active.supportsDeviceOAuth {
+                            TextField("Hugging Face · Public Client ID", text: $deviceClientID)
+                                .textFieldStyle(.roundedBorder).disabled(isAuthenticating)
+                            Text(vm.language == .zhCN
+                                 ? "使用公开应用的 Client ID 和 inference-api 权限。授权成功后会更新本机钥匙串中的登录。请勿填写客户端密钥。"
+                                 : "Use a public app with device flow and inference-api. Authorization updates this login in Keychain. Never enter a client secret.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         if active.supportsBrowserOAuth || active.supportsDeviceOAuth {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 10) {
@@ -167,7 +175,10 @@ public struct AiSettingsSheet: View {
                                         Button(vm.strings.signInWithDeviceCode, systemImage: "person.badge.key") {
                                             startDeviceFlow(for: active.id)
                                         }
-                                        .disabled(isAuthenticating)
+                                        .disabled(isAuthenticating || !RustSession.validPublicClientID(deviceClientID))
+                                        if isAuthenticating {
+                                            Button(vm.language == .zhCN ? "取消" : "Cancel") { cancelDevicePoll() }
+                                        }
                                     }
                                     if activeStatus?.credentialSource == "authStore" {
                                         Button(role: .destructive) {
@@ -239,7 +250,7 @@ public struct AiSettingsSheet: View {
                             if !discoveredModels.isEmpty {
                                 Menu(vm.language == .zhCN ? "选择模型" : "Pick") {
                                     ForEach(discoveredModels) { model in
-                                        Button(model.supportsVision ? "\(model.id) [Vision]" : "\(model.id) [Text]") {
+                                        Button(model.declaredImageInput == true ? "\(model.id) [Vision]" : model.id) {
                                             vm.customModelId = model.id
                                         }
                                     }
@@ -261,8 +272,6 @@ public struct AiSettingsSheet: View {
                                 )
                                 .textFieldStyle(.roundedBorder)
                                 .onChange(of: vm.customBaseUrl) {
-                                    vm.aiSendPreview = false
-                                    discoveredModels = []
                                     resetCredentialDraft()
                                 }
                                 if let resolved = configPreview?.resolvedEndpoint, !resolved.isEmpty {
@@ -294,7 +303,7 @@ public struct AiSettingsSheet: View {
                             if !discoveredModels.isEmpty {
                                 Menu(vm.language == .zhCN ? "选择模型" : "Pick") {
                                     ForEach(discoveredModels) { model in
-                                        Button(model.supportsVision ? "\(model.id) [Vision]" : "\(model.id) [Text]") {
+                                        Button(model.declaredImageInput == true ? "\(model.id) [Vision]" : model.id) {
                                             vm.customModelId = model.id
                                         }
                                     }
@@ -310,13 +319,13 @@ public struct AiSettingsSheet: View {
                 }
 
                 if let active = activeProvider {
-                    if !active.offline {
+                    if active.id != "mock" {
                         Toggle(vm.strings.aiSendPreviewToggle, isOn: $vm.aiSendPreview)
-                            .disabled(!active.supportsVision)
-                        if !active.supportsVision {
+                            .disabled(!vm.canSendPhoto)
+                        if !vm.canSendPhoto {
                             Text(vm.language == .zhCN
-                                 ? "当前服务商默认仅支持文本摘要模式（不发送预览图）。"
-                                 : "This provider uses histogram & color summary mode only (no preview image upload).")
+                                 ? "当前模型尚未确认支持图片输入。请同步模型或使用文字摘要。"
+                                 : "Image input is unconfirmed for this model. Sync models or use a text summary.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -370,6 +379,7 @@ public struct AiSettingsSheet: View {
                     Task {
                         guard await saveDraftKeyIfPresent(showSuccessFeedback: false) else { return }
                         vm.refreshAuthStatuses()
+                        vm.rememberConnection()
                         vm.showSettingsSheet = false
                     }
                 }
@@ -410,6 +420,7 @@ public struct AiSettingsSheet: View {
         }
         apiKeyDraft = ""
         hasSavedKey = true
+        vm.rememberConnection()
         if showSuccessFeedback {
             feedbackIsError = false
             feedbackMessage = vm.language == .zhCN
@@ -425,6 +436,7 @@ public struct AiSettingsSheet: View {
         defer { isWritingKey = false }
         if await vm.providerKeys.remove(for: vm.selectedProviderId, endpoint: credentialEndpoint) {
             vm.verifiedConnection = nil
+            vm.forgetConnection()
             resetCredentialDraft()
             feedbackIsError = false
             feedbackMessage = vm.language == .zhCN ? "已从本机钥匙串移除密钥。" : "Removed key from local Keychain."
@@ -446,6 +458,7 @@ public struct AiSettingsSheet: View {
                 await MainActor.run {
                     isAuthenticating = false
                     vm.refreshAuthStatuses()
+                    if vm.selectedProviderId == providerId { vm.rememberConnection() }
                     feedbackIsError = false
                     feedbackMessage = vm.language == .zhCN
                         ? "已完成 \(status.provider) 网页登录。"
@@ -462,73 +475,55 @@ public struct AiSettingsSheet: View {
     }
 
     private func startDeviceFlow(for providerId: String) {
+        guard providerId == "huggingface", activeProvider?.supportsDeviceOAuth == true else { return }
         cancelDevicePoll()
         isAuthenticating = true
         feedbackMessage = nil
         feedbackIsError = false
+        let client = deviceClientID
         devicePollTask = Task {
+            defer {
+                if !Task.isCancelled { activeDeviceSession = nil; isAuthenticating = false }
+            }
             do {
-                let session = try await Task.detached(priority: .userInitiated) {
-                    try RustSession.startDeviceLogin(providerId)
-                }.value
-                await MainActor.run {
-                    activeDeviceSession = session
-                    if let url = URL(string: session.verificationUriComplete ?? session.verificationUri) {
-                        NSWorkspace.shared.open(url)
+                var session = try await Task.detached { try RustSession.beginHFLogin(clientID: client) }.value
+                try Task.checkCancellation()
+                guard providerId == vm.selectedProviderId else { return }
+                activeDeviceSession = session
+                if let url = URL(string: session.verificationUri) { NSWorkspace.shared.open(url) }
+                while !Task.isCancelled && Date().timeIntervalSince1970 < Double(session.expiresAt) {
+                    try await Task.sleep(for: .seconds(session.intervalSecs))
+                    let current = session
+                    let result = try await Task.detached { try RustSession.pollHFLogin(current) }.value
+                    try Task.checkCancellation()
+                    guard providerId == vm.selectedProviderId else { return }
+                    if result.status == "pending" {
+                        session.intervalSecs = max(5, result.intervalSecs ?? session.intervalSecs)
+                        continue
                     }
-                }
-                var interval = max(UInt64(1), session.intervalSecs)
-                while !Task.isCancelled {
-                    try await Task.sleep(for: .seconds(interval))
-                    let outcome = try await Task.detached(priority: .userInitiated) {
-                        try RustSession.pollDeviceLogin(providerId, session: session)
-                    }.value
-                    switch outcome.status {
-                    case "authorized":
-                        await MainActor.run {
-                            activeDeviceSession = nil
-                            isAuthenticating = false
-                            vm.refreshAuthStatuses()
-                            feedbackIsError = false
-                            feedbackMessage = vm.language == .zhCN
-                                ? "已完成 \(providerId) 设备登录。"
-                                : "Signed in to \(providerId)."
+                    if result.status == "authorized" {
+                        let login = try HFLogin(client: client, result: result)
+                        guard await vm.providerKeys.saveLogin(login, endpoint: credentialEndpoint) else {
+                            showKeychainError()
+                            return
                         }
-                        return
-                    case "pending":
-                        interval = max(UInt64(1), outcome.intervalSecs ?? interval)
-                    case "expired":
-                        await MainActor.run {
-                            activeDeviceSession = nil
-                            isAuthenticating = false
-                            feedbackIsError = true
-                            feedbackMessage = vm.language == .zhCN
-                                ? "设备授权码已过期，请重新获取。"
-                                : "Device authorization code expired. Try again."
-                        }
-                        return
-                    default:
-                        await MainActor.run {
-                            activeDeviceSession = nil
-                            isAuthenticating = false
-                            feedbackIsError = true
-                            feedbackMessage = outcome.detail ?? "Authorization denied."
-                        }
+                        try Task.checkCancellation()
+                        guard providerId == vm.selectedProviderId else { return }
+                        apiKeyDraft = ""
+                        hasSavedKey = true
+                        vm.rememberConnection()
+                        feedbackMessage = vm.language == .zhCN ? "已安全保存登录，下次打开可继续使用。" : "Sign-in saved in Keychain for next time."
                         return
                     }
+                    break
                 }
-            } catch is CancellationError {
-                await MainActor.run {
-                    activeDeviceSession = nil
-                    isAuthenticating = false
-                }
+                guard !Task.isCancelled else { return }
+                feedbackIsError = true
+                feedbackMessage = vm.language == .zhCN ? "授权被拒绝或已过期。" : "Authorization declined or expired."
             } catch {
-                await MainActor.run {
-                    activeDeviceSession = nil
-                    isAuthenticating = false
-                    feedbackIsError = true
-                    feedbackMessage = vm.providerErrorMessage(error)
-                }
+                guard !Task.isCancelled else { return }
+                feedbackIsError = true
+                feedbackMessage = vm.language == .zhCN ? "请检查公开应用 Client ID 和设备码授权设置。" : "Check the public client ID and device grant settings."
             }
         }
     }
@@ -543,6 +538,7 @@ public struct AiSettingsSheet: View {
     private func signOut(providerId: String) {
         do {
             try RustSession.logoutProvider(providerId)
+            vm.forgetConnection()
             vm.refreshAuthStatuses()
             feedbackIsError = false
             feedbackMessage = vm.language == .zhCN ? "已清除本机登录凭据。" : "Signed out locally."
@@ -590,8 +586,8 @@ public struct AiSettingsSheet: View {
                     )
                 }.value
                 defer { isTesting = false }
-                if let detail = res.discoveredModelsDetail, !detail.isEmpty {
-                    discoveredModels = detail
+                if vm.currentConnection == destination, let detail = res.discoveredModelsDetail, !detail.isEmpty {
+                    vm.imageInputModels = detail
                 }
                 var autoSavedNote = ""
                 if res.ok && acceptsKey && !trimmedKey.isEmpty {
@@ -605,6 +601,7 @@ public struct AiSettingsSheet: View {
                 }
                 feedbackIsError = !res.ok
                 vm.verifiedConnection = res.ok ? destination : nil
+                if res.ok && vm.currentConnection == destination { vm.rememberConnection() }
                 feedbackMessage = vm.language == .zhCN
                     ? "连接成功（HTTP \(res.httpStatus)，\(res.latencyMs) ms\(autoSavedNote)）"
                     : "Connected (HTTP \(res.httpStatus), \(res.latencyMs) ms\(autoSavedNote))"
@@ -625,7 +622,7 @@ public struct AiSettingsSheet: View {
             : nil
         let trimmedKey = KeychainVault.sanitizeKey(apiKeyDraft)
         let endpoint = credentialEndpoint
-        let acceptsKey = activeProvider?.acceptsApiKey == true
+        let acceptsKey = activeProvider?.acceptsApiKey == true && activeProvider?.publicModelList != true
 
         isSyncingModels = true
         feedbackMessage = nil
@@ -639,7 +636,8 @@ public struct AiSettingsSheet: View {
                 }.value
                 await MainActor.run {
                     isSyncingModels = false
-                    discoveredModels = models
+                    guard providerId == vm.selectedProviderId, endpoint == credentialEndpoint else { return }
+                    vm.imageInputModels = models
                     feedbackIsError = false
                     feedbackMessage = vm.language == .zhCN
                         ? "已同步 \(models.count) 个可用模型。"
@@ -669,8 +667,8 @@ public struct AiSettingsSheet: View {
                     let running = runtimes.filter(\.running)
                     if let match = running.first(where: { $0.provider == vm.selectedProviderId }) ?? running.first {
                         vm.selectedProviderId = match.provider
-                        discoveredModels = match.models
-                        if let firstVision = match.models.first(where: \.supportsVision) ?? match.models.first {
+                        vm.imageInputModels = match.models
+                        if let firstVision = match.models.first(where: { $0.declaredImageInput == true }) ?? match.models.first {
                             vm.customModelId = firstVision.id
                         }
                         feedbackIsError = false

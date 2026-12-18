@@ -19,7 +19,15 @@ pub struct PromptPayload<'a> {
     pub system_prompt: &'a str,
     pub user_text: &'a str,
     pub preview_jpeg: Option<&'a [u8]>,
+    pub before_jpeg: Option<&'a [u8]>,
     pub reference_jpeg: Option<&'a [u8]>,
+}
+
+impl<'a> PromptPayload<'a> {
+    // This order is part of the multimodal prompt contract across all protocols.
+    fn images(&self) -> impl Iterator<Item = &'a [u8]> {
+        [self.preview_jpeg, self.before_jpeg, self.reference_jpeg].into_iter().flatten()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +51,9 @@ pub struct CompletionOutput {
 pub struct DiscoveredModel {
     pub id: String,
     pub supports_vision: bool,
+    /// Only explicit input capabilities. Name heuristics are never upload permission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_image_input: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -432,6 +443,13 @@ fn attach_anthropic_auth(
     }
 }
 
+fn check_permission(allowed: &dyn Fn() -> bool) -> Result<(), AiError> {
+    if !allowed() {
+        return Err(AiError::OAuth("request authorization expired".into()));
+    }
+    Ok(())
+}
+
 pub fn execute_completion(
     preset: &ProviderPreset,
     auth: &ResolvedAuth,
@@ -448,6 +466,18 @@ pub fn execute_completion_streaming(
     payload: &PromptPayload<'_>,
     on_token: Option<&mut dyn FnMut(&str)>,
 ) -> Result<CompletionOutput, AiError> {
+    execute_completion_streaming_authorized(preset, auth, model, payload, on_token, &|| true)
+}
+
+pub fn execute_completion_streaming_authorized(
+    preset: &ProviderPreset,
+    auth: &ResolvedAuth,
+    model: &str,
+    payload: &PromptPayload<'_>,
+    on_token: Option<&mut dyn FnMut(&str)>,
+    allowed: &dyn Fn() -> bool,
+) -> Result<CompletionOutput, AiError> {
+    require_permitted_model(preset, model)?;
     security::validate_exchange(preset, auth, &[model, payload.system_prompt, payload.user_text])?;
     let streaming = on_token.is_some();
     let mut guard = security::StreamGuard::new(&auth.bearer_token, on_token);
@@ -458,13 +488,13 @@ pub fn execute_completion_streaming(
             "offline mock provider does not use network transport".into(),
         )),
         WireProtocol::OpenAiChatCompletions => {
-            call_openai_chat_completions(preset, auth, model, payload, on_token)
+            call_openai_chat_completions(preset, auth, model, payload, on_token, allowed)
         }
         WireProtocol::OpenAiCodexResponses => {
-            call_openai_codex_responses(preset, auth, model, payload, on_token)
+            call_openai_codex_responses(preset, auth, model, payload, on_token, allowed)
         }
         WireProtocol::AnthropicMessages => {
-            call_anthropic_messages(preset, auth, model, payload, on_token)
+            call_anthropic_messages(preset, auth, model, payload, on_token, allowed)
         }
     }?;
     guard.finish(&output.text)?;
@@ -477,22 +507,15 @@ fn call_openai_chat_completions(
     model: &str,
     payload: &PromptPayload<'_>,
     mut on_token: Option<&mut dyn FnMut(&str)>,
+    allowed: &dyn Fn() -> bool,
 ) -> Result<CompletionOutput, AiError> {
     let mut sent_bytes = 0usize;
-    let has_images = payload.preview_jpeg.is_some() || payload.reference_jpeg.is_some();
+    let has_images = payload.images().next().is_some();
     let streaming = on_token.is_some();
 
     let user_content = if has_images {
         let mut parts = vec![serde_json::json!({"type": "text", "text": payload.user_text})];
-        if let Some(bytes) = payload.preview_jpeg {
-            sent_bytes += bytes.len();
-            let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-            parts.push(serde_json::json!({
-                "type": "image_url",
-                "image_url": {"url": format!("data:image/jpeg;base64,{b64}")}
-            }));
-        }
-        if let Some(bytes) = payload.reference_jpeg {
+        for bytes in payload.images() {
             sent_bytes += bytes.len();
             let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
             parts.push(serde_json::json!({
@@ -548,7 +571,9 @@ fn call_openai_chat_completions(
     };
 
     if !streaming {
+        check_permission(allowed)?;
         let json = read_json_response(build_req().send_json(body))?;
+        crate::photo_only::check_output(&json)?;
         let content = extract_openai_message_text(&json)
             .ok_or_else(|| AiError::InvalidModelOutput("missing choices[0].message.content".into()))?;
         let usage = extract_openai_usage(&json);
@@ -560,6 +585,7 @@ fn call_openai_chat_completions(
         });
     }
 
+    check_permission(allowed)?;
     let resp = match build_req().send_json(body.clone()) {
         Ok(r) => ensure_success(r)?,
         Err(ureq::Error::Status(400, _)) => {
@@ -567,6 +593,7 @@ fn call_openai_chat_completions(
             if let Some(obj) = body.as_object_mut() {
                 obj.remove("stream_options");
             }
+            check_permission(allowed)?;
             match build_req().send_json(body) {
                 Ok(r) => ensure_success(r)?,
                 Err(ureq::Error::Status(code, _)) => return Err(map_http_status_error(code)),
@@ -582,6 +609,7 @@ fn call_openai_chat_completions(
         let json: serde_json::Value = resp
             .into_json()
             .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
+        crate::photo_only::check_output(&json)?;
         let content = extract_openai_message_text(&json)
             .ok_or_else(|| AiError::InvalidModelOutput("missing choices[0].message.content".into()))?;
         if let Some(cb) = on_token.as_deref_mut() {
@@ -612,21 +640,14 @@ fn call_openai_codex_responses(
     model: &str,
     payload: &PromptPayload<'_>,
     mut on_token: Option<&mut dyn FnMut(&str)>,
+    allowed: &dyn Fn() -> bool,
 ) -> Result<CompletionOutput, AiError> {
     let mut sent_bytes = 0usize;
     let mut content_parts = vec![serde_json::json!({
         "type": "input_text",
         "text": payload.user_text
     })];
-    if let Some(bytes) = payload.preview_jpeg {
-        sent_bytes += bytes.len();
-        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-        content_parts.push(serde_json::json!({
-            "type": "input_image",
-            "image_url": format!("data:image/jpeg;base64,{b64}")
-        }));
-    }
-    if let Some(bytes) = payload.reference_jpeg {
+    for bytes in payload.images() {
         sent_bytes += bytes.len();
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         content_parts.push(serde_json::json!({
@@ -660,6 +681,7 @@ fn call_openai_codex_responses(
         req = req.set(k, v);
     }
 
+    check_permission(allowed)?;
     let resp = match req.send_json(body) {
         Ok(r) => ensure_success(r)?,
         Err(ureq::Error::Status(code, _)) => return Err(map_http_status_error(code)),
@@ -671,6 +693,7 @@ fn call_openai_codex_responses(
         let json: serde_json::Value = resp
             .into_json()
             .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
+        crate::photo_only::check_output(&json)?;
         let text = extract_responses_json_text(&json).ok_or_else(|| {
             AiError::InvalidModelOutput("missing output text in Codex Responses JSON".into())
         })?;
@@ -702,6 +725,7 @@ fn call_anthropic_messages(
     model: &str,
     payload: &PromptPayload<'_>,
     mut on_token: Option<&mut dyn FnMut(&str)>,
+    allowed: &dyn Fn() -> bool,
 ) -> Result<CompletionOutput, AiError> {
     let mut sent_bytes = 0usize;
     let streaming = on_token.is_some();
@@ -709,19 +733,7 @@ fn call_anthropic_messages(
         "type": "text",
         "text": payload.user_text
     })];
-    if let Some(bytes) = payload.preview_jpeg {
-        sent_bytes += bytes.len();
-        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-        content_blocks.push(serde_json::json!({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": "image/jpeg",
-                "data": b64
-            }
-        }));
-    }
-    if let Some(bytes) = payload.reference_jpeg {
+    for bytes in payload.images() {
         sent_bytes += bytes.len();
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
         content_blocks.push(serde_json::json!({
@@ -761,7 +773,9 @@ fn call_anthropic_messages(
     }
 
     if !streaming {
+        check_permission(allowed)?;
         let json = read_json_response(req.send_json(body))?;
+        crate::photo_only::check_output(&json)?;
         let mut combined = String::new();
         if let Some(blocks) = json.get("content").and_then(|v| v.as_array()) {
             for block in blocks {
@@ -786,6 +800,7 @@ fn call_anthropic_messages(
         });
     }
 
+    check_permission(allowed)?;
     let resp = match req.send_json(body) {
         Ok(r) => ensure_success(r)?,
         Err(ureq::Error::Status(code, _)) => return Err(map_http_status_error(code)),
@@ -797,6 +812,7 @@ fn call_anthropic_messages(
         let json: serde_json::Value = resp
             .into_json()
             .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
+        crate::photo_only::check_output(&json)?;
         let mut combined = String::new();
         if let Some(blocks) = json.get("content").and_then(|v| v.as_array()) {
             for block in blocks {
@@ -839,11 +855,20 @@ pub fn discover_models(
     preset: &ProviderPreset,
     auth: &ResolvedAuth,
 ) -> Result<Vec<DiscoveredModel>, AiError> {
+    discover_models_authorized(preset, auth, &|| true)
+}
+
+pub fn discover_models_authorized(
+    preset: &ProviderPreset,
+    auth: &ResolvedAuth,
+    allowed: &dyn Fn() -> bool,
+) -> Result<Vec<DiscoveredModel>, AiError> {
     security::require_supported(preset)?;
     if preset.protocol == WireProtocol::OfflineMock {
         return Ok(vec![DiscoveredModel {
             id: preset.default_model.clone(),
             supports_vision: false,
+            declared_image_input: None,
         }]);
     }
     security::validate_exchange(preset, auth, &[])?;
@@ -853,14 +878,17 @@ pub fn discover_models(
                 DiscoveredModel {
                     id: "gpt-5.3-codex".into(),
                     supports_vision: true,
+                    declared_image_input: None,
                 },
                 DiscoveredModel {
                     id: "gpt-5.2-codex".into(),
                     supports_vision: true,
+                    declared_image_input: None,
                 },
                 DiscoveredModel {
                     id: "gpt-5.1-codex".into(),
                     supports_vision: true,
+                    declared_image_input: None,
                 },
             ]);
         }
@@ -870,6 +898,7 @@ pub fn discover_models(
             vec![DiscoveredModel {
                 id: preset.default_model.clone(),
                 supports_vision: preset.supports_vision,
+                declared_image_input: None,
             }]
         });
     };
@@ -877,6 +906,7 @@ pub fn discover_models(
     let agent = build_http_agent(&url, 15);
     let mut req = agent.get(&url).set("Accept", "application/json");
     match preset.protocol {
+        _ if preset.public_model_list() => {}
         WireProtocol::AnthropicMessages => {
             req = attach_anthropic_auth(req, preset, &auth.bearer_token);
         }
@@ -889,8 +919,26 @@ pub fn discover_models(
         req = req.set(k, v);
     }
 
+    check_permission(allowed)?;
     let json = read_json_response(req.call())?;
-    checked_models(&json, auth)
+    let mut models = checked_models(&json, auth)?;
+    if preset.id == "opencode" {
+        models.retain(|m| console_paid_model(&m.id));
+    }
+    Ok(models)
+}
+
+fn console_paid_model(id: &str) -> bool {
+    let id = id.trim().to_ascii_lowercase();
+    !id.is_empty() && !id.ends_with("-free") && id != "big-pickle"
+}
+
+fn require_permitted_model(preset: &ProviderPreset, model: &str) -> Result<(), AiError> {
+    if crate::photo_only::image_model(model) { return Err(AiError::PhotoEditsOnly); }
+    if preset.id == "opencode" && !console_paid_model(model) {
+        return Err(AiError::OAuth("Choose a paid OpenCode Console API model".into()));
+    }
+    Ok(())
 }
 
 /// Probes local loopback OpenAI-compatible runtimes (Ollama & LM Studio) with an 800ms timeout.
@@ -941,6 +989,7 @@ pub fn probe_provider_connection(
     auth: &ResolvedAuth,
     model: &str,
 ) -> Result<ProviderTestResult, AiError> {
+    require_permitted_model(preset, model)?;
     security::require_supported(preset)?;
     if preset.protocol != WireProtocol::OfflineMock {
         security::validate_exchange(preset, auth, &[model])?;
@@ -963,6 +1012,7 @@ pub fn probe_provider_connection(
             discovered_models_detail: vec![DiscoveredModel {
                 id: preset.default_model.clone(),
                 supports_vision: false,
+                declared_image_input: None,
             }],
             note: "Offline local style advisor ready.".into(),
         }),
@@ -1010,9 +1060,10 @@ pub fn probe_provider_connection(
                         system_prompt: "Reply with OK.",
                         user_text: "ping",
                         preview_jpeg: None,
+                        before_jpeg: None,
                         reference_jpeg: None,
                     };
-                    let _ = call_openai_chat_completions(preset, auth, model, &ping, None)?;
+                    let _ = call_openai_chat_completions(preset, auth, model, &ping, None, &|| true)?;
                     Ok(ProviderTestResult {
                         provider: preset.id.clone(),
                         protocol: preset.protocol,
@@ -1027,6 +1078,7 @@ pub fn probe_provider_connection(
                         discovered_models_detail: vec![DiscoveredModel {
                             id: model.to_string(),
                             supports_vision: infer_model_supports_vision(model),
+                            declared_image_input: None,
                         }],
                         note: "OpenAI-compatible endpoint verified via zero-photo ping (/models unavailable).".into(),
                     })
@@ -1075,9 +1127,10 @@ pub fn probe_provider_connection(
                         system_prompt: "Reply with OK.",
                         user_text: "ping",
                         preview_jpeg: None,
+                        before_jpeg: None,
                         reference_jpeg: None,
                     };
-                    let _ = call_anthropic_messages(preset, auth, model, &ping, None)?;
+                    let _ = call_anthropic_messages(preset, auth, model, &ping, None, &|| true)?;
                     Ok(ProviderTestResult {
                         provider: preset.id.clone(),
                         protocol: preset.protocol,
@@ -1092,6 +1145,7 @@ pub fn probe_provider_connection(
                         discovered_models_detail: vec![DiscoveredModel {
                             id: model.to_string(),
                             supports_vision: infer_model_supports_vision(model),
+                            declared_image_input: None,
                         }],
                         note: "Anthropic-compatible messages endpoint verified via ping.".into(),
                     })
@@ -1105,9 +1159,10 @@ pub fn probe_provider_connection(
                 system_prompt: "Reply with the word OK only.",
                 user_text: "ping",
                 preview_jpeg: None,
+                before_jpeg: None,
                 reference_jpeg: None,
             };
-            let _ = call_openai_codex_responses(preset, auth, model, &ping, None)?;
+            let _ = call_openai_codex_responses(preset, auth, model, &ping, None, &|| true)?;
             Ok(ProviderTestResult {
                 provider: preset.id.clone(),
                 protocol: preset.protocol,
@@ -1122,6 +1177,7 @@ pub fn probe_provider_connection(
                 discovered_models_detail: vec![DiscoveredModel {
                     id: model.to_string(),
                     supports_vision: infer_model_supports_vision(model),
+                    declared_image_input: None,
                 }],
                 note: "Codex Responses endpoint verified with OAuth session.".into(),
             })
@@ -1149,6 +1205,7 @@ pub fn parse_openai_sse_stream<R: BufRead>(
         let Ok(event) = serde_json::from_str::<serde_json::Value>(data) else {
             continue;
         };
+        crate::photo_only::check_output(&event)?;
         if let Some(u) = extract_openai_usage(&event) {
             usage = Some(u);
         }
@@ -1202,6 +1259,7 @@ pub fn parse_anthropic_sse_stream<R: BufRead>(
         let Ok(event) = serde_json::from_str::<serde_json::Value>(data) else {
             continue;
         };
+        crate::photo_only::check_output(&event)?;
         let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
         match kind {
             "message_start" => {
@@ -1299,6 +1357,7 @@ pub fn parse_codex_sse_stream_with_callback<R: BufRead>(
         let Ok(event) = serde_json::from_str::<serde_json::Value>(data) else {
             continue;
         };
+        crate::photo_only::check_output(&event)?;
         let kind = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
         match kind {
             "response.output_text.delta" => {
@@ -1455,42 +1514,81 @@ fn extract_openai_message_text(json: &serde_json::Value) -> Option<String> {
     None
 }
 
-fn extract_discovered_models(json: &serde_json::Value) -> Vec<DiscoveredModel> {
-    let mut by_id = std::collections::BTreeMap::<String, bool>::new();
-    if let Some(arr) = json.get("data").and_then(|v| v.as_array()) {
-        for item in arr {
-            let Some(id) = item
-                .get("id")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-            else {
-                continue;
-            };
-            let explicit_vision = item
-                .pointer("/capabilities/vision")
-                .and_then(|v| v.as_bool())
-                .or_else(|| {
-                    item.pointer("/architecture/input_modalities")
-                        .and_then(|v| v.as_array())
-                        .map(|mods| mods.iter().any(|m| m.as_str() == Some("image")))
-                })
-                .or_else(|| {
-                    item.pointer("/architecture/modality")
-                        .and_then(|v| v.as_str())
-                        .map(|m| m.contains("image"))
-                });
-            let supports_vision =
-                explicit_vision.unwrap_or_else(|| infer_model_supports_vision(id));
-            by_id.insert(id.to_string(), supports_vision);
+fn declared_image_input(item: &serde_json::Value) -> Option<bool> {
+    let mut declared = None;
+    let mut record = |value: bool| {
+        // A negative or conflicting declaration vetoes a positive one.
+        declared = Some(value && declared != Some(false));
+    };
+    for field in ["/capabilities/vision", "/capabilities/image_input/supported"] {
+        if let Some(value) = item.pointer(field) {
+            record(value.as_bool() == Some(true));
         }
     }
-    by_id
-        .into_iter()
-        .map(|(id, supports_vision)| DiscoveredModel {
-            id,
-            supports_vision,
-        })
-        .collect()
+    for field in ["/architecture/input_modalities", "/input_modalities", "/modalities/input"] {
+        if let Some(value) = item.pointer(field) {
+            record(value.as_array().is_some_and(|inputs| {
+                inputs.iter().any(|m| matches!(m.as_str(), Some("image" | "image/jpeg")))
+            }));
+        }
+    }
+    // OpenRouter uses "text+image->text". Never count image *output*.
+    if let Some(modality) = item.pointer("/architecture/modality").and_then(|v| v.as_str())
+        && let Some((inputs, _)) = modality.split_once("->")
+    {
+        record(inputs.split('+').any(|m| m.trim() == "image"));
+    }
+    declared
+}
+
+fn extract_discovered_models(json: &serde_json::Value) -> Vec<DiscoveredModel> {
+    let mut by_id = std::collections::BTreeMap::<String, Option<bool>>::new();
+    let mut excluded = std::collections::BTreeSet::new();
+    if let Some(arr) = json.get("data").and_then(|v| v.as_array()) {
+        for item in arr {
+            let Some(id) = item.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            if crate::photo_only::image_model(id) || crate::photo_only::declares_image_output(item)
+                || item.get("type").and_then(|v| v.as_str()).is_some_and(|kind|
+                matches!(kind, "embedding" | "image" | "video" | "audio" | "reranking" | "image_generation")) {
+                excluded.insert(id);
+                continue;
+            }
+            let declared = declared_image_input(item);
+            by_id.entry(id.to_owned())
+                .and_modify(|prior| {
+                    if *prior != declared { *prior = Some(false); }
+                })
+                .or_insert(declared);
+        }
+    }
+    by_id.retain(|id, _| !excluded.contains(id.as_str()));
+    by_id.into_iter().map(|(id, declared_image_input)| DiscoveredModel {
+        supports_vision: declared_image_input.unwrap_or_else(|| infer_model_supports_vision(&id)),
+        declared_image_input,
+        id,
+    }).collect()
+}
+
+#[test]
+fn photo_input_requires_explicit_input_evidence() {
+    let models = extract_discovered_models(&serde_json::json!({"data": [
+        {"id":"a", "architecture":{"input_modalities":["text","image"]}},
+        {"id":"b", "architecture":{"modality":"text->text+image"}},
+        {"id":"c", "capabilities":{"image_input":{"supported":true}}},
+        {"id":"d", "capabilities":{"vision":true}, "input_modalities":["text"]},
+        {"id":"e", "architecture":{"modality":"text+image->text"}},
+        {"id":"f", "capabilities":{"vision":false}},
+        {"id":"f", "capabilities":{"vision":true}},
+        {"id":"gpt-4.1-mini"},
+        {"id":"h", "modalities":{"input":["image/jpeg","text"]}},
+        {"id":"i", "modalities":{"input":["text"],"output":["image"]}}
+    ]}));
+    assert_eq!(models.iter().map(|m| m.declared_image_input).collect::<Vec<_>>(),
+               [Some(true), Some(true), Some(false), Some(true), Some(false), None, Some(true)]);
+    assert!(models[5].supports_vision);
+    assert!(!models.iter().any(|m| matches!(m.id.as_str(), "b" | "i")));
 }
 
 fn checked_models(json: &serde_json::Value, auth: &ResolvedAuth) -> Result<Vec<DiscoveredModel>, AiError> {
@@ -1530,5 +1628,163 @@ fn map_http_status_error(code: u16) -> AiError {
     AiError::Transient {
         status: code,
         detail: "provider rejected the request".into(),
+    }
+}
+
+/// Only allowlisted fields leave the current-key endpoint. Never return the label,
+/// account identifiers, untrusted response strings or the management credential.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct OpenRouterLimits {
+    pub limit: Option<f64>,
+    pub limit_remaining: Option<f64>,
+    pub limit_reset: Option<String>,
+    pub expires_at: Option<String>,
+    pub include_byok_in_limit: Option<bool>,
+    pub usage: Option<f64>,
+}
+
+fn parse_limits(response: serde_json::Value, token: &str) -> Result<OpenRouterLimits, AiError> {
+    let invalid = || AiError::InvalidModelOutput("invalid key limits".into());
+    let data = response.get("data").ok_or_else(invalid)?;
+    if !data.is_object() || data.get("limit").is_none() || data.get("expires_at").is_none() {
+        return Err(invalid());
+    }
+    let limits: OpenRouterLimits = serde_json::from_value(data.clone()).map_err(|_| invalid())?;
+    if let Some(expiry) = &limits.expires_at {
+        security::reject_echo(token, expiry)?;
+        if expiry.len() < 10 || expiry.len() > 40 ||
+            !expiry.bytes().all(|b| b.is_ascii_digit() || b"-:TZ.+".contains(&b)) {
+            return Err(invalid());
+        }
+    }
+    if let Some(reset) = &limits.limit_reset {
+        security::reject_echo(token, reset)?;
+        if !matches!(reset.as_str(), "daily" | "weekly" | "monthly") {
+            return Err(invalid());
+        }
+    }
+    Ok(limits)
+}
+
+pub fn openrouter_limits(key: Option<&str>) -> Result<OpenRouterLimits, AiError> {
+    openrouter_limits_authorized(key, &|| true)
+}
+
+pub fn openrouter_limits_authorized(key: Option<&str>, allowed: &dyn Fn() -> bool) -> Result<OpenRouterLimits, AiError> {
+    let preset = crate::find_provider("openrouter").ok_or(AiError::InsecureEndpoint)?;
+    let mut store = crate::AuthStore::for_request("openrouter", key).map_err(AiError::OAuth)?;
+    let auth = crate::resolve_runtime_auth(&preset, key, None, &mut store)?;
+    security::validate_exchange(&preset, &auth, &[])?;
+    if auth.base_url != preset.base_url || auth.bearer_token.is_empty() {
+        return Err(AiError::InsecureEndpoint);
+    }
+    let url = format!("{}/key", preset.base_url);
+    let request = build_http_agent(&url, 15).get(&url)
+        .set("Authorization", &format!("Bearer {}", auth.bearer_token));
+    check_permission(allowed)?;
+    parse_limits(read_json_response(request.call())?, &auth.bearer_token)
+}
+
+#[test]
+fn key_limits_do_not_expose_provider_text_or_identifiers() {
+    let data = serde_json::json!({"data":{"limit":5.0,"limit_remaining":4.0,"expires_at":null,
+        "label":"private-value","creator_user_id":"private-value","include_byok_in_limit":false}});
+    let result = serde_json::to_value(parse_limits(data.clone(), "private-value").unwrap()).unwrap();
+    assert_eq!(result["limitRemaining"], 4.0);
+    assert_eq!(result["includeByokInLimit"], false);
+    assert!(!result.to_string().contains("private-value"));
+    for field in ["limit_reset", "expires_at"] {
+        let mut unsafe_reply = data.clone();
+        unsafe_reply["data"][field] = "private-value".into();
+        assert!(parse_limits(unsafe_reply, "private-value").is_err());
+    }
+    assert!(parse_limits(serde_json::json!({"data":{}}), "private-value").is_err());
+}
+
+#[test]
+fn revoked_grant_blocks_photo_and_discovery_before_wire_dispatch() {
+    let preset = crate::find_provider("custom").unwrap();
+    let auth = ResolvedAuth {
+        bearer_token: "synthetic-grant-fixture".into(),
+        base_url: "http://127.0.0.1:1/v1".into(),
+        account_id: None,
+        extra_headers: Default::default(),
+        source: "fixture".into(),
+    };
+    let payload = PromptPayload {
+        system_prompt: "editing",
+        user_text: "lift shadows",
+        preview_jpeg: Some(b"synthetic"),
+        before_jpeg: None,
+        reference_jpeg: None,
+    };
+    let rejected = |err| matches!(err, AiError::OAuth(msg) if msg == "request authorization expired");
+    assert!(rejected(discover_models_authorized(&preset, &auth, &|| false).unwrap_err()));
+    assert!(rejected(execute_completion_streaming_authorized(
+        &preset, &auth, "fixture", &payload, None, &|| false,
+    ).unwrap_err()));
+}
+
+
+#[test]
+fn gateway_model_discovery_needs_no_key_and_respects_limits() {
+    for id in ["vercel", "huggingface", "opencode"] {
+        let preset = crate::find_provider(id).unwrap();
+        assert!(preset.public_model_list());
+        let denied = crate::discover_provider_models_authorized(id, None, None, &|| false);
+        assert!(matches!(denied, Err(AiError::OAuth(_))));
+        assert!(crate::discover_provider_models_authorized(
+            id, Some("https://wrong.example/v1"), None, &|| false
+        ).is_err());
+    }
+    let preset = crate::find_provider("opencode").unwrap();
+    assert!(require_permitted_model(&preset, "example-free").is_err());
+    assert!(require_permitted_model(&preset, &preset.default_model).is_ok());
+}
+
+#[test]
+fn reference_order_and_byte_count_across_wire_formats() {
+    use std::io::Write;
+    let payload = PromptPayload {
+        system_prompt: "system",
+        user_text: "user",
+        preview_jpeg: Some(b"target"),
+        before_jpeg: Some(b"before"),
+        reference_jpeg: Some(b"after"),
+    };
+    let preset = crate::find_provider("custom").unwrap();
+    type Adapter = fn(
+        &ProviderPreset, &ResolvedAuth, &str, &PromptPayload<'_>, Option<&mut dyn FnMut(&str)>,
+        &dyn Fn() -> bool,
+    ) -> Result<CompletionOutput, AiError>;
+    for adapter in [
+        call_openai_chat_completions as Adapter,
+        call_openai_codex_responses,
+        call_anthropic_messages,
+    ] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let auth = ResolvedAuth {
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            bearer_token: "test-fixture".into(),
+            account_id: None,
+            extra_headers: Default::default(),
+            source: "test".into(),
+        };
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = crate::tests::read_http_request(&mut stream);
+            let body = r#"{"output_text":"ok","choices":[{"message":{"content":"ok"}}],"content":[{"type":"text","text":"ok"}]}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            request
+        });
+        let out = adapter(&preset, &auth, "test", &payload, None, &|| true).unwrap();
+        assert_eq!(out.sent_image_bytes, 17);
+        let request = server.join().unwrap();
+        let positions = ["target", "before", "after"].map(|role| {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(role);
+            request.find(&b64).unwrap()
+        });
+        assert!(positions[0] < positions[1] && positions[1] < positions[2]);
     }
 }

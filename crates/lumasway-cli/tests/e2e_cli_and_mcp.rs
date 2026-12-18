@@ -1150,6 +1150,7 @@ fn disabled_credentials_can_be_removed_without_enabling_login_or_disclosing_secr
     let secret = "synthetic-discontinued-credential";
     let old = lumasway_ai::StoredCredential::ApiKey { key: secret.into(), updated_at: 1 };
     let oauth = lumasway_ai::StoredCredential::OAuth {
+        client_id: None,
         access_token: secret.into(),
         refresh_token: Some(secret.into()),
         expires_at: None,
@@ -2526,5 +2527,49 @@ fn agent_preview_is_identical_across_cli_and_mcp_and_does_not_commit() {
     args["out"] = json!(dir.path().join("stale.png"));
     args["plan"]["baseRevision"] = json!(1);
     assert_eq!(mcp_call("preview_plan", args)["isError"], true);
+    assert_eq!(cli_result(&["inspect", "--project", p])["project"]["currentRevision"], 0);
+}
+
+#[test]
+fn vision_reference_requires_explicit_consent_and_a_capable_model() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("private-reference.png");
+    write_test_png(&source);
+    let project = dir.path().join("target.photoproj");
+    let p = project.to_str().unwrap();
+    let input = source.to_str().unwrap();
+    cli_result(&["project", "create", "--project", p, "--input", input]);
+    let base = ["ai", "plan", "--project", p, "--profile", "mock", "--prompt", "match",
+                "--reference", input, "--json"];
+    for extra in [
+        &["--allow-media-to", "mock"][..],
+        &["--input-mode", "preview"],
+        &["--input-mode", "preview", "--allow-media-to", "elsewhere"],
+        &["--input-mode", "preview", "--allow-media-to", "mock"],
+    ] {
+        let (exit, result) = run_json(&[base.as_slice(), extra].concat());
+        assert_eq!(exit, 8, "{result}");
+    }
+    let (exit, _) = run_json(&[base.as_slice(), &["--input-mode", "preview", "--allow-media-to",
+        "mock", "--reference-before", input]].concat());
+    assert_eq!(exit, 2);
+    assert_eq!(cli_result(&["inspect", "--project", p])["project"]["currentRevision"], 0);
+}
+
+#[test]
+fn image_generation_never_writes_a_proposal() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("photo.png");
+    write_test_png(&source);
+    let project = dir.path().join("target.photoproj");
+    let p = project.to_str().unwrap();
+    cli_result(&["project", "create", "--project", p, "--input", source.to_str().unwrap()]);
+    let output = dir.path().join("plan.json");
+    for prompt in ["生成一张猫的照片", "generative fill", "add a cat"] {
+        let (exit, result) = run_json(&["ai", "plan", "--project", p, "--prompt", prompt,
+            "--out", output.to_str().unwrap(), "--json"]);
+        assert_eq!(exit, 8, "{result}");
+        assert!(!output.exists());
+    }
     assert_eq!(cli_result(&["inspect", "--project", p])["project"]["currentRevision"], 0);
 }

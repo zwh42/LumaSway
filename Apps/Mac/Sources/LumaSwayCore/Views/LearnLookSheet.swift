@@ -31,6 +31,15 @@ struct LearnLookSheet: View {
     @State private var protectSkin = false
     @State private var text = ""
     @State private var problem: String?
+    @State private var vision = false
+    @State private var instruction = ""
+    private var useVision: Bool {
+        #if LUMASWAY_LOCAL_ADVISOR_ONLY
+        false
+        #else
+        vision && vm.canSendPhoto && mode != .tutorial
+        #endif
+    }
     @Environment(\.dismiss) private var dismiss
     private var zh: Bool { vm.language == .zhCN }
     private var cleanText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -57,6 +66,14 @@ struct LearnLookSheet: View {
                     ForEach(LessonMode.allCases) { kind in Text(kind.title(zh)).tag(kind) }
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
+            #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+            if mode != .tutorial && vm.canSendPhoto {
+                Picker(zh ? "处理方式" : "Process with", selection: $vision) {
+                    Text(zh ? "本机拆解" : "On Mac").tag(false)
+                    Text(zh ? "视觉模型" : "Vision model").tag(true)
+                }.pickerStyle(.segmented)
+            }
+            #endif
             if mode == .match {
                 matchSettings
             } else if mode == .pair {
@@ -73,9 +90,10 @@ struct LearnLookSheet: View {
                     ReferenceSlot(title: zh ? "修后" : "After", url: $after, zh: zh)
                 }
                 #if !LUMASWAY_LOCAL_ADVISOR_ONLY
-                Text(zh ? "仅在本机处理参考图。可将估算出的参数交给 AI 进一步调整。"
-                        : "Both photos stay on this Mac. You can share the estimated settings with AI for refinement.")
-                    .font(.callout).foregroundStyle(.secondary)
+                if !useVision {
+                    Text(zh ? "两张参考图仅在本机处理。" : "Both references stay on this Mac.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 #endif
             } else {
                 Text(zh ? "粘贴教程，每项用逗号或换行分隔。本机可识别数值和常用调色用语。"
@@ -99,6 +117,27 @@ struct LearnLookSheet: View {
                     #endif
                 }
             }
+            #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+            if useVision {
+                let target = vm.currentConnection
+                TextField(zh ? "补充要求（可选），如保留肤色" : "Optional instructions, e.g. preserve skin tones", text: $instruction)
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(target.model, systemImage: StudioStyle.modelSymbol).font(.headline)
+                    Text(target.endpoint).textSelection(.enabled).lineLimit(3).truncationMode(.middle)
+                    Text(mode == .pair
+                         ? (zh ? "发送当前照片、修前和修后图的预览，以及本机估算的参数。"
+                               : "Send previews of the current, before and after photos with locally estimated settings.")
+                         : (zh ? "发送当前照片和参考成片的预览。" : "Send previews of the current photo and finished reference."))
+                    Text(zh ? "JPEG 长边最多 1024 像素，移除元数据。附上要求、当前配方和画面统计。仅生成可逐项调整的方案。"
+                            : "JPEGs up to 1024 px without metadata, plus instructions, current settings and photo statistics. Review each suggested adjustment before applying.")
+                }
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if mode != .tutorial && !vm.canSendPhoto {
+                Text(zh ? "选择已确认支持图片输入的模型后，可用视觉模型拆解。"
+                        : "Choose a model with verified image input to use vision here.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            #endif
             if let problem {
                 Text(problem).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -120,9 +159,28 @@ struct LearnLookSheet: View {
                 #endif
                 Spacer()
                 Button(zh ? "取消" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(zh ? "本机拆解并预览" : "Preview on Mac") { preview() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(input == nil)
+                if !useVision {
+                    Button(zh ? "本机拆解并预览" : "Preview on Mac") { preview() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(input == nil)
+                }
+                #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+                if useVision {
+                    let count = mode == .pair ? 3 : 2
+                    Button(zh ? "发送 \(count) 张预览" : "Send \(count) previews") {
+                        guard let finished = mode == .pair ? after : reference else { return }
+                        let request = mode == .pair
+                            ? (zh ? "把修前到修后的调色变化拆成动作，适配当前照片。" : "Adapt the before-to-after edits to my current photo as individual adjustments.")
+                            : (zh ? "参考成片的风格，为当前照片逐项调色。" : "Match the finished reference with individual edits to my current photo.")
+                        vm.requestReferenceProposal(after: finished, before: mode == .pair ? before : nil,
+                                                    prompt: request + "\n" + instruction)
+                        dismiss()
+                    }
+                    .buttonStyle(StudioActionStyle())
+                    .disabled(input == nil || vm.isGeneratingAI || !vm.canAdjust)
+                    .accessibilityIdentifier("agent.reference.send")
+                }
+                #endif
             }
         }
         .padding(22).frame(width: 544, alignment: .leading)
@@ -143,8 +201,8 @@ struct LearnLookSheet: View {
     }
 
     @ViewBuilder private var matchSettings: some View {
-        Text(zh ? "可选择不同场景的参考图。在本机估算可编辑参数，预览时可调整强度或逐项关闭。"
-                : "Choose a reference from any scene. This Mac estimates editable settings. Adjust strength or disable individual edits in preview.")
+        Text(zh ? "选择一张修好的照片，可来自不同场景。预览时可调整强度或逐项关闭。"
+                : "Choose a finished photo from any scene. Adjust strength or disable individual edits in preview.")
             .fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 16) {
             VStack(spacing: 6) {
@@ -161,12 +219,14 @@ struct LearnLookSheet: View {
             .frame(maxWidth: .infinity)
             ReferenceSlot(title: zh ? "参考图" : "Reference", url: $reference, zh: zh)
         }
-        Picker(zh ? "匹配" : "Match", selection: $matchMode) {
-            Text(zh ? "色彩" : "Color").tag(RustSession.MatchMode.color)
-            Text(zh ? "影调" : "Tone").tag(RustSession.MatchMode.tone)
-            Text(zh ? "色彩和影调" : "Color and tone").tag(RustSession.MatchMode.full)
-        }.pickerStyle(.segmented)
-        Toggle(zh ? "减小近似肤色区域的偏色" : "Limit color shifts in skin-like tones", isOn: $protectSkin)
+        if !useVision {
+            Picker(zh ? "匹配" : "Match", selection: $matchMode) {
+                Text(zh ? "色彩" : "Color").tag(RustSession.MatchMode.color)
+                Text(zh ? "影调" : "Tone").tag(RustSession.MatchMode.tone)
+                Text(zh ? "色彩和影调" : "Color and tone").tag(RustSession.MatchMode.full)
+            }.pickerStyle(.segmented)
+            Toggle(zh ? "减小近似肤色区域的偏色" : "Limit color shifts in skin-like tones", isOn: $protectSkin)
+        }
     }
 
     private func preview() {

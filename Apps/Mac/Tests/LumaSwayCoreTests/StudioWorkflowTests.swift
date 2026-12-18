@@ -302,3 +302,80 @@ private func awaitFrame(_ vm: EditorViewModel, matching predicate: () -> Bool) a
     vm.discardTurn(id: turn.id)
     #expect(vm.inspect == first && vm.draftRecipe == first.recipe)
 }
+
+#if !LUMASWAY_LOCAL_ADVISOR_ONLY
+// Optional integration run against scripts/test_ios_provider_stub.py and the bundled CLI.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LUMASWAY_REFERENCE_STUB"] != nil))
+@MainActor func visionReferencesMatchCLIWithoutApplying() async throws {
+    let endpoint = try #require(ProcessInfo.processInfo.environment["LUMASWAY_REFERENCE_STUB"])
+    try #require(URL(string: endpoint)?.host == "127.0.0.1")
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let vm = EditorViewModel()
+    vm.loadBuiltInDemo()
+    try await awaitFrame(vm) { !vm.isOpening && vm.canvas.renderedImage != nil }
+    let project = try #require(vm.inspect)
+    let folder = URL(fileURLWithPath: project.projectPath).deletingLastPathComponent()
+    try #require(folder.lastPathComponent.hasPrefix("LumaSwayDemo-"))
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let before = folder.appending(path: "before.png")
+    let after = folder.appending(path: "finished.png")
+    let cli = root.appending(path: "target/release/lumasway")
+    func run(_ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = cli
+        process.arguments = arguments + ["--project", project.projectPath, "--json"]
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+    }
+    let recipe = folder.appending(path: "plus.json")
+    try run(["preview", "--out", before.path, "--max-edge", "400"])
+    try run(["ai", "plan", "--profile", "mock", "--prompt", "only increase exposure by 0.6 EV", "--out", recipe.path])
+    try run(["preview", "--plan", recipe.path, "--out", after.path, "--max-edge", "400"])
+    vm.selectedProviderId = "mock"
+    vm.requestReferenceProposal(after: after, before: nil, prompt: "QA reference 2")
+    #expect(!vm.isGeneratingAI)
+    // Route the test UI to this process's ephemeral loopback port.
+    let local = try #require(vm.providers.first { $0.id == "ollama" })
+    var testPreset = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(local)) as? [String: Any])
+    testPreset["baseUrl"] = ""
+    vm.providers = [try JSONDecoder().decode(ProviderPreset.self, from: JSONSerialization.data(withJSONObject: testPreset))]
+    vm.selectedProviderId = local.id
+    vm.customModelId = "ios-qa"
+    vm.customBaseUrl = endpoint
+    vm.imageInputModels = [.init(declaredImageInput: true, id: "ios-qa", supportsVision: true)]
+    vm.verifiedConnection = vm.currentConnection
+    try #require(vm.canAdjust)
+    try #require(vm.canSendPhoto)
+    for count in [2, 3] {
+        let prompt = "QA reference \(count)"
+        let out = folder.appending(path: "proposal-\(count).json")
+        try run(["ai", "plan", "--profile", "ollama", "--model", "ios-qa", "--base-url", endpoint,
+                 "--prompt", prompt, "--input-mode", "preview", "--allow-media-to", "ollama",
+                 "--out", out.path, "--reference", after.path] + (count == 3 ? ["--reference-before", before.path] : []))
+        let plan = try JSONDecoder().decode(EditPlanPayload.self, from: Data(contentsOf: out))
+        vm.requestReferenceProposal(after: after, before: count == 3 ? before : nil, prompt: prompt)
+        try #require(vm.isGeneratingAI)
+        try await awaitFrame(vm) { !vm.isGeneratingAI && vm.activeTurn != nil && vm.canvas.renderedRecipe == vm.draftRecipe }
+        let turn = try #require(vm.activeTurn)
+        #expect(turn.plan.operations == plan.operations)
+        #expect(turn.plan.baseRevision == plan.baseRevision && turn.plan.assetId == plan.assetId)
+        #expect(turn.citations.isEmpty && vm.draftRecipe.lightExposure == 0.25)
+        #expect(turn.directions.first?.direction == .increase && turn.directions.first?.previewed == true)
+        #expect(vm.inspect == project && !vm.aiSendPreview)
+        vm.discardTurn(id: turn.id)
+    }
+    vm.requestReferenceProposal(after: after, before: nil, prompt: "生成一张猫的照片")
+    #expect(vm.errorMessage == vm.strings.photoEditsOnly)
+    #expect(!vm.isGeneratingAI && vm.activeTurn == nil && vm.inspect == project)
+    vm.requestReferenceProposal(after: after, before: nil, prompt: "QA reference 2 advice only")
+    try await awaitFrame(vm) { !vm.isGeneratingAI }
+    let advice = try #require(vm.agentTurns.last)
+    #expect(advice.status == .advice && advice.plan.operations.isEmpty)
+    #expect(advice.directions.first?.title("高光", language: .zhCN) == "↓ 调低高光")
+    #expect(advice.directions.first?.previewed == false)
+    #expect(vm.canAdjust && vm.activeTurn == nil && vm.inspect == project)
+}
+#endif

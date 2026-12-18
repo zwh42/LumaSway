@@ -36,7 +36,7 @@ char *lumasway_licenses_json(void);
 /* Subscription / OAuth credential management and zero-photo provider connectivity test. */
 char *lumasway_auth_status_json(char **err_out);
 bool lumasway_auth_logout(const char *profile, char **err_out);
-/* OpenRouter paste-code PKCE. Returns NULL on failure. Caller frees non-NULL strings. */
+/* OpenRouter paste-code PKCE. Returns NULL on failure. Use lumasway_secret_free for private results. */
 char *lumasway_auth_openrouter_code_login_json(void);
 /* Returns a private API key. Store in the OS credential store and never log it. */
 char *lumasway_auth_redeem_openrouter_code(const char *code, const char *verifier);
@@ -45,6 +45,10 @@ char *lumasway_auth_browser_login_json(
     uint64_t timeout_secs,
     char **err_out
 );
+/* HF only. Private result requires lumasway_secret_free. */
+char *lumasway_auth_hf_refresh_json(const char *client_id, const char *refresh_token);
+/* Pass NULL session to begin. Private return value requires lumasway_secret_free. */
+char *lumasway_auth_hf_device_json(const char *client_id, const char *session_json);
 char *lumasway_auth_start_device_login_json(
     const char *profile,
     char **err_out
@@ -58,14 +62,35 @@ char *lumasway_provider_test_json(
     const char *request_json,
     char **err_out
 );
+/* Borrowed for the synchronous call only. No key material belongs in request_json.
+ * allowed, when supplied, is called synchronously before provider dispatch. */
+typedef struct {
+    const uint8_t *bytes;
+    size_t len;
+    uint64_t grant;
+    bool (*allowed)(uint64_t);
+} LumaSwayCredential;
+void lumasway_secret_free(char *ptr);
+char *lumasway_provider_test_with_credential_json(const char *request_json, char **err_out, LumaSwayCredential credential);
+char *lumasway_openrouter_limits_json(LumaSwayCredential credential);
 char *lumasway_provider_models_json(
     const char *request_json,
     char **err_out
+);
+char *lumasway_provider_models_with_credential_json(
+    const char *request_json,
+    char **err_out,
+    LumaSwayCredential credential
 );
 char *lumasway_provider_local_json(char **err_out);
 char *lumasway_provider_preview_config_json(
     const char *request_json,
     char **err_out
+);
+char *lumasway_provider_preview_config_with_credential_json(
+    const char *request_json,
+    char **err_out,
+    LumaSwayCredential credential
 );
 
 /* Generates a built-in synthetic demo photo PNG so first-time users can explore immediately. */
@@ -239,7 +264,11 @@ char *lumasway_session_preview_plan_recipe_json(
 char *lumasway_session_undo(LumaSwaySession *session, char **err_out);
 char *lumasway_session_redo(LumaSwaySession *session, char **err_out);
 
-/* Propose an EditPlan via BYOK OpenAI-compatible provider or offline mock advisor. */
+/* Offline feedback only. The engine checks again before planning. */
+bool lumasway_photo_edit_allowed(const char *prompt, const char *model);
+
+/* Propose an EditPlan. PHOTO_EDITS_ONLY in err_out distinguishes the
+   photo-editing policy from other refusals (CLI exit code 8). */
 char *lumasway_session_ai_plan_json(
     const LumaSwaySession *session,
     const char *request_json,
@@ -268,6 +297,15 @@ char *lumasway_session_ai_plan_streaming_json(
     LumaSwayAiTokenCallback on_token,
     LumaSwayAiFailure *failure_out,
     char **err_out
+);
+char *lumasway_session_ai_plan_streaming_with_credential_json(
+    const LumaSwaySession *session,
+    const char *request_json,
+    void *token_context,
+    LumaSwayAiTokenCallback on_token,
+    LumaSwayAiFailure *failure_out,
+    char **err_out,
+    LumaSwayCredential credential
 );
 
 /* Full-resolution export (format: "jpeg"|"png"|"tiff16"|"tiff32"|"webp", color_space: "srgb"|"display-p3"). */

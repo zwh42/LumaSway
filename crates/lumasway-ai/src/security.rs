@@ -67,6 +67,12 @@ pub(crate) fn restricted_route(url: &Url) -> bool {
     })
 }
 
+pub(crate) fn image_route(url: &Url) -> bool {
+    let path = normalized_path(url.path());
+    ["/images/generations", "/images/edits", "/images/variations", "/txt2img", "/img2img", "/text-to-image"]
+        .iter().any(|route| path.ends_with(route) || path.contains(&format!("{route}/")))
+}
+
 fn normalized_path(path: &str) -> String {
     let decoded = url::form_urlencoded::parse(format!("p={}", path.replace('&', "%26")).as_bytes())
         .next()
@@ -420,6 +426,7 @@ mod tests {
             system_prompt: "Return JSON.",
             user_text: "Adjust contrast",
             preview_jpeg: None,
+            before_jpeg: None,
             reference_jpeg: None,
         };
         let text = format!(r#"{{"choices":[{{"message":{{"content":"{SECRET}"}}}}]}}"#);
@@ -443,4 +450,32 @@ mod tests {
         assert!(!err.to_string().contains(SECRET));
         assert!(streamed.is_empty());
     }
+}
+
+/// Also catch a credential from a *different* provider before building a
+/// remote prompt. This best-effort check complements exact-token rejection.
+pub(crate) fn looks_like_credential(input: &str) -> bool {
+    let mut previous = "";
+    for word in input.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_')) {
+        if word.is_empty() {
+            continue;
+        }
+        if word.len() >= 8 && ["bearer", "api_key", "x-api-key"].iter()
+            .any(|marker| previous.eq_ignore_ascii_case(marker)) {
+            return true;
+        }
+        if ["sk-", "hf_", "gsk_", "AIza", "xai-", "ghp_", "github_pat_", "st-"].iter()
+            .any(|prefix| word.starts_with(prefix) && word.len() >= prefix.len() + 12) {
+            return true;
+        }
+        previous = word;
+    }
+    false
+}
+
+#[test]
+fn detects_other_providers_keys_in_remote_prompts() {
+    assert!(looks_like_credential("提亮照片，sk-or-v1-synthetic-example"));
+    assert!(looks_like_credential("Authorization: Bearer example-only"));
+    assert!(!looks_like_credential("mask-feather highlights, lift the sky"));
 }

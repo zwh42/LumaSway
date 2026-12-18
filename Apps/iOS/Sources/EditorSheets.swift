@@ -14,15 +14,22 @@ struct AgentSettingsView: View {
     @State private var hasKey = false
     @State private var errorMessage: String?
     @State private var notices: String?
-    @State private var availableModels: [String] = []
+    @State private var availableModels: [DiscoveredModel] = []
     @State private var modelSearch: UUID?
     @State private var showPrivacy = false
     #if LUMASWAY_LOCAL_ADVISOR_ONLY
     @State private var showCameraHelp = false
     #endif
+    @State private var deviceLogin = false
     @State private var openRouterLogin: OpenRouterCodeLogin?
     @State private var authorizedKeyReady = false
+    @State private var pendingLogin: HFLogin?
     private let keys = ProviderKeyStore()
+    @Environment(\.scenePhase) private var phase
+    @State private var mode = KeyProtection.everyUse
+    @State private var saving = false
+    @State private var confirmDelete = false
+    @State private var legacy = false
 
     init(language: AppLanguage, preferredLanguage: Binding<String>, configuration: ProviderConfiguration,
          presets: [ProviderPreset], startWithAPI: Bool = false, onSave: @escaping (ProviderConfiguration) -> Void) {
@@ -44,6 +51,14 @@ struct AgentSettingsView: View {
                 #if !LUMASWAY_LOCAL_ADVISOR_ONLY
                 if !presets.isEmpty {
                     providerSection
+                    Section {
+                        NavigationLink {
+                            AgentPrivacyView(configuration: draft, language: language, onRemove: resetCredentialDraft)
+                        } label: {
+                            Label(language.text("Security & Privacy", "安全与隐私"), systemImage: "lock.shield")
+                        }
+                        .accessibilityIdentifier("provider.security")
+                    }
                 }
                 #endif
                 Section(language.text("Interface language", "界面语言")) {
@@ -73,15 +88,18 @@ struct AgentSettingsView: View {
                 }
                 if let errorMessage { Text(errorMessage).foregroundStyle(.orange).font(.footnote) }
             }
+            .modifier(AgentPrivacyCover())
+            .disabled(saving)
+            .interactiveDismissDisabled(saving)
             .navigationTitle(language.text("Settings", "设置"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(language.text("Close", "关闭")) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(language.text("Close", "关闭")) { dismiss() }.disabled(saving) }
                 #if !LUMASWAY_LOCAL_ADVISOR_ONLY
                 if !presets.isEmpty {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(language.text("Save", "保存"), action: save)
-                            .disabled(!canSave)
+                            .disabled(!canSave || saving || modelSearch != nil)
                             .accessibilityIdentifier("provider.save")
                     }
                 }
@@ -91,9 +109,31 @@ struct AgentSettingsView: View {
             .navigationDestination(isPresented: $chooseAPI) {
                 ProviderPicker(language: language, presets: presets, selected: draft.profile, onSelect: selectProfile)
             }
+            .onChange(of: draft.selectedModel) { _, _ in
+                draft.photoOption = nil
+                if !availableModels.isEmpty { draft.updateImageInput(from: availableModels) }
+            }
             .task(id: draft.keyAccount) {
                 hasKey = draft.requiresKey && draft.preset?.mobileGroup != nil && keys.contains(for: draft)
+                mode = .everyUse
+                legacy = false
+                if hasKey {
+                    do { mode = try keys.protection(for: draft) ?? .everyUse }
+                    catch {
+                        legacy = true
+                        errorMessage = ProviderIssue.from(error, language: language).message
+                    }
+                }
             }
+            .onChange(of: phase) { _, phase in
+                if phase == .background {
+                    key = ""
+                    authorizedKeyReady = false
+                    pendingLogin = nil
+                    clearModelSearch()
+                }
+            }
+            .onDisappear { if modelSearch != nil || saving { AgentAccess.lock() } }
             .task(id: modelSearch) {
                 if let modelSearch { await discoverModels(modelSearch) }
             }
@@ -120,9 +160,17 @@ struct AgentSettingsView: View {
                 }
             }
             #if !LUMASWAY_LOCAL_ADVISOR_ONLY
-            .sheet(item: $openRouterLogin) { login in
+            .sheet(isPresented: $deviceLogin, onDismiss: finishSignIn) {
+                DeviceAuthorizationView(language: language) { login in
+                    guard eligible, draft.canAuthorizeDevice else { return }
+                    pendingLogin = login
+                    key = login.access
+                    authorizedKeyReady = true
+                }
+            }
+            .sheet(item: $openRouterLogin, onDismiss: finishSignIn) { login in
                 OpenRouterAuthorizationView(language: language, login: login) { apiKey in
-                    guard draft.canAuthorizeOpenRouter else { return }
+                    guard eligible, draft.canAuthorizeOpenRouter, !draft.usesOneTimeKey else { return }
                     key = apiKey
                     authorizedKeyReady = true
                 }
@@ -144,7 +192,7 @@ struct AgentSettingsView: View {
             if !draft.isUnconfigured {
                 Toggle(isOn: Binding(get: { draft.eligibleAccount == true }, set: {
                     draft.eligibleAccount = $0
-                    if !$0 { clearModelSearch() }
+                    if !$0 { AgentAccess.lock(); clearModelSearch() }
                 })) {
                     Text(language.text("I’m 18 or older and authorized to use this service in my region.",
                                        "我已满 18 岁，且有权在所在地区使用此服务。"))
@@ -153,7 +201,14 @@ struct AgentSettingsView: View {
                 .accessibilityIdentifier("provider.eligible")
             }
             #endif
-            if draft.canAuthorizeOpenRouter {
+            if draft.canAuthorizeDevice {
+                Button(language.text("Sign in with device code", "通过设备码登录"), systemImage: "person.badge.key") {
+                    deviceLogin = true
+                }
+                .disabled(!eligible)
+                .accessibilityIdentifier("provider.hf.authorize")
+            }
+            if draft.canAuthorizeOpenRouter && !draft.usesOneTimeKey {
                 Button(language.text("Authorize with OpenRouter", "通过 OpenRouter 授权"), action: authorizeOpenRouter)
                     .disabled(!eligible)
                     .accessibilityIdentifier("provider.openrouter.authorize")
@@ -174,8 +229,8 @@ struct AgentSettingsView: View {
                 }
                 .accessibilityIdentifier("provider.services")
             } footer: {
-                Text(language.text("Choose the service that issued your key. You can also authorize OpenRouter. You review every request before sending.",
-                                   "选择密钥所属的服务商，也可以通过 OpenRouter 授权。每次发送前由你确认。"))
+                Text(language.text("Choose your provider. OpenRouter supports browser authorization and Hugging Face supports device codes. You review every request before sending.",
+                                   "选择服务商。OpenRouter 支持网页授权，Hugging Face 支持设备码登录。每次发送前由你确认。"))
             }
         }
     }
@@ -210,15 +265,20 @@ struct AgentSettingsView: View {
             return language.text("This key type isn’t available in this version.", "此版本暂不支持这种密钥。")
         }
         #endif
-        return (try? RustSession.previewProviderConfig(profile: draft.profile, apiKeyDraft: trimmed))?
-            .keyHint?.text(for: language)
+        if trimmed.hasPrefix("st-"), ["bailian", "bailian-sg"].contains(draft.profile) {
+            return language.text("For a temporary key, turn on Enter a key for each request.", "百炼临时密钥请开启「仅本次使用」。")
+        }
+        guard let preview = try? RustSession.previewProviderConfig(profile: draft.profile, apiKeyDraft: trimmed) else {
+            return language.text("Check the key format.", "请检查密钥格式。")
+        }
+        return preview.keyHint?.text(for: language)
     }
 
     private var canSave: Bool {
         if draft.isUnconfigured || !eligible { return false }
         let hasModel = !draft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || draft.preset?.defaultModel.isEmpty == false
-        return hasModel && keyIssue == nil && (!draft.requiresKey || hasKey || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        return hasModel && keyIssue == nil && (!draft.requiresKey || draft.usesOneTimeKey || hasKey || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     private var providerName: String {
@@ -236,41 +296,114 @@ struct AgentSettingsView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 .accessibilityIdentifier("provider.endpoint")
         }
-        if draft.requiresKey { credentialFields }
+        if draft.requiresKey {
+            Toggle(language.text("Enter a key for each request", "仅本次使用，每次发送时输入密钥"), isOn: Binding(
+                get: { draft.usesOneTimeKey }, set: { enabled in
+                    draft.oneTimeKey = enabled ? true : nil
+                    draft.photoOption = nil
+                    AgentAccess.lock()
+                    key = ""
+                    authorizedKeyReady = false
+                    pendingLogin = nil
+                    clearModelSearch()
+                }))
+                .accessibilityIdentifier("provider.one-time")
+        }
+        if draft.usesOneTimeKey {
+            Text(language.text("Enter a dedicated or short-lived key when you confirm sending. Nothing is saved. Any previously saved key stays unused until you switch back or delete it.",
+                               "发送确认时输入专用或短期密钥，本次凭据不保存。以前保存的密钥会保留，切回保存模式后可使用或删除。"))
+                .font(.footnote).foregroundStyle(.secondary)
+        } else if draft.requiresKey {
+            credentialFields
+            Picker(language.text("Key protection", "密钥保护"), selection: $mode) {
+                ForEach(KeyProtection.allCases, id: \.self) { value in Text(value.title(language)).tag(value) }
+            }
+            .accessibilityIdentifier("provider.protection")
+            Text(protectionText).font(.footnote).foregroundStyle(.secondary)
+            if legacy { Text(AgentSecurityError.migration.message(language)).font(.footnote) }
+        }
         LabeledContent(language.text("Model", "模型")) {
             TextField(language.text("Model ID", "模型 ID"), text: $draft.model)
                 .multilineTextAlignment(.trailing)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("provider.model")
         }
-        if modelSearch != nil {
+        if draft.usesOneTimeKey && draft.preset?.publicModelList != true {
+            Text(language.text("Enter a model ID manually. No saved key will be used for discovery.", "请手填模型 ID，不会使用已保存的密钥查找模型。"))
+                .font(.footnote).foregroundStyle(.secondary)
+        } else if modelSearch != nil {
             ProgressView(language.text("Loading models…", "正在查找模型…"))
         } else if !availableModels.isEmpty {
             NavigationLink {
-                ModelPicker(language: language, models: availableModels, selection: $draft.model)
+                ModelPicker(language: language, models: availableModels.map(\.id), selection: $draft.model)
             } label: {
                 Label(language.text("Choose a model", "选择模型"), systemImage: "magnifyingglass")
             }
             .accessibilityIdentifier("provider.choose-model")
         } else {
             Button(language.text("Find models", "查找模型"), systemImage: "magnifyingglass") { modelSearch = UUID() }
-                .disabled(!eligible || keyIssue != nil || (draft.requiresKey && !hasKey && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                .disabled(!eligible || keyIssue != nil || (draft.preset?.publicModelList != true && draft.requiresKey && !hasKey && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 .accessibilityIdentifier("provider.find-models")
-            Text(draft.requiresKey
+            Text(draft.preset?.publicModelList == true
+                 ? language.text("Public model list. No key, message or photo is sent.", "查询公开模型列表，不发送密钥、对话或照片。")
+                 : draft.requiresKey
                  ? language.text("Model lookup uses your key and sends no photo data.", "查找模型会使用你的密钥，不发送照片数据。")
                  : language.text("Model lookup sends no photo data.", "查找模型不发送照片数据。"))
                 .font(.footnote).foregroundStyle(.secondary)
+        }
+        Toggle(language.text("Allow photo previews", "允许附加照片预览"), isOn: Binding(
+            get: { draft.canAttachPhoto }, set: { draft.setPhotoPermission($0) }))
+            .accessibilityIdentifier("provider.photo-permission")
+            .disabled(draft.imageInput != true || modelSearch != nil)
+        Text(photoExplanation)
+            .font(.footnote).foregroundStyle(.secondary)
+            .accessibilityIdentifier("provider.photo-support")
+    }
+
+    private var photoExplanation: String {
+        switch draft.imageInput {
+        case true:
+            language.text("This model accepts images. To share a preview, tap the photo icon and confirm each time. Turning this on sends nothing.",
+                          "此模型支持图片输入。开启不会上传照片，每次仍需点照片图标并确认发送。")
+        case false:
+            language.text("This model does not accept images. You can still send a text summary.",
+                          "此模型不支持图片输入，仍可发送文字摘要。")
+        case nil:
+            draft.usesOneTimeKey && draft.preset?.publicModelList != true
+                ? language.text("Image input is unconfirmed. Choose a verified model to enable previews.",
+                                "尚未确认图片输入能力，请选择已确认支持图片的模型。")
+                : language.text("Image input is unconfirmed. Use Find models or choose a verified model. Text summaries are available.",
+                                "尚未确认图片输入能力。请查找模型或选择已确认支持图片的模型。仍可发送文字摘要。")
+        }
+    }
+
+    private var protectionText: String {
+        switch mode {
+        case .everyUse: language.text("Authenticate with Face ID, Touch ID or your passcode whenever the saved key is read.",
+                                      "每次读取已保存的密钥时，使用面容 ID、触控 ID 或锁屏密码验证。")
+        case .fiveMinutes: language.text("Reuse authentication for up to five minutes. Locking, switching services or backgrounding ends the session.",
+                                         "最多复用 5 分钟的身份验证。锁屏、切换服务商或转入后台后重新验证。")
+        case .currentBiometrics: language.text("No passcode fallback. Changing enrolled biometrics invalidates this key. Keep a recovery option.",
+                                               "仅使用当前面容或指纹，不能改用锁屏密码。重新录入后密钥失效，请保留恢复方式。")
         }
     }
 
     private var credentialFields: some View {
         Group {
-            SecureField(hasKey ? language.text("Key saved in Keychain", "密钥已保存在钥匙串") :
+            if hasKey && !legacy {
+                Label(language.text("Saved in Keychain. Reused when you reopen the app.",
+                                    "已存入本机钥匙串，重开应用后自动使用。"), systemImage: "lock.shield")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("provider.key.saved")
+            }
+            SecureField(hasKey ? language.text("New API key (optional)", "新密钥（留空沿用原密钥）") :
                     language.text("API key", "API 密钥"), text: Binding(get: { key }, set: {
                         key = $0
                         authorizedKeyReady = false
+                        pendingLogin = nil
                     }))
             .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .privacySensitive()
             .accessibilityIdentifier("provider.key")
             .onChange(of: key) { _, _ in clearModelSearch() }
             if let hint = keyIssue {
@@ -286,11 +419,11 @@ struct AgentSettingsView: View {
                 }
             }
             Text(language.text(
-                "Use a dedicated key for this provider. Save keeps it in this iPhone’s Keychain. The provider may charge for requests. Never paste keys into chat.",
-                "请用该服务商的专用密钥。保存后密钥仅存于这台 iPhone 的钥匙串。服务商可能按调用计费，请勿把密钥贴进对话。"
+                "Save a dedicated key in this iPhone’s Keychain to reuse it next time. Requests may incur charges. Never paste keys into chat.",
+                "点「保存」将专用密钥存入本机钥匙串，下次无需重新输入。服务商可能按调用计费，请勿把密钥贴进对话。"
             ))
             .font(.footnote).foregroundStyle(.secondary)
-            if let note = draft.preset?.policyNote, ["gemini", "openai", "openrouter", "volcengine", "qianfan", "bailian", "bailian-sg"].contains(draft.profile) {
+            if let note = draft.preset?.policyNote, ["huggingface", "vercel", "opencode", "gemini", "openai", "openrouter", "volcengine", "qianfan", "bailian", "bailian-sg"].contains(draft.profile) {
                 Text(note.text(for: language)).font(.footnote).foregroundStyle(.secondary)
             }
             if authorizedKeyReady {
@@ -299,11 +432,17 @@ struct AgentSettingsView: View {
             }
             if hasKey {
                 Button(language.text("Remove saved key", "删除已保存密钥"), role: .destructive) {
-                    do {
-                        try keys.delete(for: draft)
-                        hasKey = false
-                        clearModelSearch()
-                    } catch { errorMessage = ProviderIssue.from(error, language: language).message }
+                    confirmDelete = true
+                }
+                .accessibilityIdentifier("provider.key.remove")
+                .confirmationDialog(language.text("Remove this local key? The provider copy stays active.", "删除本机密钥？服务商端的密钥仍然有效。"),
+                                    isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button(language.text("Remove", "删除"), role: .destructive) {
+                        do {
+                            try keys.delete(for: draft)
+                            resetCredentialDraft()
+                        } catch { errorMessage = ProviderIssue.from(error, language: language).message }
+                    }
                 }
             }
         }
@@ -327,13 +466,17 @@ struct AgentSettingsView: View {
     private func updateEndpoint(_ value: String) {
         let previous = draft.keyAccount
         draft.endpoint = value
-        if draft.keyAccount != previous { resetCredentialDraft() }
+        if draft.keyAccount != previous { draft.photoOption = nil; resetCredentialDraft() }
     }
 
     private func resetCredentialDraft() {
+        AgentAccess.lock()
+        mode = .everyUse
+        legacy = false
         key = ""
         hasKey = false
         authorizedKeyReady = false
+        pendingLogin = nil
         clearModelSearch()
     }
 
@@ -359,13 +502,16 @@ struct AgentSettingsView: View {
         errorMessage = nil
         defer { if modelSearch == search { modelSearch = nil } }
         do {
-            let token = selected.requiresKey ? (input.isEmpty ? try keys.load(for: selected) : input) : nil
-            let models = try await ProviderModelDiscovery().list(selected, key: token)
+            let models = try await AgentConnection().models(selected, draft: input, language: language, grant: AgentAccess.generation)
             guard !Task.isCancelled, modelSearch == search else { return }
+            guard draft.keyAccount == selected.keyAccount else { return }
             availableModels = models
+            draft.updateImageInput(from: models)
             if models.isEmpty {
                 errorMessage = language.text("Enter a model ID for this endpoint.", "请为此端点手动输入模型 ID。")
             }
+        } catch let error as AgentSecurityError {
+            if !Task.isCancelled { errorMessage = error.message(language) }
         } catch let error as ProviderConfigurationError {
             guard !Task.isCancelled, modelSearch == search else { return }
             errorMessage = ProviderIssue.from(error, language: language).message
@@ -376,6 +522,12 @@ struct AgentSettingsView: View {
         }
     }
 
+    private func finishSignIn() {
+        guard authorizedKeyReady, !saving, !draft.usesOneTimeKey, phase == .active else { return }
+        authorizedKeyReady = false
+        save()
+    }
+
     private func save() {
         do {
             draft.endpoint = draft.requestEndpoint
@@ -384,24 +536,139 @@ struct AgentSettingsView: View {
             if draft.model.isEmpty, !draft.isUnconfigured { draft.model = draft.preset?.defaultModel ?? "" }
             guard canSave else { return }
             let newKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-            if draft.requiresKey {
-                if hasKey, let saved = try keys.load(for: draft), !saved.isEmpty,
-                   draft.model.contains(saved) || draft.endpoint.contains(saved) {
-                    errorMessage = language.text("Keep the key out of the model and endpoint fields.", "请勿将密钥填入模型或端点。")
-                    return
-                }
-                if !newKey.isEmpty { try keys.save(newKey, for: draft) }
+            let selected = draft
+            let login = pendingLogin
+            let grant = AgentAccess.generation
+            saving = true
+            Task {
+                defer { saving = false }
+                do {
+                    if selected.requiresKey && !selected.usesOneTimeKey {
+                        try await keys.save(newKey, for: selected, mode: mode, language: language, grant: grant, login: login)
+                    }
+                    guard phase != .background else { return }
+                    key = ""
+                    pendingLogin = nil
+                    onSave(selected)
+                    dismiss()
+                } catch { errorMessage = ProviderIssue.from(error, language: language).message }
             }
-            key = ""
-            onSave(draft)
-            dismiss()
         } catch { errorMessage = ProviderIssue.from(error, language: language).message }
+    }
+}
+
+private struct DeviceAuthorizationView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var client = Bundle.main.object(forInfoDictionaryKey: "LumaSwayHFClientID") as? String ?? ""
+    @State private var session: DeviceLoginSession?
+    @State private var operation: UUID?
+    @State private var problem: String?
+    let language: AppLanguage
+    let onAuthorized: (HFLogin) -> Void
+
+    private var clientID: String { client.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let session {
+                    Section(language.text("Device code", "设备码")) {
+                        Text(session.userCode).font(.title2.monospaced()).textSelection(.enabled).privacySensitive()
+                        if let url = URL(string: session.verificationUri) {
+                            Link(language.text("Open Hugging Face", "打开 Hugging Face"), destination: url)
+                        }
+                        Text(language.text("Enter this code on huggingface.co. Check the app name and inference permission. Return here after approving. Saving replaces this connection’s previous key in Keychain.",
+                                           "在 huggingface.co 输入此代码，核对应用名称和推理权限。完成授权后返回这里。保存会替换本机钥匙串中此连接的原有密钥。"))
+                        Button(language.text("Check and save sign-in", "检查授权并保存登录")) { operation = UUID() }
+                            .disabled(operation != nil)
+                    }
+                } else {
+                    Section(language.text("Public OAuth app", "公开 OAuth 应用")) {
+                        TextField("Client ID", text: $client)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .disabled(operation != nil).accessibilityIdentifier("provider.hf.client")
+                        Text(language.text("Use a public Hugging Face OAuth app with device flow and inference-api. Never enter a token or client secret here. You can also cancel and use a fine-grained inference token in Settings.",
+                                           "使用支持设备码和 inference-api 的 Hugging Face 公开应用。这里仅填写 Client ID，切勿填写密钥或令牌。也可取消并在设置中直接填写仅有推理权限的令牌。"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Link(language.text("Registration instructions", "查看注册说明"),
+                             destination: URL(string: "https://huggingface.co/docs/hub/en/oauth")!)
+                        Button(language.text("Get device code", "获取设备码")) { operation = UUID() }
+                            .disabled(!RustSession.validPublicClientID(clientID) || operation != nil)
+                            .accessibilityIdentifier("provider.hf.begin")
+                    }
+                }
+                if operation != nil { ProgressView(language.text("Waiting for authorization…", "等待授权…")) }
+                if let problem { Text(problem).foregroundStyle(.secondary) }
+            }
+            .modifier(AgentPrivacyCover())
+            .navigationTitle("Hugging Face")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(language.text("Cancel", "取消")) { operation = nil; session = nil; dismiss() }
+                        .accessibilityIdentifier("provider.hf.cancel")
+                }
+            }
+            .onChange(of: phase) { _, phase in if phase == .background { operation = nil } }
+            .task(id: operation) { if let operation { await perform(operation) } }
+        }
+    }
+
+    private func perform(_ id: UUID) async {
+        problem = nil
+        defer { if operation == id { operation = nil } }
+        do {
+            try await ProviderConfiguration.checkBeforeConnection()
+            let grant = AgentAccess.generation
+            try AgentAccess.check(grant)
+            if var active = session {
+                while operation == id {
+                    guard Date().timeIntervalSince1970 < Double(active.expiresAt) else { break }
+                    try await Task.sleep(for: .seconds(active.intervalSecs))
+                    try await ProviderConfiguration.checkBeforeConnection()
+                    try AgentAccess.check(grant)
+                    guard operation == id, phase == .active else { return }
+                    let current = active
+                    let result = try await Task.detached { try RustSession.pollHFLogin(current) }.value
+                    try AgentAccess.check(grant)
+                    guard operation == id, phase == .active else { return }
+                    if result.status == "pending" {
+                        active.intervalSecs = max(5, result.intervalSecs ?? active.intervalSecs)
+                        session = active
+                        continue
+                    }
+                    if result.status == "authorized" {
+                        onAuthorized(try HFLogin(client: active.clientId, result: result))
+                        session = nil
+                        dismiss()
+                        return
+                    }
+                    break
+                }
+                session = nil
+                problem = language.text("Authorization declined or expired. Request a new code.", "授权被拒绝或已过期，请重新获取设备码。")
+            } else {
+                let value = clientID
+                let challenge = try await Task.detached { try RustSession.beginHFLogin(clientID: value) }.value
+                try AgentAccess.check(grant)
+                guard operation == id, phase == .active else { return }
+                session = challenge
+            }
+        } catch {
+            if !Task.isCancelled && operation == id {
+                session = nil
+                problem = language.text("Authorization failed. Check the public client ID, device flow and inference permission.",
+                                        "授权失败。请检查公开应用的 Client ID、设备码登录和推理权限。")
+            }
+        }
     }
 }
 
 private struct OpenRouterAuthorizationView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
+    @Environment(\.scenePhase) private var phase
     @State private var request: UUID?
     @State private var failed = false
     let language: AppLanguage
@@ -416,10 +683,16 @@ private struct OpenRouterAuthorizationView: View {
                 Section {
                     Text(language.text("Authorize LumaSway in your browser, then copy the one-time code back here.",
                                        "在浏览器中授权弄影，再复制一次性授权码并粘贴到这里。"))
+                    Text(language.text("Suggested limit US$5 for 30 days. You can edit both in OpenRouter. After saving, check the actual limits in Security & Privacy.",
+                                       "建议总额度 5 美元，有效期 30 天，可在 OpenRouter 修改。保存后可在「安全与隐私」查询实际限额。"))
+                        .font(.footnote).foregroundStyle(.secondary)
                     Link(language.text("Open OpenRouter", "打开 OpenRouter"), destination: login.authorizationURL)
                         .accessibilityIdentifier("provider.openrouter.browser")
                 }
                 Section {
+                    Text(language.text("Verification saves this login in Keychain and replaces any previous key for this connection.",
+                                       "验证成功后将登录保存到本机钥匙串，并替换此连接原有的密钥。"))
+                        .font(.footnote).foregroundStyle(.secondary)
                     SecureField(language.text("Authorization code", "一次性授权码"), text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("provider.openrouter.code")
@@ -427,7 +700,7 @@ private struct OpenRouterAuthorizationView: View {
                     if request != nil {
                         ProgressView(language.text("Verifying code…", "正在验证授权码…"))
                     } else {
-                        Button(language.text("Verify code", "验证授权码")) { request = UUID() }
+                        Button(language.text("Verify and save", "验证并保存")) { request = UUID() }
                             .disabled(enteredCode.isEmpty)
                             .accessibilityIdentifier("provider.openrouter.verify")
                     }
@@ -438,6 +711,7 @@ private struct OpenRouterAuthorizationView: View {
                     }
                 }
             }
+            .modifier(AgentPrivacyCover())
             .navigationTitle(language.text("OpenRouter authorization", "OpenRouter 授权"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -445,6 +719,9 @@ private struct OpenRouterAuthorizationView: View {
                     Button(language.text("Cancel", "取消")) { dismiss() }
                         .accessibilityIdentifier("provider.openrouter.cancel")
                 }
+            }
+            .onChange(of: phase) { _, phase in
+                if phase == .background { code = ""; request = nil }
             }
             .task(id: request) {
                 if request != nil { await redeem() }

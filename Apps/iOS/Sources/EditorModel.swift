@@ -200,7 +200,7 @@ enum Comparison: String, CaseIterable, Identifiable {
 }
 
 struct AgentCandidate: Identifiable, Sendable {
-    enum State: Equatable, Sendable { case staged, applied, discarded, stale, undone }
+    enum State: Equatable, Sendable { case staged, applied, discarded, stale, undone, advice }
     var id: String { plan.requestId }
     let prompt: String
     let explanation: String
@@ -210,6 +210,7 @@ struct AgentCandidate: Identifiable, Sendable {
     var enabled: Set<String>
     var strength = 1.0
     var state: State = .staged
+    var directions: [ReferenceDirection] = []
     var learningSource: LearningSource?
     var acceptedRecipe: EditRecipe?
 
@@ -320,6 +321,7 @@ struct AgentRequest: Equatable, Sendable {
     let input: String
     let content: String
     let attachPreview: Bool
+    let references: AgentReferences?
     let proposal: Proposal?
 }
 
@@ -433,7 +435,10 @@ private struct ProposalHistory {
     var prompt = ""
     var turns: [AgentCandidate] = []
     var followUp = false
-    var sendPhoto = false
+    var references: AgentReferences?
+    var sendPhoto = false {
+        didSet { if !sendPhoto { references = nil } }
+    }
     var pendingPrompt: String? { pendingRequest?.input }
     var providerIssue: ProviderIssue?
     var errorMessage: String?
@@ -486,7 +491,9 @@ private struct ProposalHistory {
     var info: ProjectInspect { inspection.project }
     var isRaw: Bool { ["linearRaw", "mosaicRaw"].contains(info.classification) }
     var embeddedPreview: Bool { info.classification == "embeddedPreview" }
-    var currentCandidate: AgentCandidate? { turns.last }
+    // Informational replies must not displace an already-staged edit.
+    private var candidateIndex: Int? { turns.lastIndex { $0.state != .advice } }
+    var currentCandidate: AgentCandidate? { candidateIndex.map { turns[$0] } }
     var candidateIsStaged: Bool { currentCandidate?.state == .staged }
     private var currentProposalSource: PreviewRequest.Source? {
         guard let candidate = currentCandidate, candidate.state == .staged,
@@ -843,7 +850,7 @@ private struct ProposalHistory {
     }
 
     func toggleOperation(_ operation: EditOperationPayload) {
-        guard let index = turns.indices.last, turns[index].state == .staged else { return }
+        guard let index = candidateIndex, turns[index].state == .staged else { return }
         if turns[index].enabled.remove(operation.controlId) == nil {
             turns[index].enabled.insert(operation.controlId)
         }
@@ -851,13 +858,13 @@ private struct ProposalHistory {
     }
 
     func updateStrength(_ strength: Double) {
-        guard let index = turns.indices.last, turns[index].state == .staged else { return }
+        guard let index = candidateIndex, turns[index].state == .staged else { return }
         turns[index].strength = strength
         comparison = .result
     }
 
     func discardCandidate() {
-        guard let index = turns.indices.last else { return }
+        guard let index = candidateIndex else { return }
         turns[index].state = .discarded
         followUp = false
         comparison = .result
@@ -1109,7 +1116,7 @@ private struct ProposalHistory {
             discardManualDraft()
             presetDraft = nil
             comparison = .result
-            if let index = turns.indices.last, turns[index].state == .staged,
+            if let index = candidateIndex, turns[index].state == .staged,
                turns[index].plan.baseRevision != info.currentRevision {
                 turns[index].state = .stale
                 followUp = false
@@ -1182,6 +1189,15 @@ private struct ProposalHistory {
         stage(operation, label: mask?.name ?? language.text("Remove mask", "移除蒙版"))
     }
 
+    func matchReference(_ input: LearnLookInput, language: AppLanguage) async throws {
+        let references = AgentReferences(before: nil, after: input)
+        try await learn(.reference, language: language) { session in
+            try await references.withFiles { finished, _ in
+                try session.matchLook(reference: finished, mode: .full, protectSkin: true, language: language)
+            }
+        }
+    }
+
     func learnPair(before: URL, after: URL, language: AppLanguage) async throws {
         try await learn(.pair, language: language) { session in
             try session.learnLook(before: before, after: after, language: language)
@@ -1195,7 +1211,7 @@ private struct ProposalHistory {
     }
 
     private func learn(_ source: LearningSource, language: AppLanguage,
-                       read: @escaping @Sendable (RustSession) throws -> LearnedLook) async throws {
+                       read: @escaping @Sendable (RustSession) async throws -> LearnedLook) async throws {
         guard !busy, pendingRequest == nil, !info.readOnly else {
             throw BridgeError.rustError(language.text("Wait until the current edit finishes.", "请等待当前编辑完成。"))
         }
@@ -1203,20 +1219,32 @@ private struct ProposalHistory {
         let session = self.session
         busy = true
         defer { busy = false }
-        let result = try await Task.detached(priority: .userInitiated) { try read(session) }.value
+        let result = try await Task.detached(priority: .userInitiated) { try await read(session) }.value
         try Task.checkCancellation()
         guard revision == info.currentRevision, !result.operations.isEmpty else {
             throw BridgeError.rustError(language.text("No applicable edits for this revision.", "当前版本没有可用的调整。"))
         }
         let plan = makePlan(result.operations, label: result.summary)
-        let prompt = source == .pair
-            ? language.text("Learn from before and after", "从修前修后学习")
-            : language.text("Learn from a tutorial", "从文字教程学习")
-        if let index = turns.indices.last, turns[index].state == .staged { turns[index].state = .discarded }
+        let prompt = switch source {
+        case .reference: language.text("Match a finished photo", "参考成片调色")
+        case .pair: language.text("Learn from before and after", "从修前修后学习")
+        case .tutorial: language.text("Learn from a tutorial", "从文字教程学习")
+        }
+        let changes = try await renderer.planChanges(plan, strength: 1)
+        try Task.checkCancellation()
+        guard revision == info.currentRevision else { throw BridgeError.rustError(language.text("The photo changed.", "照片已有新的编辑。")) }
+        let directions: [ReferenceDirection] = source == .tutorial ? [] : changes.compactMap { change in
+            guard case .number(let before) = change.before, case .number(let after) = change.after,
+                  before != after, schema.controls.contains(where: { $0.id == change.id && $0.kind == "number" })
+            else { return nil }
+            return ReferenceDirection(id: change.id, direction: after > before ? .increase : .decrease,
+                                      reason: change.reason ?? "", previewed: true)
+        }
+        if let index = candidateIndex, turns[index].state == .staged { turns[index].state = .discarded }
         let explanation = ([result.summary] + result.warnings).joined(separator: "\n")
         turns.append(AgentCandidate(prompt: prompt, explanation: explanation, provider: "local",
                                     generatedByAI: false, plan: plan, enabled: Set(plan.operations.map(\.controlId)),
-                                    learningSource: source))
+                                    directions: directions, learningSource: source))
         followUp = false
         sendPhoto = false
         providerIssue = nil
@@ -1263,9 +1291,12 @@ private struct ProposalHistory {
     }
 
     private func agentRequest(configuration: ProviderConfiguration, language: AppLanguage, id: UUID) throws -> AgentRequest? {
+        guard !AgentAccess.looksLikeSecret(prompt) else { throw AgentSecurityError.secret }
         let input = String(prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
         guard !input.isEmpty, pendingRequest == nil, !info.readOnly else { return nil }
+        guard PhotoEditsOnly.allows(input, model: configuration.selectedModel) else { throw PhotoEditsOnly() }
         try configuration.validate()
+        guard (!sendPhoto || configuration.canAttachPhoto) && (references == nil || sendPhoto) else { throw AgentSecurityError.photo }
         var content = input
         var proposal: AgentRequest.Proposal?
         if followUp, let candidate = currentCandidate, candidate.state == .staged,
@@ -1281,10 +1312,11 @@ private struct ProposalHistory {
         content += language.text("\nRespond in English.", "\n请使用简体中文回复。")
         return AgentRequest(id: id, configuration: configuration, assetID: info.assetId, revision: info.currentRevision,
                             input: input, content: content, attachPreview: sendPhoto && configuration.canAttachPhoto,
-                            proposal: proposal)
+                            references: references, proposal: proposal)
     }
 
-    func send(configuration: ProviderConfiguration, language: AppLanguage, approved: AgentRequest? = nil) {
+    func send(configuration: ProviderConfiguration, language: AppLanguage, approved: AgentRequest? = nil,
+              connection: AgentConnection = AgentConnection()) {
         guard connectingTasks < 2 else {
             providerIssue = ProviderIssue(message: language.text("A stopped request is still closing. Try again shortly.",
                                                                 "先前停止的请求仍在结束，请稍后重试。"))
@@ -1300,20 +1332,15 @@ private struct ProposalHistory {
                                                                     "请先查看并同意本次数据发送。"))
                 return
             }
-            let key = configuration.requiresKey ? try ProviderKeyStore().load(for: configuration) : nil
-            if configuration.requiresKey, key?.isEmpty != false {
-                providerIssue = ProviderIssue.from(ProviderConfigurationError.missingKey, language: language)
-                return
-            }
-            beginRequest(request, key: key, language: language)
+            beginRequest(request, language: language, connection: connection)
         } catch {
             providerIssue = ProviderIssue.from(error, language: language)
         }
     }
 
-    private func beginRequest(_ approved: AgentRequest, key: String?, language: AppLanguage) {
+    private func beginRequest(_ approved: AgentRequest, language: AppLanguage, connection: AgentConnection) {
         let session = self.session
-        let configuration = approved.configuration
+        let grant = AgentAccess.generation
         pendingRequest = approved
         connectingTasks += 1
         prompt = ""
@@ -1324,25 +1351,22 @@ private struct ProposalHistory {
             defer { connectingTasks -= 1 }
             do {
                 let response = try await Task.detached(priority: .userInitiated) {
-                    try await ProviderConfiguration.checkBeforeConnection()
-                    return try session.proposeAiPlan(
-                        profile: configuration.profile, model: configuration.model, baseUrl: configuration.requestEndpoint,
-                        apiKey: key, sendPreview: approved.attachPreview, prompt: approved.content, requestId: approved.id.uuidString,
-                        expectedAssetId: approved.assetID, expectedRevision: approved.revision, classifyFailures: true
-                    )
+                    try await connection.propose(approved, session: session, language: language, grant: grant)
                 }.value
                 guard pendingRequest?.id == approved.id else { return }
                 pendingRequest = nil
                 followUp = false
                 let plan = response.plan
-                if let index = turns.indices.last, turns[index].state == .staged { turns[index].state = .discarded }
+                let adviceOnly = approved.references != nil && plan.operations.isEmpty
+                if !adviceOnly, let index = candidateIndex, turns[index].state == .staged { turns[index].state = .discarded }
                 turns.append(AgentCandidate(
                     prompt: approved.input, explanation: response.intentUnderstanding, provider: response.provider,
                     generatedByAI: true, plan: plan,
                     enabled: Set(plan.operations.map(\.controlId)),
-                    state: plan.baseRevision == info.currentRevision && plan.assetId == info.assetId ? .staged : .stale
+                    state: adviceOnly ? .advice : (plan.baseRevision == info.currentRevision && plan.assetId == info.assetId ? .staged : .stale),
+                    directions: response.directions ?? []
                 ))
-                comparison = .result
+                if !adviceOnly { comparison = .result }
             } catch {
                 guard pendingRequest?.id == approved.id else { return }
                 cancelRequest()
@@ -1353,6 +1377,7 @@ private struct ProposalHistory {
 
     func cancelRequest() {
         let cancelled = pendingRequest
+        if cancelled != nil { AgentAccess.lock() }
         pendingRequest = nil
         pendingApproval = nil
         guard prompt.isEmpty, let cancelled else { return }

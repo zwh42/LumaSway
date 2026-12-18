@@ -13,6 +13,10 @@ struct ChatPanel: View {
     @State private var confirmAttachment = false
     @State private var awaitingConsent: AgentRequest?
     @State private var showSendConsent = false
+    @State private var oneTimeInput = ""
+    @State private var inputIssue: String?
+    @State private var showSecurity = false
+    @Environment(\.scenePhase) private var phase
     @State private var learningSource: LearningSource?
     @State private var namingLook = false
     @State private var lookName = ""
@@ -41,6 +45,7 @@ struct ChatPanel: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     if turn.generatedByAI { generatedLabel }
                                     Text(turn.explanation).font(.footnote).foregroundStyle(.secondary)
+                                    ReferenceAdviceList(directions: turn.directions, controls: model.schema.controls, language: language)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -56,6 +61,16 @@ struct ChatPanel: View {
                                     .accessibilityIdentifier("chat.stop")
                             }
                             .foregroundStyle(.secondary)
+                        }
+                        if !connected && !model.turns.isEmpty {
+                            Menu {
+                                referenceButton
+                                localLessons
+                            } label: {
+                                Label(language.text("Learn another look", "继续学习风格"), systemImage: "plus.circle")
+                                    .frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("chat.learn")
                         }
                         if let issue = model.providerIssue { providerIssue(issue) }
                         Color.clear.frame(height: 1).id("latest")
@@ -99,8 +114,11 @@ struct ChatPanel: View {
             }.value
             if !Task.isCancelled { setup = result }
         }
+        .modifier(AgentPrivacyCover())
         .sheet(item: $learningSource) { source in
-            LearnLookSheet(model: model, language: language, source: source)
+            LearnLookSheet(model: model, language: language, source: source,
+                           visionAvailable: connected && configuration.canAttachPhoto,
+                           canConfigure: externalProvidersAllowed)
         }
         .alert(language.text("Save as a look", "存为风格"), isPresented: $namingLook) {
             TextField(language.text("Look name", "风格名称"), text: $lookName)
@@ -114,7 +132,30 @@ struct ChatPanel: View {
             Text(language.text("Save the selected color and tone adjustments at this strength to the start of Looks.",
                                "按当前强度将勾选的调色参数保存到「风格」最前面。"))
         }
+        .onChange(of: phase) { _, phase in
+            if phase == .background {
+                oneTimeInput = ""
+                model.sendPhoto = false
+                confirmAttachment = false
+                showSendConsent = false
+            }
+        }
+        .sheet(isPresented: $showSecurity) {
+            NavigationStack {
+                AgentPrivacyView(configuration: configuration, language: language) {
+                    model.settingsRevision &+= 1
+                    model.cancelRequest()
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(language.text("Done", "完成")) { showSecurity = false }
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $showSendConsent, onDismiss: {
+            oneTimeInput = ""
+            inputIssue = nil
             if let request = awaitingConsent { model.discardApproval(request.id) }
             awaitingConsent = nil
         }) {
@@ -130,7 +171,7 @@ struct ChatPanel: View {
                                        "将向 \(configuration.host) 发送最长边 1024 px 的预览。预览会移除位置和相机元数据。"))
                         .font(.subheadline)
                     Button(language.text("Attach for this request", "仅本次附加")) {
-                        model.sendPhoto = true
+                        model.sendPhoto = configuration.canAttachPhoto
                         confirmAttachment = false
                     }
                     .buttonStyle(.borderedProminent)
@@ -149,10 +190,14 @@ struct ChatPanel: View {
 
     private var starter: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Text(AppStrings(language).agentEmptyTitle).font(.headline)
+                .accessibilityIdentifier("chat.slogan")
+            Text(language.text("Edits start from your original. No AI image generation.", "只修原片，不用 AI 生图。"))
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("chat.photoOnly")
+            referenceButton
+                .buttonStyle(.bordered).font(.subheadline.weight(.medium))
             if externalProvidersAllowed {
-                Text(connected ? language.text("What would you like to change?", "想怎么调这张照片？")
-                               : language.text("Connect a model to edit with Agent", "接入你的模型，用一句话调色"))
-                    .font(.headline)
                 if !connected {
                     Text(language.text("DeepSeek, GLM, OpenRouter, Kimi, MiniMax and more. Review before sending.",
                                        "支持 DeepSeek、GLM、OpenRouter、Kimi、MiniMax 等。选好示例，确认后再发送。"))
@@ -185,10 +230,9 @@ struct ChatPanel: View {
                     .accessibilityIdentifier("chat.unavailable")
             }
             Divider()
-            Text(language.text("Learn a look", "学习风格")).font(.subheadline.weight(.medium))
             ViewThatFits(in: .horizontal) {
-                HStack { learningActions }
-                VStack(alignment: .leading) { learningActions }
+                HStack { localLessons }
+                VStack(alignment: .leading) { localLessons }
             }
             .font(.subheadline.weight(.medium)).buttonStyle(.bordered)
         }
@@ -244,6 +288,7 @@ struct ChatPanel: View {
             Text(cardSummary(candidate)).font(.footnote).foregroundStyle(.secondary)
                 .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
+            ReferenceAdviceList(directions: candidate.directions, controls: model.schema.controls, language: language)
             switch candidate.state {
             case .staged:
                 strength(candidate)
@@ -296,6 +341,7 @@ struct ChatPanel: View {
 
     private func status(_ candidate: AgentCandidate) -> String {
         switch candidate.state {
+        case .advice: language.text("Advice only", "仅供参考")
         case .staged: language.text("Agent proposal", "Agent 方案")
         case .applied: language.text("Proposal applied", "方案已应用")
         case .discarded: language.text("Proposal discarded", "方案已放弃")
@@ -374,13 +420,17 @@ struct ChatPanel: View {
             ForEach(candidate.plan.operations) { operation in
                 let control = model.schema.controls.first { $0.id == operation.controlId }
                 let label = control?.label.text(for: language) ?? operation.controlId
+                let hint = candidate.directions.first { $0.id == operation.controlId && $0.previewed }
                 let change = changes.first { $0.id == operation.controlId }
                 Divider()
                 HStack(spacing: 8) {
                     Toggle(isOn: Binding(get: { candidate.enabled.contains(operation.controlId) },
                                          set: { _ in model.toggleOperation(operation) })) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(label).font(.footnote)
+                            Text(hint?.title(label, language: language) ?? label).font(.footnote)
+                            if let hint, !hint.reason.isEmpty {
+                                Text(hint.reason).font(.caption).foregroundStyle(.secondary)
+                            }
                             if let change {
                                 Text("\(change.before.shortDisplay) → \(change.after.shortDisplay)")
                                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
@@ -401,7 +451,19 @@ struct ChatPanel: View {
         }
     }
 
-    @ViewBuilder private var learningActions: some View {
+    private var referenceButton: some View {
+        Button {
+            typing.wrappedValue = false
+            learningSource = .reference
+        } label: {
+            Label(language.text("Match a reference", "参考图修图"), systemImage: "photo.on.rectangle.angled")
+                .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .disabled(model.pendingPrompt != nil || model.busy || model.info.readOnly)
+        .accessibilityIdentifier("chat.learn.reference")
+    }
+
+    @ViewBuilder private var localLessons: some View {
         Button(language.text("Before & after", "修前修后"), systemImage: "rectangle.split.2x1") {
             typing.wrappedValue = false
             learningSource = .pair
@@ -416,9 +478,10 @@ struct ChatPanel: View {
 
     private var composer: some View {
         HStack(spacing: 5) {
-            if !model.turns.isEmpty {
+            if !model.turns.isEmpty || configuration.canAttachPhoto {
                 Menu {
-                    learningActions
+                    referenceButton
+                    localLessons
                 } label: {
                     Image(systemName: "plus.circle").frame(width: 44, height: 44).contentShape(Circle())
                 }
@@ -495,21 +558,33 @@ struct ChatPanel: View {
         case .needsSetup:
             language.text("Model setup incomplete", "大模型配置未完成")
         case .configured:
-            configuration.host + (model.sendPhoto ? language.text(" · Preview attached", " · 已附预览")
+            if let refs = model.references {
+                configuration.host + (refs.before == nil ? language.text(" · 2 previews", " · 2 张预览") : language.text(" · 3 previews", " · 3 张预览"))
+            } else {
+                configuration.host + (model.sendPhoto ? language.text(" · Preview attached", " · 已附预览")
                                                 : language.text(" · Summary", " · 项目摘要"))
+            }
         case nil:
             language.text("Checking settings…", "正在检查设置…")
         }
     }
 
     private var providerLabel: some View {
-        Button(action: onSettings) {
-            Label(providerStatus, systemImage: "key.fill")
-                .font(.subheadline.weight(.medium))
-                .multilineTextAlignment(.leading)
-                .frame(minHeight: 44, alignment: .leading)
+        HStack(spacing: 4) {
+            Button { showSecurity = true } label: {
+                Image(systemName: "lock.shield").frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(language.text("Security & Privacy", "安全与隐私"))
+            .accessibilityIdentifier("chat.security")
+            Button(action: onSettings) {
+                Label(providerStatus, systemImage: "key.fill")
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.leading)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("chat.provider")
         }
-        .buttonStyle(.plain).accessibilityIdentifier("chat.provider")
     }
 
     @ViewBuilder private var followButton: some View {
@@ -542,6 +617,13 @@ struct ChatPanel: View {
         }
     }
 
+    private func consentPhoto(_ image: CGImage, _ name: String) -> some View {
+        VStack {
+            Image(decorative: image, scale: 1).resizable().scaledToFit().frame(height: 82)
+            Text(name).font(.caption)
+        }.frame(maxWidth: .infinity)
+    }
+
     private func sendConsent(_ request: AgentRequest) -> some View {
         NavigationStack {
             Form {
@@ -552,14 +634,35 @@ struct ChatPanel: View {
                     }
                     Text(request.configuration.requestEndpoint).textSelection(.enabled)
                 }
+                if request.configuration.usesOneTimeKey {
+                    Section(language.text("Only for this request", "仅供本次请求使用")) {
+                        SecureField(language.text("One-time or dedicated API key", "临时或专用 API 密钥"), text: $oneTimeInput)
+                            .privacySensitive().textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .accessibilityIdentifier("chat.consent.key")
+                        Text(language.text("This key is not saved. Only the issuer can expire or revoke it.",
+                                           "本次输入不会保存，密钥的有效期与撤销由服务商控制。"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                        if let inputIssue { Text(inputIssue).font(.footnote) }
+                    }
+                }
                 Section(language.text("Data sent with this request", "本次发送的数据")) {
                     Text(language.text(
-                        "Your message, edit settings including local selections and point colors, photo statistics, diagnoses, available controls, LUT hashes and mask numbers. Existing export EXIF fields stay on device. Your saved key authenticates with the provider.",
-                        "发送你的消息、编辑参数（含局部选区和点颜色）、画面统计与诊断、可用控件、LUT 哈希和蒙版编号。已有导出 EXIF 字段保留在本机。已保存的密钥用于验证身份。"
+                        "Your message, edit settings including local selections and point colors, photo statistics, diagnoses, available controls, LUT hashes and mask numbers. Existing export EXIF fields stay on device. Your key authenticates with the provider.",
+                        "发送你的消息、编辑参数（含局部选区和点颜色）、画面统计与诊断、可用控件、LUT 哈希和蒙版编号。已有导出 EXIF 字段保留在本机。密钥用于验证身份。"
                     ))
-                    Text(request.attachPreview
+                    if let refs = request.references {
+                        HStack(alignment: .top) {
+                            consentPhoto(model.attachmentImage, language.text("Applied", "当前"))
+                            if let before = refs.before { consentPhoto(before.image, language.text("Before", "修前")) }
+                            consentPhoto(refs.after.image, language.text("After", "修后"))
+                        }
+                        Text(language.text("Each JPEG is at most 1024 px with metadata removed. Includes reference statistics and any estimated adjustments.",
+                                           "每张 JPEG 长边最多 1024 像素，已移除元数据。附上参考图统计和可估算的调色参数。"))
+                    } else {
+                        Text(request.attachPreview
                          ? language.text("Includes the selected JPEG preview up to 1024 px, with location and camera metadata removed.", "包含选中的 JPEG 预览，最长边 1024 px，已移除位置和相机元数据。")
                          : language.text("Photo preview is off for this request.", "本次未附加照片预览。"))
+                    }
                 }
                 if let proposal = request.proposal {
                     Section(language.text("Attached proposal", "所附方案")) {
@@ -587,8 +690,15 @@ struct ChatPanel: View {
                 VStack(spacing: 0) {
                     Divider()
                     Button {
-                        model.send(configuration: configuration, language: language, approved: request)
-                        showSendConsent = false
+                        do {
+                            let connection = request.configuration.usesOneTimeKey
+                                ? try AgentConnection(singleUse: request, input: oneTimeInput) : AgentConnection()
+                            oneTimeInput = ""
+                            model.send(configuration: configuration, language: language, approved: request, connection: connection)
+                            showSendConsent = false
+                        } catch {
+                            inputIssue = language.text("Check the key and its issuer.", "请核对密钥和所属服务商。")
+                        }
                     } label: {
                         Text(language.text("Agree and send once", "同意并仅发送本次"))
                             .frame(maxWidth: .infinity)
@@ -597,10 +707,12 @@ struct ChatPanel: View {
                     .controlSize(.large)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
+                    .disabled(request.configuration.usesOneTimeKey && oneTimeInput.isEmpty)
                     .accessibilityIdentifier("chat.consent.send")
                 }
                 .background(.bar)
             }
+            .modifier(AgentPrivacyCover())
             .navigationTitle(language.text("Send to an AI provider", "发送至 AI 服务商"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

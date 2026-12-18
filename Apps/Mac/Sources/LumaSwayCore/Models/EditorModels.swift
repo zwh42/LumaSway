@@ -276,6 +276,8 @@ public struct ProviderPreset: Codable, Identifiable, Equatable, Sendable {
     public let docsUrl: String?
     public let lastVerified: String?
 
+    public var publicModelList: Bool { ["huggingface", "vercel", "opencode"].contains(id) }
+
     public var supportsBrowserOAuth: Bool {
         authMethod == "oauthPkceBrowser" || authMethod == "apiKeyOrPkceBrowser"
     }
@@ -325,13 +327,14 @@ public struct AuthStatusEnvelope: Codable, Sendable {
 }
 
 public struct DeviceLoginSession: Codable, Equatable, Sendable {
+    public let clientId: String
     public let provider: String
     public let deviceCode: String
     public let userCode: String
     public let verificationUri: String
     public let verificationUriComplete: String?
     public let expiresAt: UInt64
-    public let intervalSecs: UInt64
+    public var intervalSecs: UInt64
     public let codeVerifier: String?
 }
 
@@ -349,6 +352,7 @@ public struct TokenUsage: Codable, Equatable, Sendable {
 }
 
 public struct DiscoveredModel: Codable, Identifiable, Equatable, Sendable {
+    public let declaredImageInput: Bool?
     public let id: String
     public let supportsVision: Bool
 }
@@ -811,7 +815,22 @@ public struct KnowledgeCitation: Codable, Equatable, Sendable, Identifiable {
     public let sources: [StyleSource]
 }
 
+public struct ReferenceDirection: Codable, Equatable, Identifiable, Sendable {
+    public enum Direction: String, Codable, Sendable { case increase, decrease }
+    public let id: String
+    public let direction: Direction
+    public let reason: String
+    public let previewed: Bool
+
+    func title(_ name: String, language: AppLanguage) -> String {
+        let up = direction == .increase
+        let verb = language == .zhCN ? (up ? "调高" : "调低") : (up ? "Increase " : "Decrease ")
+        return (up ? "↑ " : "↓ ") + verb + name
+    }
+}
+
 public struct AiPlanResponse: Codable, Sendable {
+    public let directions: [ReferenceDirection]?
     public let provider: String
     public let model: String
     public let inputMode: String
@@ -832,6 +851,7 @@ public struct ExportReport: Codable, Sendable {
 }
 
 public enum ProposalStatus: Equatable, Sendable {
+    case advice
     case staged
     case applied(revision: UInt64)
     case discarded
@@ -851,6 +871,7 @@ public struct AgentTurn: Identifiable, Equatable, Sendable {
     public var appliedRecipe: EditRecipe?
     public let usage: TokenUsage?
     public let streamedOutput: String
+    public let directions: [ReferenceDirection]
 
     public init(
         id: String,
@@ -864,6 +885,7 @@ public struct AgentTurn: Identifiable, Equatable, Sendable {
         strength: Double,
         status: ProposalStatus,
         usage: TokenUsage? = nil,
+        directions: [ReferenceDirection] = [],
         streamedOutput: String = ""
     ) {
         self.id = id
@@ -877,6 +899,7 @@ public struct AgentTurn: Identifiable, Equatable, Sendable {
         self.strength = strength
         self.status = status
         self.usage = usage
+        self.directions = directions
         self.streamedOutput = streamedOutput
     }
 }

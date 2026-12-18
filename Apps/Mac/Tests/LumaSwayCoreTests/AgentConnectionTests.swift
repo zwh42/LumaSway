@@ -24,6 +24,21 @@ import Testing
     #expect(vm.aiPrompt == "Grade this picture")
 }
 
+@Test @MainActor func agentPhotosRequireSelectedModelEvidence() throws {
+    let vm = EditorViewModel()
+    vm.providers = try RustSession.loadProviders()
+    vm.selectedProviderId = "glm"
+    #expect(vm.canSendPhoto && !vm.aiSendPreview)
+    vm.aiSendPreview = true
+    vm.customModelId = "unknown-vision"
+    #expect(!vm.canSendPhoto && !vm.aiSendPreview)
+    vm.imageInputModels = [.init(declaredImageInput: true, id: vm.customModelId, supportsVision: true)]
+    #expect(vm.canSendPhoto)
+    vm.aiSendPreview = true
+    vm.selectedProviderId = "custom"
+    #expect(!vm.canSendPhoto && !vm.aiSendPreview)
+}
+
 @Test func hostConfigurationsArePublicAndRestrictMCP() throws {
     for acp in [false, true] {
         let text = try ExternalAgentBridge.configuration(acp: acp)
@@ -122,3 +137,27 @@ import Testing
     vm.undo()
     #expect(vm.draftRecipe == project.recipe)
 }
+
+#if !LUMASWAY_LOCAL_ADVISOR_ONLY
+@Test @MainActor func agentRestoresSavedDestinationWithoutGrantingPhotoAccess() throws {
+    let suite = "test.agent." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let vm = EditorViewModel()
+    vm.selectedProviderId = "huggingface"
+    vm.customModelId = "example/compact"
+    vm.aiSendPreview = true
+    vm.rememberConnection(in: defaults)
+    let restored = EditorViewModel()
+    restored.restoreConnection(from: defaults)
+    #expect(restored.currentConnection == vm.currentConnection)
+    #expect(!restored.aiSendPreview && restored.verifiedConnection == nil)
+    restored.forgetConnection(in: defaults)
+    #expect(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
+    vm.selectedProviderId = "custom"
+    vm.customModelId = "example"
+    vm.customBaseUrl = "https://example.invalid/api?token=private"
+    vm.rememberConnection(in: defaults)
+    #expect(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
+}
+#endif

@@ -151,7 +151,10 @@ import XCTest
     func testBilingualLocalVisionWithApprovedPreview() async throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["AGENT_QA_LOCAL_VISION"] == "1")
-        let configuration = try providerConfiguration(profile: "lmstudio", environment: environment)
+        var configuration = try providerConfiguration(profile: "lmstudio", environment: environment)
+        let models = try await AgentConnection().models(configuration, draft: "", language: .en, grant: AgentAccess.generation)
+        configuration.updateImageInput(from: models)
+        configuration.setPhotoPermission(true)
         XCTAssertTrue(configuration.canAttachPhoto)
         let inputs = try loadInputs()
         let cases = inputs.cases.filter { $0.monochrome == true }
@@ -178,7 +181,7 @@ import XCTest
         for profile in Self.domesticProfiles {
             let preset = try XCTUnwrap(presets.first { $0.id == profile })
             let configuration = ProviderConfiguration(profile: profile, endpoint: preset.baseUrl)
-            let available = try ProviderKeyStore().load(for: configuration)?.isEmpty == false
+            let available = ProviderKeyStore().contains(for: configuration)
             print("AGENT QA KEY \(profile) \(available ? "configured" : "missing")")
             XCTAssertTrue(available, "Save the \(profile) key in Agent settings for the preset endpoint.")
         }
@@ -330,7 +333,7 @@ import XCTest
         let model = try requiredModel(environment)
         let configuration = ProviderConfiguration(profile: profile, endpoint: preset.baseUrl, model: model)
         try configuration.validate()
-        guard try ProviderKeyStore().load(for: configuration)?.isEmpty == false else {
+        guard ProviderKeyStore().contains(for: configuration) else {
             throw ProviderConfigurationError.missingKey
         }
         return configuration

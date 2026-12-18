@@ -2,7 +2,7 @@
 
 [简体中文](ai-providers-and-subscriptions.zh-CN.md) · [Back to README](../../README.md) · [Provider catalog](../../knowledge/provider-catalog.json) · [Integration and authorization research](../research/agent-integrations.md)
 
-**Catalog `2026.12.15`** covers Mac, iOS, the `lumasway` CLI and the shared Rust engine. Choose which app should hold the account, then decide whether to share a photo with a model.
+**Catalog `2026.12.18`** covers Mac, iOS, the `lumasway` CLI and the shared Rust engine. Choose which app should hold the account, then decide whether to share a photo with a model.
 
 ## Choose a connection
 
@@ -15,7 +15,7 @@ In the [Mac App Store edition](../../distribution/mac-app-store/README.md), open
 | Ask a model directly from LumaSway | A separate platform API key, OpenRouter authorization or a compatible endpoint you can use | The default request includes text, settings and a photo summary. Choose whether to attach a preview for each request. |
 | Stay in an existing agent | Have the host launch restricted MCP or ACP, then paste a proposal on Mac | The host manages its account and decides what context to send to its model. LumaSway supplies local tools. |
 
-**Existing subscriptions and Coding Plans.** The catalog has 29 active profiles and 15 `externalAgentOnly` advisories. Five community OAuth entries and seven Coding Plan entries have been retired. LumaSway no longer signs in under another client’s identity, exchanges subscription credentials or uses those subscriptions as general inference services. Platform APIs require separate authorization and may be billed separately. Only use tools in a host when the account, product, region and task allow it. Installing CC Switch or speaking a compatible protocol does not grant subscription rights. [Provider-specific research and official sources](../research/agent-integrations.md)
+**Existing subscriptions and Coding Plans.** The catalog has 32 active profiles and 15 `externalAgentOnly` advisories. Five community OAuth entries and seven Coding Plan entries have been retired. LumaSway no longer signs in under another client’s identity, exchanges subscription credentials or uses those subscriptions as general inference services. Platform APIs require separate authorization and may be billed separately. Only use tools in a host when the account, product, region and task allow it. Installing CC Switch or speaking a compatible protocol does not grant subscription rights. [Provider-specific research and official sources](../research/agent-integrations.md)
 
 Upgrading preserves existing local credentials. Retired profiles cannot start new requests. To remove an old CLI credential, run `lumasway auth logout --profile OLD_ID --json` with the former profile ID. This clears the corresponding local store entry only. Manage system Keychain items, environment variables and server-side authorizations separately.
 
@@ -28,6 +28,35 @@ Upgrading preserves existing local credentials. Retired profiles cannot start ne
 
 **OpenRouter** supports an API key or browser authorization. Its [PKCE flow](https://openrouter.ai/docs/guides/overview/auth/oauth) issues a user-scoped API key. Mac browser sign-in and the CLI use local callbacks. The CLI also accepts a manually pasted callback result. Check the account, model and upstream routing providers. To revoke access after deleting a local key, also manage it at the provider.
 
+### Device codes, tokens and model gateways
+
+**Unreleased source changes.** AppStoreBYOK now includes 17 fixed endpoints. Submitted build 17 retains its original 14. Storefront restrictions are unchanged. **Find models** for these three gateways requests the public list without reading Keychain or sending a token, prompt or photo. Inference still requires authorization. The gateway may route requests to another provider.
+
+- **Hugging Face** accepts a fine-grained token for Inference Providers or **Sign in with device code**. [Register a public OAuth app](https://huggingface.co/docs/hub/en/oauth) with device flow and `inference-api`. Enter its public Client ID and request a code. Check the app name and permissions on huggingface.co and enter only a code you requested yourself. On iPhone, return and tap **Check and save sign-in**. Mac polls automatically. Both apps save a successful sign-in in the local Keychain. No client secret is needed.
+- **Vercel AI Gateway** accepts a dedicated gateway API key. The CLI can also use a short-lived [deployment OIDC token](https://vercel.com/docs/ai-gateway/authentication-and-byok) supplied via `VERCEL_OIDC_TOKEN` in an authorized project environment. Keep deployment credentials on the server. LumaSway does not issue or renew these tokens.
+- **OpenCode Console** accepts a separate API key for [paid models permitted for this use](https://opencode.ai/docs/console/models/). Search for OpenCode or Zen. LumaSway does not import OpenCode sessions or use free-tier chat models.
+
+No third-party client ID is bundled. Distributors can set their public `LumaSwayHFClientID` in the iPhone app Info.plist. Mac accepts `LUMASWAY_HF_CLIENT_ID` as a prefill. For CLI device login set that environment variable to the public app ID first. Keep the short-lived code on your terminal private.
+
+```sh
+lumasway provider models --profile huggingface --json
+lumasway auth login --profile huggingface --no-browser
+lumasway auth status --profile huggingface --json
+lumasway auth logout --profile huggingface --json
+```
+
+Design references include [OMP providers](https://github.com/can1357/oh-my-pi/blob/main/docs/providers.md) and [OpenCode authentication](https://opencode.ai/docs/cli/providers/). Credentials and subscriptions from these clients are not imported.
+
+### Staying signed in
+
+**Manually entered API keys** use local Keychain storage by default. Tap **Save** on iPhone or click **Save Key** or **Done** on Mac. Each key is scoped to the provider and endpoint. Settings shows that a key is saved without filling in its value. Leave the field blank to keep it, including when changing models at the same endpoint. To replace it, enter a new value and save. Choose **Remove saved key** on iPhone or **Remove** on Mac to delete it. Closing settings without saving discards the draft.
+
+After saving, iPhone and Mac remember the provider, endpoint and model. Reopening the app does not contact the provider or send a photo. On iPhone, Face ID, Touch ID or your passcode unlocks the local credential. Choose **5 minutes** to reduce prompts for the same connection while the app stays in the foreground. Backgrounding locks it. One-time keys are never saved.
+
+When Hugging Face supplies both an expiry and a refresh token, the next use within a minute of expiry or later renews access at the [official token endpoint](https://huggingface.co/.well-known/openid-configuration) with the original public client ID. A new refresh token replaces its predecessor. If omitted, the previous one stays in use per [OAuth 2.0 section 6](https://www.rfc-editor.org/rfc/rfc6749#section-6). A temporary network failure leaves the saved login available for retry. iPhone and Mac keep the session together in Keychain. The CLI uses its own local credential file. Older access-only sessions require sign-in again at expiry.
+
+OpenRouter browser keys are reused within provider limits and expiry. Mac browser authorization for OpenRouter shares the CLI credential file. Sign in again after revocation, expiry without renewal or loss of device-protected credentials. Removing local credentials does not revoke remote access. Manage revocation at the provider.
+
 ## iPhone build configurations
 
 AppStoreBYOK 0.1.1 (17) limits external connections to 14 fixed endpoints and eligible adult users. Development builds have a broader catalog. Try “moonshot global”, “智谱” or “guiji”. Space-separated words can match different fields. Enter credentials only in the secure field. Format hints run on device. Switching providers requires a new check of the destination and eligibility. Model search filters the fetched list locally.
@@ -37,6 +66,19 @@ On iOS, provider requests and OpenRouter authorization use Apple Security.framew
 - `AppStore`, mainland China and unknown storefronts disable external Agent access. Manual editing, [presets](../../knowledge/grading-styles.json) and learning a look need no key. iPhone no longer offers a built-in advisor.
 - `Debug`, `Release` and `AppStoreBYOK` offer [Agent → Connect API key · BYOK](../research/ios-byok.md) on eligible storefronts. Choose the issuer and region, supply a key and model, or authorize OpenRouter. Opening Agent only checks settings and the corresponding Keychain entry. Examples draft editable text. Every send requires review, and previews are opt-in.
 - Check the actual submission build and regional requirements separately from development capabilities. LumaSway sells no provider credits and keeps checkout prompts out of credential entry. [Apple’s China mainland compliance information](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/)
+
+### Protecting a provider key on iPhone
+
+Open **Settings → Security & Privacy** or tap the shield beside the connected service. For each provider and endpoint, choose a dedicated key with the smallest available permissions. Use a provider spending limit and expiry where available. The device cannot enforce an account-wide billing cap. Never put a key in chat, tutorials, a model ID or an endpoint. Pattern checks catch some accidental pastes, not every possible format.
+
+- **Every use** is the default. Saving requires an iPhone passcode. iOS protects reads with Face ID, Touch ID or the passcode. **5 minutes** reuses authentication only for the same connection, with a fixed deadline. Locking, backgrounding, switching services or **Lock now** ends the session. Each photo request still requires review. Cancelling prevents pending sends and discards late results. A request already transmitted may still incur charges.
+- **Current biometrics only** disallows passcode fallback. Changing biometric enrollment invalidates the key. Removing your device passcode invalidates protected items. Keep a provider-side replacement option. Keys do not sync, back up or migrate to another device. See [Apple Keychain protection](https://support.apple.com/guide/security/keychain-data-protection-secb0694df1a/web).
+- **Existing keys** require an explicit upgrade. Open the original connection, choose protection and tap **Save**. Authenticate to transfer and verify the protected copy. If cancelled, retry in Settings. An incomplete migration blocks use. Obtain a replacement before removing conflicting entries.
+- **Enter a key for each request** lets you enter the model ID and save only the connection. Supply a key in the confirmation sheet. The app binds it to that request, skips saved keys and does not persist the input. An existing saved key remains until explicitly removed. On supported development profiles, a trusted backend can issue a [temporary Model Studio key](https://help.aliyun.com/zh/model-studio/generate-temporary-api-key). Use the matching region. The issuer sets expiry and permissions. A regular key entered once still works elsewhere.
+- **OpenRouter** PKCE suggests a US$5 limit and 30 days. Both are editable. After saving, choose **Check saved key limits** to fetch [current limits](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key) from the official service with that key. Review resets and whether upstream BYOK usage counts. No photo or chat data accompanies this query. No automatic polling. The CLI equivalent, `lumasway provider openrouter-limits --json`, uses its own OpenRouter credential. It returns only `limit`, `limitRemaining`, `limitReset`, `expiresAt`, `usage` and `includeByokInLimit`.
+- **Recent activity** holds up to 30 successful lookups and proposals in memory, including the provider ID, operation, time and reported token count when available. Clear it at any time. **Delete all saved AI keys** removes only local Agent entries, including older ones. It does not delete camera passwords or revoke remote keys. If exposed, revoke at the issuer, review billing and replace the key.
+
+The model has no key-reading tool. The local network client must briefly handle the credential and send it to the selected service for authentication. A compromised process can still expose it. For providers that advise against long-lived client keys, use a trusted backend. See [OpenAI key safety](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety). The storefront and release allowlist still apply.
 
 ## Connect an existing agent via CC Switch, MCP or ACP
 
@@ -88,6 +130,9 @@ In `lumasway provider list --json`, `providers` contains this build’s availabl
 | --- | --- |
 | `mock` | Built-in offline advisor |
 | `ollama`, `lmstudio` | Loopback, default ports 11434 and 1234 respectively |
+| `huggingface` | Device OAuth or `HF_TOKEN` |
+| `vercel` | `AI_GATEWAY_API_KEY` or deployment `VERCEL_OIDC_TOKEN` |
+| `opencode` | `OPENCODE_API_KEY` for permitted paid models |
 | `openrouter` | PKCE or `OPENROUTER_API_KEY` |
 | `openai`, `anthropic`, `gemini` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` |
 | `glm`, `deepseek`, `minimax` | `GLM_API_KEY`, `DEEPSEEK_API_KEY`, `MINIMAX_API_KEY` |
@@ -141,9 +186,45 @@ lumasway provider profile list --json
 
 Select it using `--profile work-gateway`. For a new endpoint, create a separate connection and assign its key. Legacy unnamed custom connections pair `LUMASWAY_BASE_URL` with `LUMASWAY_API_KEY`. Use `lumasway provider profile delete --name work-gateway --json` to remove the saved connection and its dedicated key.
 
+## Refine the light. Keep the moment.
+
+AI suggests photo edits only. “Warm the sky like evening light” can adjust white balance and highlights. “Add a moon to the sky” asks for new content and is refused. References guide the look. Cropping, spot repair sampled from the original, and local adjustments remain available.
+
+Mac, iPhone and the CLI check common generation requests locally before contacting the model. For example, `lumasway ai plan --project scene.photoproj --prompt "Generate an image of a cat" --json` returns `ERR_POLICY_REFUSED` (exit 8) without writing a plan. Describe an edit to the existing photo instead.
+
+Discovery filters models declaring image output. Custom names and capability declarations can be unreliable, and language checks cannot catch every phrasing. LumaSway requests analysis and edit plans only, rejects image-bearing replies and executes only validated controls from the local catalog. Previews and exports render from the project original. This describes LumaSway’s behavior. It cannot certify the provenance of imported files or verify a provider’s internal processing.
+
+<a id="vision-reference"></a>
+
+## Match reference photos with Agent
+
+Open the photo to edit and choose a model that accepts multiple images per request. On Mac press ⌘L, open **Match Reference** or **Before & After** and select **Vision model**. On iPhone open **Agent → Match a reference**. Single and paired references default to on-device analysis without a provider. For AI, enable previews for the endpoint and model, then choose **Vision model → Attach** in that sheet. The image capability check cannot guarantee a provider’s image count limit. On-device fitting remains available if the request fails.
+
+- **One finished reference** travels with the current applied edit. The model compares tonal structure, corresponding colors and texture to propose individual adjustments.
+- **Two versions** travel in target, before, after order. Keep the framing consistent. Identical previews stop the request. A reliable local fit adds estimates from neutral and residual error. Otherwise the model receives the photos, measurements and an uncertainty warning.
+- Each image is a metadata-free JPEG up to 1024 px on its longest edge. The request includes instructions, settings and image statistics. Consent covers one request. Proposed settings are absolute targets for the open photo and preserve composition. Check each reason and preview before applying or discarding. Exported images cannot uniquely identify editing history or local masks.
+
+**Reading the arrows.** The applied setting is the baseline. Moving Highlights from −40 to −20 means “↑ Increase Highlights.” If the amount is uncertain, Agent can suggest “↓ Decrease Highlights to reveal cloud texture. Stop before whites look gray.” Manual suggestions stay out of previews, commits and presets. Advice alone does not create a staged edit. The CLI returns `result.directions` with `increase` or `decrease` and marks manual hints with `previewed: false`. The `--out` plan carries executable edits only. If `plan.operations` is empty, read the advice and skip applying the plan.
+
+Each example sends one request. Confirm the destination and photos first. The first uses one finished reference and the second uses two versions.
+
+```sh
+lumasway ai plan --project scene.photoproj --profile openai \
+  --input-mode preview --allow-media-to openai --reference after.jpg \
+  --prompt "Match the tones and preserve skin color" --out single.json --json
+lumasway ai plan --project scene.photoproj --profile openai \
+  --input-mode preview --allow-media-to openai --reference-before before.jpg --reference after.jpg \
+  --prompt "Adapt the demonstrated grade to my photo" --out pair.json --json
+lumasway preview --project scene.photoproj --plan pair.json --strength 0.5 --out trial-pair.png --json
+```
+
+[Research and verification](../research/reference-agent.md)
+
 ## Data sent and credential handling
 
 - **Summary mode** includes your request, grading parameters, histogram, luminance percentiles, highlight and shadow clipping ratios and available color analysis. Models may also receive local settings, point color samples, available controls, styles, LUT hashes, mask numbers and inversion state. Existing export EXIF, mask hashes, asset filenames, titles and paths stay local. Information you type into prompts and tutorials is sent.
+- In **Settings → Agent provider → Allow photo previews**, opt in for the current endpoint and model. This is off by default. Tap the photo icon in chat, choose **Attach for this request**, review the recipient and confirm sending. Changing models or endpoints resets permission. If the switch is unavailable, use **Find models** to check image input or continue with text summaries.
+- An image requires an exact match to a vision-enabled default model at its preset service endpoint, or explicit image input support for that model at that endpoint. Image output, name heuristics and unknown capabilities do not qualify. Model lookup sends no photos. For combinations outside the verified defaults, the app checks the model list again before sending and blocks the whole preview request if unconfirmed. Sync models on Mac or inspect `declaredImageInput` in CLI discovery results. One-time key mode skips saved-key discovery. [OpenRouter](https://openrouter.ai/blog/tutorials/send-image-to-llm/) · [Anthropic](https://platform.claude.com/docs/en/api/models/retrieve)
 - **Images** require a separate choice for each request. The CLI requires `--input-mode preview --allow-media-to PROFILE` with the name used in `--profile`. Explicit consent is also required for `--reference`. The JPEG preview has a maximum long edge of 1024 pixels and omits EXIF/GPS. Faces and locations may still be recognizable. The photo pair used for on-device fitting stays out of the refinement draft.
 - **Requests and logs.** Requests go to the selected service. System proxies, gateways, aggregators and upstream model providers may also handle data. Built-in local runtimes connect directly to loopback without authentication headers. The CLI’s `--stream` writes model output to stderr, `--json` returns the final result on stdout and `--out` can save the validated plan. Consider the sensitivity of terminal logs, streamed text and saved plans.
 - **Keychain.** Manually entered Mac keys are scoped by provider and endpoint. Tests, discovery and requests can reuse a session copy. Locking the screen, sleeping, switching users or quitting clears that copy. After updating an ad hoc signed build, macOS may ask for the login password again. Set `LUMASWAY_CODESIGN_IDENTITY` for a stable [signing identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/). The iOS Keychain entries disable iCloud sync.

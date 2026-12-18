@@ -31,6 +31,8 @@ pub enum StoredCredential {
         updated_at: u64,
     },
     OAuth {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_id: Option<String>,
         access_token: String,
         #[serde(default)]
         refresh_token: Option<String>,

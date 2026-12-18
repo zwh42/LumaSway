@@ -1,8 +1,9 @@
 <h1 align="center">LumaSway · 弄影</h1>
 
 <p align="center">
-  <strong>Pick the sharpest frame from a burst and give the whole shoot a consistent look.</strong><br>
-  LumaSway is an open-source RAW and JPEG editor for Mac. Cull and edit offline. Your edits live in a separate project, leaving the original untouched.
+  <strong>Refine the light. Keep the moment.</strong><br>
+  LumaSway is an open-source RAW and JPEG editor for Mac. AI suggests edits only. No AI image generation.<br>
+  Cull offline and give the whole shoot a consistent look. Edits stay in a separate project, leaving the original untouched.
 </p>
 
 <p align="center">

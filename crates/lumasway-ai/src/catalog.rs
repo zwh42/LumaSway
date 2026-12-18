@@ -127,6 +127,18 @@ impl ProviderPreset {
     /// Named connections supply their endpoint separately from the catalog entry.
     pub fn is_supported(&self) -> bool {
         #[cfg(test)]
+        if self.id == "huggingface"
+            && let Some(oauth) = &self.oauth
+            && [&oauth.token_url, oauth.device_code_url.as_ref().unwrap_or(&oauth.token_url)].iter()
+                .all(|s| url::Url::parse(s).is_ok_and(|u| u.scheme() == "http" && u.host_str() == Some("127.0.0.1")))
+            && let Some(mut fixture) = find_provider("huggingface")
+            && let Some(config) = &mut fixture.oauth
+        {
+            config.device_code_url.clone_from(&oauth.device_code_url);
+            config.token_url.clone_from(&oauth.token_url);
+            return self == &fixture;
+        }
+        #[cfg(test)]
         if self.id == "openrouter"
             && let Some(oauth) = &self.oauth
             && url::Url::parse(&oauth.token_url)
@@ -141,12 +153,16 @@ impl ProviderPreset {
         provider_catalog().providers.contains(self)
     }
 
+    pub fn public_model_list(&self) -> bool {
+        matches!(self.id.as_str(), "huggingface" | "vercel" | "opencode") && self.is_supported()
+    }
+
     pub fn supports_browser_oauth(&self) -> bool {
         self.auth_method == AuthMethod::ApiKeyOrPkceBrowser && self.is_supported()
     }
 
     pub fn supports_device_oauth(&self) -> bool {
-        false
+        self.id == "huggingface" && self.auth_method == AuthMethod::ApiKeyOrDeviceCode && self.is_supported()
     }
 
     pub fn supports_oauth(&self) -> bool {
@@ -157,7 +173,7 @@ impl ProviderPreset {
         self.is_supported()
             && matches!(
                 self.auth_method,
-                AuthMethod::ApiKey | AuthMethod::ApiKeyOrPkceBrowser
+                AuthMethod::ApiKey | AuthMethod::ApiKeyOrPkceBrowser | AuthMethod::ApiKeyOrDeviceCode
             )
     }
 
@@ -244,6 +260,14 @@ fn bundled_catalog() -> &'static BundledCatalog {
                 && p.protocol != WireProtocol::OpenAiCodexResponses
                 && match (&p.auth_method, &p.oauth) {
                     (AuthMethod::None | AuthMethod::ApiKey, None) => true,
+                    (AuthMethod::ApiKeyOrDeviceCode, Some(config)) => {
+                        p.id == "huggingface" && p.base_url == "https://router.huggingface.co/v1"
+                            && config.client_id.is_empty()
+                            && config.device_code_url.as_deref() == Some("https://huggingface.co/oauth/device")
+                            && config.token_url == "https://huggingface.co/oauth/token"
+                            && config.scopes == ["inference-api"]
+                            && config.token_exchange_kind == TokenExchangeKind::StandardOAuth
+                    }
                     (AuthMethod::ApiKeyOrPkceBrowser, Some(config)) => {
                         p.id == "openrouter"
                             && config.token_exchange_kind == TokenExchangeKind::OpenRouterPkceKey

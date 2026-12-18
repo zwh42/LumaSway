@@ -88,7 +88,7 @@ class ProviderHandler(BaseHTTPRequestHandler):
                 return
             self.respond(200, {"data": [{"id": "ios-qa-byok"}]})
         elif self.path == "/v1/models":
-            self.respond(200, {"data": [{"id": "ios-qa"}]})
+            self.respond(200, {"data": [{"id": "ios-qa", "architecture": {"input_modalities": ["text", "image"]}}]})
         elif re.fullmatch(r"/qa-anthropic/[0-9a-f-]+/v1/models", self.path):
             if not self.anthropic_headers_valid():
                 self.respond(401, {"error": "incorrect Anthropic headers"})
@@ -184,6 +184,23 @@ class ProviderHandler(BaseHTTPRequestHandler):
             else:
                 assert "QA summary" in body
             print("summary: text and statistics, no image", flush=True)
+        elif match := re.search(r"QA reference ([23])", body[0]["text"]):
+            count = int(match[1])
+            assert len(body) == count + 1
+            assert "Reference evidence" in body[0]["text"]
+            assert ("Image 2 = BEFORE" if count == 3 else "Image 2 = FINISHED") in request["messages"][0]["content"]
+            for part in body[1:]:
+                prefix, encoded = part["image_url"]["url"].split(",", 1)
+                image = base64.b64decode(encoded, validate=True)
+                assert prefix == "data:image/jpeg;base64" and image.startswith(b"\xff\xd8") and b"Exif\x00\x00" not in image
+            assert '"directions"' in request["messages"][0]["content"]
+            print(f"reference: {count} JPEGs, no EXIF", flush=True)
+            if "advice only" in body[0]["text"]:
+                proposal = {"intentUnderstanding": "Retain highlight texture.", "operations": [], "directions": [
+                    {"id": "light.highlights", "direction": "decrease", "reason": "Protect bright clouds."}
+                ]}
+                self.respond(200, {"choices": [{"message": {"content": json.dumps(proposal)}}]})
+                return
         else:
             assert len(body) == 2 and "QA preview" in body[0]["text"]
             prefix, encoded = body[1]["image_url"]["url"].split(",", 1)

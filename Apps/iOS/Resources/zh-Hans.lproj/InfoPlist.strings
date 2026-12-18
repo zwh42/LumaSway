@@ -2,3 +2,4 @@
 "NSLocalNetworkUsageDescription" = "通过局域网接收相机原片，并连接你配置的本地 AI 服务。";
 "NSPhotoLibraryAddUsageDescription" = "将编辑后的照片作为新副本保存到系统相册。";
 "NSPhotoLibraryUsageDescription" = "从相册读取你选中照片的 RAW 原片。";
+"NSFaceIDUsageDescription" = "验证身份以保护你保存在本机的 AI 服务商密钥。";

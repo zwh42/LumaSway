@@ -52,6 +52,7 @@ targets:
       - ../Mac/Sources/LumaSwayCore/Views/VisionMaskView.swift
       - ../Mac/Sources/LumaSwayCore/Views/PointColorPanel.swift
       - ../Mac/Sources/LumaSwayCore/Views/AgentRobotIcon.swift
+      - ../Mac/Sources/LumaSwayCore/Views/ReferenceAdviceList.swift
       - path: Resources
         buildPhase: resources
       - path: ../../docs/planning/ios-prototype/rainy-street.jpg
@@ -68,6 +69,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         LUMASWAY_LOCAL_NETWORK_USAGE: Receive original photos from your camera and connect to AI services you configure on the local network.
         INFOPLIST_KEY_CFBundleDisplayName: LumaSway
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Authenticate to protect your saved AI provider keys.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_LSRequiresIPhoneOS: YES
         'LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]': '$(SRCROOT)/../../target/aarch64-apple-ios-sim/release'
@@ -80,6 +82,7 @@ targets:
           CURRENT_PROJECT_VERSION: 17
         AppStore:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY"
+          INFOPLIST_KEY_NSFaceIDUsageDescription: ""
           CURRENT_PROJECT_VERSION: 4
           LUMASWAY_LOCAL_NETWORK_USAGE: Receive original photos from your camera over your local Wi-Fi network.
     preBuildScripts:

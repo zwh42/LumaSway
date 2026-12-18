@@ -586,6 +586,8 @@ enum HistoryCmd {
 
 #[derive(Subcommand)]
 enum ProviderCmd {
+    /// Read the current OpenRouter key's spending limits and expiry. Sends no photos.
+    OpenrouterLimits,
     /// List available API, local and offline providers and policy advisories.
     List,
     /// Run a zero-photo connectivity and credential probe against a provider or saved connection profile.
@@ -597,7 +599,7 @@ enum ProviderCmd {
         #[arg(long)]
         base_url: Option<String>,
     },
-    /// Discover available models and inferred vision capabilities from a provider's /models endpoint.
+    /// Discover model capabilities. Hugging Face, Vercel and OpenCode Console lists are public.
     Models {
         #[arg(long)]
         profile: String,
@@ -644,7 +646,7 @@ enum ProfileCmd {
 
 #[derive(Subcommand)]
 enum AuthCmd {
-    /// Authenticate with OpenRouter in a browser or save a provider API key via stdin.
+    /// OpenRouter PKCE, Hugging Face device sign-in (LUMASWAY_HF_CLIENT_ID), or a key via stdin.
     Login {
         #[arg(long)]
         profile: String,
@@ -688,8 +690,13 @@ enum AiCmd {
         input_mode: CliInputMode,
         #[arg(long)]
         allow_media_to: Option<String>,
-        #[arg(long)]
+        /// Finished reference photo. Sends it alongside the current preview.
+        #[arg(long, alias = "reference-after")]
         reference: Option<PathBuf>,
+        /// Original version of the finished reference, with the same framing.
+        #[arg(long, requires = "reference")]
+        reference_before: Option<PathBuf>,
+        /// Describe edits to the current photo. AI image generation is unavailable.
         #[arg(long)]
         prompt: String,
         #[arg(long)]
@@ -1018,7 +1025,7 @@ fn run_auth_login(
     }
 
     if preset.supports_device_oauth() {
-        let session = start_device_login(&preset, &mut store)
+        let mut session = start_device_login(&preset, &mut store)
             .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
         let open_url = session
             .verification_uri_complete
@@ -1041,12 +1048,17 @@ fn run_auth_login(
                     "timed out waiting for device authorization approval",
                 ));
             }
-            std::thread::sleep(std::time::Duration::from_secs(interval));
+            let delay = std::time::Duration::from_secs(interval);
+            if delay >= deadline.saturating_duration_since(std::time::Instant::now()) {
+                return Err(CliErr::new(ErrorCode::ErrAuthFailed, "device authorization timed out"));
+            }
+            std::thread::sleep(delay);
             match poll_device_login_once(&preset, &session, &mut store)
                 .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?
             {
                 DevicePollOutcome::Pending { interval_secs } => {
-                    interval = interval_secs.max(1);
+                    interval = interval_secs.max(5);
+                    session.interval_secs = interval;
                 }
                 DevicePollOutcome::Authorized { auth } => {
                     return Ok(json!({
@@ -1396,6 +1408,11 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             Ok(serde_json::to_value(report).unwrap_or(Value::Null))
         }
         Commands::Provider { action } => match action {
+            ProviderCmd::OpenrouterLimits => {
+                let limits = lumasway_ai::transport::openrouter_limits(None)
+                    .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
+                Ok(serde_json::to_value(limits).unwrap_or(Value::Null))
+            }
             ProviderCmd::List => {
                 let catalog = provider_catalog();
                 let store = AuthStore::load_default().ok();
@@ -1580,11 +1597,14 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 input_mode,
                 allow_media_to,
                 reference,
+                reference_before,
                 prompt,
                 out,
                 request_id,
                 stream,
             } => {
+                lumasway_ai::check_photo_edit(&prompt, model.as_deref().unwrap_or_default())
+                    .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
                 let known_profile = find_provider(&profile).is_some()
                     || AuthStore::load_default()
                         .ok()
@@ -1606,13 +1626,23 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
                 let decoded = store.decode_source(&orig)
                     .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-                let stats = analyze_image(&decoded);
                 let mode: AiInputMode = input_mode.into();
+                if reference.is_some() && (mode != AiInputMode::Preview
+                    || !allow_media_to.as_deref().is_some_and(|v| v.eq_ignore_ascii_case(&profile))) {
+                    return Err(CliErr::new(ErrorCode::ErrPolicyRefused,
+                        "References require --input-mode preview and --allow-media-to matching --profile"));
+                }
 
                 let assets = store
                     .render_assets(&info.recipe)
                     .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
 
+                let stats = if reference.is_some() {
+                    let frame = render_cpu(&decoded, &info.recipe, Some(&assets), RenderOptions {
+                        target_color_space: TargetColorSpace::Srgb, max_edge: Some(512),
+                    }).map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+                    lumasway_imaging::analyze_srgb_render(&frame, info.classification)
+                } else { analyze_image(&decoded) };
                 let preview_jpeg = if mode == AiInputMode::Preview {
                     let (bytes, _, _) =
                         encode_scrubbed_preview_jpeg(&decoded, &info.recipe, Some(&assets), 1024)
@@ -1622,20 +1652,10 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     None
                 };
 
-                let reference_jpeg = if let Some(ref_path) = reference {
-                    let ref_dec = decode_file(&ref_path, None)
-                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-                    let (bytes, _, _) = encode_scrubbed_preview_jpeg(
-                        &ref_dec,
-                        &lumasway_contract::EditRecipe::default(),
-                        None,
-                        1024,
-                    )
-                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-                    Some(bytes)
-                } else {
-                    None
-                };
+                let reference = lumasway_ai::ReferenceLook::load(
+                    reference.as_deref(), reference_before.as_deref(), info.classification,
+                    prompt.chars().any(|c| ('一'..='鿿').contains(&c)),
+                ).map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))?;
 
                 let grading_scope = render_grading_scope(&decoded, &info.recipe, Some(&assets)).ok();
                 let photo_analysis =
@@ -1662,7 +1682,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     luts: info.luts,
                     masks: info.masks,
                     preview_jpeg,
-                    reference_jpeg,
+                    reference,
                 };
                 let mut stderr = io::stderr().lock();
                 let mut emit = |chunk: &str| {

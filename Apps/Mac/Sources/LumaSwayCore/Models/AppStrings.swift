@@ -74,11 +74,15 @@ public struct AppStrings: Sendable {
     #else
     public var agentStudioTitle: String { t("AI 调色师", "AI Colorist") }
     #endif
-    public var agentEmptyTitle: String { t("选择一种起始风格", "Choose a starting look") }
+    public var agentEmptyTitle: String { t("修光影，留真景。", "Refine the light. Keep the moment.") }
+    var photoEditsOnly: String {
+        t("弄影只修原片，不支持 AI 生图。试试「提亮阴影，保留天空层次」。",
+          "LumaSway edits existing photos only. AI image generation is unavailable. Try “Lift shadows and preserve sky detail.”")
+    }
     public var agentEmptySubtitle: String {
         t(
-            "点选风格预览方案，也可以在下方描述想要的画面。",
-            "Preview a look below, or describe the edit you have in mind."
+            "AI 只提修图建议，不生成图片。选择风格或描述想调整的地方，在本机预览效果。",
+            "AI suggests edits only. No AI image generation. Choose a look or describe an edit to preview it locally."
         )
     }
     public var intentHeader: String { t("意图理解与画面判断", "Intent & Photo Diagnosis") }
@@ -193,7 +197,7 @@ public struct AppStrings: Sendable {
     public var fixedEndpointLabel: String { t("接口地址", "Endpoint") }
     public var apiKeyLabel: String { t("API Key", "API Key") }
     public var apiKeyPlaceholder: String { t("请直接粘贴 API Key（仅加密存于本机钥匙串）", "Paste API key here (stored locally in Keychain)") }
-    public var apiKeySavedPlaceholder: String { t("已安全保存（输入新密钥可覆盖）", "Saved locally (enter new key to replace)") }
+    public var apiKeySavedPlaceholder: String { t("重开后自动使用，留空沿用原密钥", "Reused after restart. Leave blank to keep it.") }
     public var saveKeyButton: String { t("保存密钥", "Save Key") }
     public var removeKeyButton: String { t("删除", "Remove") }
     public var apiKeyLocalOnlyNote: String {

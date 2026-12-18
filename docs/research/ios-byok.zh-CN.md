@@ -4,6 +4,8 @@
 
 **商店版 0.1.1（17）** 提供 14 个固定端点，含同一平台的不同区域。DeepSeek、智谱 GLM、Z.AI、OpenRouter、Kimi（国内和国际）、MiniMax（国内和国际）、硅基流动（国内和国际）、Groq、火山方舟、腾讯混元和百度千帆。外部服务限年满 18 岁且有权在所在地区使用相应服务的用户。未提供任意地址转发。下面的 24 项是开发目录，非本次上架清单。
 
+**新版开发配置** 新增 Hugging Face、Vercel AI Gateway 和 OpenCode Console，AppStoreBYOK 共 17 个固定端点。Hugging Face 可用公开应用 Client ID 发起设备码登录。[登录与授权](../guides/ai-providers-and-subscriptions.zh-CN.md)
+
 搜索「月之暗面 国际」「智谱」「guiji」或主机名。空格分隔的词可匹配不同字段。密钥只填入安全输入框，格式提示在本机生成。若切换服务商，需要重新确认端点和使用资格。查找模型后可按名称筛选。
 
 在「Agent → 接入 API Key · BYOK」选择服务商，核对域名和密钥所属站点，填写普通 API 密钥，确认模型 ID 后保存。也可以点「查找模型」请求可用列表，查询不含照片。不同账号可用模型可能不同。千帆需填模型 ID，方舟可用推理接入点 ID，百炼业务空间专属域名可用自定义连接。MiniMax 中国站已改为 `api.minimax.cn`，请重新选择并配置，旧域名密钥不会自动转交。

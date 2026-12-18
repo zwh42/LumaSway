@@ -370,3 +370,17 @@ python3 scripts/benchmark_studio.py --cli target/release/lumasway --photos 100 -
 **原生界面 / Native UI.** 安装版中文浅色，1920 × 974 窗口，790 × 570 组照弹窗。`rainy-street.jpg` 1120 × 1400，⌘1、⌘2、⌘4、⌘7 切换。色彩构图暖 47.2%、冷 2.6%，第一块面积 4.40%、位置 (35%, 42%)，与 CLI 读数按显示精度一致。极简饱和度 −10 预览后放弃，仍为 r0。修正 Finder 项目包不可选和弹窗继承深色图表外观两处问题。复测选择 `b.photoproj`，当前与候选均可见，ΔE00 15.72 → 15.72，无改动时禁用写入。此处用跨内容输入测试空操作，不用于调色质量评价。单张照片以自身检索无结果，权重默认 50%，清除后恢复分类，候选始终 1/1。已恢复图库范围与选中项。/ Installed Chinese light UI, original selection restored. Verified scope values, preview discard, the native package picker, readable sheet and disabled no-op commit. Verified self-exclusion and shortlist stability. Actual commits and replay used temporary projects via the Swift bridge and command interfaces. English, dark appearance, VoiceOver and the full manual styling matrix remain to be checked in this round.
 
 **构建与回归 / Build and regression.** Rust 工作区 231 项通过，另行启用 Metal 对照和 RAW 元数据两项均通过。仅本机顾问配置 7 项通过。Swift Testing 157 项、XCTest 9 项通过。Clippy 严格检查通过，依赖 `block 0.1.6` 仍有未来兼容性提示。新增独立 Rust 模块通过 rustfmt，全仓 `cargo fmt --all -- --check` 仍有格式差异。正常退出后整包替换 `/Applications/LumaSway.app`，`codesign --verify --deep --strict /Applications/LumaSway.app`、目录比对、`open /Applications/LumaSway.app` 和安装版 4 张图冒烟通过。11 份 RAW 的 `analyze_photo` 与 CLI `analysis` 全字段相等。/ 231 workspace tests plus two opt-in checks passed, seven local-only checks passed, and 166 Mac tests passed. Full-tree formatting differences remain. The installed bundle matched the build, passed signature verification, launched and passed all 12 smoke checks. All eleven RAW analysis objects matched over stdio MCP and CLI.
+
+## 2026-12-18 · 视觉模型拆解参考图 / Vision references
+
+macOS 26.7.3 arm64，`LearnLookSheet` 复用单色来源切换与修前修后交换按钮，默认仅本机，选视觉模型后显示接收端、数据和预览张数。模型不支持图片时保留本机入口。Swift 测试涵盖单色控件、图标、Agent 与 CLI 同输入的两种模式。替身响应不代表真实模型的审美效果。 / Mac and CLI loopback verification, including model capability and unapplied preview behavior. [Research, commands and limits](../research/reference-agent.md)
+
+**方向建议 / Direction guidance.** 同一回环服务分别返回曝光 +0.25 EV 和只有高光调低建议的空操作列表。后者仅进入对话，当前画面可继续手调，版本不变。Rust 校验 −40 → −20 的方向为调高，锁定、越界、重复和输入类型不适用的方向不会展示。 / The CLI returned a read-only direction and no operations for the advice-only case. Mac showed no active proposal in the view model. No live model assessment.
+
+## 2026-12-18 · 修光影，留真景 / Photo editing only
+
+macOS 26.7.3 arm64。共用检查位于 `lumasway-ai/src/photo_only.rs`，由传输适配器、CLI、FFI 和两端 Agent 调用。`cargo test --workspace --locked` 通过 255 项，Metal 和 RAW 样本两项按环境跳过。验证中英文指令、模型与接口检查，以及混合图片与配方的 JSON 和三种流式响应。MCP 继续只提供本机操作，ACP 继续只解析文字教程，均无生图工具。
+
+`LUMASWAY_REFERENCE_STUB=<回环地址> swift test --package-path Apps/Mac` 通过，使用 `scripts/test_ios_provider_stub.py`。内置演示照片和 +0.6 EV 参考图上，输入「生成一张猫的照片」立即显示限制，不创建候选、不改版本。同一指令运行 `lumasway ai plan --project scene.photoproj --prompt "生成一张猫的照片" --out plan.json --json` 退出码 8，不写方案。单张与成对参考修图、仅方向建议仍通过。仅验证替身响应，未调用真实生图或视觉服务。
+
+Mac and CLI rejected the same generation prompt before dispatch. The reference workflow and manual guidance remained available. Verification used local fixtures and a loopback model substitute.

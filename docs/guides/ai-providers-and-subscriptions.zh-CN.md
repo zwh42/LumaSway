@@ -2,7 +2,7 @@
 
 [English](ai-providers-and-subscriptions.md) · [返回首页](../../README.zh-CN.md) · [服务商目录](../../knowledge/provider-catalog.json) · [协议和授权调研](../research/agent-integrations.zh-CN.md)
 
-**目录版本 `2026.12.15`**。适用于 Mac、iOS、`lumasway` CLI 和共享 Rust 内核。先决定由哪个应用持有账号，再决定是否向模型发送照片。
+**目录版本 `2026.12.18`**。适用于 Mac、iOS、`lumasway` CLI 和共享 Rust 内核。先决定由哪个应用持有账号，再决定是否向模型发送照片。
 
 ## 选择接入方式
 
@@ -15,7 +15,7 @@
 | 在弄影中直接向模型提问 | 独立的开放平台 API 密钥、OpenRouter 授权或有权使用的兼容端点 | 默认发送文字、调色配方与照片摘要。附图需要逐次主动选择。 |
 | 继续在已有 Agent 里工作 | 从宿主启动受限 MCP 或 ACP，通过 Mac 粘贴方案预览 | 账号由宿主管理。弄影提供本地工具，宿主自行决定给模型的上下文。 |
 
-**已有订阅或 Coding Plan。** 目录有 29 个可用配置，另列 15 条 `externalAgentOnly` 提示。旧版 5 个社区 OAuth 入口和 7 个 Coding Plan 入口已移出可用列表。弄影不再借用其他客户端身份登录、交换订阅凭据或将其作为通用推理服务。开放平台 API 需要单独授权，可能独立计费。只有当你的账号、产品、地区和任务均允许时，才在相应宿主里调用工具。安装了 CC Switch 或支持某种协议，本身不授予订阅使用权。[逐项调研与官方依据](../research/agent-integrations.zh-CN.md)
+**已有订阅或 Coding Plan。** 目录有 32 个可用配置，另列 15 条 `externalAgentOnly` 提示。旧版 5 个社区 OAuth 入口和 7 个 Coding Plan 入口已移出可用列表。弄影不再借用其他客户端身份登录、交换订阅凭据或将其作为通用推理服务。开放平台 API 需要单独授权，可能独立计费。只有当你的账号、产品、地区和任务均允许时，才在相应宿主里调用工具。安装了 CC Switch 或支持某种协议，本身不授予订阅使用权。[逐项调研与官方依据](../research/agent-integrations.zh-CN.md)
 
 升级保留本地旧凭据，已停用的配置不能用来发起新请求。要删除以前保存在 CLI 凭据文件中的条目，使用 `lumasway auth logout --profile 旧配置ID --json`，将“旧配置ID”换成原来的标识。此命令只清除本地存储的对应项。系统钥匙串、环境变量和服务端授权需分别管理。
 
@@ -28,6 +28,35 @@
 
 **OpenRouter** 支持直接填 Key 或通过浏览器授权。按 [OpenRouter 的 PKCE 流程](https://openrouter.ai/docs/guides/overview/auth/oauth)换得用户专属 API 密钥。Mac 浏览器登录和 CLI 使用本地回调，CLI 也支持手动粘贴回调结果。确认所选账户、模型和上游路由方，删除本地密钥后如需撤销授权，还要在服务端处理。
 
+### 设备码、令牌和模型网关
+
+**新版源码，尚未发布。** 本轮在 iOS 的 AppStoreBYOK 配置中增加 3 个固定端点，共 17 个。已送审的第 17 号构建仍是原来的 14 个端点。地区限制不变。以下三个服务都可在未登录时点「查找模型」，查询固定端点的公开列表，不读取钥匙串，不附带令牌、对话或照片。使用模型生成方案仍需有效凭据，网关可能将请求转给上游服务商。
+
+- **Hugging Face** 可直接填写只允许调用 Inference Providers 的细粒度令牌，或选择「通过设备码登录」。按[官方注册说明](https://huggingface.co/docs/hub/en/oauth)注册支持设备码的公开应用，启用 `inference-api` 权限。输入公开 Client ID，获取设备码。在 huggingface.co 核对应用名和权限，只输入你刚在弄影中发起的设备码。iPhone 返回应用后点「检查授权并保存登录」，Mac 自动轮询。授权成功后，应用将登录存入本机钥匙串。无需客户端密钥。
+- **Vercel AI Gateway** 使用网关专用密钥。CLI 运行在获授权的部署环境中时，也支持通过 `VERCEL_OIDC_TOKEN` 传入当前项目的[短期身份令牌](https://vercel.com/docs/ai-gateway/authentication-and-byok)。不要把服务器的部署凭据导入手机。弄影不会自动签发或续期。
+- **OpenCode Console** 使用独立 API 密钥和允许当前用途的[付费模型](https://opencode.ai/docs/console/models/)。不读取 OpenCode 本机凭据，也不使用其免费聊天模型。可搜索 OpenCode 或 Zen。
+
+当前没有预置第三方 Client ID。发行方可在 iPhone 应用的 Info.plist 配置自己的公开 `LumaSwayHFClientID`，Mac 可用环境变量 `LUMASWAY_HF_CLIENT_ID` 预填。CLI 将这个环境变量设为公开应用 ID 后运行以下命令。使用共享终端时请保护屏幕上的短期设备码。
+
+```sh
+lumasway provider models --profile huggingface --json
+lumasway auth login --profile huggingface --no-browser
+lumasway auth status --profile huggingface --json
+lumasway auth logout --profile huggingface --json
+```
+
+参考 [OMP 的服务商管理](https://github.com/can1357/oh-my-pi/blob/main/docs/providers.md) 和 [OpenCode 的授权方式](https://opencode.ai/docs/cli/providers/)。外部客户端的账号、令牌与订阅不会自动转入弄影。
+
+### 关闭应用后如何保持登录
+
+**手动输入 API Key** 时，保留默认的保存模式。iPhone 点「保存」，Mac 点「保存密钥」或「完成」。应用按服务商和端点将密钥存入本机钥匙串。再次打开时，设置会显示已保存状态，不会回填密钥明文。输入框留空可沿用原密钥，切换同一端点的模型也可复用。要替换密钥，输入新值并保存。需要移除时，点「删除已保存密钥」或 Mac 的「删除」。未保存就关闭设置的内容不会保留。
+
+保存后，iPhone 和 Mac 会记住所选服务商、地址和模型。重开应用无需联系服务商，也不会自动发送照片。iPhone 上的面容 ID、触控 ID 或锁屏密码用于解锁本机凭据。选择「5 分钟内有效」可减少同一连接在前台的重复验证。进入后台即锁定。一次性密钥始终不保存。
+
+Hugging Face 若同时签发刷新令牌和有效期，弄影在下次使用且距过期不足一分钟或已过期时，向[官方令牌端点](https://huggingface.co/.well-known/openid-configuration)提交原公开 Client ID 和刷新令牌。新刷新令牌替换旧令牌，服务未返回新值时沿用原值，遵循 [OAuth 2.0 第 6 节](https://www.rfc-editor.org/rfc/rfc6749#section-6)。临时断网时保留原登录，稍后重试。iPhone 和 Mac 将这些信息一起保存在钥匙串，CLI 使用独立的本机凭据文件。旧登录如果只有访问令牌，到期后需要重新授权。
+
+OpenRouter 网页授权生成的密钥在有效期内复用，额度和有效期由服务商执行。Mac 的 OpenRouter 网页授权沿用 CLI 的本机凭据文件。若服务商撤销授权、密钥过期且无法续期，或设备保护变更导致凭据失效，需要重新接入。删除本机凭据后，如需撤销远端权限，请到服务商账户操作。
+
 ## iPhone 上的构建差异
 
 商店配置 AppStoreBYOK 0.1.1（17）限定 14 个固定端点。仅面向符合服务条款和地区条件的成年用户。开发配置不共用这个发行白名单。 搜索「月之暗面 国际」「智谱」「guiji」或主机名。空格分隔的词可匹配不同字段。密钥只填入安全输入框，格式提示在本机生成。若切换服务商，需要重新确认端点和使用资格。查找模型后可按名称筛选。
@@ -37,6 +66,19 @@ iOS 的服务商请求和 OpenRouter 授权使用 Apple Security.framework 验�
 - `AppStore`、中国大陆或未知商店地区均关闭外部 Agent 入口。手动编辑、[预设](../../knowledge/grading-styles.json)和本地学习风格无需密钥。iPhone 不再提供内置顾问。
 - `Debug`、`Release` 和 `AppStoreBYOK` 在可用地区提供 [Agent → 接入 API Key · BYOK](../research/ios-byok.zh-CN.md)。选择服务商和站点，填入该服务的密钥和模型，或使用 OpenRouter 授权。进入 Agent 时只检查配置和对应钥匙串条目。示例只填文字，每次发送均需确认，附图须主动选择。
 - 发行前核对实际构建和地区要求，区分 App 内模型功能和开发测试能力。弄影不代售服务商额度，不用密钥输入区引导外部购买。[Apple 中国大陆合规信息](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/)
+
+### 在 iPhone 上保护服务商密钥
+
+从 **设置 → 安全与隐私** 或已连接服务旁的盾牌进入。建议给每个服务商和端点单独创建专用密钥，仅开放所需权限，并在服务商处设置消费上限与有效期。手机不能保证账户总费用。请勿把密钥填入聊天、教程、模型 ID 或端点。格式检查只能识别部分误粘贴。
+
+- **每次验证** 为默认方式。保存前须设置 iPhone 锁屏密码。读取时使用面容 ID、触控 ID 或锁屏密码验证。选择 **5 分钟内有效** 可在同一连接内复用认证，到期时间不会随请求顺延。锁屏、进入后台、切换服务商或点 **立即锁定** 都会结束会话。每次修图仍须确认。取消可阻止待发送操作并丢弃迟到的结果，已发出的请求仍可能计费。
+- **仅当前面容或指纹** 不允许改用锁屏密码，变更已录入的生物识别信息会使密钥失效。移除设备密码也会使受保护的密钥失效。请保留在服务商处重新获取密钥的方式。受保护的密钥不参与同步、备份或换机迁移。见 [Apple 钥匙串保护](https://support.apple.com/guide/security/keychain-data-protection-secb0694df1a/web)。
+- **旧密钥** 需要手动升级。在原连接选择保护方式并点 **保存**，验证身份后转存并核对新条目。取消后可以重试，迁移不完整时禁止使用。遇到条目冲突，请先确认能在服务商处重新获取密钥，再删除旧记录。
+- **仅本次使用** 模式下，手填模型 ID 并只保存连接，发送确认时再输入密钥。该凭据只绑定本次请求，不保存，也不回退到已存密钥。以前保存的密钥仍须单独删除。开发版本支持的百炼连接可填写可信后端签发的[临时密钥](https://help.aliyun.com/zh/model-studio/generate-temporary-api-key)，请核对地域。权限和有效期由签发方决定，普通密钥仅输入一次也不会自动失效。
+- **OpenRouter** 网页授权建议总额 5 美元、有效期 30 天，用户可以修改。保存后点 **查询已保存密钥的限额**，用该密钥向官方服务[核实当前限额](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key)，并查看额度重置和上游自带密钥用量的计入范围。不会发送照片或对话，不自动轮询。CLI 使用自己的 OpenRouter 凭据执行 `lumasway provider openrouter-limits --json`，仅返回 `limit`、`limitRemaining`、`limitReset`、`expiresAt`、`usage` 和 `includeByokInLimit`。
+- **最近请求** 在内存中保留最近 30 条成功查询和方案生成的服务商标识、用途、时间以及可用的 Token 数，可随时清空。**删除本机全部 AI 密钥** 只删除本机 Agent 的新旧凭据，不影响相机密码，也不会撤销服务商端密钥。如有泄露，请在签发方撤销、检查账单并换新。
+
+模型没有读取密钥的工具。本机网络模块须短暂处理凭据并发给所选服务做身份验证，应用进程被攻破时仍可能泄露。服务商建议避免在客户端使用长期密钥时，请使用可信后端。参见 [OpenAI 密钥安全建议](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)。地区及上架版本的限制保持不变。
 
 ## 用 CC Switch、MCP 或 ACP 接入现有 Agent
 
@@ -88,6 +130,9 @@ MCP
 | --- | --- |
 | `mock` | 内置离线顾问 |
 | `ollama`、`lmstudio` | 本机回环，默认端口分别为 11434 和 1234 |
+| `huggingface` | 设备码 OAuth 或 `HF_TOKEN` |
+| `vercel` | `AI_GATEWAY_API_KEY` 或部署环境的 `VERCEL_OIDC_TOKEN` |
+| `opencode` | `OPENCODE_API_KEY`，仅限允许的付费模型 |
 | `openrouter` | PKCE 或 `OPENROUTER_API_KEY` |
 | `openai`、`anthropic`、`gemini` | `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` |
 | `glm`、`deepseek`、`minimax` | `GLM_API_KEY`、`DEEPSEEK_API_KEY`、`MINIMAX_API_KEY` |
@@ -141,9 +186,45 @@ lumasway provider profile list --json
 
 后续用 `--profile work-gateway` 选择它。改用另一端点时新建连接并单独配置密钥。兼容旧环境的未命名自定义连接需配对设置 `LUMASWAY_BASE_URL` 和 `LUMASWAY_API_KEY`。用 `lumasway provider profile delete --name work-gateway --json` 删除保存的连接及其专用密钥。
 
+## 修光影，留真景
+
+AI 只提修图建议，不生成图片。比如「把天空调成傍晚的暖色」可以调整色温和高光。「给天空加一轮月亮」要求创造新内容，弄影会拒绝。单张或成对参考图只用于分析风格。常规裁切、原片取样修复和局部调色仍然可用。
+
+Mac、iPhone 和 CLI 共用本地检查。识别出常见生图请求时，在请求模型之前停止。CLI 的 `lumasway ai plan --project scene.photoproj --prompt "生成一张猫的照片" --json` 返回 `ERR_POLICY_REFUSED`（退出码 8），不写方案。请改写为对现有照片的调整。
+
+模型列表会过滤声明图片输出的模型。自定义服务的名称和声明不一定可靠，语言检查也无法覆盖所有表达。弄影只发送分析与修图规划请求，拒绝带图片输出的回复，只执行本地目录支持并通过校验的配方操作。预览和导出从当前项目原片渲染。这个承诺限定弄影自身的行为，无法鉴定导入文件的来源或核实第三方服务内部如何处理请求。
+
+<a id="vision-reference"></a>
+
+## 让 Agent 按参考图修图
+
+先打开要修的照片，选择能在一次请求中接收多张图片的模型。Mac 按 ⌘L，在「参考图对色」或「修前修后」中选择「视觉模型」。iPhone 点「Agent → 参考图修图」，默认在本机分析单张成片或修前修后图，无需连接服务。要使用视觉模型，先为当前端点和模型开启预览权限，在同一面板选择「视觉模型」并点「附加」。系统能确认图片输入能力，具体张数限制由服务商决定。发送失败可改用本机拆解。
+
+- **一张成片**会连同当前照片的已应用版本发送。模型对照明暗层次、可比的颜色和质感，把可迁移的部分拆成可选动作。
+- **一对修前、修后图**按“当前、修前、修后”的顺序发送。最好用同一构图。两张预览相同时停止。能可靠拟合时附上从中性参数起算的估计和误差。无法拟合时仍可用画面和统计做判断，模型会收到不确定性提示。
+- 每张只发送移除元数据、长边最多 1024 像素的 JPEG，附上调色请求、配方和画面统计。点击发送即授权本次传图。候选的数值是当前照片上的目标值，保留构图。先逐项看理由和预览，再应用或放弃。仅看成片无法还原原始操作历史和局部蒙版。
+
+**怎样读方向。** 箭头相对照片已应用的数值。例如高光从 −40 到 −20 显示“↑ 调高高光”。如果只有风格线索，Agent 可以只给“↓ 调低高光，让亮云显出层次，白色开始发灰时停手”这样的手调建议。手调建议不参与预览、应用或保存预设。只有建议时不会创建候选。CLI 的 `result.directions` 用 `increase` / `decrease` 表示方向，`previewed: false` 表示仅供手调。用 `--out` 保存的计划只包含可执行操作。若 `plan.operations` 为空，直接阅读建议即可。
+
+以下两条命令各发送一次，使用前确认接收方和照片。第一条用单张成片，第二条用前后对照。
+
+```sh
+lumasway ai plan --project scene.photoproj --profile openai \
+  --input-mode preview --allow-media-to openai --reference after.jpg \
+  --prompt "匹配影调，保留自然肤色" --out single.json --json
+lumasway ai plan --project scene.photoproj --profile openai \
+  --input-mode preview --allow-media-to openai --reference-before before.jpg --reference after.jpg \
+  --prompt "将修前到修后的调色变化适配到当前照片" --out pair.json --json
+lumasway preview --project scene.photoproj --plan pair.json --strength 0.5 --out trial-pair.png --json
+```
+
+[调研与验收记录](../research/reference-agent.md)
+
 ## 发送范围与凭据管理
 
 - **文字摘要**包括你的请求、调色参数、直方图、亮度分位数、高光与暗部溢出比例及可用的色彩分析。模型还可能收到局部参数、点颜色样值、可用控件、风格、LUT 哈希、蒙版编号和反相状态。已有导出 EXIF、蒙版哈希、资源文件名、标题和路径留在本机。你在提示词和教程里自行写入的信息会随请求发送。
+- 在 **设置 → Agent 服务 → 允许附加照片预览** 中为当前端点和模型开启权限，默认关闭。开启后仍须点对话框的照片图标，选择「仅本次附加」，核对接收方后确认发送。切换模型或端点后需重新开启。若开关不可用，可点「查找模型」核对图片输入能力，或继续使用文字摘要。
+- 只有官方预设端点和目录中标明支持图片的默认模型完全匹配，或该端点为所选模型明确声明图片输入时，才允许附图。仅能输出图片、模型名称看似支持视觉，或模型能力未知，均不足以授权。查找模型不附照片。非目录确认的组合在发送前会再查一次模型列表，未通过则拦截整次附图请求。Mac 可同步模型，CLI 可通过服务商模型列表的 `declaredImageInput` 查看明确声明。一次性密钥模式不使用已存密钥查询列表。 [OpenRouter](https://openrouter.ai/blog/tutorials/send-image-to-llm/) · [Anthropic](https://platform.claude.com/docs/en/api/models/retrieve)
 - **图片**须逐次选择。CLI 需同时传入 `--input-mode preview --allow-media-to 配置名`，配置名与 `--profile` 一致。使用 `--reference` 时也要明确授权。启用后发送长边最多 1024 像素、移除 EXIF/GPS 的 JPEG 预览。人物、地点等画面内容仍然可识别。Agent 本机拆解的修前修后照片不随参数细化草稿发送。
 - **请求与日志。** 请求发往所选服务，系统代理、网关、聚合商和实际推理方也可能参与处理。内置本机服务直接连接回环，省略鉴权头。CLI `--stream` 会将服务商输出写入标准错误流，`--json` 在标准输出返回完整结果，`--out` 可保存通过校验的操作计划。注意终端记录、流式文字和保存的方案是否包含私人信息。
 - **密钥存放。** Mac 手填密钥按服务商和端点存入钥匙串，测试、查找模型和发送可复用会话副本。锁屏、睡眠、切换用户或退出应用会清理会话副本。本地临时签名更新后，系统可能再次要求登录密码。可用 `LUMASWAY_CODESIGN_IDENTITY` 指定稳定的[签名身份](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/)。iOS 钥匙串条目关闭 iCloud 同步。

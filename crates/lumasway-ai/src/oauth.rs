@@ -1,6 +1,6 @@
 //! OAuth 2.0 PKCE Browser Login, RFC 8628 Device Authorization Grant, and automatic token refresh.
 //!
-//! OpenRouter PKCE is the only active browser flow. Legacy data formats are
+//! Active flows are OpenRouter PKCE and Hugging Face public device grant. Legacy data formats are
 //! retained for existing stores. Authorization requires an active catalog entry.
 //! Historical formats:
 //! - OpenAI ChatGPT Plus/Pro (Codex PKCE web login -> `chatgpt.com/backend-api/codex/responses`)
@@ -43,6 +43,7 @@ pub struct BrowserLoginChallenge {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceLoginSession {
+    pub client_id: String,
     pub provider: String,
     pub device_code: String,
     pub user_code: String,
@@ -77,6 +78,12 @@ pub struct ResolvedAuth {
     pub account_id: Option<String>,
     pub extra_headers: BTreeMap<String, String>,
     pub source: String,
+}
+
+impl Drop for ResolvedAuth {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.bearer_token);
+    }
 }
 
 pub fn generate_random_urlsafe(num_bytes: usize) -> Result<String, AiError> {
@@ -117,7 +124,7 @@ pub fn start_openrouter_code_login() -> Result<OpenRouterCodeLogin, AiError> {
         .query_pairs_mut()
         .append_pair("code_challenge", &pkce.challenge)
         .append_pair("code_challenge_method", "S256")
-        .append_pair("key_label", "LumaSway");
+        .extend_pairs(&oauth.extra_authorize_params);
     Ok(OpenRouterCodeLogin {
         authorization_url: authorization_url.into(),
         code_verifier: pkce.verifier,
@@ -232,6 +239,7 @@ pub fn build_browser_login_challenge(
                 pairs.append_pair("callback_url", cb.as_str());
                 pairs.append_pair("code_challenge", &pkce.challenge);
                 pairs.append_pair("code_challenge_method", "S256");
+                pairs.extend_pairs(&oauth.extra_authorize_params);
             }
             TokenExchangeKind::StandardOAuth | TokenExchangeKind::GithubCopilotSession => {
                 pairs.append_pair("response_type", "code");
@@ -488,95 +496,142 @@ pub fn exchange_authorization_code(
     }
 }
 
+/// Public applications register their own client ID. No client secret, copied
+/// session, account identifier or provider-specific telemetry is required.
 pub fn start_device_login(
     preset: &ProviderPreset,
-    store: &mut AuthStore,
+    _store: &mut AuthStore,
 ) -> Result<DeviceLoginSession, AiError> {
+    let client = std::env::var("LUMASWAY_HF_CLIENT_ID").unwrap_or_default();
+    begin_public_device_login(preset, &client)
+}
+
+fn device_config(preset: &ProviderPreset) -> Result<&OAuthConfig, AiError> {
     crate::security::require_supported(preset)?;
-    if !preset.supports_device_oauth() {
-        return Err(AiError::OAuth("device authorization unavailable".into()));
+    preset.oauth.as_ref().filter(|_| preset.supports_device_oauth())
+        .ok_or_else(|| AiError::OAuth("device authorization unavailable".into()))
+}
+
+fn valid_client(id: &str) -> bool {
+    (4..=128).contains(&id.len())
+        && !id.starts_with("hf_") && !id.starts_with("sk-")
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+pub fn begin_public_device_login(
+    preset: &ProviderPreset,
+    client: &str,
+) -> Result<DeviceLoginSession, AiError> {
+    let oauth = device_config(preset)?;
+    let client = client.trim();
+    if !valid_client(client) {
+        return Err(AiError::OAuth("enter a public Hugging Face device app client ID or set LUMASWAY_HF_CLIENT_ID".into()));
     }
-    let oauth = preset.oauth.as_ref().ok_or_else(|| {
-        AiError::OAuth(format!(
-            "provider `{}` does not support device-code OAuth login",
-            preset.id
-        ))
-    })?;
-    let device_url = oauth.device_code_url.as_deref().ok_or_else(|| {
-        AiError::OAuth(format!(
-            "provider `{}` uses browser PKCE login, not device-code login",
-            preset.id
-        ))
-    })?;
+    let url = oauth.device_code_url.as_deref()
+        .ok_or_else(|| AiError::OAuth("device authorization unavailable".into()))?;
+    let result = oauth_agent(url).post(url).set("Accept", "application/json")
+        .send_form(&[("client_id", client), ("scope", "inference-api")]);
+    device_challenge(client, &parse_oauth_json_response(result)?)
+}
 
-    let pkce = if oauth.use_pkce_in_device_flow {
-        Some(generate_pkce_pair()?)
-    } else {
-        None
-    };
-
-    let agent = oauth_agent(device_url);
-    let mut req = agent
-        .post(device_url)
-        .set("Accept", "application/json");
-    if oauth.send_device_telemetry_headers {
-        let device_id = store.ensure_device_id().map_err(AiError::OAuth)?;
-        req = attach_kimi_device_headers(req, &preset.extra_headers, &device_id);
+fn device_challenge(client: &str, json: &serde_json::Value) -> Result<DeviceLoginSession, AiError> {
+    let invalid = || AiError::OAuth("invalid Hugging Face device challenge".into());
+    let uri = json["verification_uri"].as_str().ok_or_else(invalid)?;
+    let url = Url::parse(uri).map_err(|_| invalid())?;
+    if url.scheme() != "https" || url.host_str() != Some("huggingface.co")
+        || !url.username().is_empty() || url.password().is_some() || url.port().is_some()
+        || url.query().is_some() || url.fragment().is_some() {
+        return Err(invalid());
     }
-
-    let scope_str = oauth.scopes.join(" ");
-    let mut form: Vec<(&str, &str)> = vec![("client_id", oauth.client_id.as_str())];
-    if !scope_str.is_empty() {
-        form.push(("scope", scope_str.as_str()));
+    let user = json["user_code"].as_str().ok_or_else(invalid)?;
+    let code = json["device_code"].as_str().ok_or_else(invalid)?;
+    if !(4..=32).contains(&user.len()) || !user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        || code.is_empty() || code.len() > 4096 || !code.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(invalid());
     }
-    if let Some(ref p) = pkce {
-        form.push(("code_challenge", p.challenge.as_str()));
-        form.push(("code_challenge_method", "S256"));
-    }
-
-    let json = parse_oauth_json_response(req.send_form(&form))?;
-    let device_code = json
-        .get("device_code")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| AiError::OAuth("device authorization response missing `device_code`".into()))?
-        .to_string();
-    let user_code = json
-        .get("user_code")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| AiError::OAuth("device authorization response missing `user_code`".into()))?
-        .to_string();
-    let verification_uri = json
-        .get("verification_uri")
-        .or_else(|| json.get("verification_url"))
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| {
-            AiError::OAuth("device authorization response missing `verification_uri`".into())
-        })?
-        .to_string();
-    let verification_uri_complete = json
-        .get("verification_uri_complete")
-        .and_then(|v| v.as_str())
-        .map(ToString::to_string);
-    let expires_in = json
-        .get("expires_in")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(600);
-    let interval_secs = json
-        .get("interval")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(5)
-        .max(1);
-
+    let seconds = json["expires_in"].as_u64().filter(|v| (1..=3600).contains(v)).ok_or_else(invalid)?;
     Ok(DeviceLoginSession {
-        provider: preset.id.clone(),
-        device_code,
-        user_code,
-        verification_uri,
-        verification_uri_complete,
-        expires_at: now_unix_secs() + expires_in,
-        interval_secs,
-        code_verifier: pkce.map(|p| p.verifier),
+        provider: "huggingface".into(),
+        client_id: client.into(),
+        device_code: code.into(),
+        user_code: user.into(),
+        verification_uri: url.to_string(),
+        verification_uri_complete: None,
+        expires_at: now_unix_secs() + seconds,
+        interval_secs: json["interval"].as_u64().unwrap_or(5).clamp(5, 3600),
+        code_verifier: None,
     })
+}
+
+/// Native clients consume the access token directly in their protected key
+/// field. This transient result must never enter the CLI response or a log.
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum DeviceGrant {
+    Pending { interval_secs: u64 },
+    Denied,
+    Expired,
+    Authorized { access_token: String, refresh_token: Option<String>, expires_at: Option<u64> },
+}
+
+fn device_grant(json: &serde_json::Value, interval: u64, success: bool) -> Result<DeviceGrant, AiError> {
+    let invalid = || AiError::OAuth("invalid Hugging Face authorization response".into());
+    if let Some(error) = json.get("error") {
+        return match error.as_str() {
+            Some("authorization_pending") => Ok(DeviceGrant::Pending { interval_secs: interval }),
+            Some("slow_down") => Ok(DeviceGrant::Pending { interval_secs: interval.saturating_add(5) }),
+            Some("access_denied") => Ok(DeviceGrant::Denied),
+            Some("expired_token") => Ok(DeviceGrant::Expired),
+            _ => Err(invalid()),
+        };
+    }
+    if !success || !json["token_type"].as_str().is_some_and(|v| v.eq_ignore_ascii_case("bearer")) {
+        return Err(invalid());
+    }
+    if let Some(scope) = json.get("scope") {
+        let scopes = scope.as_str().ok_or_else(invalid)?.split_whitespace().collect::<Vec<_>>();
+        if !scopes.contains(&"inference-api") || scopes.iter().any(|s| !matches!(*s, "inference-api" | "openid" | "profile")) {
+            return Err(AiError::OAuth("inference-api scope required; use an inference-only application".into()));
+        }
+    }
+    let token = json["access_token"].as_str()
+        .filter(|t| !t.is_empty() && t.len() <= 8192 && t.bytes().all(|b| b.is_ascii_graphic()))
+        .ok_or_else(invalid)?;
+    let expires_at = if let Some(seconds) = json.get("expires_in") {
+        Some(now_unix_secs().checked_add(seconds.as_u64().filter(|s| *s > 0).ok_or_else(invalid)?).ok_or_else(invalid)?)
+    } else { None };
+    let refresh_token = json.get("refresh_token").filter(|v| !v.is_null()).map(|value| {
+        value.as_str().filter(|s| valid_refresh_token(s)).map(str::to_owned).ok_or_else(invalid)
+    }).transpose()?;
+    Ok(DeviceGrant::Authorized { access_token: token.into(), refresh_token, expires_at })
+}
+
+pub fn poll_public_device_login(
+    preset: &ProviderPreset, session: &DeviceLoginSession,
+) -> Result<DeviceGrant, AiError> {
+    let oauth = device_config(preset)?;
+    if session.provider != preset.id || !valid_client(&session.client_id) || session.device_code.is_empty() {
+        return Err(AiError::OAuth("invalid device session".into()));
+    }
+    if now_unix_secs() >= session.expires_at { return Ok(DeviceGrant::Expired); }
+    let result = oauth_agent(&oauth.token_url).post(&oauth.token_url)
+        .set("Accept", "application/json").send_form(&[
+            ("client_id", &session.client_id),
+            ("device_code", &session.device_code),
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+        ]);
+    let (resp, ok) = match result {
+        Ok(r) if (200..300).contains(&r.status()) => (r, true),
+        Err(ureq::Error::Status(400 | 403 | 428, r)) => (r, false),
+        Err(ureq::Error::Status(429, _)) => return Ok(DeviceGrant::Pending {
+            interval_secs: session.interval_secs.saturating_add(5),
+        }),
+        Err(ureq::Error::Transport(t)) => return Err(crate::security::transport_error(t)),
+        _ => return Err(AiError::OAuth("device authorization failed".into())),
+    };
+    let json = resp.into_json().map_err(|_| AiError::OAuth("invalid device response".into()))?;
+    if now_unix_secs() >= session.expires_at { return Ok(DeviceGrant::Expired); }
+    device_grant(&json, session.interval_secs, ok)
 }
 
 pub fn poll_device_login_once(
@@ -584,87 +639,92 @@ pub fn poll_device_login_once(
     session: &DeviceLoginSession,
     store: &mut AuthStore,
 ) -> Result<DevicePollOutcome, AiError> {
-    crate::security::require_supported(preset)?;
-    if !preset.supports_device_oauth() {
-        return Err(AiError::OAuth("device authorization unavailable".into()));
-    }
-    if now_unix_secs() >= session.expires_at {
-        return Ok(DevicePollOutcome::Expired);
-    }
-    let oauth = preset.oauth.as_ref().ok_or_else(|| {
-        AiError::OAuth(format!("provider `{}` has no OAuth configuration", preset.id))
-    })?;
-
-    let agent = oauth_agent(&oauth.token_url);
-    let mut req = agent
-        .post(&oauth.token_url)
-        .set("Accept", "application/json");
-    if oauth.send_device_telemetry_headers {
-        let device_id = store.ensure_device_id().map_err(AiError::OAuth)?;
-        req = attach_kimi_device_headers(req, &preset.extra_headers, &device_id);
-    }
-
-    let mut form: Vec<(&str, &str)> = vec![
-        ("client_id", oauth.client_id.as_str()),
-        ("device_code", session.device_code.as_str()),
-        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-    ];
-    if let Some(ref verifier) = session.code_verifier {
-        form.push(("code_verifier", verifier.as_str()));
-    }
-
-    let json = match req.send_form(&form) {
-        Ok(resp) if !(200..300).contains(&resp.status()) => {
-            return Err(AiError::OAuth("unexpected device authorization status".into()));
+    match poll_public_device_login(preset, session)? {
+        DeviceGrant::Pending { interval_secs } => Ok(DevicePollOutcome::Pending { interval_secs }),
+        DeviceGrant::Expired => Ok(DevicePollOutcome::Expired),
+        DeviceGrant::Denied => Ok(DevicePollOutcome::Denied { detail: "authorization denied".into() }),
+        DeviceGrant::Authorized { access_token, refresh_token, expires_at } => {
+            store.set(&preset.id, StoredCredential::OAuth {
+                access_token, expires_at, token_type: Some("Bearer".into()),
+                client_id: Some(session.client_id.clone()), resource_url: None, refresh_token, account_id: None, updated_at: now_unix_secs(),
+            }).map_err(AiError::OAuth)?;
+            Ok(DevicePollOutcome::Authorized { auth: store.status_for(preset) })
         }
-        Ok(resp) => resp
-            .into_json::<serde_json::Value>()
-            .map_err(|_| AiError::OAuth("invalid token response JSON".into()))?,
-        Err(ureq::Error::Status(400 | 428 | 429, resp)) => resp
-            .into_json::<serde_json::Value>()
-            .unwrap_or_else(|_| serde_json::json!({"error": "authorization_pending"})),
-        Err(ureq::Error::Status(code, _)) => {
-            return Err(AiError::OAuth(format!("device token polling failed (HTTP {code})")));
+    }
+}
+
+#[cfg(test)]
+mod device_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn challenge_pins_hugging_face_and_rejects_private_tokens() {
+        let provider = crate::find_provider("huggingface").unwrap();
+        assert!(begin_public_device_login(&provider, "hf_synthetic_not_a_client").is_err());
+        let mut challenge = json!({"verification_uri":"https://huggingface.co/device","user_code":"ABCD-2345",
+            "device_code":"synthetic","interval":2,"expires_in":300});
+        let mut session = device_challenge("public-id", &challenge).unwrap();
+        assert_eq!(session.interval_secs, 5);
+        session.expires_at = 0;
+        assert!(matches!(poll_public_device_login(&provider, &session), Ok(DeviceGrant::Expired)));
+        for url in ["http://huggingface.co/device","https://huggingface.co.attacker.example/",
+                    "https://huggingface.co@other.example/", "https://huggingface.co/?redirect=other"] {
+            challenge["verification_uri"] = json!(url);
+            assert!(device_challenge("public-id", &challenge).is_err());
         }
-        Err(ureq::Error::Transport(t)) => return Err(crate::security::transport_error(t)),
+    }
+
+    #[test]
+    fn grant_checks_scope_expiry_and_polling() {
+        let poll = |error: &str| device_grant(&json!({"error":error}), 7, false);
+        assert!(matches!(poll("authorization_pending"),Ok(DeviceGrant::Pending{interval_secs:7})));
+        assert!(matches!(poll("slow_down"),Ok(DeviceGrant::Pending{interval_secs:12})));
+        assert!(matches!(poll("access_denied"),Ok(DeviceGrant::Denied)));
+        assert!(matches!(poll("expired_token"),Ok(DeviceGrant::Expired)));
+        assert!(poll("unknown").is_err());
+        let mut grant = json!({"access_token":"synthetic","token_type":"Bearer","expires_in":3600,
+                              "scope":"inference-api","resource_url":"https://wrong.example"});
+        assert!(matches!(device_grant(&grant,5,true),Ok(DeviceGrant::Authorized{..})));
+        assert!(device_grant(&grant,5,false).is_err());
+        grant["scope"] = json!("read-repos");
+        assert!(device_grant(&grant,5,true).is_err());
+    }
+}
+
+fn valid_refresh_token(token: &str) -> bool {
+    !token.is_empty() && token.len() <= 8192 && token.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// Renewal uses only the issuer from the reviewed catalog, never a model URL
+/// or any resource endpoint from the token response.
+pub fn renew_public_device_login(
+    preset: &ProviderPreset, client_id: &str, refresh: &str,
+) -> Result<DeviceGrant, AiError> {
+    let oauth = device_config(preset)?;
+    if !valid_client(client_id) || !valid_refresh_token(refresh) {
+        return Err(AiError::OAuth("invalid saved device session".into()));
+    }
+    let response = oauth_agent(&oauth.token_url).post(&oauth.token_url)
+        .set("Accept", "application/json")
+        .send_form(&[("grant_type", "refresh_token"), ("client_id", client_id),
+                     ("refresh_token", refresh)]);
+    let json = match response {
+        Err(ureq::Error::Status(400 | 401 | 403, resp)) => {
+            let error = resp.into_json::<serde_json::Value>().unwrap_or_default();
+            return if matches!(error["error"].as_str(), Some("invalid_grant" | "invalid_client" | "access_denied")) {
+                Ok(DeviceGrant::Denied)
+            } else {
+                Err(AiError::OAuth("unable to renew device authorization".into()))
+            };
+        }
+        other => parse_oauth_json_response(other)?,
     };
-
-    if let Some(err_code) = json.get("error").and_then(|v| v.as_str()) {
-        return match err_code {
-            "authorization_pending" => Ok(DevicePollOutcome::Pending {
-                interval_secs: session.interval_secs,
-            }),
-            "slow_down" => Ok(DevicePollOutcome::Pending {
-                interval_secs: session.interval_secs + 5,
-            }),
-            "expired_token" => Ok(DevicePollOutcome::Expired),
-            "access_denied" => Ok(DevicePollOutcome::Denied {
-                detail: "user denied authorization".into(),
-            }),
-            _ => Err(AiError::OAuth("device authorization failed".into())),
-        };
+    match device_grant(&json, 5, true)? {
+        DeviceGrant::Authorized { access_token, refresh_token, expires_at } => Ok(DeviceGrant::Authorized {
+            access_token, expires_at, refresh_token: Some(refresh_token.unwrap_or_else(|| refresh.to_owned())),
+        }),
+        _ => Err(AiError::OAuth("unable to renew device authorization".into())),
     }
-
-    let cred = match oauth.token_exchange_kind {
-        TokenExchangeKind::GithubCopilotSession => {
-            let github_token = json
-                .get("access_token")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| {
-                    AiError::OAuth("GitHub device flow response missing `access_token`".into())
-                })?;
-            exchange_github_copilot_session(preset, oauth, github_token)?
-        }
-        TokenExchangeKind::StandardOAuth | TokenExchangeKind::OpenRouterPkceKey => {
-            parse_oauth_token_json(oauth, &json, None)?
-        }
-    };
-
-    store.set(&preset.id, cred).map_err(AiError::OAuth)?;
-    Ok(DevicePollOutcome::Authorized {
-        auth: store.status_for(preset),
-    })
 }
 
 pub fn refresh_oauth_token(
@@ -824,7 +884,9 @@ pub fn resolve_runtime_auth_for_slot(
     if let Some(existing) = existing_cred {
         // OpenRouter's PKCE flow returns a scoped API key. Retired OAuth
         // credentials must never be rebound to a current API or custom slot.
-        if !matches!(existing, StoredCredential::ApiKey { .. }) && !preset.supports_device_oauth() {
+        if !(matches!(existing, StoredCredential::ApiKey { .. })
+            || (preset.supports_device_oauth() && matches!(existing,
+                StoredCredential::OAuth { resource_url: None, account_id: None, .. }))) {
             return Err(AiError::OAuth("inactive credential type for this provider".into()));
         }
         let now = now_unix_secs();
@@ -839,52 +901,27 @@ pub fn resolve_runtime_auth_for_slot(
                     source: "authStore:apiKey".into(),
                 });
             }
-            StoredCredential::OAuth {
-                access_token,
-                refresh_token,
-                expires_at,
-                account_id,
-                resource_url,
-                ..
-            } => {
-                let needs_refresh = expires_at.is_some_and(|exp| exp <= now + REFRESH_MARGIN_SECS);
-                let (token, acct, res_url) = if needs_refresh {
-                    if let (Some(oauth), Some(ref rt)) = (preset.oauth.as_ref(), refresh_token) {
-                        let refreshed = refresh_oauth_token(preset, oauth, rt, store)?;
-                        store.set(credential_slot, refreshed.clone()).map_err(AiError::OAuth)?;
-                        if let StoredCredential::OAuth {
-                            access_token,
-                            account_id: new_acct,
-                            resource_url: new_res,
-                            ..
-                        } = refreshed
-                        {
-                            (
-                                access_token,
-                                new_acct.or(account_id),
-                                new_res.or(resource_url),
-                            )
-                        } else {
-                            (access_token, account_id, resource_url)
-                        }
-                    } else {
-                        return Err(AiError::OAuth(format!(
-                            "OAuth session for `{}` expired and has no refresh token; run `lumasway auth login --profile {}`",
-                            preset.id, preset.id
-                        )));
+            StoredCredential::OAuth { access_token, client_id, refresh_token, expires_at, .. } => {
+                let mut token = access_token;
+                if expires_at.is_some_and(|exp| exp <= now + REFRESH_MARGIN_SECS) {
+                    if let (Some(client), Some(refresh)) = (client_id.as_deref(), refresh_token.as_deref()) {
+                        let DeviceGrant::Authorized { access_token, refresh_token, expires_at } =
+                            renew_public_device_login(preset, client, refresh)? else {
+                                return Err(AiError::OAuth("authorization revoked; sign in again".into()));
+                            };
+                        store.set(credential_slot, StoredCredential::OAuth {
+                            client_id, access_token: access_token.clone(), refresh_token, expires_at,
+                            token_type: Some("Bearer".into()), account_id: None, resource_url: None,
+                            updated_at: now_unix_secs(),
+                        }).map_err(AiError::OAuth)?;
+                        token = access_token;
+                    } else if expires_at.is_some_and(|exp| exp <= now) {
+                        return Err(AiError::OAuth("authorization expired; sign in again".into()));
                     }
-                } else {
-                    (access_token, account_id, resource_url)
-                };
-                let base_url = res_url.as_deref().map(normalize_resource_base_url)
-                    .unwrap_or_else(|| preset.base_url.clone());
-                validate_token_endpoint(&base_url)?;
+                }
                 return Ok(ResolvedAuth {
-                    bearer_token: token,
-                    base_url,
-                    account_id: acct,
-                    extra_headers,
-                    source: "authStore:oauth".into(),
+                    bearer_token: token, base_url: preset.base_url.clone(), account_id: None,
+                    extra_headers, source: "authStore:oauth".into(),
                 });
             }
             StoredCredential::CopilotSession {
@@ -1061,6 +1098,7 @@ fn parse_oauth_token_json(
     });
 
     Ok(StoredCredential::OAuth {
+        client_id: None,
         access_token,
         refresh_token,
         expires_at,
@@ -1173,6 +1211,8 @@ mod openrouter_code_tests {
         assert_eq!(params["code_challenge"], challenge);
         assert_eq!(params["code_challenge_method"], "S256");
         assert_eq!(params["key_label"], "LumaSway");
+        assert_eq!(params["limit"], "5");
+        assert_eq!(params["expiration"], "30-days");
         assert!(!params.contains_key("callback_url"));
         assert!(!login.authorization_url.contains(&login.code_verifier));
         assert!(login.code_verifier != start_openrouter_code_login().unwrap().code_verifier);
