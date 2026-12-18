@@ -818,6 +818,10 @@ pub fn resolve_runtime_auth_for_slot(
     store: &mut AuthStore,
 ) -> Result<ResolvedAuth, AiError> {
     crate::security::require_supported(preset)?;
+    if preset.interactive_plan() && (credential_slot != preset.id
+        || explicit_api_key.is_none_or(|key| key.trim().is_empty())) {
+        return Err(AiError::InteractivePlanRequired);
+    }
     let named_profile = if credential_slot.eq_ignore_ascii_case(&preset.id) {
         None
     } else {

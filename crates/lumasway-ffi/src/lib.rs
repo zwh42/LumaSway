@@ -1850,6 +1850,7 @@ struct FfiAiRequest {
     request_id: String,
     expected_asset_id: Option<String>,
     expected_revision: Option<u64>,
+    mobile_extended_wait: Option<bool>,
 }
 
 #[repr(C)]
@@ -2019,7 +2020,13 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_with_credential_json
         #[cfg(not(feature = "local-advisor-only"))]
         let response = {
             let key = unsafe { credential.borrow()? };
-            lumasway_ai::propose_plan_authorized(&req, key.or(req.api_key.as_deref()), stream_arg, || credential.permitted())
+            use lumasway_ai::transport::ResponsePolicy;
+            let policy = req_in.mobile_extended_wait
+                .map(|extended_wait| ResponsePolicy::Mobile { extended_wait })
+                .unwrap_or(ResponsePolicy::Default);
+            lumasway_ai::propose_plan_with_policy(
+                &req, key.or(req.api_key.as_deref()), stream_arg, || credential.permitted(), policy,
+            )
         };
         #[cfg(feature = "local-advisor-only")]
         let response = {
@@ -2034,6 +2041,8 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_with_credential_json
             };
             if matches!(error, AiError::PhotoEditsOnly) {
                 "PHOTO_EDITS_ONLY".into()
+            } else if !failure_out.is_null() && matches!(error, AiError::Timeout) {
+                "PROVIDER_TIMEOUT".into()
             } else if failure_out.is_null() {
                 error.to_string()
             } else {

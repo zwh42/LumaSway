@@ -119,6 +119,8 @@ pub enum AiError {
         "sending image previews requires explicit `--allow-media-to {0}` matching the selected profile"
     )]
     MediaConsentRequired(String),
+    #[error("Subscription plans require a personal, interactive request in the Mac or iOS Agent. Use an API profile for automation.")]
+    InteractivePlanRequired,
     #[error("image input is not confirmed for this model and endpoint; use summary mode")]
     ImageInputUnconfirmed,
     #[error("LumaSway only edits existing photos. AI image generation is unavailable. Try adjusting light or color.")]
@@ -131,6 +133,8 @@ pub enum AiError {
     AuthFailed(u16),
     #[error("provider rate-limited or temporarily unavailable (HTTP {status}): {detail}")]
     Transient { status: u16, detail: String },
+    #[error("provider request timed out")]
+    Timeout,
     #[error("provider transport error: {0}")]
     Transport(String),
     #[error("model returned unparseable or invalid EditPlan: {0}")]
@@ -160,8 +164,8 @@ impl AiError {
             Self::MissingApiKey { .. } | Self::AuthFailed(_) | Self::OAuth(_) => {
                 ErrorCode::ErrAuthFailed
             }
-            Self::PhotoEditsOnly | Self::MediaConsentRequired(_) | Self::ImageInputUnconfirmed => ErrorCode::ErrPolicyRefused,
-            Self::Transient { .. } | Self::Transport(_) => ErrorCode::ErrTransientProvider,
+            Self::InteractivePlanRequired | Self::PhotoEditsOnly | Self::MediaConsentRequired(_) | Self::ImageInputUnconfirmed => ErrorCode::ErrPolicyRefused,
+            Self::Timeout | Self::Transient { .. } | Self::Transport(_) => ErrorCode::ErrTransientProvider,
             Self::Contract(e) => e.error_code(),
         }
     }
@@ -207,7 +211,8 @@ pub fn validate_provider_endpoint(preset: &ProviderPreset, endpoint: &str) -> Re
     let allowed = match preset.category {
         ProviderCategory::Local => is_loopback(&url),
         ProviderCategory::Offline => false,
-        _ if preset.base_url.is_empty() => true,
+        ProviderCategory::CodingPlan => endpoint == preset.base_url,
+        _ if preset.base_url.is_empty() => !security::subscription_route(&url),
         _ => same_endpoint(preset, &preset.base_url, endpoint),
     };
     if allowed {
@@ -256,10 +261,10 @@ pub fn inspect_api_key_mismatch_hint(provider_id: &str, raw_key: &str) -> Option
             "该密钥以 `sk-or-v1-` 开头（OpenRouter 格式），请切换至 OpenRouter 服务商。",
         ));
     }
-    if key.starts_with("sk-sp-") || key.starts_with("sk-cp-") {
+    if security::wrong_plan_key(&pid, key) {
         return Some(LocalizedText::new(
-            "Coding Plan keys cannot be used for photo editing. Use a supported API key.",
-            "修图不使用 Coding Plan 密钥。请使用受支持的开放平台 API Key。",
+            "Key and plan do not match. Check the issuer, plan and region. Bailian Coding Plan is unsupported.",
+            "密钥与所选服务不匹配。请核对签发方、套餐及区域。暂不支持百炼 Coding Plan。",
         ));
     }
     if key.starts_with("gsk_") && pid != "groq" && pid != "custom" {
@@ -288,6 +293,7 @@ fn resolve_profile_or_provider(
     if let Some(saved) = store.get_profile(profile) {
         let preset = find_provider(&saved.provider_id)
             .ok_or_else(|| AiError::UnknownProvider(saved.provider_id.clone()))?;
+        if preset.interactive_plan() { return Err(AiError::InteractivePlanRequired); }
         let eff_model = model_override
             .map(ToString::to_string)
             .or_else(|| saved.model.clone());
@@ -385,6 +391,9 @@ pub fn propose_plan_streaming(
     req: &AiPlanRequest,
     on_token: Option<&mut dyn FnMut(&str)>,
 ) -> Result<AiPlanResponse, AiError> {
+    if find_provider(&req.profile).is_some_and(|p| p.interactive_plan()) {
+        return Err(AiError::InteractivePlanRequired);
+    }
     propose_plan_authorized(req, req.api_key.as_deref(), on_token, || true)
 }
 
@@ -395,6 +404,16 @@ pub fn propose_plan_authorized(
     credential: Option<&str>,
     on_token: Option<&mut dyn FnMut(&str)>,
     allowed: impl Fn() -> bool,
+) -> Result<AiPlanResponse, AiError> {
+    propose_plan_with_policy(req, credential, on_token, allowed, transport::ResponsePolicy::Default)
+}
+
+pub fn propose_plan_with_policy(
+    req: &AiPlanRequest,
+    credential: Option<&str>,
+    on_token: Option<&mut dyn FnMut(&str)>,
+    allowed: impl Fn() -> bool,
+    policy: transport::ResponsePolicy,
 ) -> Result<AiPlanResponse, AiError> {
     check_photo_edit(&req.prompt, req.model_override.as_deref().unwrap_or_default())?;
     let mut store = AuthStore::for_request(&req.profile, credential).map_err(AiError::OAuth)?;
@@ -449,6 +468,9 @@ pub fn propose_plan_authorized(
     // Discovery sends no photo or prompt. A name match or a provider-wide flag alone
     // cannot authorize uploads to an arbitrary model or user-supplied endpoint.
     if req.input_mode == AiInputMode::Preview {
+        if preset.interactive_plan() && (!preset.supports_vision || model != preset.default_model) {
+            return Err(AiError::ImageInputUnconfirmed);
+        }
         let catalog_match = preset.supports_vision
             && !preset.default_model.is_empty()
             && model == preset.default_model
@@ -475,8 +497,8 @@ pub fn propose_plan_authorized(
         reference_jpeg: req.reference.as_ref().map(|r| r.after_jpeg.as_slice()),
     };
 
-    let output = transport::execute_completion_streaming_authorized(
-        &preset, &auth, &model, &payload, on_token, &allowed,
+    let output = transport::complete_with_policy(
+        &preset, &auth, &model, &payload, on_token, &allowed, policy,
     )?;
 
     let (mut plan, advice) = parse_reply(&output.text, req)?;
@@ -579,6 +601,7 @@ fn resolve_model(preset: &ProviderPreset, model_override: Option<&str>) -> Strin
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
         .or_else(|| {
+            if preset.interactive_plan() { return None; }
             std::env::var("LUMASWAY_MODEL")
                 .ok()
                 .filter(|s| !s.trim().is_empty())
@@ -1195,7 +1218,7 @@ mod tests {
         String::from_utf8_lossy(&raw).to_string()
     }
 
-    fn spawn_one_shot_http_server(
+    pub(super) fn spawn_one_shot_http_server(
         content_type: &'static str,
         response_body: String,
     ) -> (String, Arc<Mutex<String>>) {
@@ -1288,6 +1311,52 @@ mod tests {
     ];
 
     #[test]
+    fn subscription_profiles_require_foreground_grants_and_isolated_keys() {
+        let custom = find_provider("custom").unwrap();
+        for p in provider_presets().into_iter().filter(ProviderPreset::interactive_plan) {
+            let key = match p.vendor.as_str() {
+                "minimax" => "sk-cp-synthetic",
+                "moonshot" => "sk-kimi-synthetic",
+                "tencent" => "sk-tp-synthetic",
+                _ => "synthetic-plan-key",
+            };
+            assert!(inspect_api_key_mismatch_hint(&p.id, key).is_none());
+            assert!(inspect_api_key_mismatch_hint(&p.id, "sk-sp-test").is_some());
+            assert!(p.all_env_vars().is_empty());
+            assert!(validate_provider_endpoint(&p, "https://example.invalid/v1").is_err());
+            if p.vendor != "minimax" {
+                assert!(validate_provider_endpoint(&custom, &p.base_url).is_err());
+                assert!(validate_provider_endpoint(&custom, &format!("{}/chat/completions#", p.base_url)).is_err());
+            }
+            let mut req = base_req("Raise shadows", AiInputMode::Summary);
+            req.profile.clone_from(&p.id);
+            req.api_key = Some(key.into());
+            assert!(matches!(propose_plan(&req), Err(AiError::InteractivePlanRequired)));
+            // A cancelled grant must survive serialization and stop at dispatch without sending.
+            let check = |req: &AiPlanRequest, key: &str| propose_plan_authorized(req, Some(key), None, || false);
+            assert!(matches!(check(&req, key), Err(AiError::OAuth(ref why)) if why == "request authorization expired"), "{}", p.id);
+            assert!(matches!(check(&req, "sk-sp-test"), Err(AiError::OAuth(ref why)) if why.contains("invalid credential")));
+            req.input_mode = AiInputMode::Preview;
+            req.preview_jpeg = Some(vec![0xff, 0xd8, 0xff, 0xd9]);
+            assert!(matches!(check(&req, key), Err(AiError::MediaConsentRequired(_))));
+            req.allow_media_to = Some(p.id.clone());
+            let result = check(&req, key);
+            if p.supports_vision {
+                assert!(matches!(result, Err(AiError::OAuth(ref why)) if why == "request authorization expired"));
+            } else {
+                assert!(matches!(result, Err(AiError::ImageInputUnconfirmed)));
+            }
+            req.model_override = Some("other-model".into());
+            assert!(matches!(check(&req, key), Err(AiError::ImageInputUnconfirmed)));
+        }
+        for id in ["minimax", "kimi", "custom", "openai", "glm"] {
+            for key in ["sk-cp-test", "sk-kimi-test", "sk-tp-test"] {
+                assert!(inspect_api_key_mismatch_hint(id, key).is_some());
+            }
+        }
+    }
+
+    #[test]
     fn provider_catalog_lists_only_reviewed_connections() {
         let catalog = provider_catalog();
         let expected = [
@@ -1296,6 +1365,8 @@ mod tests {
             "custom-anthropic", "zai", "minimax-global", "siliconflow-global", "bailian",
             "bailian-sg", "volcengine", "hunyuan", "qianfan", "mistral", "together", "fireworks",
             "cerebras", "huggingface", "vercel", "opencode",
+            "kimi-plan", "kimi-plan-global", "minimax-plan", "minimax-plan-global", "ark-coding",
+            "ark-plan", "qianfan-plan", "tencent-plan", "step-plan", "opencode-go",
         ];
         assert_eq!(catalog.schema_version, 1);
         assert_eq!(catalog.providers.len(), expected.len());

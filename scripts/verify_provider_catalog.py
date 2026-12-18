@@ -21,10 +21,23 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATALOG_PATH = ROOT / "knowledge" / "provider-catalog.json"
 
-ALLOWED_CATEGORIES = {"offline", "openPlatformApi", "local"}
+ALLOWED_CATEGORIES = {"offline", "openPlatformApi", "local", "codingPlan"}
 ALLOWED_PROTOCOLS = {"offlineMock", "openAiChatCompletions", "anthropicMessages"}
 ALLOWED_AUTH_METHODS = {"none", "apiKey", "apiKeyOrPkceBrowser", "apiKeyOrDeviceCode"}
+PLAN_ENDPOINTS = {
+    "minimax-plan": ("https://api.minimax.cn/v1", "MiniMax-M4", True),
+    "minimax-plan-global": ("https://api.minimax.io/v1", "MiniMax-M4", True),
+    "kimi-plan": ("https://api.kimi.com/coding/v1", "k3", True),
+    "kimi-plan-global": ("https://api.kimi.ai/coding/v1", "k3", True),
+    "ark-coding": ("https://ark.cn-beijing.volces.com/api/coding/v3", "doubao-seed-2.1-lite", True),
+    "ark-plan": ("https://ark.cn-beijing.volces.com/api/plan/v3", "doubao-seed-2.1-lite", True),
+    "tencent-plan": ("https://tokenhub.tencentmaas.com/plan/v3", "tc-code-latest", False),
+    "qianfan-plan": ("https://qianfan.baidubce.com/v2/tokenplan/personal", "glm-5.3", False),
+    "step-plan": ("https://api.stepfun.com/step_plan/v1", "step-3.7-flash", True),
+    "opencode-go": ("https://opencode.ai/inference/go/openai/v1", "kimi-k3", True),
+}
 REVIEWED_IDS = {
+    *PLAN_ENDPOINTS,
     "huggingface", "vercel", "opencode",
     "mock", "openrouter", "glm", "deepseek", "minimax", "kimi", "kimi-global",
     "openai", "anthropic", "gemini", "siliconflow", "groq", "xai", "ollama",
@@ -105,7 +118,14 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
     if (
         not isinstance(restricted, list)
         or not all(is_safe_url(url) for url in restricted)
-        or len(set(restricted)) < len(RETIRED_IDS)
+        or len(set(restricted)) != len(restricted)
+        or not {
+            "https://chatgpt.com/backend-api/codex", "https://api.githubcopilot.com",
+            "https://portal.qwen.ai/v1", "https://open.bigmodel.cn/api/coding/paas/v4",
+            "https://api.z.ai/api/coding/paas/v4", "https://api.minimaxi.com/anthropic",
+            "https://api.minimax.cn/anthropic", "https://api.minimax.io/anthropic",
+            "https://coding.dashscope.aliyuncs.com/v1", "https://coding-intl.dashscope.aliyuncs.com/v1",
+        }.issubset(restricted)
     ):
         errors.append("restrictedBaseUrls must cover the retired HTTPS endpoints")
         restricted = []
@@ -155,6 +175,11 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
         }
         if pid in gateways and (base_url, p.get("envVar"), p.get("altEnvVars")) != gateways[pid]:
             errors.append(f"unexpected gateway credential binding for {pid}")
+        if cat == "codingPlan" or pid in PLAN_ENDPOINTS:
+            if (cat != "codingPlan" or proto != "openAiChatCompletions" or auth_method != "apiKey"
+                    or (base_url, p.get("defaultModel"), p.get("supportsVision")) != PLAN_ENDPOINTS.get(pid)
+                    or p.get("envVar") or p.get("altEnvVars") or p.get("offline")):
+                errors.append(f"unexpected interactive plan binding for {pid}")
         if base_url in restricted:
             errors.append(f"provider `{pid}` points to a retired endpoint")
         if pid not in {"custom", "custom-anthropic"} and not base_url:

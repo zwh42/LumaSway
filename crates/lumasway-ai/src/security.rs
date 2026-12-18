@@ -43,28 +43,40 @@ pub(crate) fn reserved_slot(name: &str) -> bool {
 pub(crate) fn restricted_route(url: &Url) -> bool {
     let host = url.host_str().unwrap_or_default().trim_end_matches('.');
     let path = normalized_path(url.path());
-    catalog::restricted_base_urls().iter().any(|base| {
-        let Ok(base) = Url::parse(base) else {
-            return false;
-        };
-        if base.host_str() != Some(host) {
-            return false;
-        }
-        // Also catch an explicit endpoint or a version other than /v1.
-        let base_path = normalized_path(base.path());
-        let prefix = base_path
-            .rsplit_once('/')
-            .and_then(|(parent, version)| {
-                let digits = version.strip_prefix('v')?;
-                (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(parent)
-            })
-            .unwrap_or(&base_path);
-        prefix == "/"
-            || path == prefix
-            || path
-                .strip_prefix(prefix)
-                .is_some_and(|rest| rest.starts_with('/'))
-    })
+    catalog::restricted_base_urls().iter().any(|base| matches_route(host, &path, base))
+}
+
+// Subscription-only paths cannot be used as generic automation endpoints.
+// MiniMax uses the same path for both products and distinguishes them by key.
+pub(crate) fn subscription_route(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default().trim_end_matches('.');
+    let path = normalized_path(url.path());
+    crate::provider_catalog().providers.iter()
+        .filter(|p| p.interactive_plan() && p.vendor != "minimax")
+        .any(|p| matches_route(host, &path, &p.base_url))
+}
+
+fn matches_route(host: &str, path: &str, base: &str) -> bool {
+    let Ok(base) = Url::parse(base) else {
+        return false;
+    };
+    if base.host_str() != Some(host) {
+        return false;
+    }
+    // Also catch an explicit endpoint or a version other than /v1.
+    let base_path = normalized_path(base.path());
+    let prefix = base_path
+        .rsplit_once('/')
+        .and_then(|(parent, version)| {
+            let digits = version.strip_prefix('v')?;
+            (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(parent)
+        })
+        .unwrap_or(&base_path);
+    prefix == "/"
+        || path == prefix
+        || path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 pub(crate) fn image_route(url: &Url) -> bool {
@@ -91,8 +103,16 @@ fn normalized_path(path: &str) -> String {
     format!("/{}", components.join("/").to_ascii_lowercase())
 }
 
-/// Reject a secret pasted into public metadata or a model prompt. The transport
-/// may be called directly, so do not rely on validation in the UI or CLI.
+/// Check both the selected account type and recognizable plan prefixes.
+pub(crate) fn wrong_plan_key(id: &str, key: &str) -> bool {
+    // A recognized plan key is never silently charged to a regular API account.
+    key.starts_with("sk-sp-")
+        || key.starts_with("sk-cp-") != matches!(id, "minimax-plan" | "minimax-plan-global")
+        || key.starts_with("sk-kimi-") != matches!(id, "kimi-plan" | "kimi-plan-global")
+        || key.starts_with("sk-tp-") != (id == "tencent-plan")
+}
+
+/// Revalidate at the transport boundary, including one-time credentials.
 pub(crate) fn validate_exchange(
     preset: &ProviderPreset,
     auth: &ResolvedAuth,
@@ -103,13 +123,15 @@ pub(crate) fn validate_exchange(
         return Err(AiError::OAuth("unexpected authentication headers".into()));
     }
     let token = auth.bearer_token.as_str();
+    if preset.interactive_plan() && (token.is_empty() || auth.source != "explicit") {
+        return Err(AiError::InteractivePlanRequired);
+    }
     if token.is_empty() {
         return Ok(());
     }
     if preset.auth_method == AuthMethod::None
         || !token.bytes().all(|b| b.is_ascii_graphic())
-        || token.starts_with("sk-sp-")
-        || token.starts_with("sk-cp-")
+        || wrong_plan_key(&preset.id, token)
     {
         return Err(AiError::OAuth(
             "invalid credential for this connection".into(),
@@ -199,6 +221,16 @@ impl<'a, 'b> StreamGuard<'a, 'b> {
 
 /// Transport Display may include an endpoint, a proxy or an untrusted response.
 pub(crate) fn transport_error(error: ureq::Transport) -> AiError {
+    // Inspect the typed cause only. Never propagate URLs, proxy details or response text.
+    let mut cause = std::error::Error::source(&error);
+    while let Some(source) = cause {
+        if source.downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
+        {
+            return AiError::Timeout;
+        }
+        cause = source.source();
+    }
     AiError::Transport(format!("{:?}", error.kind()))
 }
 
@@ -215,6 +247,20 @@ mod tests {
     use std::time::Duration;
 
     const SECRET: &str = "synthetic-sentinel-for-loopback";
+
+    #[test]
+    fn provider_timeout_is_not_a_generic_connection_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        // The listening socket accepts the handshake, but never sends headers.
+        let result = ureq::get(&url).timeout(Duration::from_millis(100)).call();
+        let Err(ureq::Error::Transport(error)) = result else { panic!("expected timeout") };
+        assert!(matches!(transport_error(error), AiError::Timeout));
+        drop(listener);
+        let refused = ureq::get(&url).timeout(Duration::from_secs(1)).call();
+        let Err(ureq::Error::Transport(error)) = refused else { panic!("expected refusal") };
+        assert!(matches!(transport_error(error), AiError::Transport(_)));
+    }
 
     fn profile(name: &str, url: &str) -> ConnectionProfile {
         ConnectionProfile {
@@ -455,6 +501,7 @@ mod tests {
 /// Also catch a credential from a *different* provider before building a
 /// remote prompt. This best-effort check complements exact-token rejection.
 pub(crate) fn looks_like_credential(input: &str) -> bool {
+    if input.contains("bce-v3/") { return true; }
     let mut previous = "";
     for word in input.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_')) {
         if word.is_empty() {

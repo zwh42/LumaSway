@@ -3,6 +3,18 @@ import Foundation
 import Testing
 
 #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+@Test func agentExamplesAreEditablePhotoRequestsInBothLanguages() {
+    let chinese = AppStrings(.zhCN)
+    let english = AppStrings(.en)
+    #expect(chinese.editExamples.map(\.id) == english.editExamples.map(\.id))
+    for strings in [chinese, english] {
+        #expect(Set(strings.aiQuickChips).count == 6)
+        for example in strings.editExamples {
+            #expect(PhotoEditsOnly.allows(example.prompt, model: "deepseek-flash"))
+        }
+    }
+}
+
 @Test @MainActor func agentOffersConnectionsWithoutIssuingRequestsOrChangingDrafts() throws {
     let vm = EditorViewModel()
     #expect(vm.connectionHint == .offline)
@@ -22,6 +34,24 @@ import Testing
     vm.chooseModelProvider("custom")
     #expect(vm.connectionHint == .missing)
     #expect(vm.aiPrompt == "Grade this picture")
+}
+
+@Test @MainActor func agentPlansKeepPhotoConsentBoundToEachProfile() throws {
+    let vm = EditorViewModel()
+    vm.providers = try RustSession.loadProviders()
+    let plans = vm.providers.filter(\.interactivePlan)
+    #expect(plans.count == 10)
+    for plan in plans {
+        vm.chooseModelProvider(plan.id)
+        #expect(vm.usingInteractivePlan && !vm.aiSendPreview)
+        #expect(vm.currentConnection.endpoint == plan.baseUrl)
+        #expect(vm.canSendPhoto == plan.supportsVision)
+        vm.aiSendPreview = vm.canSendPhoto
+    }
+    vm.chooseModelProvider("minimax-plan")
+    vm.aiSendPreview = true
+    vm.customModelId = "another-model"
+    #expect(!vm.canSendPhoto && !vm.aiSendPreview)
 }
 
 @Test @MainActor func agentPhotosRequireSelectedModelEvidence() throws {
@@ -92,7 +122,14 @@ import Testing
     #expect(turn.plan.assetId == project.assetId && turn.id != "foreign")
     #expect(turn.plan.operations.first?.reason == nil)
     #expect(vm.draftRecipe.lightExposure == 0.3 && vm.inspect == project)
+    let preview = try #require(vm.lastAgentSteps)
+    #expect(!preview.applied && preview.steps.first?.id == "light.exposure")
+    #expect(AgentStepRecord.read(project) == preview)
     vm.applyTurn(id: turn.id)
+    let applied = try #require(AgentStepRecord.read(project))
+    #expect(applied.applied && applied.steps == preview.steps)
+    vm.clearAgentThread()
+    #expect(vm.lastAgentSteps == nil && AgentStepRecord.read(project) == nil)
     #expect(vm.canAdjust && vm.inspect?.recipe.lightExposure == 0.3)
     vm.undo()
     #expect(vm.draftRecipe == project.recipe)

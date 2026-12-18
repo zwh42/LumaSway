@@ -7,14 +7,14 @@ enum LessonMode: CaseIterable, Identifiable {
     var id: Self { self }
     var symbol: String {
         switch self {
-        case .match: "photo.on.rectangle.angled"
-        case .pair: "rectangle.on.rectangle"
+        case .match: "photo"
+        case .pair: "photo.on.rectangle.angled"
         case .tutorial: "text.alignleft"
         }
     }
     func title(_ zh: Bool) -> String {
         switch self {
-        case .match: zh ? "参考图对色" : "Match Reference"
+        case .match: zh ? "参考成片" : "Reference"
         case .pair: zh ? "修前修后" : "Before & After"
         case .tutorial: zh ? "文字教程" : "Tutorial"
         }

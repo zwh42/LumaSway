@@ -271,6 +271,7 @@ impl AuthStore {
             return Err("choose a nonempty connection name distinct from built-in providers".into());
         }
         let preset = find_provider(&profile.provider_id).ok_or("unknown provider")?;
+        if preset.interactive_plan() { return Err(crate::AiError::InteractivePlanRequired.to_string()); }
         let endpoint = profile.base_url.as_deref().unwrap_or(&preset.base_url);
         crate::validate_provider_endpoint(&preset, endpoint).map_err(|e| e.to_string())?;
         if profile.credential_env.as_ref().is_some_and(|name| {

@@ -1,5 +1,7 @@
 # 弄影 iOS 上架准备
 
+**2026-12-19 · iOS 0.1.2（18）** · [送审资料与验收](byok-0.1.2/README.md)。
+
 **2026-12-18 · iOS 0.1.1（17）**。本次使用 AppStoreBYOK，见[送审资料与核查表](byok-0.1.1/README.md)。下文的本机版材料仅供旧版核查。
 
 包含中国大陆的首发使用 `AppStore` 配置（`0.1.0 (4)`）。当前源码的该配置关闭 Agent 连接，随包包含相应的双语隐私文本。正式支持站用 `site/build.py --local-advisor-only` 构建，并从同一 IPA 核对网址、隐私文本及已签发的备案号。App Store Connect 的 `0.1.0 (1)` 是此前的 BYOK 候选。 归档时选择 `AppStore`，通过命令行归档可为 `xcodebuild archive` 加上 `-configuration AppStore`。

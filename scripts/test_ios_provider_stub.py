@@ -158,11 +158,13 @@ class ProviderHandler(BaseHTTPRequestHandler):
                 print(f"quality summary: {case['id']}, no image", flush=True)
                 self.respond(200, {"choices": [{"message": {"content": json.dumps(proposal)}}]})
                 return
-            if match := re.search(r"QA recovery (401|429|503|504|invalid) ([0-9a-f-]+)", body):
+            if match := re.search(r"QA recovery (401|408|429|503|504|invalid) ([0-9a-f-]+)", body):
                 status, ticket = match.groups()
                 with self.server.lock:
                     first = ticket not in self.server.failed_once
                     self.server.failed_once.add(ticket)
+                if status in ("408", "504"):
+                    assert request.get("stream") is True
                 if first:
                     if status == "invalid":
                         self.respond(200, {"choices": [{"message": {"content": "fixture: no usable plan"}}]})
@@ -184,6 +186,27 @@ class ProviderHandler(BaseHTTPRequestHandler):
             else:
                 assert "QA summary" in body
             print("summary: text and statistics, no image", flush=True)
+        elif "QA preview deadline" in body[0]["text"]:
+            assert len(body) == 2
+            # Both responses outlast the normal 60 s deadline.
+            assert request.get("stream") is True
+            print("deadline: preview present, streaming", flush=True)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            def emit(delta):
+                event = {"choices": [{"delta": delta}]}
+                self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+                self.wfile.flush()
+            try:
+                emit({"reasoning_content": "private reasoning sentinel"})
+                emit({"content": '{"intentUnderstanding":"保留云层'})
+                Event().wait(62)
+                emit({"content": '细节","operations":[{"op":"set","id":"light.exposure","value":0.25}]}'})
+                self.wfile.write(b"data: [DONE]\n\n")
+            except (ConnectionResetError, BrokenPipeError):
+                pass
+            return
         elif match := re.search(r"QA reference ([23])", body[0]["text"]):
             count = int(match[1])
             assert len(body) == count + 1

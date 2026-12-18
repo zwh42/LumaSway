@@ -6,6 +6,7 @@ struct AgentPrivacyView: View {
     let onRemove: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @State private var permissionReset = false
     @State private var limits: OpenRouterLimits?
     @State private var confirmedAt: Date?
     @State private var checking = false
@@ -42,7 +43,16 @@ struct AgentPrivacyView: View {
             }
             Section(language.text("Agent permissions", "Agent 权限")) {
                 Label(language.text("No tool can read the key", "工具无法读取密钥"), systemImage: "key.slash")
-                Label(language.text("Review every photo request", "每次修图请求单独确认"), systemImage: "hand.raised")
+                if !permissionReset && AgentSendPermission.allows(configuration) {
+                    Button(language.text("Ask again before sending", "下次发送前重新确认"), systemImage: "hand.raised") {
+                        AgentSendPermission.reset()
+                        onRemove()
+                        permissionReset = true
+                    }
+                    .accessibilityIdentifier("security.resetConsent")
+                } else {
+                    Label(language.text("The next send requires approval", "下次发送前需确认"), systemImage: "hand.raised")
+                }
                 Label(language.text("Optional previews omit EXIF and GPS", "可选预览移除 EXIF 和 GPS"), systemImage: "photo")
                 Text(language.text("The selected service receives your credential for authentication. A gateway can process your data. Verify its address before sending.",
                                    "所选服务会收到用于鉴权的凭据。网关也可能处理数据，请在发送前核对地址。"))

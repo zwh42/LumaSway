@@ -27,6 +27,9 @@ struct PhotoEditsOnly: Error {
 public struct AgentPlanFailure: Error, Sendable {
     public let exitCode: Int32
     public let httpStatus: UInt16
+    var requestTimedOut = false
+
+    var isTimeout: Bool { requestTimedOut || httpStatus == 408 || httpStatus == 504 }
 }
 
 /// Box passed as CGDataProvider `info` to release Rust's RGBA8 allocation directly (zero copy!).
@@ -723,6 +726,7 @@ public final class RustSession: @unchecked Sendable {
         expectedAssetId: String? = nil,
         expectedRevision: UInt64? = nil,
         classifyFailures: Bool = false,
+        mobileExtendedWait: Bool? = nil,
         onToken: (@Sendable (String) -> Void)? = nil
     ) throws -> AiPlanResponse {
         guard let handle else { throw BridgeError.rustError("Session closed") }
@@ -737,6 +741,7 @@ public final class RustSession: @unchecked Sendable {
             let requestId: String
             let expectedAssetId: String?
             let expectedRevision: UInt64?
+            let mobileExtendedWait: Bool?
         }
         final class TokenStreamBox {
             let callback: @Sendable (String) -> Void
@@ -754,7 +759,8 @@ public final class RustSession: @unchecked Sendable {
             prompt: prompt,
             requestId: requestId,
             expectedAssetId: expectedAssetId,
-            expectedRevision: expectedRevision
+            expectedRevision: expectedRevision,
+            mobileExtendedWait: mobileExtendedWait
         )
         let encoded = try JSONEncoder().encode(body)
         let jsonStr = String(decoding: encoded, as: UTF8.self)
@@ -782,7 +788,8 @@ public final class RustSession: @unchecked Sendable {
             let message = Self.takeError(errPtr)
             if message == "PHOTO_EDITS_ONLY" { throw PhotoEditsOnly() }
             if classifyFailures, failure.exit_code != 0 {
-                throw AgentPlanFailure(exitCode: failure.exit_code, httpStatus: failure.http_status)
+                throw AgentPlanFailure(exitCode: failure.exit_code, httpStatus: failure.http_status,
+                                       requestTimedOut: message == "PROVIDER_TIMEOUT")
             }
             throw BridgeError.rustError(message)
         }

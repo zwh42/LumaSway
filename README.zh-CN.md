@@ -79,7 +79,7 @@ open build/LumaSway.app
 
 ## iOS
 
-**自带 API Key 修图。** 在支持地区，iPhone 送审版可从 DeepSeek、智谱 GLM、OpenRouter、Kimi、MiniMax 等 14 个固定 API 端点中选择。每次发送由你确认，调色方案先预览再应用。[全部端点与使用条件](docs/research/ios-byok.zh-CN.md)
+**自带 API Key 修图。** 在支持地区，iPhone 0.1.2 提供 17 个开放平台配置和 10 个交互套餐配置，含区域选项。使用已保存的密钥首次发送时确认授权，后续可直接发送，在「方案步骤」里查看每项改动。[全部端点与使用条件](docs/research/ios-byok.zh-CN.md)
 
 原生 iPhone App 复用 Rust 内核。构建、运行与模拟器测试见 [iOS 开发说明](Apps/iOS/README.zh-CN.md) · [English](Apps/iOS/README.md)。
 
@@ -165,6 +165,7 @@ macOS 的 CLI 和 MCP 默认关闭题材识别。启用时加 `--classify`，或
 | :--- | :--- |
 | [原生界面设计规范](DESIGN.md) | macOS 和 iPhone 的布局与交互。[Mac 黑白配色、图标与数据用色](docs/planning/macos-studio-plan.zh-CN.md#mac-ui-rules) · [界面验收](docs/planning/macos-ui-verification.md#mac-style-checks) · [设计参考来源](ThirdParty/README.md) |
 | [调色第一性原理指南（中文）](docs/guides/color-grading-first-principles.zh-CN.md) / [English](docs/guides/color-grading-first-principles.md) | **人类学习与 AI Agent 决策核心教材**：光学与人眼感知、亚当斯分区、主/聚焦/辅助三色理论、主观风格到精确参数拆解与护栏。 |
+| [Agent 套餐](docs/research/agent-plans.zh-CN.md) | Mac 与 iPhone 上支持的个人套餐、图片输入及使用限制。 |
 | [AI 接入指南](docs/guides/ai-providers-and-subscriptions.zh-CN.md) / [English](docs/guides/ai-providers-and-subscriptions.md) | [调研报告](docs/research/agent-integrations.zh-CN.md)涵盖官方 SDK、服务条款、密钥保护、CC Switch、MCP 与 ACP。 |
 | [拍摄信息与可编辑预设](docs/guides/portable-looks.zh-CN.md) / [English](docs/guides/portable-looks.md) | 从修前修后、文字、XMP 和曲线制作预设，使用 LUT 和灰度蒙版，附 CLI 与 MCP 演练。 |
 | [调色案例练习](docs/guides/grading-examples.zh-CN.md) / [English](docs/guides/grading-examples.md) | 16 个拍摄场景和四个可跟做的色卡练习。 |

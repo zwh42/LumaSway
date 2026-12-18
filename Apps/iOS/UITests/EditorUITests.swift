@@ -102,7 +102,13 @@ import XCTest
         XCTAssertTrue(notice.label.contains("BYOK"))
         XCTAssertFalse(app.buttons["chat.send"].exists)
         XCTAssertFalse(app.staticTexts["chat.offline"].exists)
-        XCTAssertTrue(app.buttons["chat.suggest-press"].exists)
+        for (id, title) in [("light", "提亮照片"), ("twilight", "蓝调夜景"), ("portrait", "逆光人像"),
+                            ("mono", "黑白胶片"), ("warm", "落日暖调"), ("clean", "云层细节")] {
+            let example = app.buttons["chat.suggest-\(id)"]
+            waitForLabel(title, on: example)
+            XCTAssertTrue(example.isHittable, title)
+            XCTAssertLessThanOrEqual(example.frame.maxY, notice.frame.minY, title)
+        }
         captureAccessibilityState(app, name: "Agent BYOK")
         notice.tap()
         let deepseek = app.buttons["provider.option.deepseek"]
@@ -125,8 +131,8 @@ import XCTest
         XCTAssertFalse(app.buttons["provider.option.ollama"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["关闭"].tap()
-        waitEnabled(app.buttons["chat.suggest-press"])
-        app.buttons["chat.suggest-press"].tap()
+        waitEnabled(app.buttons["chat.suggest-twilight"])
+        app.buttons["chat.suggest-twilight"].tap()
         waitEnabled(app.buttons["provider.option.deepseek"])
         XCTAssertFalse(app.buttons["chat.send"].exists)
     }
@@ -155,6 +161,12 @@ import XCTest
         app.buttons["取消"].tap()
         XCTAssertFalse(app.buttons["chat.consent.send"].exists)
         XCTAssertFalse(app.staticTexts["chat.proposal"].exists)
+        XCTAssertFalse(app.buttons["compare.original"].exists)
+        XCTAssertFalse(app.buttons["compare.before"].exists)
+        XCTAssertFalse(app.buttons["compare.result"].exists)
+        app.buttons["chat.learn.pair"].tap()
+        waitEnabled(app.buttons["learn.before.photos"])
+        waitEnabled(app.buttons["learn.after.photos"])
     }
 
     func testPhotoPermissionIsOptInAndAttachmentStillNeedsConsent() {
@@ -196,9 +208,21 @@ import XCTest
         app.buttons["Cancel"].tap()
         XCTAssertFalse(app.buttons["chat.attach"].isSelected)
         app.buttons["chat.attach"].tap()
-        waitEnabled(app.buttons["chat.attach.confirm"])
-        app.buttons["chat.attach.confirm"].tap()
-        app.buttons["chat.suggest-light"].tap()
+        XCTAssertTrue(app.buttons["chat.attach"].isSelected)
+        let editor = app.textViews["chat.prompt"]
+        let collapsedHeight = editor.frame.height
+        editor.tap()
+        waitEnabled(app.buttons["chat.collapse"])
+        XCTAssertGreaterThan(editor.frame.height, collapsedHeight * 2)
+        XCTAssertFalse(app.descendants(matching: .any)["editor.canvas"].exists)
+        XCTAssertFalse(app.buttons["mode.adjust"].exists)
+        editor.typeText("Lift the shadows")
+        let inputShot = XCTAttachment(screenshot: app.screenshot())
+        inputShot.name = "Expanded Agent editor"
+        inputShot.lifetime = .keepAlways
+        add(inputShot)
+        app.buttons["chat.collapse"].tap()
+        XCTAssertTrue(app.buttons["mode.adjust"].waitForExistence(timeout: 5))
         waitEnabled(app.buttons["chat.send"])
         app.buttons["chat.send"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '1024'")).firstMatch.waitForExistence(timeout: 6))
@@ -303,9 +327,57 @@ import XCTest
     #endif
 
     func testOneTimeCredentialConsentWithoutSending() {
+        let app = openOneTimeConsent(language: "en")
+        app.buttons["chat.consent.cancel"].tap()
+        waitEnabled(app.buttons["chat.send"])
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func testAgentTimeoutAndLiveOutput() {
+        let app = openOneTimeConsent(language: "zh-CN", timeoutFixture: true)
+        let field = app.secureTextFields["chat.consent.key"]
+        let send = app.buttons["chat.consent.send"]
+        func confirm() {
+            XCTAssertTrue(field.waitForExistence(timeout: 6))
+            XCTAssertFalse(send.isEnabled)
+            field.tap()
+            field.typeText("synthetic-ios-qa-key")
+            waitEnabled(send)
+            send.tap()
+        }
+        confirm()
+        let line = app.staticTexts["chat.live.output"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertTrue(line.label.contains("提亮阴影"))
+        captureAccessibilityState(app, name: "Agent live progress")
+        let alert = app.alerts["请求超时"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertFalse(line.exists)
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS '60'")).firstMatch.exists)
+        captureAccessibilityState(app, name: "Agent timeout retry")
+        alert.buttons["chat.timeout.cancel"].firstMatch.tap()
+        waitEnabled(app.buttons["chat.send"])
+        XCTAssertFalse(field.exists)
+        app.buttons["chat.send"].tap()
+        confirm()
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["chat.timeout.retry"].firstMatch.tap()
+        confirm()
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        let issue = app.staticTexts["chat.provider.issue"]
+        XCTAssertTrue(issue.waitForExistence(timeout: 10))
+        XCTAssertTrue(issue.label.contains("120"))
+        XCTAssertFalse(alert.exists)
+        XCTAssertFalse(line.exists)
+        waitEnabled(app.buttons["chat.send"])
+    }
+    #endif
+
+    private func openOneTimeConsent(language: String, timeoutFixture: Bool = false) -> XCUIApplication {
         // Do not override ios.agent via the launch domain. This case exercises
         // reading back the settings that the user just saved.
-        let app = launch(language: "en")
+        let app = launch(language: language)
+        if timeoutFixture { app.launchArguments.append("-ui-test-agent-timeout") }
         waitEnabled(app.buttons["library.settings"])
         app.buttons["library.settings"].tap()
         app.buttons["provider.profile"].tap()
@@ -331,8 +403,7 @@ import XCTest
         let field = app.secureTextFields["chat.consent.key"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["chat.consent.send"].isEnabled)
-        app.buttons["chat.consent.cancel"].tap()
-        waitEnabled(app.buttons["chat.send"])
+        return app
     }
 
     func testKeyPrivacyAndLockWithoutNetwork() {
@@ -374,6 +445,26 @@ import XCTest
         change.tap()
         XCTAssertTrue(app.staticTexts["provider.fixed-endpoint"].label.contains("openrouter.ai"))
         XCTAssertFalse(app.buttons["provider.switch-issuer"].exists)
+    }
+
+    func testInteractivePlanPickerWithoutSending() {
+        let app = launch(language: "zh-CN", clearAgentSettings: true)
+        waitEnabled(app.buttons["library.settings"])
+        app.buttons["library.settings"].tap()
+        app.buttons["provider.profile"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 6))
+        search.tap()
+        search.typeText("MiniMax M Plan")
+        let plan = app.buttons["provider.option.minimax-plan"]
+        waitEnabled(plan)
+        XCTAssertTrue(app.buttons["provider.option.minimax-plan-global"].exists)
+        XCTAssertFalse(app.buttons["provider.option.minimax"].exists)
+        plan.tap()
+        XCTAssertTrue(app.staticTexts["provider.fixed-endpoint"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["provider.fixed-endpoint"].label.contains("api.minimax.cn"))
+        XCTAssertEqual(app.textFields["provider.model"].value as? String, "MiniMax-M4")
+        XCTAssertFalse(app.buttons["provider.find-models"].exists)
     }
 
     func testProviderSettingsSeparateCodingPlanFromOpenAPI() {
@@ -655,11 +746,11 @@ import XCTest
         app.buttons["对比度"].tap()
         waitForLabel("对比度", on: parameter)
         XCTAssertEqual(value.label, contrast)
-        app.buttons["compare.before"].tap()
+        app.buttons["compare.split"].tap()
         drag(x: 0, y: -40)
-        waitForLabel("修改前", on: app.staticTexts["editor.frame-status"])
+        waitForLabel("滑动对比", on: app.staticTexts["editor.frame-status"])
         waitForLabel("对比度", on: parameter)
-        app.buttons["compare.result"].tap()
+        app.buttons["compare.split"].tap()
         let apply = app.buttons["adjust.apply"]
         waitEnabled(apply)
         apply.tap()
@@ -699,8 +790,9 @@ import XCTest
         let app = launch()
         openSample(app)
         app.buttons["quick.light.exposure"].tap()
-        app.buttons["compare.original"].tap()
-        waitForLabel("Original", on: app.staticTexts["editor.frame-status"])
+        app.buttons["compare.split"].tap()
+        waitForLabel("Split view", on: app.staticTexts["editor.frame-status"])
+        app.buttons["compare.split"].tap()
         XCTAssertFalse(app.buttons["editor.histogram"].exists)
 
         let slider = app.sliders["adjust.slider"]
@@ -1117,27 +1209,11 @@ import XCTest
         openSample(app)
         app.buttons["mode.chat"].tap()
         previewTutorial(app)
-        let timeline = app.scrollViews["chat.timeline"]
-        let details = app.buttons["chat.details"]
-        for _ in 0..<3 where !details.isHittable { timeline.swipeUp() }
-        XCTAssertTrue(details.isHittable)
-        details.tap()
-        app.buttons["compare.before"].tap()
-        waitForLabel("Before", on: app.staticTexts["editor.frame-status"])
-
-        // A tutorial has several rows. The first row may already be above the visible area.
-        let controls = timeline.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.manual."))
-        func visibleControl() -> XCUIElement? {
-            controls.allElementsBoundByIndex.first { $0.isHittable }
-        }
-        for _ in 0..<3 where visibleControl() == nil {
-            if controls.firstMatch.exists && controls.firstMatch.frame.midY < timeline.frame.midY {
-                timeline.swipeDown(velocity: .slow)
-            } else {
-                timeline.swipeUp(velocity: .slow)
-            }
-        }
-        guard let manual = visibleControl() else { return XCTFail("Missing manual adjustment action") }
+        app.buttons["compare.split"].tap()
+        app.buttons["chat.details"].tap()
+        let manual = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.manual.")).firstMatch
+        waitEnabled(manual)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "→")).firstMatch.exists)
         manual.tap()
         waitForLabel("Manual preview", on: app.staticTexts["editor.frame-status"])
         let apply = app.buttons["adjust.apply"]
@@ -1153,9 +1229,9 @@ import XCTest
         openSample(app)
         app.buttons["mode.chat"].tap()
         previewTutorial(app)
-        app.buttons["compare.before"].tap()
-        waitForLabel("Before", on: app.staticTexts["editor.frame-status"])
-        app.buttons["compare.result"].tap()
+        app.buttons["compare.split"].tap()
+        XCTAssertTrue(app.buttons["compare.split"].isSelected)
+        app.buttons["compare.split"].tap()
         let apply = app.buttons["chat.apply"]
         waitEnabled(apply)
         if !apply.isHittable { app.swipeUp() }
@@ -1166,6 +1242,10 @@ import XCTest
         apply.tap()
         let applied = app.staticTexts["Proposal applied"]
         XCTAssertTrue(applied.waitForExistence(timeout: 12) || app.staticTexts["chat.proposal"].label == "Proposal applied")
+        app.buttons["chat.details"].tap()
+        XCTAssertTrue(app.staticTexts["Last applied proposal"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "→")).firstMatch.exists)
+        app.buttons["chat.steps.done"].tap()
         app.buttons["mode.adjust"].tap()
         app.buttons["quick.light.exposure"].tap()
         XCTAssertTrue(app.sliders["adjust.slider"].waitForExistence(timeout: 5))
@@ -1716,19 +1796,12 @@ import XCTest
         for _ in 0..<3 where !apply.isHittable { timeline.swipeUp() }
         XCTAssertTrue(apply.isHittable)
         XCTAssertGreaterThanOrEqual(apply.frame.height, 44)
-        let choices = app.scrollViews["compare.choices"]
-        XCTAssertTrue(choices.exists)
-        let status = app.staticTexts["editor.frame-status"]
-        for (choice, label) in [("before", english ? "Before" : "修改前"),
-                                ("result", english ? "Proposal preview" : "方案预览")] {
-            let button = app.buttons["compare.\(choice)"]
-            for _ in 0..<3 where !button.isHittable { choices.swipeLeft() }
-            XCTAssertTrue(button.isHittable)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
-            button.tap()
-            waitForLabel(label, on: status)
-        }
-        XCTAssertGreaterThanOrEqual(status.frame.height, 28, "The preview status must scale at accessibility sizes.")
+        let compare = app.buttons["compare.split"]
+        XCTAssertTrue(compare.isHittable)
+        XCTAssertGreaterThanOrEqual(compare.frame.height, 44)
+        compare.tap()
+        XCTAssertTrue(compare.isSelected)
+        compare.tap()
         for _ in 0..<3 where !apply.isHittable { timeline.swipeUp() }
         captureAccessibilityState(app, name: "\(language) · reviewing")
         apply.tap()
@@ -1917,13 +1990,13 @@ import XCTest
         app.sliders["look.strength"].adjust(toNormalizedSliderPosition: 0.5)
         waitEnabled(apply)
         captureAccessibilityState(app, name: "风格胶片带")
-        app.buttons["compare.original"].tap()
+        app.buttons["compare.split"].tap()
         app.buttons["look.recipe"].tap()
         XCTAssertTrue(app.navigationBars["风格配方"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "→")).firstMatch.exists)
         app.buttons["关闭"].tap()
-        waitForLabel("原片", on: app.staticTexts["editor.frame-status"])
-        app.buttons["compare.result"].tap()
+        waitForLabel("滑动对比", on: app.staticTexts["editor.frame-status"])
+        app.buttons["compare.split"].tap()
         waitEnabled(apply)
         apply.tap()
         waitForLabel("已应用", on: app.staticTexts["editor.frame-status"])
@@ -1937,7 +2010,7 @@ import XCTest
         if connect.waitForExistence(timeout: 4) {
             XCTAssertTrue(connect.isHittable)
             XCTAssertTrue(app.buttons["chat.suggest-light"].exists)
-            XCTAssertTrue(app.buttons["chat.suggest-press"].exists)
+            XCTAssertTrue(app.buttons["chat.suggest-twilight"].exists)
         } else {
             XCTAssertTrue(app.staticTexts["chat.unavailable"].exists)
             XCTAssertFalse(app.buttons["chat.suggest-light"].exists)
@@ -1985,7 +2058,7 @@ import XCTest
         right.press(forDuration: 0.1, thenDragTo: left)
         XCTAssertNotEqual(canvas.value as? String, rightValue)
         XCTAssertEqual(readout.label, second)
-        app.buttons["compare.result"].tap()
+        app.buttons["compare.split"].tap()
         XCTAssertEqual(canvas.value as? String, "100%")
         undo.tap()
         waitForLabel(first, on: readout)

@@ -4,7 +4,7 @@
 
 **商店版 0.1.1（17）** 提供 14 个固定端点，含同一平台的不同区域。DeepSeek、智谱 GLM、Z.AI、OpenRouter、Kimi（国内和国际）、MiniMax（国内和国际）、硅基流动（国内和国际）、Groq、火山方舟、腾讯混元和百度千帆。外部服务限年满 18 岁且有权在所在地区使用相应服务的用户。未提供任意地址转发。下面的 24 项是开发目录，非本次上架清单。
 
-**新版开发配置** 新增 Hugging Face、Vercel AI Gateway 和 OpenCode Console，AppStoreBYOK 共 17 个固定端点。Hugging Face 可用公开应用 Client ID 发起设备码登录。[登录与授权](../guides/ai-providers-and-subscriptions.zh-CN.md)
+**2026 年 12 月 19 日送审的 0.1.2（18）** 新增 Hugging Face、Vercel AI Gateway 和 OpenCode Console，AppStoreBYOK 含 17 个开放平台配置，另有 10 个[个人交互套餐](agent-plans.zh-CN.md)。Hugging Face 可用公开应用 Client ID 发起设备码登录。[登录与授权](../guides/ai-providers-and-subscriptions.zh-CN.md)
 
 搜索「月之暗面 国际」「智谱」「guiji」或主机名。空格分隔的词可匹配不同字段。密钥只填入安全输入框，格式提示在本机生成。若切换服务商，需要重新确认端点和使用资格。查找模型后可按名称筛选。
 
@@ -16,7 +16,7 @@
 
 - [OpenRouter](https://openrouter.ai/docs/guides/overview/auth/oauth) 明确提供第三方授权流程，弄影支持浏览器 PKCE 和手填密钥。[硅基流动](https://docs.siliconflow.cn/docs/usercases/use-siliconcloud-in-chatika)、[Kimi](https://platform.kimi.com/blog/posts/kimi-api-quick-start-guide) 和 [火山方舟](https://docs.volcengine.com/docs/ark/integrate-third-party-tools?lang=zh) 有第三方工具示例。聚合服务可能转发给模型提供者，应核对实际路由和留存设置。
 - 表中链接是厂商 API、接入或政策资料。目录中的 `official` 表示官方接口来源。公开协议文档只说明技术路径，不能证明厂商授权弄影、每个账号都可用或已完成真机付费调用。使用前还需核对服务条款、客户类型、地区、模型许可和费用。没有统一的全球授权清单。
-- 仅使用本人有权在此客户端使用的 API 凭据。不接收网页订阅、Cookie、Coding Plan 或其他客户端令牌。[DeepSeek 条款第 2.4 条](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-terms-of-service.html) 禁止共享或在客户端代码暴露密钥。[OpenAI 安全建议](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety) 建议经后端调用，避免在手机应用部署密钥。[Gemini](https://ai.google.dev/gemini-api/docs/api-key) 也有客户端安全要求。GPT、Gemini 和 Claude 保留为受条件约束的接口配置，上架前需单独评估，避免宣传为消费订阅登录或厂商推荐的手机直连方式。
+- 仅使用本人有权在此客户端使用的 API 凭据。不接收网页订阅、Cookie、未授权套餐密钥 或其他客户端令牌。[DeepSeek 条款第 2.4 条](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-terms-of-service.html) 禁止共享或在客户端代码暴露密钥。[OpenAI 安全建议](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety) 建议经后端调用，避免在手机应用部署密钥。[Gemini](https://ai.google.dev/gemini-api/docs/api-key) 也有客户端安全要求。GPT、Gemini 和 Claude 保留为受条件约束的接口配置，上架前需单独评估，避免宣传为消费订阅登录或厂商推荐的手机直连方式。
 
 ## 固定端点和官方资料
 
@@ -49,7 +49,7 @@
 
 ## 发送与发行边界
 
-密钥按配置和端点保存在设备钥匙串，解锁后可用，不同步。请求由设备发往所选端点。每次提交前确认接收方、指令、配方和照片摘要。仅支持视觉的配置可主动附加去元数据的预览。DeepSeek 预设只送摘要和文字。服务商返回候选配方，本地内核校验和渲染。模拟器替身覆盖两种协议，公开地址的无密钥 HTTP 检查只验证网络可达性。[验收记录](../planning/ios-verification.md)
+密钥按配置和端点保存在设备钥匙串，解锁后可用，不同步。请求由设备发往所选端点。使用保存的密钥首次发送时确认接收方及数据范围，成功后记住授权，可在安全与隐私中重置。仅支持视觉的配置可主动附加去元数据的预览。DeepSeek 预设只送摘要和文字。服务商返回候选配方，本地内核校验和渲染。模拟器替身覆盖两种协议，公开地址的无密钥 HTTP 检查只验证网络可达性。[验收记录](../planning/ios-verification.md)
 
 - [苹果审核指南](https://developer.apple.com/app-store/review/guidelines/) 3.1.1、5.1.2(i) 和 5.2.2 涉及功能解锁、第三方 AI 数据共享及服务授权。保留完整离线编辑，不卖密钥或额度，不引导购买。发送前明确征得许可，提审时备妥授权依据、可测试路径、隐私披露和审核说明。BYOK 没有自动豁免。
 - [苹果中国大陆合规声明](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/) 要求在当地上架的应用填写声明，按实际提供、停用或屏蔽情况作答。参见[暂行办法](https://www.cac.gov.cn/2023-07/13/c_1690898327029107.htm)与[网信办公告](https://www.cac.gov.cn/2026-11/20/c_1796918603542950.htm)。直接调用已备案模型也涉及属地登记和上线公示，应核对具体适用性。

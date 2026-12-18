@@ -1,4 +1,70 @@
 import Foundation
+import CryptoKit
+import Synchronization
+
+/// Per request. The Rust callback runs off the main thread; the UI samples at 5 Hz.
+/// Keep only a short suffix, and never publish inline thinking blocks.
+final class AgentOutputTail: Sendable {
+    private struct State {
+        var text = ""
+        var hidden = false
+        var tag = ""
+    }
+
+    let start = Date()
+    private let state = Mutex(State())
+
+    func append(_ chunk: String) {
+        state.withLock { value in
+            for c in chunk {
+                if c == "<" || !value.tag.isEmpty {
+                    value.tag.append(c)
+                    let tag = value.tag.lowercased()
+                    if tag == "<think>" || tag == "</think>" {
+                        value.hidden = tag == "<think>"
+                        value.tag = ""
+                    } else if !"<think>".hasPrefix(tag) && !"</think>".hasPrefix(tag) {
+                        if !value.hidden { value.text += value.tag }
+                        value.tag = ""
+                    }
+                } else if !value.hidden {
+                    value.text.append(c)
+                }
+            }
+            value.text = String(value.text.suffix(240))
+        }
+    }
+
+    var text: String {
+        state.withLock { $0.text }.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+}
+
+/// A successful, explicitly approved send remembers only the destination and permission scope.
+/// Never use the key, prompt, project or attachment as an identifier.
+enum AgentSendPermission {
+    private static let key = "agent.approvedDestination.v1"
+
+    private static func scope(_ config: ProviderConfiguration) -> Data {
+        let fields = [config.profile, config.requestEndpoint, config.selectedModel,
+                      config.canAttachPhoto ? "selected-previews" : "text"]
+        return Data(SHA256.hash(data: Data(fields.joined(separator: "\u{0}").utf8)))
+    }
+
+    static func allows(_ config: ProviderConfiguration, in defaults: UserDefaults = .standard) -> Bool {
+        !config.usesOneTimeKey && config.requiresKey && defaults.data(forKey: key) == scope(config)
+    }
+
+    static func remember(_ config: ProviderConfiguration, in defaults: UserDefaults = .standard) {
+        guard !config.usesOneTimeKey, config.requiresKey else { return }
+        defaults.set(scope(config), forKey: key)
+    }
+
+    static func reset(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+    }
+}
+
 import LocalAuthentication
 import Security
 import Synchronization
@@ -125,7 +191,7 @@ enum AgentAccess {
     }
 
     static func looksLikeSecret(_ text: String) -> Bool {
-        text.range(of: #"(?i)(?:\b(?:sk-|hf_|gsk_|AIza|xai-|ghp_|github_pat_|st-)[a-z0-9_-]{12,}|\b(?:bearer\s+|(?:x-api-key|api[_ -]?key)\s*[:=]\s*)\S{8,}|\b[a-f0-9]{32}\.[a-z0-9_-]{10,})"#,
+        text.range(of: #"(?i)(?:\b(?:bce-v3/|sk-|hf_|gsk_|AIza|xai-|ghp_|github_pat_|st-)[a-z0-9_-]{12,}|\b(?:bearer\s+|(?:x-api-key|api[_ -]?key)\s*[:=]\s*)\S{8,}|\b[a-f0-9]{32}\.[a-z0-9_-]{10,})"#,
                    options: .regularExpression) != nil
     }
 }
@@ -278,7 +344,7 @@ struct ProviderKeyStore: Sendable {
             try Self.validate(old, configuration)
             if input.isEmpty { bytes = old }
             if previous == mode {
-                if !input.isEmpty { AgentAccess.lock() }
+                if !input.isEmpty { AgentSendPermission.reset(); AgentAccess.lock() }
                 return
             }
         }
@@ -289,6 +355,7 @@ struct ProviderKeyStore: Sendable {
         var insert = query(configuration, mode)
         insert[kSecAttrAccessControl as String] = access
         insert[kSecValueData as String] = bytes
+        AgentSendPermission.reset()
         let result = SecItemAdd(insert as CFDictionary, nil)
         guard result == errSecSuccess else { throw ProviderConfigurationError.keychain(result) }
         if let previous = matches.first {
@@ -344,6 +411,7 @@ struct ProviderKeyStore: Sendable {
 
     func delete(for configuration: ProviderConfiguration? = nil) throws {
         AgentAccess.lock()
+        AgentSendPermission.reset()
         for slot in slots { try remove(configuration, slot) }
     }
 }
@@ -436,10 +504,19 @@ struct AgentConnection: Sendable {
         return credential
     }
 
-    func propose(_ request: AgentRequest, session: RustSession, language: AppLanguage, grant: UInt64) async throws -> AiPlanResponse {
+    func propose(_ request: AgentRequest, session: RustSession, language: AppLanguage, grant: UInt64,
+                 output: AgentOutputTail = AgentOutputTail()) async throws -> AiPlanResponse {
         let config = request.configuration
         guard !request.attachPreview || config.canAttachPhoto else { throw AgentSecurityError.photo }
         let input = try once?.consume(request, grant: grant) ?? ""
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-ui-test-agent-timeout") {
+            // Local UI fixture. Never authorize or contact a provider.
+            output.append("正在提亮阴影，保留天空和建筑亮部的层次")
+            try await Task.sleep(for: .seconds(3))
+            throw AgentPlanFailure(exitCode: 5, httpStatus: 0, requestTimedOut: true)
+        }
+        #endif
         let credential = try await authorize(config, language: language, grant: grant, draft: input)
         func dispatch(after: URL?, before: URL?) throws -> AiPlanResponse {
             try AgentAccess.check(grant)
@@ -448,7 +525,8 @@ struct AgentConnection: Sendable {
                 credential: credential, sendPreview: request.attachPreview,
                 referenceAfter: after, referenceBefore: before, prompt: request.content,
                 requestId: request.id.uuidString, expectedAssetId: request.assetID,
-                expectedRevision: request.revision, classifyFailures: true)
+                expectedRevision: request.revision, classifyFailures: true,
+                mobileExtendedWait: request.extendedWait, onToken: { output.append($0) })
         }
         let response: AiPlanResponse
         if let references = request.references {

@@ -229,8 +229,8 @@ struct AgentSettingsView: View {
                 }
                 .accessibilityIdentifier("provider.services")
             } footer: {
-                Text(language.text("Choose your provider. OpenRouter supports browser authorization and Hugging Face supports device codes. You review every request before sending.",
-                                   "选择服务商。OpenRouter 支持网页授权，Hugging Face 支持设备码登录。每次发送前由你确认。"))
+                Text(language.text("Choose your provider. OpenRouter supports browser authorization and Hugging Face supports device codes. Review sharing on your first send.",
+                                   "选择服务商。OpenRouter 支持网页授权，Hugging Face 支持设备码登录。首次发送时确认共享范围。"))
             }
         }
     }
@@ -309,6 +309,9 @@ struct AgentSettingsView: View {
                 }))
                 .accessibilityIdentifier("provider.one-time")
         }
+        if draft.preset?.interactivePlan == true, let note = draft.preset?.policyNote {
+            Text(note.text(for: language)).font(.footnote).foregroundStyle(.secondary)
+        }
         if draft.usesOneTimeKey {
             Text(language.text("Enter a dedicated or short-lived key when you confirm sending. Nothing is saved. Any previously saved key stays unused until you switch back or delete it.",
                                "发送确认时输入专用或短期密钥，本次凭据不保存。以前保存的密钥会保留，切回保存模式后可使用或删除。"))
@@ -328,7 +331,11 @@ struct AgentSettingsView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("provider.model")
         }
-        if draft.usesOneTimeKey && draft.preset?.publicModelList != true {
+        if draft.preset?.interactivePlan == true {
+            Text(language.text("Use your plan’s model ID. Connects only when you confirm in Agent.",
+                               "请填写套餐内的模型 ID。仅在 Agent 中确认发送时连接。"))
+                .font(.footnote).foregroundStyle(.secondary)
+        } else if draft.usesOneTimeKey && draft.preset?.publicModelList != true {
             Text(language.text("Enter a model ID manually. No saved key will be used for discovery.", "请手填模型 ID，不会使用已保存的密钥查找模型。"))
                 .font(.footnote).foregroundStyle(.secondary)
         } else if modelSearch != nil {
@@ -363,11 +370,11 @@ struct AgentSettingsView: View {
     private var photoExplanation: String {
         switch draft.imageInput {
         case true:
-            language.text("This model accepts images. To share a preview, tap the photo icon and confirm each time. Turning this on sends nothing.",
-                          "此模型支持图片输入。开启不会上传照片，每次仍需点照片图标并确认发送。")
+            language.text("This model accepts images. To share a preview, tap the photo icon before sending. Turning this on sends nothing.",
+                          "此模型支持图片输入。开启不会上传照片，仅发送你主动附加的预览。")
         case false:
-            language.text("This model does not accept images. You can still send a text summary.",
-                          "此模型不支持图片输入，仍可发送文字摘要。")
+            language.text("Previews are unavailable for this connection and model. You can send a text summary.",
+                          "当前连接与模型未开放图片预览，仍可发送文字摘要。")
         case nil:
             draft.usesOneTimeKey && draft.preset?.publicModelList != true
                 ? language.text("Image input is unconfirmed. Choose a verified model to enable previews.",
@@ -856,8 +863,10 @@ private struct ProviderPicker: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 apiSection(language.text("Popular", "常用服务"), featured)
+                apiSection(language.text("Agent plans · interactive only", "Agent 套餐 · 仅限交互使用"),
+                           apis.filter(\.interactivePlan))
                 apiSection(language.text("More providers and regions", "更多服务商与区域"),
-                           apis.filter { !featured.contains($0) })
+                           apis.filter { !$0.interactivePlan && !featured.contains($0) })
                 apiSection(language.text("Custom endpoints", "自定义端点"), custom)
             } else {
                 let matches = MobileAPI.results(apis + custom, query: query)
@@ -896,6 +905,12 @@ private struct ProviderPicker: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name ?? preset.displayName.text(for: language)).foregroundStyle(.primary)
+                    if preset.interactivePlan {
+                        Text(preset.supportsVision
+                             ? language.text("Image input with ", "图片输入 · ") + preset.defaultModel
+                             : language.text("Text and photo statistics only", "仅文字和照片统计"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if preset.mobileGroup == .openAPI, let host = URL(string: preset.baseUrl)?.host {
                         Text([MobileAPI.regionLabel(preset.region, language), host].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.footnote).foregroundStyle(.secondary)

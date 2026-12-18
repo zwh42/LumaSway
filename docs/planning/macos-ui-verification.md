@@ -384,3 +384,28 @@ macOS 26.7.3 arm64。共用检查位于 `lumasway-ai/src/photo_only.rs`，由传
 `LUMASWAY_REFERENCE_STUB=<回环地址> swift test --package-path Apps/Mac` 通过，使用 `scripts/test_ios_provider_stub.py`。内置演示照片和 +0.6 EV 参考图上，输入「生成一张猫的照片」立即显示限制，不创建候选、不改版本。同一指令运行 `lumasway ai plan --project scene.photoproj --prompt "生成一张猫的照片" --out plan.json --json` 退出码 8，不写方案。单张与成对参考修图、仅方向建议仍通过。仅验证替身响应，未调用真实生图或视觉服务。
 
 Mac and CLI rejected the same generation prompt before dispatch. The reference workflow and manual guidance remained available. Verification used local fixtures and a loopback model substitute.
+
+## 2026-12-18 · 个人交互套餐 / Personal interactive plans
+
+- macOS 26.7.3 arm64，Xcode 27.3，直装版。核对共享目录、Rust 鉴权与请求、CLI 和 Mac 连接选项、设置与测试文件。输入为合成密钥、固定文字和模拟 JPEG 字节，未外发用户照片。界面复核使用当前中文图库窗口，未记录尺寸，未改照片。/ Direct build, existing Chinese library window. Size unmeasured. Synthetic credentials and local HTTP fixtures only.
+- `cargo test --locked -p lumasway-ai -p lumasway-cli -p lumasway-ffi` 通过 110 项。10 个套餐分别检查流式、非流式请求、客户端身份、请求字段、凭据和端点隔离。8 个允许已选默认模型接收预览，另 2 个仅文字。CLI 显示 `interactiveAppOnly`，拒绝套餐登录和无人值守推理。MCP 不提供套餐推理。/ 110 tests passed. Loopback requests cover both transport modes. The native interaction requirement is an intentional CLI and MCP exception.
+- `swift test --package-path Apps/Mac --filter 'provider|Provider|AgentConnection|agentPlansKeep|swiftBridgeProControlsRagAndFastScrubBenchmark'` 通过 15 项。验证 FFI 端点、套餐切换清除图片授权。/ 15 Mac tests passed, including endpoint resolution and preview consent reset.
+- `./scripts/build_macos_app.sh` 构建成功。正常退出旧版，整包替换，执行 `codesign --verify --deep --strict /Applications/LumaSway.app` 和 `open /Applications/LumaSway.app` 成功。实查「更多 → 接入 AI 模型 → AI 服务商」与内置 CLI 的 `provider list --json` 均显示 10 个交互套餐，退出保留原选择。/ Installed and verified the bundle. The native menu and bundled CLI agree. No live account, quota, billing or full appearance sweep.
+
+## 2026-12-18 · Agent 编辑区与最近方案 / Agent editor and latest steps
+
+- macOS 26.7.3 arm64，Xcode 27.3。修改 `AgentStudioView`、`MainWorkspaceView`、`CanvasView`、`LearnLookSheet`、`EditorViewModel`、`EditorModels` 与 `AgentConnectionTests`。直接选择参考成片或修前修后，点击输入区展开编辑，Esc 保留草稿，⌘Return 发送。仅保留对比按钮，长按临时看原片。/ The expanded editor covers the workspace. The pinned step list uses the engine's preview and applied changes, shared with iOS. No changes to the CLI recipe contract.
+- `swift test --package-path Apps/Mac --filter 'provider|Provider|AgentConnection|agentPlansKeep|swiftBridgeProControlsRagAndFastScrubBenchmark'` 共 15 项通过。内置示例照片和外部提案设置曝光 +0.30，核对预览、应用、清空对话、撤销以及步骤记录的保存和清除。/ Fifteen tests passed, including preview, commit, record removal and undo with a synthetic exposure proposal.
+- `./scripts/build_macos_app.sh` 成功，正常退出并整包替换 `/Applications/LumaSway.app`，签名校验和启动成功。未遍历所有窗口大小和外观，未发起真实服务商请求。/ Verified installation, strict code signing and launch. No exhaustive window or appearance sweep, no provider traffic.
+
+## 2026-12-18 · Agent 修图示例 / Agent editing examples
+
+- Mac 直装版的快捷指令与 iOS 的按钮共用 `AppStrings.editExamples`。用场景、调整方向和需要保留的细节描述效果，输入占位文字也改用逆光人像。商店版的本地照片顾问保持原有四条示例。/ The direct Mac build and iOS share six bilingual prompts. The Mac App Store local advisor keeps its four existing suggestions.
+- 场景参考 / Reading · [逆光人像 / Backlit portrait](https://lightroom.adobe.com/learn/tutorial/ba43a0d0-705d-4a25-9683-5f8f7b540173) · [夜景 / Blue hour and streetlights](https://lightroom.adobe.com/academy/genres/night/top-subjects) · [风景 / Cloud detail](https://www.adobe.com/learn/lightroom-classic/web/create-landscape-photography)。提示语按项目知识库重写，不套用样片的固定参数。/ Original prompts follow the grading guide and leave numeric settings to the individual photo.
+- macOS 26.7.3 arm64，Xcode 27.3。运行 `swift test --package-path Apps/Mac --filter 'agentExamples|provider|Provider|AgentConnection|agentPlansKeep|swiftBridgeProControlsRagAndFastScrubBenchmark'`，16 项通过。新增 `AgentConnectionTests` 用中英文各六条示例验证共享 Rust 修图限制。/ All 16 checks passed, including the 12 localized requests against the edit-only guard. UI copy only, with no changes to CLI or MCP operations.
+- 运行 `./scripts/build_macos_app.sh`，正常退出后整包替换 `/Applications/LumaSway.app`，通过 `codesign --verify --deep --strict`，`open` 后核对进程与内置 CLI。/ Verified installation, signature, launch and bundled CLI. No live model traffic.
+
+## 2026-12-18 · 生成进度 / Model output
+
+- `AgentStudioView` 的输出片段禁用文本选择。共享 `RustEngineBridge` 的可选移动端等待策略在 Mac 省略，Mac 的既有流式时限保持不变。/ The Mac progress line explicitly disables selection. Omission of the mobile wait option preserves Mac transport defaults.
+- macOS 26.7.3 arm64，Xcode 27.3。运行 `swift test --package-path Apps/Mac --filter 'agentExamples|provider|Provider|AgentConnection|agentPlansKeep|swiftBridgeProControlsRagAndFastScrubBenchmark'` 的 16 项测试通过。通过 `./scripts/build_macos_app.sh` 构建后正常退出并整包更新，`codesign --verify --deep --strict /Applications/LumaSway.app` 与 `open /Applications/LumaSway.app` 验证通过。/ Verified the installed app, process and bundled CLI. No live model request or manual selection test on macOS.

@@ -1216,6 +1216,12 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let reopenedProject = try library.open(project: opened.project)
         let reopened = EditorModel(reopenedProject, schema: schema, library: library)
         XCTAssertTrue(reopened.turns.isEmpty)
+        let steps = try XCTUnwrap(reopened.lastAgentSteps)
+        XCTAssertTrue(steps.applied)
+        XCTAssertFalse(steps.steps.isEmpty)
+        XCTAssertEqual(steps, model.lastAgentSteps)
+        XCTAssertFalse(reopened.hasUnappliedEdits)
+        AgentStepRecord.write(nil, for: reopened.info)
         XCTAssertEqual(reopened.info.recipe, model.info.recipe)
         XCTAssertEqual(try reopenedProject.session.inspect(includeStats: false).history,
                        try opened.session.inspect(includeStats: false).history)
@@ -1472,11 +1478,11 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let apps = catalog.providers.filter { $0.mobileGroup == .openAPI && !$0.baseUrl.isEmpty }
         #if LUMASWAY_REVIEWED_BYOK
         XCTAssertEqual(Set(apps.map(\.id)), MobileAPI.reviewed)
-        XCTAssertEqual(catalog.providers.count, 17)
+        XCTAssertEqual(catalog.providers.count, 27)
         #else
-        XCTAssertEqual(apps.count, 27)
+        XCTAssertEqual(apps.count, 37)
         #endif
-        XCTAssertEqual(Set(apps.map(\.baseUrl)).count, apps.count)
+        XCTAssertEqual(Set(apps.map { $0.id + "|" + $0.baseUrl }).count, apps.count)
         for id in apps.map(\.id) {
             let preset = try XCTUnwrap(catalog.providers.first { $0.id == id })
             let config = ProviderConfiguration(profile: id, endpoint: preset.baseUrl,
@@ -1762,7 +1768,23 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
 
     func testProviderCatalogSeparatesCodingPlansAndUnsupportedLogins() throws {
         let catalog = try ProviderConfiguration.catalog.get()
-        XCTAssertFalse(catalog.providers.contains { $0.category == "codingPlan" || $0.policyStatus == "communityOAuth" })
+        XCTAssertFalse(catalog.providers.contains { $0.policyStatus == "communityOAuth" })
+        let plans = catalog.providers.filter(\.interactivePlan)
+        XCTAssertEqual(plans.count, 10)
+        for plan in plans {
+            var connection = ProviderConfiguration(profile: plan.id, endpoint: plan.baseUrl)
+            XCTAssertNoThrow(try connection.validate())
+            connection.setPhotoPermission(true)
+            XCTAssertEqual(connection.canAttachPhoto, plan.supportsVision)
+            connection.model = "unconfirmed"
+            XCTAssertFalse(connection.canAttachPhoto)
+            connection.endpoint = "https://example.invalid"
+            XCTAssertThrowsError(try connection.validate())
+        }
+        XCTAssertEqual(MobileAPI.results(plans, query: "Kimi Code 国际").first?.id, "kimi-plan-global")
+        let regular = ProviderConfiguration(profile: "minimax", endpoint: "https://api.minimax.cn/v1")
+        let plan = ProviderConfiguration(profile: "minimax-plan", endpoint: regular.endpoint)
+        XCTAssertNotEqual(regular.keyAccount, plan.keyAccount)
         XCTAssertFalse(catalog.providers.contains { $0.id == "mock" })
         let byUsage = try XCTUnwrap(catalog.providers.first { $0.id == "glm" })
         XCTAssertEqual(byUsage.mobileGroup, .openAPI)
@@ -2191,6 +2213,35 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertNil(model.references)
     }
 
+    func testAgentSendPermissionIsScopedAndRevocable() throws {
+        let name = "consent-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let original = ProviderConfiguration(profile: "minimax-plan", endpoint: "https://api.minimax.cn/v1", model: "MiniMax-M4")
+        XCTAssertFalse(AgentSendPermission.allows(original, in: defaults))
+        AgentSendPermission.remember(original, in: defaults)
+        XCTAssertTrue(AgentSendPermission.allows(original, in: defaults))
+        var next = original
+        next.profile = "minimax"
+        XCTAssertFalse(AgentSendPermission.allows(next, in: defaults))
+        next = original
+        next.model = "different"
+        XCTAssertFalse(AgentSendPermission.allows(next, in: defaults))
+        next = original
+        next.endpoint = "https://example.invalid"
+        XCTAssertFalse(AgentSendPermission.allows(next, in: defaults))
+        next = original
+        next.oneTimeKey = true
+        XCTAssertFalse(AgentSendPermission.allows(next, in: defaults))
+        next = original
+        next.setPhotoPermission(true)
+        XCTAssertFalse(AgentSendPermission.allows(next, in: defaults))
+        AgentSendPermission.remember(next, in: defaults)
+        XCTAssertTrue(AgentSendPermission.allows(next, in: defaults))
+        AgentSendPermission.reset(in: defaults)
+        XCTAssertFalse(AgentSendPermission.allows(next, in: defaults))
+    }
+
     func testRemoteAgentRequiresApprovalForExactRequest() throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -2373,6 +2424,118 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(try project.session.inspect().project.currentRevision, 1)
     }
 
+    func testAgentOutputIsBoundedAndSkipsInlineThinking() {
+        let output = AgentOutputTail()
+        output.append("<thi")
+        XCTAssertEqual(output.text, "")
+        output.append("nk>hidden\nnotes</thi")
+        XCTAssertEqual(output.text, "")
+        output.append("nk>光影\n  层次")
+        XCTAssertEqual(output.text, "光影 层次")
+        output.append(String(repeating: "蓝", count: 400))
+        XCTAssertEqual(output.text, String(repeating: "蓝", count: 240))
+    }
+
+    func testAgentTimeoutClassification() {
+        let timeout = AgentPlanFailure(exitCode: 5, httpStatus: 0, requestTimedOut: true)
+        for language in [AppLanguage.zhCN, .en] {
+            let first = ProviderIssue.from(timeout, language: language)
+            let second = ProviderIssue.from(timeout, language: language, extendedWait: true)
+            XCTAssertTrue(first.message.contains("60"))
+            XCTAssertTrue(second.message.contains("120"))
+            XCTAssertNil(second.recovery)
+            for status: UInt16 in [408, 504] {
+                let provider = AgentPlanFailure(exitCode: 5, httpStatus: status)
+                XCTAssertTrue(provider.isTimeout)
+                XCTAssertTrue(ProviderIssue.from(provider, language: language).message.contains(String(status)))
+            }
+            for status: UInt16 in [0, 400, 401, 403, 429, 500, 503] {
+                XCTAssertFalse(AgentPlanFailure(exitCode: 5, httpStatus: status).isTimeout)
+            }
+        }
+    }
+
+    func testTimeoutRetryRequiresUnchangedDraftAndDestination() async throws {
+        let file = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
+        guard let endpoint = try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+              endpoint.hasPrefix("http://127.0.0.1:") else { throw XCTSkip("Stage the local provider fixture.") }
+        let config = ProviderConfiguration(profile: "ollama", endpoint: endpoint, model: "ios-qa")
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let editor = EditorModel(try library.create(from: photo), schema: try RustSession.loadSchema(), library: library)
+        for scenario in ["decline", "draft", "destination", "background"] {
+            let text = "QA recovery 504 \(UUID().uuidString.lowercased())"
+            editor.prompt = text
+            let request = try XCTUnwrap(editor.prepareAgentRequest(configuration: config, language: .zhCN))
+            editor.send(configuration: config, language: .zhCN, approved: request)
+            let deadline = ContinuousClock.now + .seconds(8)
+            while editor.pendingPrompt != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(editor.timedOutRequest, request)
+            var current = config
+            switch scenario {
+            case "decline": editor.declineTimeoutRetry()
+            case "draft": editor.prompt += " changed"
+            case "destination": current.model = "different"
+            default: editor.cancelRequest()
+            }
+            XCTAssertNil(try editor.prepareExtendedRetry(configuration: current, language: .zhCN))
+            XCTAssertNil(editor.timedOutRequest)
+            XCTAssertTrue(editor.prompt.hasPrefix(text))
+            XCTAssertTrue(editor.turns.isEmpty)
+        }
+    }
+
+    func testAgentExtendedRetryUsesRealDeadlines() async throws {
+        let file = URL.documentsDirectory.appending(path: "LumaSway QA/deadline-url")
+        guard let endpoint = try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+              endpoint.hasPrefix("http://127.0.0.1:") else { throw XCTSkip("Stage an opt-in local deadline fixture.") }
+        var config = ProviderConfiguration(profile: "ollama", endpoint: endpoint, model: "ios-qa")
+        let models = try await AgentConnection().models(config, draft: "", language: .en, grant: AgentAccess.generation)
+        config.updateImageInput(from: models)
+        config.setPhotoPermission(true)
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let editor = EditorModel(try library.create(from: photo), schema: try RustSession.loadSchema(), library: library)
+        editor.mode = .chat
+        editor.prompt = "QA preview deadline"
+        editor.sendPhoto = true
+        let first = try XCTUnwrap(editor.prepareAgentRequest(configuration: config, language: .zhCN))
+        func run(_ request: AgentRequest) async throws {
+            let start = ContinuousClock.now
+            editor.send(configuration: config, language: .zhCN, approved: request)
+            XCTAssertEqual(editor.waitingLonger, request.extendedWait)
+            while editor.liveOutput?.text.isEmpty == true && ContinuousClock.now < start + .seconds(10) {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(editor.liveOutput?.text, #"{"intentUnderstanding":"保留云层"#)
+            while editor.pendingPrompt != nil && ContinuousClock.now < start + .seconds(80) {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertNil(editor.pendingPrompt)
+            XCTAssertNil(editor.liveOutput)
+            XCTAssertGreaterThan(ContinuousClock.now - start, .seconds(58))
+        }
+        try await run(first)
+        XCTAssertEqual(editor.timedOutRequest, first)
+        XCTAssertTrue(editor.providerIssue?.message.contains("60") == true)
+        XCTAssertEqual(editor.prompt, first.input)
+        XCTAssertFalse(editor.sendPhoto)
+        let second = try XCTUnwrap(editor.prepareExtendedRetry(configuration: config, language: .zhCN))
+        XCTAssertNotEqual(second.id, first.id)
+        XCTAssertTrue(second.attachPreview && second.extendedWait)
+        XCTAssertNil(try editor.prepareExtendedRetry(configuration: config, language: .zhCN))
+        try await run(second)
+        XCTAssertNil(editor.providerIssue)
+        XCTAssertEqual(editor.currentCandidate?.state, .staged)
+        editor.prompt = "Next message"
+        let next = try XCTUnwrap(editor.prepareAgentRequest(configuration: config, language: .zhCN))
+        XCTAssertFalse(next.extendedWait || next.attachPreview)
+    }
+
     func testProviderFailuresKeepTheDraftAndRequireNewConsentOnRetry() async throws {
         let stubURL = URL.documentsDirectory.appending(path: "LumaSway QA/provider-url")
         guard let contents = ProcessInfo.processInfo.environment["IOS_PROVIDER_CATALOG_STUB_URL"] ??
@@ -2395,7 +2558,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             XCTAssertEqual(model.connectingTasks, 0)
         }
 
-        for status in ["401", "429", "503", "504", "invalid"] {
+        for status in ["401", "408", "429", "503", "504", "invalid"] {
             let model = EditorModel(project, schema: schema, library: library)
             let input = "QA recovery \(status) \(UUID().uuidString.lowercased())"
             model.prompt = input
@@ -2403,7 +2566,10 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             model.send(configuration: config, language: .zhCN, approved: consent)
             try await waitForRequest(model)
             let issue = try XCTUnwrap(model.providerIssue, status)
-            XCTAssertEqual(issue.recovery, status == "401" ? .settings : .retry(input), status)
+            let timeout = status == "408" || status == "504"
+            XCTAssertEqual(issue.recovery, timeout ? nil : (status == "401" ? .settings : .retry(input)), status)
+            XCTAssertEqual(model.timedOutRequest != nil, timeout)
+            if timeout { XCTAssertTrue(issue.message.contains(status)) }
             XCTAssertFalse(issue.message.contains("upstream diagnostic marker"), status)
             XCTAssertNil(model.pendingPrompt)
             XCTAssertEqual(model.prompt, input)
@@ -2414,7 +2580,12 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             XCTAssertNil(model.pendingPrompt)
             XCTAssertEqual(model.connectingTasks, 0)
             XCTAssertEqual(model.providerIssue?.message, "请先查看并同意本次数据发送。")
-            let newConsent = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .zhCN))
+            let newConsent = try XCTUnwrap(timeout
+                ? model.prepareExtendedRetry(configuration: config, language: .zhCN)
+                : model.prepareAgentRequest(configuration: config, language: .zhCN))
+            XCTAssertEqual(newConsent.extendedWait, timeout)
+            XCTAssertNil(model.timedOutRequest)
+            XCTAssertEqual(newConsent.content, consent.content)
             XCTAssertNotEqual(newConsent.id, consent.id)
             model.send(configuration: config, language: .zhCN, approved: newConsent)
             try await waitForRequest(model)

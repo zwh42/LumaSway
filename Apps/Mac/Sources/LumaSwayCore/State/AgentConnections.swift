@@ -64,6 +64,9 @@ extension EditorViewModel {
         let target = currentConnection
         guard let preset = providers.first(where: { $0.id == target.provider }),
               preset.id != "mock", !target.model.isEmpty, !target.endpoint.isEmpty else { return false }
+        if preset.interactivePlan {
+            return preset.supportsVision && target.endpoint == preset.baseUrl && target.model == preset.defaultModel
+        }
         if let declared = imageInputModels.first(where: { $0.id == target.model })?.declaredImageInput {
             return declared
         }
@@ -105,7 +108,7 @@ enum AgentInput {
     /// Catch common accidental credential pastes before they become a draft,
     /// request, or saved conversation. Transport also checks the actual secret.
     static func looksSensitive(_ text: String) -> Bool {
-        let pattern = #"(?i)(?:\b[a-f0-9]{32}\.[a-z0-9_-]{16,}\b|\b(?:sk-|gh[pousr]_|github_pat_|AIza|xox[baprs]-)[a-z0-9_-]{14,}|\bbearer\s+\S{8,}|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)["']?\s*[:=]\s*["']?\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"#
+        let pattern = #"(?i)(?:\b[a-f0-9]{32}\.[a-z0-9_-]{16,}\b|\b(?:bce-v3/|sk-|gh[pousr]_|github_pat_|AIza|xox[baprs]-)[a-z0-9_-]{14,}|\bbearer\s+\S{8,}|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)["']?\s*[:=]\s*["']?\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"#
         return text.range(of: pattern, options: .regularExpression) != nil
     }
 

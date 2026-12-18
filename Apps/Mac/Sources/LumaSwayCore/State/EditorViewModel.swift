@@ -213,6 +213,17 @@ public final class EditorViewModel {
 
     // Dedicated Agent Studio state
     public var agentTurns: [AgentTurn] = []
+    var editingAgentPrompt = false
+    private(set) var lastAgentSteps: AgentStepRecord?
+
+    private func recordAgentSteps(_ changes: [RecipeChangePayload], applied: Bool) {
+        guard let project = inspect else { return }
+        let record = AgentStepRecord(changes: changes, applied: applied)
+        let next = record.steps.isEmpty ? nil : record
+        guard next != lastAgentSteps else { return }
+        lastAgentSteps = next
+        AgentStepRecord.write(next, for: project)
+    }
     public var activeTurnId: String?
     #if LUMASWAY_LOCAL_ADVISOR_ONLY
     public let selectedProviderId = "mock"
@@ -741,6 +752,8 @@ public final class EditorViewModel {
         self.history = env.history
         self.draftRecipe = env.project.recipe
         self.agentTurns = []
+        self.editingAgentPrompt = false
+        self.lastAgentSteps = AgentStepRecord.read(env.project)
         self.activeTurnId = nil
         self.zoomScale = 1.0
         self.pointColorSlot = nil
@@ -881,7 +894,7 @@ public final class EditorViewModel {
             : "Grade the current photo to move closer to the reference photo's tonal class (\(cmp.reference.tonal.label.en)), color harmony (\(cmp.reference.harmony.label.en)), and zone color balance. Measured deltas: \(highlightsText)"
         showAgentStudio = true
         aiPrompt = prompt
-        requestAiProposal()
+        if !usingInteractivePlan { requestAiProposal() }
     }
 
     // MARK: - Preview rendering
@@ -1339,7 +1352,11 @@ public final class EditorViewModel {
         aiPrompt = language == .zhCN
             ? "参考「\(preset.name.zhCn)」风格，结合这张照片的光影和直方图帮我针对性调色"
             : "Adapt the '\(preset.name.en)' look to this photo's lighting and histogram"
-        requestAiProposal()
+        if !usingInteractivePlan { requestAiProposal() }
+    }
+
+    var usingInteractivePlan: Bool {
+        providers.contains { $0.id == selectedProviderId && $0.interactivePlan }
     }
 
     public func runOneClickAutoEnhance() {
@@ -1570,8 +1587,11 @@ public final class EditorViewModel {
         do {
             if plan.operations.isEmpty, let project = inspect {
                 draftRecipe = project.recipe
+                recordAgentSteps([], applied: false)
             } else {
-                draftRecipe = try session.previewPlan(plan, strength: turn.strength).recipe
+                let preview = try session.previewPlan(plan, strength: turn.strength)
+                draftRecipe = preview.recipe
+                recordAgentSteps(preview.changes, applied: false)
             }
             invalidateAnalysis(deferRefresh: interactive)
             if interactive {
@@ -1598,6 +1618,7 @@ public final class EditorViewModel {
             let result = try session.applyPlan(plan, strength: agentTurns[idx].strength, dryRun: false)
             agentTurns[idx].status = .applied(revision: result.committedRevision)
             agentTurns[idx].appliedRecipe = result.recipe
+            recordAgentSteps(result.changes, applied: true)
             activeTurnId = nil
             refreshInspection()
             if showAgentStudio || inspectorTab == .presets,
@@ -1613,6 +1634,7 @@ public final class EditorViewModel {
     public func discardTurn(id: String) {
         guard activeTurnId == id, let idx = agentTurns.firstIndex(where: { $0.id == id }) else { return }
         agentTurns[idx].status = .discarded
+        recordAgentSteps([], applied: false)
         activeTurnId = nil
         if let project = inspect {
             draftRecipe = project.recipe
@@ -1626,6 +1648,7 @@ public final class EditorViewModel {
             discardTurn(id: active)
         }
         agentTurns.removeAll()
+        recordAgentSteps([], applied: false)
         clearStreamingOutput()
     }
 

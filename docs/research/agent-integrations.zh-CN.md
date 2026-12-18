@@ -39,7 +39,7 @@
 | Google · Gemini API | [2026-03-23 生效的附加条款](https://ai.google.dev/gemini-api/terms)限制专业或商业用途、用户年龄及地区。向欧洲经济区、瑞士、英国用户提供 API 客户端只能使用付费服务。免费服务禁止提交个人、敏感或保密信息 | 面向公众发布前核查用途和受众。去掉 EXIF 仍可能看见人物、地址或客户资料。付费服务亦可能为安全与法定义务短期记录请求 |
 | GitHub Copilot | [官方 SDK 认证指南](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate)区分 CLI 已登录用户、自行注册的 OAuth 应用、组织授权自动化和自带密钥。具体运行时见 [SDK 仓库](https://github.com/microsoft/copilot-sdk) | 采用文档支持的 SDK 入口，按用户和组织策略核算。未见允许弄影借用其他客户端标识或内部令牌交换的证据 |
 | OpenRouter | [官方 PKCE](https://openrouter.ai/docs/guides/overview/auth/oauth)最终换得绑定用户的 API 密钥，用其 OpenRouter 余额结算 | 明示长期密钥保管和撤销方式。模型路由方及实际推理方均纳入发图决策 |
-| Coding Plan | [百炼中国区](https://help.aliyun.com/zh/model-studio/coding-plan)及[国际区](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/coding-plan)限定编程工具用途，禁止自动脚本、自建应用后端和非交互批量调用。[Z.AI 国际版](https://docs.z.ai/devpack/usage-policy)限定官方支持的工具和产品 | 未核实弄影在这些套餐支持范围内。不要据端点兼容性向用户推荐批量修图。其他套餐、地区或组织合同须独立核验 |
+| [交互套餐逐项复核](agent-plans.zh-CN.md) | [百炼中国区](https://help.aliyun.com/zh/model-studio/coding-plan)及[国际区](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/coding-plan)限定编程工具用途，禁止自动脚本、自建应用后端和非交互批量调用。[Z.AI 国际版](https://docs.z.ai/devpack/usage-policy)限定官方支持的工具和产品 | 未核实弄影在这些套餐支持范围内。不要据端点兼容性向用户推荐批量修图。其他套餐、地区或组织合同须独立核验 |
 
 ### 直接使用 ChatGPT 计划时需验证的细节
 

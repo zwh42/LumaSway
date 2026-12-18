@@ -9,6 +9,7 @@ import SwiftUI
 public struct AgentStudioView: View {
     @Bindable var vm: EditorViewModel
 
+    @State private var showSteps = false
     @State private var lesson: LessonMode?
 
     public init(vm: EditorViewModel) {
@@ -28,17 +29,18 @@ public struct AgentStudioView: View {
             #else
             AgentConnectionNotice(vm: vm)
             #endif
-            VStack(spacing: 8) {
+            HStack(spacing: 8) {
                 lessonButton(.match)
-                HStack(spacing: 10) {
-                    lessonButton(.pair)
-                    lessonButton(.tutorial)
-                }
+                lessonButton(.pair)
+                Button(LessonMode.tutorial.title(vm.language == .zhCN), systemImage: LessonMode.tutorial.symbol) {
+                    lesson = .tutorial
+                }.labelStyle(.iconOnly).help(LessonMode.tutorial.title(vm.language == .zhCN))
             }
             .controlSize(.regular)
             .disabled(!vm.canAdjust || vm.isGeneratingAI || vm.readingLook)
             .padding(.horizontal, 14).padding(.bottom, 12)
             .sheet(item: $lesson) { LearnLookSheet(vm: vm, mode: $0) }
+            if let record = vm.lastAgentSteps { pinnedSteps(record) }
             Divider().overlay(Color.white.opacity(0.08))
 
             ScrollViewReader { proxy in
@@ -69,6 +71,55 @@ public struct AgentStudioView: View {
             composerArea
         }
         .background(StudioStyle.panel)
+    }
+
+    private func pinnedSteps(_ record: AgentStepRecord) -> some View {
+        let zh = vm.language == .zhCN
+        let title = zh ? "方案步骤 · \(record.steps.count)" : "Edit steps · \(record.steps.count)"
+        let names = record.steps.prefix(3).map { vm.controlSpec(for: $0.id)?.plainLabel.text(for: vm.language) ?? $0.id }
+        return Button { showSteps = true } label: {
+            HStack {
+                Image(systemName: "list.number")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    Text(names.joined(separator: zh ? "、" : ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.horizontal, 15).padding(.bottom, 12)
+        .accessibilityIdentifier("agent.steps")
+        .popover(isPresented: $showSteps, arrowEdge: .leading) {
+            VStack(alignment: .leading) {
+                Text(title).font(StudioStyle.heading)
+                Text(record.applied ? (zh ? "上次应用的方案" : "Last applied proposal") :
+                    (zh ? "预览方案 · 未应用" : "Preview · not applied")).foregroundStyle(.secondary)
+                ScrollView {
+                    VStack(spacing: 9) {
+                        ForEach(Array(record.steps.enumerated()), id: \.offset) { index, step in
+                            let name = vm.controlSpec(for: step.id)?.plainLabel.text(for: vm.language) ?? step.id
+                            Divider()
+                            HStack {
+                                Text("\(index + 1). \(name)")
+                                Spacer()
+                                Text("\(step.before) → \(step.after)").monospacedDigit()
+                                if ManualAdjustment.target(for: step.id) != nil {
+                                    Button(zh ? "手调" : "Adjust", systemImage: "slider.horizontal.3") {
+                                        showSteps = false
+                                        vm.openManualControl(step.id)
+                                    }
+                                    .labelStyle(.iconOnly)
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: min(380, CGFloat(record.steps.count) * 50))
+            }
+            .padding(16).frame(width: 360)
+        }
     }
 
     private func lessonButton(_ mode: LessonMode) -> some View {
@@ -110,7 +161,7 @@ public struct AgentStudioView: View {
             ForEach(vm.strings.aiQuickChips, id: \.self) { chip in
                 Button {
                     vm.aiPrompt = chip
-                    vm.requestAiProposal()
+                    if !vm.usingInteractivePlan { vm.requestAiProposal() }
                 } label: {
                     HStack(spacing: 8) {
                         Text(chip).font(.callout)
@@ -158,16 +209,17 @@ public struct AgentStudioView: View {
             }
             #endif
 
-            TextField(vm.strings.aiPromptPlaceholder, text: $vm.aiPrompt, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
-                .lineLimit(2...5)
-                .padding(10)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.68), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.11), lineWidth: 0.75))
-                .onSubmit {
-                    vm.requestAiProposal()
-                }
+            Button { vm.editingAgentPrompt = true } label: {
+                Text(vm.aiPrompt.isEmpty ? vm.strings.aiPromptPlaceholder : vm.aiPrompt)
+                    .foregroundStyle(vm.aiPrompt.isEmpty ? Color.secondary : Color.primary)
+                    .multilineTextAlignment(.leading).lineLimit(4)
+                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
+                    .padding(10)
+                    .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 12))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("agent.compose")
 
             HStack {
                 Button(vm.strings.oneClickAutoFix, systemImage: "wand.and.stars") {
@@ -208,6 +260,43 @@ public struct AgentStudioView: View {
 
 }
 
+struct AgentPromptEditor: View {
+    @Bindable var vm: EditorViewModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                AgentRobotIcon(size: 22)
+                Text(vm.strings.agentStudioTitle).font(StudioStyle.heading)
+                Spacer()
+                Button(vm.strings.done) { vm.editingAgentPrompt = false }
+                    .keyboardShortcut(.cancelAction)
+            }
+            TextEditor(text: $vm.aiPrompt)
+                .font(.system(size: 17))
+                .focused($focused)
+                .scrollContentBackground(.hidden)
+                .padding(16)
+                .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 14))
+                .accessibilityLabel(vm.strings.aiPromptPlaceholder)
+                .accessibilityIdentifier("agent.prompt")
+            HStack {
+                Spacer()
+                Button(vm.strings.aiGenerate, systemImage: "arrow.up.circle") {
+                    vm.editingAgentPrompt = false
+                    vm.requestAiProposal()
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(StudioActionStyle())
+                .disabled(vm.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.isGeneratingAI || !vm.canAdjust)
+            }
+        }
+        .padding(24).background(StudioStyle.panel)
+        .onAppear { focused = true }
+    }
+}
+
 #if !LUMASWAY_LOCAL_ADVISOR_ONLY
 // Keep token-driven updates local to this row while the transcript and canvas stay still.
 struct AgentStatusLine: View {
@@ -225,6 +314,7 @@ struct AgentStatusLine: View {
                     Text(vm.strings.streamingWaitingFirstToken)
                 } else {
                     Text(verbatim: tail)
+                        .textSelection(.disabled)
                         .truncationMode(.head)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel(vm.strings.modelOutputStreamTitle)

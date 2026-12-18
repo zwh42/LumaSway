@@ -1,6 +1,6 @@
 import Foundation
 
-/// Centralized bilingual (Simplified Chinese / English) strings for the macOS app.
+/// Shared bilingual strings for macOS and iOS.
 public struct AppStrings: Sendable {
     public let lang: AppLanguage
 
@@ -89,7 +89,9 @@ public struct AppStrings: Sendable {
     public var sourcesHeader: String { t("参考调色知识库", "Style Knowledge Sources") }
     public var actionsHeader: String { t("拟执行动作与原因", "Planned Actions & Why") }
     #if !(os(macOS) && LUMASWAY_LOCAL_ADVISOR_ONLY)
-    public var aiPromptPlaceholder: String { t("描述想要的风格或问题，例如：调成王家卫港风霓虹，或保住天空层次让肤色通透…", "Describe a style or fix, e.g. Kodak Portra 400 look, or recover sky highlights…") }
+    public var aiPromptPlaceholder: String {
+        t("例如，提亮逆光下的脸，保留发丝边缘的亮光", "Try lifting shadows on a backlit face while keeping the rim light.")
+    }
     #endif
     public var aiSendPreviewToggle: String { t("附上本次预览图（去除 EXIF）", "Send 1024px scrubbed preview") }
     public var aiGenerate: String { t("生成方案", "Propose") }
@@ -113,11 +115,37 @@ public struct AppStrings: Sendable {
 
     #if !(os(macOS) && LUMASWAY_LOCAL_ADVISOR_ONLY)
     public var askAgentToAdapt: String { t("让 AI 按此图微调", "Adapt with AI") }
-    public var aiQuickChips: [String] {
-        lang == .zhCN
-            ? ["王家卫港风复古霓虹", "柯达 Portra 400 暖胶片", "黑金赛博城市夜景", "日系空气感滨田英明风", "好莱坞青橙电影感", "保住天空层次，画面冷一点"]
-            : ["Kodak Portra 400 warm film", "CineStill 800T tungsten night", "Cinematic Teal & Orange", "Japanese Airy Daylight", "Morandi muted minimal", "Recover sky & cool shadows"]
+    struct EditExample: Identifiable {
+        let id: String
+        let icon: String
+        let title: String
+        let prompt: String
     }
+
+    var editExamples: [EditExample] {
+        [
+            EditExample(id: "light", icon: "sun.max", title: t("提亮照片", "Brighten photo"),
+                        prompt: t("把暗部提亮一点，保留亮处的细节。",
+                                  "Lift the shadows a little and keep highlight detail.")),
+            EditExample(id: "twilight", icon: "building.2", title: t("蓝调夜景", "Blue hour"),
+                        prompt: t("稍微压低高光，让暮色的蓝更深，保留路灯的暖黄。",
+                                  "Lower highlights slightly, deepen the twilight blues and keep the streetlights warm.")),
+            EditExample(id: "portrait", icon: "person.crop.circle", title: t("逆光人像", "Backlit portrait"),
+                        prompt: t("提亮脸上的阴影，保持肤色自然，保留发丝边缘的亮光。",
+                                  "Lift facial shadows while keeping skin tones natural and the rim light in the hair.")),
+            EditExample(id: "mono", icon: "circle.lefthalf.filled", title: t("黑白胶片", "B&W film"),
+                        prompt: t("调成黑白，稍微拉开中间调的反差，保留暗部层次，加一点细颗粒。",
+                                  "Convert to black and white, boost midtone contrast slightly, retain shadow detail and add fine grain.")),
+            EditExample(id: "warm", icon: "sun.horizon", title: t("落日暖调", "Golden hour"),
+                        prompt: t("让夕阳照到的亮部偏暖一点，别让阴影也变橙。",
+                                  "Warm the sunlit highlights slightly and keep orange out of the shadows.")),
+            EditExample(id: "clean", icon: "mountain.2", title: t("云层细节", "Cloud detail"),
+                        prompt: t("压低天空的高光，让云层纹理更清楚，保持前景明亮。",
+                                  "Lower sky highlights to reveal cloud texture and keep the foreground bright."))
+        ]
+    }
+
+    public var aiQuickChips: [String] { editExamples.map(\.prompt) }
 
     public var diagnosisHealthy: String { t("曝光与色彩均衡。可以试试预设，或打开 AI 调色师。", "Exposure and color look balanced. Try a curated style or ask the AI Studio.") }
     #endif
@@ -230,12 +258,12 @@ public struct AppStrings: Sendable {
     public func providerCategoryLabel(_ category: String?) -> String {
         switch (category, lang) {
         case ("webSubscriptionOAuth", .zhCN): "网页订阅登录"
-        case ("codingPlan", .zhCN): "Coding Plan 套餐"
+        case ("codingPlan", .zhCN): "Agent 套餐"
         case ("openPlatformApi", .zhCN): "开放平台 API"
         case ("local", .zhCN): "本机离线"
         case ("offline", .zhCN): "离线顾问"
         case ("webSubscriptionOAuth", .en): "Web OAuth"
-        case ("codingPlan", .en): "Coding Plan"
+        case ("codingPlan", .en): "Agent plan"
         case ("openPlatformApi", .en): "Open API"
         case ("local", .en): "Local"
         case ("offline", .en): "Offline"

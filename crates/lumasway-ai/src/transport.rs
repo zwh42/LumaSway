@@ -202,6 +202,8 @@ pub fn infer_model_supports_vision(model_id: &str) -> bool {
         || m.contains("qwen3.7")
         || m.contains("qwen3.8")
         || m.contains("kimi-k2.5")
+        || m == "k3"
+        || m == "step-3.7-flash"
         || m.contains("kimi-k3")
         || m.contains("kimi-for-coding")
         || m.contains("minimax-m")
@@ -469,6 +471,43 @@ pub fn execute_completion_streaming(
     execute_completion_streaming_authorized(preset, auth, model, payload, on_token, &|| true)
 }
 
+/// Existing callers keep the protocol defaults. Mobile requests can stream
+/// with either deadline and only expose answer text to their progress view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResponsePolicy {
+    Default,
+    Mobile { extended_wait: bool },
+}
+
+impl ResponsePolicy {
+    fn deadline(self, streaming: bool) -> u64 {
+        let extended = match self {
+            Self::Default => streaming,
+            Self::Mobile { extended_wait } => extended_wait,
+        };
+        if extended { 120 } else { 60 }
+    }
+}
+
+#[test]
+fn mobile_deadline_is_independent_of_streaming_and_progress_is_answer_only() {
+    for streaming in [false, true] {
+        assert_eq!(ResponsePolicy::Mobile { extended_wait: false }.deadline(streaming), 60);
+        assert_eq!(ResponsePolicy::Mobile { extended_wait: true }.deadline(streaming), 120);
+    }
+    let events = concat!(
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"internal\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"阴影\"}}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let mut progress = String::new();
+    let (content, _) = parse_openai_sse_stream_inner(events.as_bytes(), Some(&mut |s| progress.push_str(s)), false).unwrap();
+    assert_eq!(progress, "阴影");
+    assert_eq!(content, progress);
+    assert!(matches!(json_read_error(std::io::ErrorKind::TimedOut.into()), AiError::Timeout));
+    assert!(matches!(stream_read_error(std::io::ErrorKind::TimedOut.into()), AiError::Timeout));
+}
+
 pub fn execute_completion_streaming_authorized(
     preset: &ProviderPreset,
     auth: &ResolvedAuth,
@@ -476,6 +515,18 @@ pub fn execute_completion_streaming_authorized(
     payload: &PromptPayload<'_>,
     on_token: Option<&mut dyn FnMut(&str)>,
     allowed: &dyn Fn() -> bool,
+) -> Result<CompletionOutput, AiError> {
+    complete_with_policy(preset, auth, model, payload, on_token, allowed, ResponsePolicy::Default)
+}
+
+pub(crate) fn complete_with_policy(
+    preset: &ProviderPreset,
+    auth: &ResolvedAuth,
+    model: &str,
+    payload: &PromptPayload<'_>,
+    on_token: Option<&mut dyn FnMut(&str)>,
+    allowed: &dyn Fn() -> bool,
+    policy: ResponsePolicy,
 ) -> Result<CompletionOutput, AiError> {
     require_permitted_model(preset, model)?;
     security::validate_exchange(preset, auth, &[model, payload.system_prompt, payload.user_text])?;
@@ -488,17 +539,31 @@ pub fn execute_completion_streaming_authorized(
             "offline mock provider does not use network transport".into(),
         )),
         WireProtocol::OpenAiChatCompletions => {
-            call_openai_chat_completions(preset, auth, model, payload, on_token, allowed)
+            call_openai_chat_completions(preset, auth, model, payload, on_token, allowed, policy)
         }
         WireProtocol::OpenAiCodexResponses => {
-            call_openai_codex_responses(preset, auth, model, payload, on_token, allowed)
+            call_openai_codex_responses(preset, auth, model, payload, on_token, allowed, policy)
         }
         WireProtocol::AnthropicMessages => {
-            call_anthropic_messages(preset, auth, model, payload, on_token, allowed)
+            call_anthropic_messages(preset, auth, model, payload, on_token, allowed, policy)
         }
     }?;
     guard.finish(&output.text)?;
     Ok(output)
+}
+
+fn json_read_error(error: std::io::Error) -> AiError {
+    match error.kind() {
+        std::io::ErrorKind::TimedOut => AiError::Timeout,
+        _ => AiError::InvalidModelOutput("invalid provider response JSON".into()),
+    }
+}
+
+fn stream_read_error(error: std::io::Error) -> AiError {
+    match error.kind() {
+        std::io::ErrorKind::TimedOut => AiError::Timeout,
+        _ => AiError::Transport("SSE read error".into()),
+    }
 }
 
 fn call_openai_chat_completions(
@@ -508,6 +573,7 @@ fn call_openai_chat_completions(
     payload: &PromptPayload<'_>,
     mut on_token: Option<&mut dyn FnMut(&str)>,
     allowed: &dyn Fn() -> bool,
+    policy: ResponsePolicy,
 ) -> Result<CompletionOutput, AiError> {
     let mut sent_bytes = 0usize;
     let has_images = payload.images().next().is_some();
@@ -535,7 +601,7 @@ fn call_openai_chat_completions(
             {"role": "user", "content": user_content}
         ]
     });
-    if !model_disallows_custom_temperature(model) {
+    if !preset.interactive_plan() && !model_disallows_custom_temperature(model) {
         body["temperature"] = serde_json::json!(0.1);
     }
     // The GLM vision advisor returns one structured proposal, including over SSE.
@@ -544,15 +610,27 @@ fn call_openai_chat_completions(
     }
     if streaming {
         body["stream"] = serde_json::json!(true);
-        body["stream_options"] = serde_json::json!({"include_usage": true});
+        if !preset.interactive_plan() {
+            body["stream_options"] = serde_json::json!({"include_usage": true});
+        }
     }
 
     let url = resolve_request_url(&auth.base_url, WireProtocol::OpenAiChatCompletions);
-    let agent = build_http_agent(&url, if streaming { 120 } else { 60 });
+    let agent = build_http_agent(&url, policy.deadline(streaming));
+    // Each one-shot proposal starts its own conversation. No device or photo identifier.
+    let session = if preset.id == "opencode-go" {
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|_| AiError::Transport("session unavailable".into()))?;
+        Some(format!("ses_{}", hex::encode(nonce)))
+    } else { None };
     let build_req = || {
         let mut req = agent
             .post(&url)
             .set("Content-Type", "application/json");
+        if preset.interactive_plan() {
+            req = req.set("User-Agent", concat!("LumaSway/", env!("CARGO_PKG_VERSION")));
+        }
+        if let Some(id) = &session { req = req.set("x-opencode-session", id); }
         if streaming {
             req = req.set("Accept", "text/event-stream, application/json");
         }
@@ -588,7 +666,7 @@ fn call_openai_chat_completions(
     check_permission(allowed)?;
     let resp = match build_req().send_json(body.clone()) {
         Ok(r) => ensure_success(r)?,
-        Err(ureq::Error::Status(400, _)) => {
+        Err(ureq::Error::Status(400, _)) if !preset.interactive_plan() => {
             // Some strict OpenAI-compatible proxies reject `stream_options`; retry once without it.
             if let Some(obj) = body.as_object_mut() {
                 obj.remove("stream_options");
@@ -608,7 +686,7 @@ fn call_openai_chat_completions(
     if content_type.contains("application/json") {
         let json: serde_json::Value = resp
             .into_json()
-            .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
+            .map_err(json_read_error)?;
         crate::photo_only::check_output(&json)?;
         let content = extract_openai_message_text(&json)
             .ok_or_else(|| AiError::InvalidModelOutput("missing choices[0].message.content".into()))?;
@@ -625,7 +703,7 @@ fn call_openai_chat_completions(
     }
 
     let reader = std::io::BufReader::new(resp.into_reader());
-    let (content, usage) = parse_openai_sse_stream(reader, on_token)?;
+    let (content, usage) = parse_openai_sse_stream_inner(reader, on_token, policy == ResponsePolicy::Default)?;
     Ok(CompletionOutput {
         text: content,
         sent_image_bytes: sent_bytes,
@@ -641,6 +719,7 @@ fn call_openai_codex_responses(
     payload: &PromptPayload<'_>,
     mut on_token: Option<&mut dyn FnMut(&str)>,
     allowed: &dyn Fn() -> bool,
+    policy: ResponsePolicy,
 ) -> Result<CompletionOutput, AiError> {
     let mut sent_bytes = 0usize;
     let mut content_parts = vec![serde_json::json!({
@@ -668,7 +747,7 @@ fn call_openai_codex_responses(
     });
 
     let url = resolve_request_url(&auth.base_url, WireProtocol::OpenAiCodexResponses);
-    let agent = build_http_agent(&url, 120);
+    let agent = build_http_agent(&url, policy.deadline(true));
     let mut req = agent
         .post(&url)
         .set("Authorization", &format!("Bearer {}", auth.bearer_token))
@@ -692,7 +771,7 @@ fn call_openai_codex_responses(
     if content_type.contains("application/json") {
         let json: serde_json::Value = resp
             .into_json()
-            .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
+            .map_err(json_read_error)?;
         crate::photo_only::check_output(&json)?;
         let text = extract_responses_json_text(&json).ok_or_else(|| {
             AiError::InvalidModelOutput("missing output text in Codex Responses JSON".into())
@@ -710,7 +789,7 @@ fn call_openai_codex_responses(
     }
 
     let reader = std::io::BufReader::new(resp.into_reader());
-    let (text, usage) = parse_codex_sse_stream_with_callback(reader, on_token)?;
+    let (text, usage) = parse_codex_sse_stream_with_callback_inner(reader, on_token, policy == ResponsePolicy::Default)?;
     Ok(CompletionOutput {
         text,
         sent_image_bytes: sent_bytes,
@@ -726,6 +805,7 @@ fn call_anthropic_messages(
     payload: &PromptPayload<'_>,
     mut on_token: Option<&mut dyn FnMut(&str)>,
     allowed: &dyn Fn() -> bool,
+    policy: ResponsePolicy,
 ) -> Result<CompletionOutput, AiError> {
     let mut sent_bytes = 0usize;
     let streaming = on_token.is_some();
@@ -762,7 +842,7 @@ fn call_anthropic_messages(
     }
 
     let url = resolve_request_url(&auth.base_url, WireProtocol::AnthropicMessages);
-    let agent = build_http_agent(&url, if streaming { 120 } else { 60 });
+    let agent = build_http_agent(&url, policy.deadline(streaming));
     let mut req = attach_anthropic_auth(agent.post(&url), preset, &auth.bearer_token)
         .set("Content-Type", "application/json");
     if streaming {
@@ -811,7 +891,7 @@ fn call_anthropic_messages(
     if content_type.contains("application/json") {
         let json: serde_json::Value = resp
             .into_json()
-            .map_err(|_| AiError::InvalidModelOutput("invalid provider response JSON".into()))?;
+            .map_err(json_read_error)?;
         crate::photo_only::check_output(&json)?;
         let mut combined = String::new();
         if let Some(blocks) = json.get("content").and_then(|v| v.as_array()) {
@@ -841,7 +921,7 @@ fn call_anthropic_messages(
     }
 
     let reader = std::io::BufReader::new(resp.into_reader());
-    let (combined, usage) = parse_anthropic_sse_stream(reader, on_token)?;
+    let (combined, usage) = parse_anthropic_sse_stream_inner(reader, on_token, policy == ResponsePolicy::Default)?;
     Ok(CompletionOutput {
         text: combined,
         sent_image_bytes: sent_bytes,
@@ -864,6 +944,7 @@ pub fn discover_models_authorized(
     allowed: &dyn Fn() -> bool,
 ) -> Result<Vec<DiscoveredModel>, AiError> {
     security::require_supported(preset)?;
+    if preset.interactive_plan() { return Err(AiError::InteractivePlanRequired); }
     if preset.protocol == WireProtocol::OfflineMock {
         return Ok(vec![DiscoveredModel {
             id: preset.default_model.clone(),
@@ -935,7 +1016,7 @@ fn console_paid_model(id: &str) -> bool {
 
 fn require_permitted_model(preset: &ProviderPreset, model: &str) -> Result<(), AiError> {
     if crate::photo_only::image_model(model) { return Err(AiError::PhotoEditsOnly); }
-    if preset.id == "opencode" && !console_paid_model(model) {
+    if matches!(preset.id.as_str(), "opencode" | "opencode-go") && !console_paid_model(model) {
         return Err(AiError::OAuth("Choose a paid OpenCode Console API model".into()));
     }
     Ok(())
@@ -991,6 +1072,7 @@ pub fn probe_provider_connection(
 ) -> Result<ProviderTestResult, AiError> {
     require_permitted_model(preset, model)?;
     security::require_supported(preset)?;
+    if preset.interactive_plan() { return Err(AiError::InteractivePlanRequired); }
     if preset.protocol != WireProtocol::OfflineMock {
         security::validate_exchange(preset, auth, &[model])?;
     }
@@ -1063,7 +1145,7 @@ pub fn probe_provider_connection(
                         before_jpeg: None,
                         reference_jpeg: None,
                     };
-                    let _ = call_openai_chat_completions(preset, auth, model, &ping, None, &|| true)?;
+                    let _ = call_openai_chat_completions(preset, auth, model, &ping, None, &|| true, ResponsePolicy::Default)?;
                     Ok(ProviderTestResult {
                         provider: preset.id.clone(),
                         protocol: preset.protocol,
@@ -1130,7 +1212,7 @@ pub fn probe_provider_connection(
                         before_jpeg: None,
                         reference_jpeg: None,
                     };
-                    let _ = call_anthropic_messages(preset, auth, model, &ping, None, &|| true)?;
+                    let _ = call_anthropic_messages(preset, auth, model, &ping, None, &|| true, ResponsePolicy::Default)?;
                     Ok(ProviderTestResult {
                         provider: preset.id.clone(),
                         protocol: preset.protocol,
@@ -1162,7 +1244,7 @@ pub fn probe_provider_connection(
                 before_jpeg: None,
                 reference_jpeg: None,
             };
-            let _ = call_openai_codex_responses(preset, auth, model, &ping, None, &|| true)?;
+            let _ = call_openai_codex_responses(preset, auth, model, &ping, None, &|| true, ResponsePolicy::Default)?;
             Ok(ProviderTestResult {
                 provider: preset.id.clone(),
                 protocol: preset.protocol,
@@ -1187,13 +1269,21 @@ pub fn probe_provider_connection(
 
 pub fn parse_openai_sse_stream<R: BufRead>(
     reader: R,
+    on_token: Option<&mut dyn FnMut(&str)>,
+) -> Result<(String, Option<TokenUsage>), AiError> {
+    parse_openai_sse_stream_inner(reader, on_token, true)
+}
+
+fn parse_openai_sse_stream_inner<R: BufRead>(
+    reader: R,
     mut on_token: Option<&mut dyn FnMut(&str)>,
+    include_reasoning: bool,
 ) -> Result<(String, Option<TokenUsage>), AiError> {
     let mut content = String::new();
     let mut usage: Option<TokenUsage> = None;
 
     for line in reader.lines() {
-        let line = line.map_err(|_| AiError::Transport("SSE read error".into()))?;
+        let line = line.map_err(stream_read_error)?;
         let trimmed = line.trim();
         let Some(data) = trimmed.strip_prefix("data:") else {
             continue;
@@ -1210,7 +1300,7 @@ pub fn parse_openai_sse_stream<R: BufRead>(
             usage = Some(u);
         }
         if let Some(delta) = event.pointer("/choices/0/delta") {
-            if let Some(reasoning) = delta
+            if include_reasoning && let Some(reasoning) = delta
                 .get("reasoning_content")
                 .or_else(|| delta.get("reasoning"))
                 .and_then(|v| v.as_str())
@@ -1240,14 +1330,22 @@ pub fn parse_openai_sse_stream<R: BufRead>(
 
 pub fn parse_anthropic_sse_stream<R: BufRead>(
     reader: R,
+    on_token: Option<&mut dyn FnMut(&str)>,
+) -> Result<(String, Option<TokenUsage>), AiError> {
+    parse_anthropic_sse_stream_inner(reader, on_token, true)
+}
+
+fn parse_anthropic_sse_stream_inner<R: BufRead>(
+    reader: R,
     mut on_token: Option<&mut dyn FnMut(&str)>,
+    include_reasoning: bool,
 ) -> Result<(String, Option<TokenUsage>), AiError> {
     let mut combined = String::new();
     let mut input_tokens: Option<u64> = None;
     let mut output_tokens: u64 = 0;
 
     for line in reader.lines() {
-        let line = line.map_err(|_| AiError::Transport("SSE read error".into()))?;
+        let line = line.map_err(stream_read_error)?;
         let trimmed = line.trim();
         let Some(data) = trimmed.strip_prefix("data:") else {
             continue;
@@ -1285,7 +1383,7 @@ pub fn parse_anthropic_sse_stream<R: BufRead>(
                                 }
                             }
                         }
-                        Some("thinking_delta") => {
+                        Some("thinking_delta") if include_reasoning => {
                             if let Some(t) = delta.get("thinking").and_then(|v| v.as_str())
                                 && !t.is_empty()
                                 && let Some(cb) = on_token.as_deref_mut()
@@ -1338,14 +1436,22 @@ pub fn parse_codex_sse_stream<R: BufRead>(
 
 pub fn parse_codex_sse_stream_with_callback<R: BufRead>(
     reader: R,
+    on_token: Option<&mut dyn FnMut(&str)>,
+) -> Result<(String, Option<TokenUsage>), AiError> {
+    parse_codex_sse_stream_with_callback_inner(reader, on_token, true)
+}
+
+fn parse_codex_sse_stream_with_callback_inner<R: BufRead>(
+    reader: R,
     mut on_token: Option<&mut dyn FnMut(&str)>,
+    include_reasoning: bool,
 ) -> Result<(String, Option<TokenUsage>), AiError> {
     let mut delta_text = String::new();
     let mut completed_text: Option<String> = None;
     let mut usage: Option<TokenUsage> = None;
 
     for line in reader.lines() {
-        let line = line.map_err(|_| AiError::Transport("SSE read error".into()))?;
+        let line = line.map_err(stream_read_error)?;
         let trimmed = line.trim();
         let Some(data) = trimmed.strip_prefix("data:") else {
             continue;
@@ -1370,7 +1476,7 @@ pub fn parse_codex_sse_stream_with_callback<R: BufRead>(
                     }
                 }
             }
-            "response.reasoning_summary_text.delta" => {
+            "response.reasoning_summary_text.delta" if include_reasoning => {
                 if let Some(d) = event.get("delta").and_then(|v| v.as_str())
                     && !d.is_empty()
                     && let Some(cb) = on_token.as_deref_mut()
@@ -1744,6 +1850,59 @@ fn gateway_model_discovery_needs_no_key_and_respects_limits() {
 }
 
 #[test]
+fn interactive_plan_wire_format_uses_app_identity_and_per_request_session() {
+    let mut sessions = std::collections::HashSet::new();
+    for preset in crate::provider_presets().into_iter().filter(ProviderPreset::interactive_plan) {
+        for stream in [false, true] {
+            let (base_url, captured) = crate::tests::spawn_one_shot_http_server(
+                "application/json",
+                r#"{"choices":[{"message":{"content":"ok"}}]}"#.into(),
+            );
+            let auth = ResolvedAuth {
+                base_url,
+                bearer_token: "test-fixture".into(),
+                account_id: None,
+                extra_headers: Default::default(),
+                source: "explicit".into(),
+            };
+            let payload = PromptPayload {
+                system_prompt: "system",
+                user_text: "user",
+                preview_jpeg: preset.supports_vision.then_some(b"target"),
+                before_jpeg: preset.supports_vision.then_some(b"before"),
+                reference_jpeg: preset.supports_vision.then_some(b"after"),
+            };
+            let mut emit = |_: &str| {};
+            let out = call_openai_chat_completions(
+                &preset, &auth, &preset.default_model, &payload,
+                if stream { Some(&mut emit) } else { None }, &|| true, ResponsePolicy::Default,
+            ).unwrap();
+            assert_eq!(out.sent_image_bytes, if preset.supports_vision { 17 } else { 0 });
+            let request = captured.lock().unwrap();
+            let (headers, body) = request.split_once("\r\n\r\n").unwrap();
+            let headers = headers.to_ascii_lowercase();
+            assert!(headers.contains("user-agent: lumasway/"));
+            let session = headers.lines().find(|line| line.starts_with("x-opencode-session:"));
+            assert_eq!(session.is_some(), preset.id == "opencode-go");
+            if let Some(value) = session {
+                assert!(sessions.insert(value.to_owned()));
+            }
+            let body: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(body["model"], preset.default_model);
+            assert_eq!(body["stream"].as_bool().unwrap_or(false), stream);
+            assert!(body.get("temperature").is_none() && body.get("stream_options").is_none());
+            let content = &body["messages"][1]["content"];
+            if preset.supports_vision {
+                assert_eq!(content.as_array().unwrap().len(), 4);
+            } else {
+                assert_eq!(content, "user");
+            }
+        }
+    }
+    assert_eq!(sessions.len(), 2);
+}
+
+#[test]
 fn reference_order_and_byte_count_across_wire_formats() {
     use std::io::Write;
     let payload = PromptPayload {
@@ -1756,7 +1915,7 @@ fn reference_order_and_byte_count_across_wire_formats() {
     let preset = crate::find_provider("custom").unwrap();
     type Adapter = fn(
         &ProviderPreset, &ResolvedAuth, &str, &PromptPayload<'_>, Option<&mut dyn FnMut(&str)>,
-        &dyn Fn() -> bool,
+        &dyn Fn() -> bool, ResponsePolicy,
     ) -> Result<CompletionOutput, AiError>;
     for adapter in [
         call_openai_chat_completions as Adapter,
@@ -1778,7 +1937,7 @@ fn reference_order_and_byte_count_across_wire_formats() {
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             request
         });
-        let out = adapter(&preset, &auth, "test", &payload, None, &|| true).unwrap();
+        let out = adapter(&preset, &auth, "test", &payload, None, &|| true, ResponsePolicy::Default).unwrap();
         assert_eq!(out.sent_image_bytes, 17);
         let request = server.join().unwrap();
         let positions = ["target", "before", "after"].map(|role| {

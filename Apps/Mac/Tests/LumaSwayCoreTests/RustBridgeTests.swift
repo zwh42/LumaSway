@@ -113,7 +113,17 @@ import Testing
     let catalog = try RustSession.loadProviderCatalog()
     #expect(catalog.providers.contains { $0.id == "openrouter" && $0.supportsBrowserOAuth })
     #expect(catalog.providers.allSatisfy { $0.policyStatus == "official" })
-    #expect(catalog.providers.allSatisfy { $0.category != "codingPlan" && $0.category != "webSubscriptionOAuth" })
+    #expect(catalog.providers.allSatisfy { $0.category != "webSubscriptionOAuth" })
+    let plans = catalog.providers.filter(\.interactivePlan)
+    #expect(plans.count == 10)
+    for plan in plans {
+        let path = try RustSession.previewProviderConfig(profile: plan.id, baseUrl: plan.baseUrl)
+        #expect(path.resolvedEndpoint == plan.baseUrl + "/chat/completions")
+        #expect(plan.acceptsApiKey && !plan.supportsBrowserOAuth && !plan.supportsDeviceOAuth)
+    }
+    let key = "sk-cp-synthetic"
+    #expect(try RustSession.previewProviderConfig(profile: "minimax-plan", apiKeyDraft: key).keyHint == nil)
+    #expect(try RustSession.previewProviderConfig(profile: "minimax", apiKeyDraft: key).keyHint != nil)
     #expect((catalog.advisories ?? []).contains { $0.id == "anthropic-claude-subscription" })
 
     let authEnv = try RustSession.loadAuthStatuses()

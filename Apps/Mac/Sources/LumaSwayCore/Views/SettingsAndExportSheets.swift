@@ -257,10 +257,12 @@ public struct AiSettingsSheet: View {
                                 }
                                 .fixedSize()
                             }
-                            Button(vm.strings.syncModels, systemImage: "arrow.triangle.2.circlepath") {
-                                syncModels()
+                            if !active.interactivePlan {
+                                Button(vm.strings.syncModels, systemImage: "arrow.triangle.2.circlepath") {
+                                    syncModels()
+                                }
+                                .disabled(isSyncingModels || isAuthenticating)
                             }
-                            .disabled(isSyncingModels || isAuthenticating)
                         }
 
                         if active.baseUrl.isEmpty {
@@ -324,8 +326,8 @@ public struct AiSettingsSheet: View {
                             .disabled(!vm.canSendPhoto)
                         if !vm.canSendPhoto {
                             Text(vm.language == .zhCN
-                                 ? "当前模型尚未确认支持图片输入。请同步模型或使用文字摘要。"
-                                 : "Image input is unconfirmed for this model. Sync models or use a text summary.")
+                                 ? "尚未确认当前模型支持图片输入。可发送文字摘要，或选择已确认支持图片的模型。"
+                                 : "Image input is unconfirmed. Send a text summary or choose a verified vision model.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -368,10 +370,15 @@ public struct AiSettingsSheet: View {
             }
 
             HStack {
-                Button(vm.strings.testConnection, systemImage: "bolt.horizontal.circle") {
-                    runConnectionTest()
+                if activeProvider?.interactivePlan == true {
+                    Text(vm.language == .zhCN ? "仅在 Agent 中确认发送时连接。" : "Connects only when you confirm in Agent.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Button(vm.strings.testConnection, systemImage: "bolt.horizontal.circle") {
+                        runConnectionTest()
+                    }
+                    .disabled(isTesting || isSyncingModels || isWritingKey || isAuthenticating)
                 }
-                .disabled(isTesting || isSyncingModels || isWritingKey || isAuthenticating)
 
                 Spacer()
                 Button(vm.strings.done, systemImage: "checkmark") {
@@ -410,6 +417,11 @@ public struct AiSettingsSheet: View {
         guard let preview = configPreview, !preview.resolvedEndpoint.isEmpty else {
             feedbackIsError = true
             feedbackMessage = vm.language == .zhCN ? "请先填写有效的服务端点。" : "Enter a valid service endpoint first."
+            return false
+        }
+        if let hint = preview.keyHint {
+            feedbackIsError = true
+            feedbackMessage = hint.text(for: vm.language)
             return false
         }
         isWritingKey = true

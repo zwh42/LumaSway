@@ -102,6 +102,9 @@ struct AgentConnectionOptions: View {
             option("key", zh ? "官方 API" : "Provider API",
                    zh ? "OpenAI、Anthropic、DeepSeek 等开放平台的专用密钥" : "Use an API key from OpenAI, Anthropic, DeepSeek or others", "openai")
             Divider()
+            option("person.badge.key", zh ? "Agent 套餐" : "Agent plans",
+                   zh ? "选择允许本人交互使用的套餐和区域，填入对应密钥" : "Choose a plan and region that allow personal interactive use", "minimax-plan")
+            Divider()
             option("safari", zh ? "OpenRouter 网页授权" : "OpenRouter sign-in",
                    zh ? "在官方页面授权签发 API 密钥，按平台规则计费" : "Authorize an API key on OpenRouter. Provider charges may apply.", "openrouter")
             Divider()

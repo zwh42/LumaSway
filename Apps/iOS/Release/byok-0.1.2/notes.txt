@@ -1,0 +1,13 @@
+LumaSway for iPhone 0.1.2 (18)
+
+No LumaSway account, subscription or purchase is required. Tap + to import a test photo. Adjust exposure, use Compare, then undo. Done saves a local revision. Export creates a copy. LumaSway adjusts existing photos only. It has no image generation tool.
+
+To review Agent without credentials, open Agent and use the text tutorial with its example to preview local settings. You can also select a finished reference or a before/after pair for on-device analysis. Inspect the adjustments, then apply or discard them. The app validates and renders all settings locally.
+
+Optional external access is disabled on the China mainland storefront and when StoreKit cannot resolve the storefront. In eligible regions, adults with authorized access can open Agent, connect a provider and select a supported model. This version includes a curated set of API endpoints and eligible interactive Agent plans. The user supplies their own credentials. We sell no access or credits, bundle no keys and operate no AI relay.
+
+The first send asks permission for the destination and request data, including the instruction, adjustment context and photo statistics. Photo previews are off by default. Matching with an external vision model includes the current preview and the selected reference previews. After a successful send with a saved key, identical settings reuse approval. Changing the key, destination, model or preview permission requires new approval. Reset in Security & Privacy. A one-time key requires approval each time. Streaming providers can display progress. A timeout offers a fresh request with a 120-second limit and warns about possible additional quota use.
+
+无需弄影账号或购买。点加号导入照片，在 Agent 内可使用文字教程或在本机分析一张成片或一组修前、修后参考图。可查看参数并决定应用或放弃。弄影只调整已有照片，不生成图片。
+
+中国大陆店面或无法确认店面时关闭外部 Agent。在支持的地区，有使用权限的成年用户可以自带服务商凭据。首次发送需授权，默认不附照片。保存密钥后可沿用相同设置的授权，可在「安全与隐私」中重置。临时密钥逐次确认。超时后可选择延长至 120 秒并重发，可能再次消耗额度。

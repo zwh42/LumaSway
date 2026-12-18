@@ -54,12 +54,14 @@ struct EditorView: View {
                     }
                 } else {
                     VStack(spacing: 0) {
-                        if !isAccessibleComposition { toolbar.padding(.bottom, 6) }
-                        canvas(height: canvasHeight, choosingTool: choosingTool)
+                        if !composing {
+                            toolbar.padding(.bottom, 6)
+                            canvas(height: canvasHeight, choosingTool: choosingTool)
+                        }
                         if choosingTool { Spacer(minLength: 0) }
                         if !canvasOnly && !choosingTool {
                             VStack(spacing: 0) {
-                                if !isAccessibleComposition { comparisonBar }
+                                if model.mode != .chat { comparisonBar }
                                 if model.showsHistogram, let stats = model.displayFrame.stats, !typing {
                                     HistogramView(stats: stats, language: language)
                                         .padding(.horizontal, 12).padding(.bottom, 6)
@@ -69,8 +71,10 @@ struct EditorView: View {
                             .photoGlass(in: .rect(cornerRadius: 26))
                             .padding(.horizontal, 8)
                             .padding(.top, 6)
-                            modeButtons
-                                .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 3)
+                            if !composing {
+                                modeButtons
+                                    .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 3)
+                            }
                         }
                     }
                 }
@@ -78,8 +82,8 @@ struct EditorView: View {
             .task(id: request) { await model.render(request) }
         }
         .background {
-            if canvasOnly {
-                Color.white.ignoresSafeArea()
+            if canvasOnly || composing {
+                Color(uiColor: .systemBackground).ignoresSafeArea()
             } else {
                 PhotoBackdrop(image: model.displayFrame.image)
             }
@@ -97,7 +101,7 @@ struct EditorView: View {
         }
         .task(priority: .utility) { await model.prepareEditHistory() }
         .onDisappear { model.stopInteractivePreview() }
-        .onChange(of: model.mode) { _, mode in if mode != .adjust { showToolbox = false } }
+        .onChange(of: model.mode) { _, mode in if mode != .adjust { showToolbox = false }; comparing = false; typing = false }
         .sheet(isPresented: $showToolbox) {
             Toolbox(model: model, language: language, currentID: model.showsAdjustmentControls ? model.activeToolID : nil,
                     favorites: favoriteTools, select: model.selectTool)
@@ -124,20 +128,20 @@ struct EditorView: View {
             .frame(height: canvasHeight)
             .frame(maxWidth: .infinity, maxHeight: canvasHeight == nil ? .infinity : nil)
             .clipped()
-            .accessibilityHidden(isAccessibleComposition)
+
     }
 
     private var errorBinding: Binding<Bool> {
         Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
     }
 
-    private var isAccessibleComposition: Bool {
-        textSize.isAccessibilitySize && model.mode == .chat && typing
+    private var composing: Bool {
+        model.mode == .chat && typing
     }
 
     private func accessibleCanvasHeight(in height: CGFloat) -> CGFloat? {
         guard textSize.isAccessibilitySize && !canvasOnly else { return nil }
-        return isAccessibleComposition ? 0 : min(132, height * 0.20)
+        return min(132, height * 0.20)
     }
 
     private func toolHeight(in height: CGFloat) -> CGFloat {
@@ -173,6 +177,10 @@ struct EditorView: View {
             }
             Spacer(minLength: 2)
             HStack(spacing: 0) {
+                if model.mode == .chat && !canvasOnly {
+                    iconButton("rectangle.split.2x1", language.text("Compare", "对比"), "compare.split", action: toggleComparison)
+                        .accessibilityAddTraits(comparing ? .isSelected : [])
+                }
                 if model.mode == .adjust && !canvasOnly {
                     iconButton("arrow.uturn.backward", language.text("Undo", "撤销"), "editor.undo") {
                         Task { await model.stepBack() }
@@ -242,51 +250,24 @@ struct EditorView: View {
     }
 
     private var comparisonBar: some View {
-        Group {
-            if textSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 0) {
-                    frameStatus
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 4) { comparisonButtons }
-                    }
-                    .accessibilityIdentifier("compare.choices")
-                }
-            } else {
-                HStack(spacing: 0) {
-                    frameStatus.lineLimit(2).minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Spacer(minLength: 4)
-                    comparisonButtons
-                }
-            }
+        HStack(spacing: 6) {
+            frameStatus.lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            comparisonButton(language.text("Compare", "对比"), symbol: "rectangle.split.2x1",
+                             selected: splitRecipe != nil, id: "compare.split", action: toggleComparison)
+                .accessibilityHint(language.text("Drag the divider. Tap again to close.", "拖动分界线，轻点对比退出。"))
         }
         .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 4)
+    }
+
+    private func toggleComparison() {
+        model.comparison = .result
+        comparing.toggle()
     }
 
     private var frameStatus: some View {
         Text(frameLabel).font(.subheadline.weight(.medium))
             .foregroundStyle(frameLabel == language.text("Applied", "已应用") ? Color.secondary : Color.studioInk)
             .accessibilityIdentifier("editor.frame-status")
-    }
-
-    @ViewBuilder private var comparisonButtons: some View {
-        ForEach(Comparison.allCases) { comparison in
-            comparisonButton(compareTitle(comparison),
-                             symbol: comparison == .original ? "photo" : comparison == .before ? "clock" : "checkmark.circle",
-                             selected: model.displayedComparison == comparison && splitRecipe == nil,
-                             id: "compare.\(comparison.rawValue)") {
-                comparing = false
-                model.comparison = comparison
-            }
-        }
-        comparisonButton(language.text("Split", "对比"), symbol: "rectangle.split.2x1",
-                         selected: splitRecipe != nil, id: "compare.split") {
-            model.comparison = .result
-            comparing.toggle()
-        }
-        .accessibilityHint(language.text("Drag the divider to compare original and edited.", "左右拖动分界线，对比原片和修改后。"))
     }
 
     private func comparisonButton(_ title: String, symbol: String, selected: Bool, id: String,
@@ -335,7 +316,7 @@ struct EditorView: View {
             AdjustPanel(model: model, language: language, maximumHeight: maxHeight, showToolbox: $showToolbox)
         case .chat:
             ChatPanel(model: model, language: language, configuration: configuration,
-                      maximumHeight: textSize.isAccessibilitySize ? nil : (typing ? max(70, maxHeight - 38) : maxHeight),
+                      maximumHeight: textSize.isAccessibilitySize || typing ? nil : maxHeight,
                       typing: $typing,
                       onSettings: { typing = false; onSettings() })
         }

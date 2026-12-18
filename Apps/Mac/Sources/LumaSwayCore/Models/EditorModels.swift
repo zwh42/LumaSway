@@ -1,4 +1,58 @@
 import Foundation
+import CryptoKit
+
+/// A local, read-only record of the last proposal. Never restore the prompt,
+/// an executable plan, file paths, model output, or reference images.
+struct AgentStepRecord: Codable, Equatable, Sendable {
+    struct Step: Codable, Equatable, Identifiable, Sendable {
+        let id: String
+        let before: String
+        let after: String
+    }
+
+    let steps: [Step]
+    let applied: Bool
+
+    init(changes: [RecipeChangePayload], applied: Bool) {
+        self.applied = applied
+        steps = changes.compactMap { change in
+            guard !change.id.hasPrefix("metadata."), !change.id.hasPrefix("export.") else { return nil }
+            func display(_ value: JSONValue) -> String {
+                switch value {
+                case .number, .bool, .array: value.shortDisplay
+                default: "—"
+                }
+            }
+            return Step(id: change.id, before: display(change.before), after: display(change.after))
+        }
+    }
+
+    private static func key(_ project: ProjectInspect) -> String {
+        let url = URL(fileURLWithPath: project.projectPath).standardizedFileURL
+        #if os(iOS)
+        let location = url.lastPathComponent // The container UUID changes across installations.
+        #else
+        let location = url.path
+        #endif
+        let hash = SHA256.hash(data: Data((location + "|" + project.assetId).utf8))
+        return "agent.steps.v1." + Data(hash).base64EncodedString()
+    }
+
+    static func read(_ project: ProjectInspect) -> Self? {
+        guard let data = UserDefaults.standard.data(forKey: key(project)) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    static func write(_ record: Self?, for project: ProjectInspect) {
+        let name = key(project)
+        guard let record, !record.steps.isEmpty, let data = try? JSONEncoder().encode(record) else {
+            UserDefaults.standard.removeObject(forKey: name)
+            return
+        }
+        UserDefaults.standard.set(data, forKey: name)
+    }
+}
+
 
 public enum AppLanguage: String, CaseIterable, Sendable, Identifiable {
     case zhCN = "zh-CN"
@@ -275,6 +329,8 @@ public struct ProviderPreset: Codable, Identifiable, Equatable, Sendable {
     public let policyNote: LocalizedText?
     public let docsUrl: String?
     public let lastVerified: String?
+
+    public var interactivePlan: Bool { category == "codingPlan" }
 
     public var publicModelList: Bool { ["huggingface", "vercel", "opencode"].contains(id) }
 

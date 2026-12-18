@@ -768,6 +768,286 @@
       "lastVerified": "2026-12-15"
     },
     {
+      "id": "minimax-plan",
+      "vendor": "minimax",
+      "displayName": {
+        "en": "MiniMax M Plan (China)",
+        "zhCn": "MiniMax M Plan（中国区）"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.minimax.cn/v1",
+      "defaultModel": "MiniMax-M4",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use your regional subscription key (sk-cp-). Credits may be spent after quota runs out.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。使用对应区域的订阅密钥（sk-cp-）。额度用完后可能消耗积分包。"
+      },
+      "docsUrl": "https://platform.minimax.cn/docs/m-plan/faq",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "minimax-plan-global",
+      "vendor": "minimax",
+      "displayName": {
+        "en": "MiniMax M Plan (Global)",
+        "zhCn": "MiniMax M Plan（国际区）"
+      },
+      "category": "codingPlan",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.minimax.io/v1",
+      "defaultModel": "MiniMax-M4",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use your regional subscription key (sk-cp-). Credits may be spent after quota runs out.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。使用对应区域的订阅密钥（sk-cp-）。额度用完后可能消耗积分包。"
+      },
+      "docsUrl": "https://platform.minimax.io/docs/m-plan/faq",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "kimi-plan",
+      "vendor": "moonshot",
+      "displayName": {
+        "en": "Kimi Code (China)",
+        "zhCn": "Kimi Code（中国区）"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.kimi.com/coding/v1",
+      "defaultModel": "k3",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use a Kimi Code key (sk-kimi-) with K3 access. Client eligibility is checked by Kimi. No scripted requests.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。使用开通 K3 的 Kimi Code 密钥（sk-kimi-），客户端资格以 Kimi 校验为准。禁止自动调用。"
+      },
+      "docsUrl": "https://www.kimi.com/help/kimi-code/community-guidelines",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "kimi-plan-global",
+      "vendor": "moonshot",
+      "displayName": {
+        "en": "Kimi Code (Global)",
+        "zhCn": "Kimi Code（国际区）"
+      },
+      "category": "codingPlan",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.kimi.ai/coding/v1",
+      "defaultModel": "k3",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use a Kimi Code key (sk-kimi-) with K3 access. Client eligibility is checked by Kimi. No scripted requests.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。使用开通 K3 的 Kimi Code 密钥（sk-kimi-），客户端资格以 Kimi 校验为准。禁止自动调用。"
+      },
+      "docsUrl": "https://www.kimi.com/en/help/kimi-code/community-guidelines",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "ark-coding",
+      "vendor": "bytedance",
+      "displayName": {
+        "en": "Volcengine Ark Coding Plan",
+        "zhCn": "火山方舟 Coding Plan"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://ark.cn-beijing.volces.com/api/coding/v3",
+      "defaultModel": "doubao-seed-2.1-lite",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Select your Ark API key for the Coding Plan endpoint. Only for supported AI tools. No backend use.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。使用方舟 API Key，走 Coding Plan 专属地址。仅限获支持的智能体工具，禁止后端调用。"
+      },
+      "docsUrl": "https://docs.volcengine.com/docs/ark/coding-plan-personal-ai-other-tools?lang=zh",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "ark-plan",
+      "vendor": "bytedance",
+      "displayName": {
+        "en": "Volcengine Ark Agent Plan",
+        "zhCn": "火山方舟 Agent Plan"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://ark.cn-beijing.volces.com/api/plan/v3",
+      "defaultModel": "doubao-seed-2.1-lite",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use the dedicated Agent Plan key. Only for supported AI tools. No backend use.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。请使用 Agent Plan 专属密钥。仅限获支持的智能体工具，禁止后端调用。"
+      },
+      "docsUrl": "https://docs.volcengine.com/docs/ark/agent-plan-personal-other-tools?lang=zh",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "tencent-plan",
+      "vendor": "tencent",
+      "displayName": {
+        "en": "Tencent TokenHub Token Plan",
+        "zhCn": "腾讯云 TokenHub 通用 Token Plan"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://tokenhub.tencentmaas.com/plan/v3",
+      "defaultModel": "tc-code-latest",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use a personal general Token Plan key (sk-tp-). Summary only. No batch processing.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。使用个人通用套餐密钥（sk-tp-）。仅发送文字和分析摘要，禁止批处理。"
+      },
+      "docsUrl": "https://cloud.tencent.com/document/product/1823/130060",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "qianfan-plan",
+      "vendor": "baidu",
+      "displayName": {
+        "en": "Baidu Qianfan Token Plan Personal",
+        "zhCn": "百度千帆 Token Plan 个人版"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://qianfan.baidubce.com/v2/tokenplan/personal",
+      "defaultModel": "glm-5.3",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": false,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use a personal Token Plan key. Summary only. No backend or batch use.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。请使用个人版套餐专属密钥。仅发送文字和分析摘要，禁止后端及批量调用。"
+      },
+      "docsUrl": "https://cloud.baidu.com/article/12518684",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "step-plan",
+      "vendor": "stepfun",
+      "displayName": {
+        "en": "StepFun Step Plan",
+        "zhCn": "阶跃星辰 Step Plan"
+      },
+      "category": "codingPlan",
+      "region": "cn",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://api.stepfun.com/step_plan/v1",
+      "defaultModel": "step-3.7-flash",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use your own Step API key with an active Step Plan. Check model access and credits in the console.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。请填已订阅 Step Plan 的本人 Step API Key，并在控制台核实模型和剩余额度。"
+      },
+      "docsUrl": "https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
+      "id": "opencode-go",
+      "vendor": "opencode",
+      "displayName": {
+        "en": "OpenCode Go",
+        "zhCn": "OpenCode Go"
+      },
+      "category": "codingPlan",
+      "region": "global",
+      "protocol": "openAiChatCompletions",
+      "authMethod": "apiKey",
+      "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+      "defaultModel": "kimi-k3",
+      "envVar": "",
+      "altEnvVars": [],
+      "supportsVision": true,
+      "offline": false,
+      "policyStatus": "official",
+      "policyNote": {
+        "en": "Personal interactive Agent use only. Use a Go workspace key. Disable Use balance in Console to avoid overage charges.",
+        "zhCn": "仅限本人在 Agent 中逐次确认使用。使用已开通 Go 的工作区密钥。如需避免额外扣费，请在 Console 关闭 Use balance。"
+      },
+      "docsUrl": "https://opencode.ai/docs/console/harnesses/",
+      "referenceImplementations": [
+        "lumasway"
+      ],
+      "lastVerified": "2026-12-18"
+    },
+    {
       "id": "ollama",
       "vendor": "ollama",
       "displayName": {
@@ -875,18 +1155,19 @@
   "restrictedBaseUrls": [
     "https://chatgpt.com/backend-api/codex",
     "https://api.githubcopilot.com",
-    "https://api.kimi.com/coding/v1",
-    "https://api.kimi.ai/coding/v1",
     "https://portal.qwen.ai/v1",
     "https://open.bigmodel.cn/api/coding/paas/v4",
     "https://api.z.ai/api/coding/paas/v4",
     "https://api.minimaxi.com/anthropic",
     "https://api.minimax.cn/anthropic",
-    "https://ark.cn-beijing.volces.com/api/plan/v3",
     "https://api.minimax.io/anthropic",
     "https://coding.dashscope.aliyuncs.com/v1",
     "https://coding-intl.dashscope.aliyuncs.com/v1",
-    "https://ark.cn-beijing.volces.com/api/coding/v3"
+    "https://token-plan.cn-beijing.maas.aliyuncs.com",
+    "https://token-plan.ap-southeast-1.maas.aliyuncs.com",
+    "https://token-plan-cn.xiaomimimo.com",
+    "https://token-plan-sgp.xiaomimimo.com",
+    "https://token-plan-ams.xiaomimimo.com"
   ],
   "advisories": [
     {
@@ -973,33 +1254,33 @@
       "id": "kimi-code",
       "vendor": "moonshot",
       "title": {
-        "en": "Kimi Code Subscription (China)",
-        "zhCn": "Kimi Code 订阅（中国区）"
+        "en": "Kimi Code Subscription (China) (legacy)",
+        "zhCn": "Kimi Code 订阅（中国区）（旧连接）"
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not sign in as another client or reuse its subscription credentials. For direct access, use an official API key with `kimi`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不借用其他客户端身份登录，也不复用其订阅凭据。如需直连，请为 `kimi` 单独配置官方 API 密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "This retired sign-in cannot be reused. For personal interactive edits choose kimi-plan in the app and enter a dedicated key.",
+        "zhCn": "旧连接已停用。本人交互修图可在应用内选择 kimi-plan，重新填写对应密钥。"
       },
       "recommendedProfile": "kimi",
       "recommendedMode": "mcp",
-      "lastVerified": "2026-12-12"
+      "lastVerified": "2026-12-18"
     },
     {
       "id": "kimi-code-global",
       "vendor": "moonshot",
       "title": {
-        "en": "Kimi Code Subscription (Global)",
-        "zhCn": "Kimi Code 订阅（国际区）"
+        "en": "Kimi Code Subscription (Global) (legacy)",
+        "zhCn": "Kimi Code 订阅（国际区）（旧连接）"
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not sign in as another client or reuse its subscription credentials. For direct access, use an official API key with `kimi-global`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不借用其他客户端身份登录，也不复用其订阅凭据。如需直连，请为 `kimi-global` 单独配置官方 API 密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "This retired sign-in cannot be reused. For personal interactive edits choose kimi-plan-global in the app and enter a dedicated key.",
+        "zhCn": "旧连接已停用。本人交互修图可在应用内选择 kimi-plan-global，重新填写对应密钥。"
       },
       "recommendedProfile": "kimi-global",
       "recommendedMode": "mcp",
-      "lastVerified": "2026-12-12"
+      "lastVerified": "2026-12-18"
     },
     {
       "id": "qwen-oauth",
@@ -1053,33 +1334,33 @@
       "id": "minimax-coding",
       "vendor": "minimax",
       "title": {
-        "en": "MiniMax Coding Plan (China)",
-        "zhCn": "MiniMax Coding Plan（中国区）"
+        "en": "MiniMax Coding Plan (China) (legacy)",
+        "zhCn": "MiniMax Coding Plan（中国区）（旧连接）"
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use an official API key with `minimax`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请为 `minimax` 单独配置官方 API 密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "This retired sign-in cannot be reused. For personal interactive edits choose minimax-plan in the app and enter a dedicated key.",
+        "zhCn": "旧连接已停用。本人交互修图可在应用内选择 minimax-plan，重新填写对应密钥。"
       },
       "recommendedProfile": "minimax",
       "recommendedMode": "mcp",
-      "lastVerified": "2026-12-12"
+      "lastVerified": "2026-12-18"
     },
     {
       "id": "minimax-coding-global",
       "vendor": "minimax",
       "title": {
-        "en": "MiniMax Coding Plan (Global)",
-        "zhCn": "MiniMax Coding Plan（国际区）"
+        "en": "MiniMax Coding Plan (Global) (legacy)",
+        "zhCn": "MiniMax Coding Plan（国际区）（旧连接）"
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `minimax-global`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `minimax-global` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "This retired sign-in cannot be reused. For personal interactive edits choose minimax-plan-global in the app and enter a dedicated key.",
+        "zhCn": "旧连接已停用。本人交互修图可在应用内选择 minimax-plan-global，重新填写对应密钥。"
       },
       "recommendedProfile": "minimax-global",
       "recommendedMode": "mcp",
-      "lastVerified": "2026-12-12"
+      "lastVerified": "2026-12-18"
     },
     {
       "id": "bailian-coding",
@@ -1117,17 +1398,17 @@
       "id": "volcengine-coding",
       "vendor": "bytedance",
       "title": {
-        "en": "Volcengine Ark Coding Plan (China)",
-        "zhCn": "火山引擎方舟 Coding Plan（中国区）"
+        "en": "Volcengine Ark Coding Plan (China) (legacy)",
+        "zhCn": "火山引擎方舟 Coding Plan（中国区）（旧连接）"
       },
       "policyStatus": "externalAgentOnly",
       "reason": {
-        "en": "LumaSway does not use coding quotas for photo editing. For direct access, use a separately authorized compatible API and key with `volcengine`. A supported host can run `lumasway mcp` if its terms permit the task.",
-        "zhCn": "弄影不使用编程套餐额度处理照片。如需直连，请在 `volcengine` 中单独配置获授权的兼容 API 和密钥。仅在服务条款允许该任务时，才可从受支持的宿主调用 `lumasway mcp`。"
+        "en": "This retired sign-in cannot be reused. For personal interactive edits choose ark-coding in the app and enter a dedicated key.",
+        "zhCn": "旧连接已停用。本人交互修图可在应用内选择 ark-coding，重新填写对应密钥。"
       },
       "recommendedProfile": "volcengine",
       "recommendedMode": "mcp",
-      "lastVerified": "2026-12-12"
+      "lastVerified": "2026-12-18"
     }
   ]
 }

@@ -933,6 +933,9 @@ fn run_auth_login(
             format!("unknown provider profile `{profile}`"),
         )
     })?;
+    if preset.interactive_plan() {
+        return Err(CliErr::new(ErrorCode::ErrPolicyRefused, lumasway_ai::AiError::InteractivePlanRequired.to_string()));
+    }
     if preset.offline {
         return Err(CliErr::new(
             ErrorCode::ErrInvalidInput,
@@ -1421,6 +1424,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     .map(|p| {
                         let auth_status = store.as_ref().map(|s| s.status_for(&p));
                         let mut val = serde_json::to_value(&p).unwrap_or(Value::Null);
+                        if p.interactive_plan() { val["interactiveAppOnly"] = json!(true); }
                         if let (Some(obj), Some(st)) = (val.as_object_mut(), auth_status) {
                             obj.insert(
                                 "authStatus".into(),

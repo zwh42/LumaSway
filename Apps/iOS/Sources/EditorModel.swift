@@ -290,7 +290,7 @@ final class StagedPhotoExport: Transferable, Sendable {
     }
 }
 
-struct AgentRequest: Equatable, Sendable {
+struct AgentRequest: Identifiable, Equatable, Sendable {
     struct Proposal: Equatable, Sendable {
         let id: String
         let summary: String?
@@ -314,7 +314,7 @@ struct AgentRequest: Equatable, Sendable {
         }
     }
 
-    let id: UUID
+    var id: UUID
     let configuration: ProviderConfiguration
     let assetID: String
     let revision: UInt64
@@ -323,6 +323,7 @@ struct AgentRequest: Equatable, Sendable {
     let attachPreview: Bool
     let references: AgentReferences?
     let proposal: Proposal?
+    var extendedWait = false
 }
 
 private struct ProposalHistory {
@@ -433,7 +434,25 @@ private struct ProposalHistory {
     private var localPresets: LocalPresetLibrary
     var presetStrength = 1.0
     var prompt = ""
+    private(set) var lastAgentSteps: AgentStepRecord?
     var turns: [AgentCandidate] = []
+
+    private func recordSteps(_ changes: [RecipeChangePayload], applied: Bool) {
+        let record = AgentStepRecord(changes: changes, applied: applied)
+        guard !record.steps.isEmpty, record != lastAgentSteps else { return }
+        lastAgentSteps = record
+        AgentStepRecord.write(record, for: info)
+    }
+
+    func revisitControl(_ id: String) {
+        guard !busy, !info.readOnly, let control = schema.controls.first(where: { $0.id == id }),
+              isApplicable(control), ["number", "curvePoints"].contains(control.kind) else { return }
+        showAdvanced = control.level == "pro"
+        mode = .adjust
+        showsAdjustmentControls = true
+        selectControl(id)
+    }
+
     var followUp = false
     var references: AgentReferences?
     var sendPhoto = false {
@@ -449,7 +468,10 @@ private struct ProposalHistory {
     private var committedRecipe: EditRecipe
     private var committedImageRevision: UInt64
     private var pendingRequest: AgentRequest?
-    @ObservationIgnored private var pendingApproval: UUID?
+    private(set) var liveOutput: AgentOutputTail?
+    private(set) var timedOutRequest: AgentRequest?
+    var waitingLonger: Bool { pendingRequest?.extendedWait == true }
+    @ObservationIgnored private var pendingApproval: AgentRequest?
     @ObservationIgnored private var pendingManualHandoff: UUID?
     private var proposalDetails: (source: PreviewRequest.Source, changes: [RecipeChangePayload])?
     @ObservationIgnored private var proposalHistory: ProposalHistory?
@@ -466,6 +488,7 @@ private struct ProposalHistory {
         self.originalVersion = project.originalVersion
         self.verifiedOriginalDigest = project.verifiedOriginalDigest
         self.inspection = project.inspection
+        self.lastAgentSteps = AgentStepRecord.read(project.inspection.project)
         self.schema = schema
         self.library = library
         self.localPresets = LocalPresetLibrary(directory: library.root.appending(path: "Presets"))
@@ -612,6 +635,9 @@ private struct ProposalHistory {
         lastRenderedRequest = request
         if mode == .chat, case .plan = request.source {
             proposalDetails = (request.source, frame.changes)
+            if !request.interactive && request.source == currentProposalSource {
+                recordSteps(frame.changes, applied: false)
+            }
         }
     }
 
@@ -865,6 +891,10 @@ private struct ProposalHistory {
 
     func discardCandidate() {
         guard let index = candidateIndex else { return }
+        if turns[index].state == .staged {
+            lastAgentSteps = nil
+            AgentStepRecord.write(nil, for: info)
+        }
         turns[index].state = .discarded
         followUp = false
         comparison = .result
@@ -880,7 +910,10 @@ private struct ProposalHistory {
         guard case let .plan(plan, strength) = source, strength > 0, !plan.operations.isEmpty else { return [] }
         let changes = try await renderer.planChanges(plan, strength: strength)
         try Task.checkCancellation()
-        if currentProposalSource == source { proposalDetails = (source, changes) }
+        if currentProposalSource == source {
+            proposalDetails = (source, changes)
+            recordSteps(changes, applied: false)
+        }
         return changes
     }
 
@@ -917,6 +950,7 @@ private struct ProposalHistory {
         guard canApplyPreview else { return }
         let currentMode = mode
         let renderedRecipe = displayFrame.recipe
+        let appliedChanges = displayFrame.changes
         let plan: EditPlanPayload?
         let strength: Double
         switch currentMode {
@@ -937,6 +971,7 @@ private struct ProposalHistory {
             if currentMode == .chat, let index = turns.firstIndex(where: { $0.id == id }) {
                 turns[index].state = .applied
                 turns[index].acceptedRecipe = renderedRecipe
+                recordSteps(appliedChanges, applied: true)
             }
         }
     }
@@ -1280,23 +1315,48 @@ private struct ProposalHistory {
     }
 
     func prepareAgentRequest(configuration: ProviderConfiguration, language: AppLanguage) throws -> AgentRequest? {
+        timedOutRequest = nil
         pendingApproval = nil
         let request = try agentRequest(configuration: configuration, language: language, id: UUID())
-        pendingApproval = request?.id
+        pendingApproval = request
         return request
     }
 
     func discardApproval(_ id: UUID) {
-        if pendingApproval == id { pendingApproval = nil }
+        if pendingApproval?.id == id { pendingApproval = nil }
     }
 
-    private func agentRequest(configuration: ProviderConfiguration, language: AppLanguage, id: UUID) throws -> AgentRequest? {
+    func declineTimeoutRetry() {
+        timedOutRequest = nil
+    }
+
+    // A timeout keeps the exact media selection in memory only until the user decides.
+    // Never restore it into the ordinary composer or carry over a one-time credential.
+    func prepareExtendedRetry(configuration: ProviderConfiguration, language: AppLanguage) throws -> AgentRequest? {
+        guard let previous = timedOutRequest else { return nil }
+        timedOutRequest = nil
+        pendingApproval = nil
+        guard var fresh = try agentRequest(configuration: configuration, language: language,
+                                           id: UUID(), retryMedia: previous) else { return nil }
+        var expected = previous
+        expected.id = fresh.id
+        guard fresh == expected else { return nil }
+        fresh.extendedWait = true
+        pendingApproval = fresh
+        return fresh
+    }
+
+    private func agentRequest(configuration: ProviderConfiguration, language: AppLanguage, id: UUID,
+                              retryMedia: AgentRequest? = nil) throws -> AgentRequest? {
         guard !AgentAccess.looksLikeSecret(prompt) else { throw AgentSecurityError.secret }
         let input = String(prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
         guard !input.isEmpty, pendingRequest == nil, !info.readOnly else { return nil }
         guard PhotoEditsOnly.allows(input, model: configuration.selectedModel) else { throw PhotoEditsOnly() }
         try configuration.validate()
-        guard (!sendPhoto || configuration.canAttachPhoto) && (references == nil || sendPhoto) else { throw AgentSecurityError.photo }
+        if retryMedia != nil && (sendPhoto || references != nil) { return nil }
+        let attach = retryMedia?.attachPreview ?? sendPhoto
+        let selectedReferences = retryMedia?.references ?? references
+        guard (!attach || configuration.canAttachPhoto) && (selectedReferences == nil || attach) else { throw AgentSecurityError.photo }
         var content = input
         var proposal: AgentRequest.Proposal?
         if followUp, let candidate = currentCandidate, candidate.state == .staged,
@@ -1311,8 +1371,8 @@ private struct ProposalHistory {
         }
         content += language.text("\nRespond in English.", "\n请使用简体中文回复。")
         return AgentRequest(id: id, configuration: configuration, assetID: info.assetId, revision: info.currentRevision,
-                            input: input, content: content, attachPreview: sendPhoto && configuration.canAttachPhoto,
-                            references: references, proposal: proposal)
+                            input: input, content: content, attachPreview: attach,
+                            references: selectedReferences, proposal: proposal)
     }
 
     func send(configuration: ProviderConfiguration, language: AppLanguage, approved: AgentRequest? = nil,
@@ -1323,11 +1383,13 @@ private struct ProposalHistory {
             return
         }
         do {
-            guard let request = try agentRequest(configuration: configuration, language: language,
-                                                 id: approved?.id ?? UUID()) else { return }
-            let verified = request == approved && pendingApproval == request.id
+            let approval = pendingApproval
             pendingApproval = nil
-            guard verified else {
+            let retry = approval?.extendedWait == true ? approval : nil
+            guard var request = try agentRequest(configuration: configuration, language: language,
+                                                 id: approved?.id ?? UUID(), retryMedia: retry) else { return }
+            request.extendedWait = retry != nil
+            guard request == approved && approval == request else {
                 providerIssue = ProviderIssue(message: language.text("Review and approve this request before sending it.",
                                                                     "请先查看并同意本次数据发送。"))
                 return
@@ -1341,6 +1403,8 @@ private struct ProposalHistory {
     private func beginRequest(_ approved: AgentRequest, language: AppLanguage, connection: AgentConnection) {
         let session = self.session
         let grant = AgentAccess.generation
+        let output = AgentOutputTail()
+        liveOutput = output
         pendingRequest = approved
         connectingTasks += 1
         prompt = ""
@@ -1351,9 +1415,11 @@ private struct ProposalHistory {
             defer { connectingTasks -= 1 }
             do {
                 let response = try await Task.detached(priority: .userInitiated) {
-                    try await connection.propose(approved, session: session, language: language, grant: grant)
+                    try await connection.propose(approved, session: session, language: language, grant: grant, output: output)
                 }.value
                 guard pendingRequest?.id == approved.id else { return }
+                liveOutput = nil
+                AgentSendPermission.remember(approved.configuration)
                 pendingRequest = nil
                 followUp = false
                 let plan = response.plan
@@ -1369,13 +1435,25 @@ private struct ProposalHistory {
                 if !adviceOnly { comparison = .result }
             } catch {
                 guard pendingRequest?.id == approved.id else { return }
-                cancelRequest()
-                providerIssue = ProviderIssue.from(error, language: language, retryPrompt: approved.input)
+                finishAgentFailure(error, request: approved, language: language)
             }
         }
     }
 
+    private func finishAgentFailure(_ error: Error, request: AgentRequest, language: AppLanguage) {
+        cancelRequest()
+        providerIssue = ProviderIssue.from(error, language: language, retryPrompt: request.input,
+                                           extendedWait: request.extendedWait)
+        if let failure = error as? AgentPlanFailure, failure.isTimeout, !request.extendedWait,
+           prompt == request.input, !sendPhoto, references == nil,
+           request.assetID == info.assetId, request.revision == info.currentRevision {
+            timedOutRequest = request
+        }
+    }
+
     func cancelRequest() {
+        liveOutput = nil
+        timedOutRequest = nil
         let cancelled = pendingRequest
         if cancelled != nil { AgentAccess.lock() }
         pendingRequest = nil

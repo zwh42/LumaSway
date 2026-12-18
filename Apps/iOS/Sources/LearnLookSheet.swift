@@ -139,7 +139,7 @@ struct LearnLookSheet: View {
     private let textLimit = 16 * 1024
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var includeBefore = false
+    @State var includeBefore = false
     @State private var before: LearnLookInput?
     @State private var after: LearnLookInput?
     @State private var selectedSide = Side.before
@@ -214,8 +214,8 @@ struct LearnLookSheet: View {
                             .accessibilityIdentifier("learn.method")
                         }
                         if attachToAgent {
-                            Text(language.text("Attach the applied photo and references for one request. Check the recipient and previews in Chat before sending. AI suggests edits only.",
-                                               "仅本次附加当前已应用版本和参考图。回到对话后可补充要求，发送前核对接收方和预览。AI 只提修图建议。"))
+                            Text(language.text("Attach the applied photo and references for one request. You can add instructions in Agent before sending. AI suggests edits only.",
+                                               "仅本次附加当前已应用版本和参考图。回到对话后可补充要求，点发送才会上传。AI 只提修图建议。"))
                         } else {
                             Label(language.text("Analyze on this iPhone. Photos stay on this device.", "本机分析，照片不会发送给模型。"),
                                   systemImage: "lock.shield")

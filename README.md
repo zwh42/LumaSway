@@ -79,7 +79,7 @@ open build/LumaSway.app
 
 ## iOS
 
-**Bring your own API key.** In eligible regions, the iPhone App Store candidate offers 14 fixed API endpoints including DeepSeek, GLM, OpenRouter, Kimi and MiniMax. Confirm each request and preview edits before applying. [Endpoints and conditions](docs/research/ios-byok.md)
+**Bring your own API key.** In eligible regions, iPhone 0.1.2 offers 17 API profiles and 10 interactive plan profiles, including regional options. Approve sharing on the first send with a saved key. Review changes in **Edit steps**. [Endpoints and conditions](docs/research/ios-byok.md)
 
 Build the native iPhone app with the shared Rust engine and run its simulator tests. [iOS setup and testing](Apps/iOS/README.md) · [简体中文](Apps/iOS/README.zh-CN.md)
 
@@ -165,6 +165,7 @@ Add `lumasway mcp` to any MCP-compatible client:
 | :--- | :--- |
 | [Native UI design system](DESIGN.md) | Layout and interaction on macOS and iPhone. [Mac palette, symbols and image data](docs/planning/macos-studio-plan.md#mac-ui-rules) · [UI checks](docs/planning/macos-ui-verification.md#mac-style-checks) · [Design references](ThirdParty/README.md) |
 | [First-Principles Grading Guide (EN)](docs/guides/color-grading-first-principles.md) / [简体中文](docs/guides/color-grading-first-principles.zh-CN.md) | **Flagship handbook for humans and AI Agents:** light physics, perceptual psychology, Ansel Adams zones, Dominant/Focal/Subordinate color roles, style-to-parameter decomposition, and Agent guardrails. |
+| [Agent plans](docs/research/agent-plans.md) | Personal plans, image support and restrictions on Mac and iPhone. |
 | [AI connection guide](docs/guides/ai-providers-and-subscriptions.md) / [简体中文](docs/guides/ai-providers-and-subscriptions.zh-CN.md) | [Research](docs/research/agent-integrations.md) on vendor SDKs, terms, credential handling, CC Switch, MCP and ACP. |
 | [Photo Info and editable presets](docs/guides/portable-looks.md) / [简体中文](docs/guides/portable-looks.zh-CN.md) | Learn from a photo pair or text, import XMP or curves, and use LUTs and masks. Includes CLI and MCP exercises. |
 | [Grading Examples](docs/guides/grading-examples.md) / [简体中文](docs/guides/grading-examples.zh-CN.md) | 16 scene examples and four runnable exercises with original color charts. |

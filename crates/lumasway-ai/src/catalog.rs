@@ -153,6 +153,10 @@ impl ProviderPreset {
         provider_catalog().providers.contains(self)
     }
 
+    pub fn interactive_plan(&self) -> bool {
+        self.category == ProviderCategory::CodingPlan
+    }
+
     pub fn public_model_list(&self) -> bool {
         matches!(self.id.as_str(), "huggingface" | "vercel" | "opencode") && self.is_supported()
     }
@@ -254,9 +258,14 @@ fn bundled_catalog() -> &'static BundledCatalog {
                 && matches!(
                     p.category,
                     ProviderCategory::OpenPlatformApi
+                        | ProviderCategory::CodingPlan
                         | ProviderCategory::Offline
                         | ProviderCategory::Local
                 )
+                && (!p.interactive_plan()
+                    || (p.auth_method == AuthMethod::ApiKey && p.env_var.is_empty()
+                        && p.alt_env_vars.is_empty() && !p.offline && p.base_url.starts_with("https://")
+                        && p.protocol == WireProtocol::OpenAiChatCompletions))
                 && p.protocol != WireProtocol::OpenAiCodexResponses
                 && match (&p.auth_method, &p.oauth) {
                     (AuthMethod::None | AuthMethod::ApiKey, None) => true,

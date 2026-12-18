@@ -154,6 +154,13 @@ public struct MainWorkspaceView: View {
                 }
             }
         }
+        .disabled(vm.editingAgentPrompt)
+        .overlay {
+            if vm.editingAgentPrompt {
+                AgentPromptEditor(vm: vm)
+            }
+        }
+        .onDisappear { vm.editingAgentPrompt = false }
         .modifier(StudioShortcutScope())
     }
 

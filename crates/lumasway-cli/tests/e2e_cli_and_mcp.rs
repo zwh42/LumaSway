@@ -1028,7 +1028,18 @@ fn provider_catalog_auth_lifecycle_and_zero_secret_leakage() {
     assert!(providers.iter().any(|p| p["id"] == "openrouter" && p["authMethod"] == "apiKeyOrPkceBrowser"));
     assert!(providers.iter().any(|p| p["id"] == "kimi-global" && p["baseUrl"] == "https://api.moonshot.ai/v1"));
     assert!(providers.iter().any(|p| p["id"] == "glm" && p["category"] == "openPlatformApi"));
-    assert!(providers.iter().all(|p| p["policyStatus"] == "official" && p["category"] != "codingPlan"));
+    assert!(providers.iter().all(|p| p["policyStatus"] == "official"));
+    let plans: Vec<_> = providers.iter().filter(|p| p["category"] == "codingPlan").collect();
+    assert_eq!(plans.len(), 10);
+    for p in plans {
+        assert_eq!(p["interactiveAppOnly"], true);
+        let (code, _, _) = run_with_auth(
+            &["auth", "login", "--profile", p["id"].as_str().unwrap(), "--api-key-stdin", "--json"],
+            Some("synthetic-disabled-key"),
+        );
+        assert_ne!(code, 0);
+        assert!(!auth_file.exists());
+    }
     assert!(advisories.iter().any(|a| a["id"] == "anthropic-claude-subscription"));
     for id in [
         "chatgpt-codex", "github-copilot", "kimi-code", "kimi-code-global", "qwen-oauth",

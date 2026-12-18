@@ -1,5 +1,7 @@
 # LumaSway iOS release preparation
 
+**2026-12-19 · iOS 0.1.2 (18)** · [App Store submission and verification](byok-0.1.2/README.md).
+
 **2026-12-18 · iOS 0.1.1 (17)** uses AppStoreBYOK. See the [submission materials and checks](byok-0.1.1/README.md). The local-only launch materials below refer to previous versions.
 
 For the first release including Mainland China, use the `AppStore` configuration (`0.1.0 (4)`). The current source disables Agent connections for this configuration and includes the corresponding bilingual privacy policy. Generate the public site with `site/build.py --local-advisor-only` and verify the configured production URLs and any issued filing number against the same signed IPA. The existing `0.1.0 (1)` App Store Connect build is an earlier BYOK candidate. Select `AppStore` when archiving. For a CLI archive, pass `-configuration AppStore` to `xcodebuild archive`.

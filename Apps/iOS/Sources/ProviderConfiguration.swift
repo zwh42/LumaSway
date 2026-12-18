@@ -98,6 +98,9 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
     var imageInput: Bool? {
         guard !isUnconfigured, let preset, preset.mobileGroup != nil, !selectedModel.isEmpty,
               !requestEndpoint.isEmpty else { return nil }
+        if preset.interactivePlan {
+            return requestEndpoint == preset.baseUrl && selectedModel == preset.defaultModel && preset.supportsVision
+        }
         if let declared = matchingOption?.declaredInput { return declared }
         guard hasFixedEndpoint, requestEndpoint == preset.baseUrl,
               selectedModel == preset.defaultModel else { return nil }
@@ -231,7 +234,7 @@ extension ProviderPreset {
     var mobileGroup: MobileProviderGroup? {
         guard policyStatus == "official" else { return nil }
         if category == "local", authMethod == "none" { return .local }
-        guard category == "openPlatformApi", acceptsApiKey else { return nil }
+        guard category == "openPlatformApi" || interactivePlan, acceptsApiKey else { return nil }
         return .openAPI
     }
 }
@@ -250,7 +253,8 @@ struct ProviderIssue: Equatable {
     let message: String
     var recovery: Recovery? = nil
 
-    static func from(_ error: Error, language: AppLanguage, retryPrompt: String? = nil) -> Self {
+    static func from(_ error: Error, language: AppLanguage, retryPrompt: String? = nil,
+                     extendedWait: Bool = false) -> Self {
         if error is PhotoEditsOnly { return Self(message: AppStrings(language).photoEditsOnly) }
         if let failure = error as? HFLogin.Failure {
             if case .retry = failure { return Self(message: failure.message(language), recovery: retryPrompt.map(Recovery.retry)) }
@@ -286,6 +290,26 @@ struct ProviderIssue: Equatable {
             }
         }
         if let failure = error as? AgentPlanFailure {
+            if failure.isTimeout {
+                let reason: String
+                switch failure.httpStatus {
+                case 408:
+                    reason = language.text("The provider reported a request timeout (HTTP 408).",
+                                           "服务商报告请求超时（HTTP 408）。")
+                case 504:
+                    reason = language.text("The provider’s gateway timed out waiting for a response (HTTP 504).",
+                                           "服务商网关等待响应超时（HTTP 504）。")
+                default:
+                    let limit = extendedWait ? 120 : 60
+                    reason = language.text("The request timed out before a complete reply arrived. The wait limit was \(limit) seconds.",
+                                           "请求超时，未收到完整方案。本次等待上限为 \(limit) 秒。")
+                }
+                let advice = extendedWait
+                    ? language.text(" Your draft is saved. Try again later.", " 已保留草稿，请稍后再试。")
+                    : language.text(" The model may still be processing or the network may be slow.",
+                                    " 模型可能仍在处理，或网络响应较慢。")
+                return Self(message: reason + advice)
+            }
             switch (failure.exitCode, failure.httpStatus) {
             case (8, _):
                 return Self(message: language.text("Photo input was blocked. Check the model or send without a preview.",
@@ -296,8 +320,6 @@ struct ProviderIssue: Equatable {
             case (_, 429):
                 return Self(message: language.text("The provider is rate limiting requests. Wait a moment and retry.",
                                                    "服务商请求过于频繁，请稍候重试。"), recovery: retry)
-            case (_, 408), (_, 504):
-                return Self(message: language.text("The provider took too long to respond.", "服务商响应超时。"), recovery: retry)
             case (_, 400..<500):
                 return Self(message: language.text("The provider rejected the request. Check the endpoint and model.",
                                                    "服务商拒绝了本次请求。请检查端点和模型。"), recovery: .settings)
@@ -322,6 +344,8 @@ struct ProviderIssue: Equatable {
 enum MobileAPI {
     static let reviewed: Set<String> = [
         "huggingface", "vercel", "opencode",
+        "minimax-plan", "minimax-plan-global", "kimi-plan", "kimi-plan-global",
+        "ark-coding", "ark-plan", "tencent-plan", "qianfan-plan", "step-plan", "opencode-go",
         "deepseek", "glm", "zai", "openrouter", "kimi", "kimi-global",
         "minimax", "minimax-global", "siliconflow", "siliconflow-global",
         "groq", "volcengine", "hunyuan", "qianfan"
@@ -340,6 +364,13 @@ enum MobileAPI {
 
     private static func aliases(for id: String) -> String {
         switch id {
+        case "minimax-plan", "minimax-plan-global": "MiniMax 稀宇 Coding Plan Token Plan M Plan"
+        case "kimi-plan", "kimi-plan-global": "月之暗面 Kimi Code Coding Plan"
+        case "ark-coding", "ark-plan": "火山引擎 豆包 方舟 Volcengine"
+        case "tencent-plan": "腾讯云 TokenHub"
+        case "qianfan-plan": "百度 千帆 Qianfan"
+        case "step-plan": "阶跃星辰 StepFun Step Plan Token Plan"
+        case "opencode-go": "OpenCode Go Plus"
         case "deepseek": "深度求索 深度探索 深求 ds shenduqiusuo"
         case "glm", "zai": "智谱 清言 智谱清言 zhipu bigmodel chatglm glm"
         case "openrouter": "openrouter 开放路由 模型聚合 路由器"
@@ -386,7 +417,8 @@ enum MobileAPI {
             }
             let primary = [p.id, p.displayName.text(for: .en), p.displayName.text(for: .zhCN),
                            aliases(for: p.id), p.vendor ?? "", URL(string: p.baseUrl)?.host ?? ""].map(normalized)
-            let fields = primary + [normalized(region), normalized(p.defaultModel), normalized(p.baseUrl)]
+            var fields = primary + [normalized(region), normalized(p.defaultModel), normalized(p.baseUrl)]
+            if p.interactivePlan { fields.append(normalized("Agent 套餐 订阅 Plan")) }
             guard terms.allSatisfy({ term in fields.contains { $0.contains(term) } }) else { continue }
             let score = terms.reduce(0) { sum, term in
                 if primary.contains(term) { return sum + 5 }

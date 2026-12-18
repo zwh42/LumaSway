@@ -461,10 +461,6 @@ public struct CanvasView: View {
                 }
             }
             separator
-            tool(vm.peekingOriginal ? "eye.fill" : "eye", title: vm.strings.holdOriginal, active: vm.peekingOriginal) {
-                vm.peekingOriginal.toggle()
-            }
-            .help(zh ? "切换原片，或按住照片临时查看" : "Toggle original, or press and hold the photo for a quick look")
             tool("rectangle.split.2x1", title: vm.strings.compareSplit, active: vm.showSplitCompare && !vm.peekingOriginal) {
                 vm.showSplitCompare = vm.peekingOriginal || !vm.showSplitCompare
                 vm.peekingOriginal = false
