@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-12-17",
+  "updatedOn": "2026-12-20",
   "attributionPolicy": "Original parametric recipes synthesized by LumaSway from documented color-grading principles. Every source citation credits the original community creator, guide, or textbook without reproducing copyrighted text or proprietary LUT files.",
   "methodologyReferences": [
     {
@@ -7792,6 +7792,3016 @@
           "op": "reset",
           "id": "look.lut",
           "reason": "移除原有染色，让灰阶保持中性"
+        }
+      ]
+    },
+    {
+      "id": "atlas-sunlit-salt",
+      "category": "outdoors",
+      "name": {
+        "en": "Sunlit Salt",
+        "zhCn": "盐滩晴光"
+      },
+      "description": {
+        "en": "Keep footprints visible on bright salt flats.",
+        "zhCn": "白色盐滩留住脚印的层次。"
+      },
+      "tags": [
+        "盐滩晴光",
+        "Sunlit Salt",
+        "white salt",
+        "cyan pools",
+        "sky"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "white salt",
+        "focal": "cyan pools",
+        "supporting": "sky"
+      },
+      "guidance": "Keep footprints visible on bright salt flats.",
+      "pitfalls": "Compare at half strength. Check detail in cyan pools and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.24,
+          "reason": "控制明暗层次 · 盐滩晴光"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -32,
+          "reason": "控制明暗层次 · 盐滩晴光"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 13,
+          "reason": "控制明暗层次 · 盐滩晴光"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 214,
+          "reason": "选择中间调冷蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 5,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -12,
+          "reason": "区分相邻色带 · 盐滩晴光"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.lum",
+          "value": 12,
+          "reason": "区分相邻色带 · 盐滩晴光"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 8,
+          "reason": "控制表面细节 · 盐滩晴光"
+        }
+      ]
+    },
+    {
+      "id": "atlas-pine-mist",
+      "category": "outdoors",
+      "name": {
+        "en": "Pine Mist",
+        "zhCn": "松林晨雾"
+      },
+      "description": {
+        "en": "Keep mist layered without washing out tree trunks.",
+        "zhCn": "林间雾气保留层次，别把树干提灰。"
+      },
+      "tags": [
+        "松林晨雾",
+        "Pine Mist",
+        "pine",
+        "fog",
+        "bark"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "pine",
+        "focal": "fog",
+        "supporting": "bark"
+      },
+      "guidance": "Keep mist layered without washing out tree trunks.",
+      "pitfalls": "Compare at half strength. Check detail in fog and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -13,
+          "reason": "控制明暗层次 · 松林晨雾"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 17,
+          "reason": "控制明暗层次 · 松林晨雾"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -8,
+          "reason": "控制明暗层次 · 松林晨雾"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -19,
+          "reason": "区分相邻色带 · 松林晨雾"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.hue",
+          "value": 16,
+          "reason": "区分相邻色带 · 松林晨雾"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": -9,
+          "reason": "控制表面细节 · 松林晨雾"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 6,
+          "reason": "调整画面质感 · 松林晨雾"
+        }
+      ]
+    },
+    {
+      "id": "atlas-red-canyon",
+      "category": "outdoors",
+      "name": {
+        "en": "Red Canyon",
+        "zhCn": "赤岩斜照"
+      },
+      "description": {
+        "en": "Reveal strata in side light and watch saturated reds.",
+        "zhCn": "砂岩侧光突出断面，红色过浓就降强度。"
+      },
+      "tags": [
+        "赤岩斜照",
+        "Red Canyon",
+        "sandstone",
+        "red cliffs",
+        "shade"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "sandstone",
+        "focal": "red cliffs",
+        "supporting": "shade"
+      },
+      "guidance": "Reveal strata in side light and watch saturated reds.",
+      "pitfalls": "Compare at half strength. Check detail in red cliffs and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 8,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -24,
+          "reason": "控制明暗层次 · 赤岩斜照"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 15,
+          "reason": "控制明暗层次 · 赤岩斜照"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.hue",
+          "value": 6,
+          "reason": "区分相邻色带 · 赤岩斜照"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": 9,
+          "reason": "区分相邻色带 · 赤岩斜照"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -16,
+          "reason": "区分相邻色带 · 赤岩斜照"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 18,
+          "reason": "控制表面细节 · 赤岩斜照"
+        }
+      ]
+    },
+    {
+      "id": "atlas-glacier-lake",
+      "category": "outdoors",
+      "name": {
+        "en": "Glacier Lake",
+        "zhCn": "冰湖浅蓝"
+      },
+      "description": {
+        "en": "Separate glacial water from snow and check for cyan whites.",
+        "zhCn": "适合冰川融水，检查雪面是否泛青。"
+      },
+      "tags": [
+        "冰湖浅蓝",
+        "Glacier Lake",
+        "pale blue",
+        "turquoise",
+        "snow"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "pale blue",
+        "focal": "turquoise",
+        "supporting": "snow"
+      },
+      "guidance": "Separate glacial water from snow and check for cyan whites.",
+      "pitfalls": "Compare at half strength. Check detail in turquoise and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 214,
+          "reason": "选择中间调冷蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 9,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -18,
+          "reason": "控制明暗层次 · 冰湖浅蓝"
+        },
+        {
+          "op": "set",
+          "id": "light.whites",
+          "value": 9,
+          "reason": "控制明暗层次 · 冰湖浅蓝"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.hue",
+          "value": -14,
+          "reason": "区分相邻色带 · 冰湖浅蓝"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": 11,
+          "reason": "区分相邻色带 · 冰湖浅蓝"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -9,
+          "reason": "区分相邻色带 · 冰湖浅蓝"
+        },
+        {
+          "op": "set",
+          "id": "light.dehaze",
+          "value": 8,
+          "reason": "控制明暗层次 · 冰湖浅蓝"
+        }
+      ]
+    },
+    {
+      "id": "atlas-oat-fields",
+      "category": "outdoors",
+      "name": {
+        "en": "Oat Fields",
+        "zhCn": "麦浪"
+      },
+      "description": {
+        "en": "Keep glints on backlit grain.",
+        "zhCn": "逆光麦田保留穗尖光泽。"
+      },
+      "tags": [
+        "麦浪",
+        "Oat Fields",
+        "gold",
+        "wheat tips",
+        "green"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "gold",
+        "focal": "wheat tips",
+        "supporting": "green"
+      },
+      "guidance": "Keep glints on backlit grain.",
+      "pitfalls": "Compare at half strength. Check detail in wheat tips and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 10,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -21,
+          "reason": "控制明暗层次 · 麦浪"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 12,
+          "reason": "控制明暗层次 · 麦浪"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": -12,
+          "reason": "区分相邻色带 · 麦浪"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.lum",
+          "value": 10,
+          "reason": "区分相邻色带 · 麦浪"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -16,
+          "reason": "区分相邻色带 · 麦浪"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 12,
+          "reason": "控制表面细节 · 麦浪"
+        }
+      ]
+    },
+    {
+      "id": "atlas-volcanic-ash",
+      "category": "outdoors",
+      "name": {
+        "en": "Volcanic Ash",
+        "zhCn": "火山灰"
+      },
+      "description": {
+        "en": "Anchor dark sand while retaining surf texture.",
+        "zhCn": "黑沙滩压实黑位，保留白浪细节。"
+      },
+      "tags": [
+        "火山灰",
+        "Volcanic Ash",
+        "charcoal",
+        "foam",
+        "slate"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "charcoal",
+        "focal": "foam",
+        "supporting": "slate"
+      },
+      "guidance": "Anchor dark sand while retaining surf texture.",
+      "pitfalls": "Compare at half strength. Check detail in foam and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.16,
+          "reason": "控制明暗层次 · 火山灰"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 19,
+          "reason": "控制明暗层次 · 火山灰"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -28,
+          "reason": "控制明暗层次 · 火山灰"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -11,
+          "reason": "控制明暗层次 · 火山灰"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -32,
+          "reason": "平衡整体色彩 · 火山灰"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 13,
+          "reason": "控制表面细节 · 火山灰"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 218,
+          "reason": "分离冷暖光 · 火山灰"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 6,
+          "reason": "分离冷暖光 · 火山灰"
+        }
+      ]
+    },
+    {
+      "id": "atlas-blue-ridge",
+      "category": "outdoors",
+      "name": {
+        "en": "Blue Ridge",
+        "zhCn": "远山叠青"
+      },
+      "description": {
+        "en": "Retain aerial perspective between distant ridges.",
+        "zhCn": "山峦重叠时保留远近空气感。"
+      },
+      "tags": [
+        "远山叠青",
+        "Blue Ridge",
+        "blue grey",
+        "ridge",
+        "fog"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "blue grey",
+        "focal": "ridge",
+        "supporting": "fog"
+      },
+      "guidance": "Retain aerial perspective between distant ridges.",
+      "pitfalls": "Compare at half strength. Check detail in ridge and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 214,
+          "reason": "选择中间调冷蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 6,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -9,
+          "reason": "控制明暗层次 · 远山叠青"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 11,
+          "reason": "控制明暗层次 · 远山叠青"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -15,
+          "reason": "区分相邻色带 · 远山叠青"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -9,
+          "reason": "区分相邻色带 · 远山叠青"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 205,
+          "reason": "分离冷暖光 · 远山叠青"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 9,
+          "reason": "分离冷暖光 · 远山叠青"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 8,
+          "reason": "调整画面质感 · 远山叠青"
+        }
+      ]
+    },
+    {
+      "id": "atlas-frosted-reeds",
+      "category": "outdoors",
+      "name": {
+        "en": "Frosted Reeds",
+        "zhCn": "芦苇薄霜"
+      },
+      "description": {
+        "en": "Hold frost detail against cool shadows.",
+        "zhCn": "用冷影衬托芦苇，检查霜面高光。"
+      },
+      "tags": [
+        "芦苇薄霜",
+        "Frosted Reeds",
+        "silver",
+        "reeds",
+        "ice"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "silver",
+        "focal": "reeds",
+        "supporting": "ice"
+      },
+      "guidance": "Hold frost detail against cool shadows.",
+      "pitfalls": "Compare at half strength. Check detail in reeds and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.18,
+          "reason": "控制明暗层次 · 芦苇薄霜"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -25,
+          "reason": "控制明暗层次 · 芦苇薄霜"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 20,
+          "reason": "控制明暗层次 · 芦苇薄霜"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -21,
+          "reason": "区分相邻色带 · 芦苇薄霜"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 221,
+          "reason": "分离冷暖光 · 芦苇薄霜"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 11,
+          "reason": "分离冷暖光 · 芦苇薄霜"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 42,
+          "reason": "分离冷暖光 · 芦苇薄霜"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 7,
+          "reason": "分离冷暖光 · 芦苇薄霜"
+        }
+      ]
+    },
+    {
+      "id": "atlas-amber-orchard",
+      "category": "outdoors",
+      "name": {
+        "en": "Amber Orchard",
+        "zhCn": "橘园午后"
+      },
+      "description": {
+        "en": "Separate fruit from leaves and check orange clipping.",
+        "zhCn": "果实与绿叶分离，防止橙色溢出。"
+      },
+      "tags": [
+        "橘园午后",
+        "Amber Orchard",
+        "olive",
+        "oranges",
+        "wood"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "olive",
+        "focal": "oranges",
+        "supporting": "wood"
+      },
+      "guidance": "Separate fruit from leaves and check orange clipping.",
+      "pitfalls": "Compare at half strength. Check detail in oranges and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 6,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": 12,
+          "reason": "区分相邻色带 · 橘园午后"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 9,
+          "reason": "区分相邻色带 · 橘园午后"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.hue",
+          "value": -15,
+          "reason": "区分相邻色带 · 橘园午后"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -14,
+          "reason": "区分相邻色带 · 橘园午后"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -16,
+          "reason": "控制明暗层次 · 橘园午后"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -6,
+          "reason": "控制明暗层次 · 橘园午后"
+        }
+      ]
+    },
+    {
+      "id": "atlas-rain-pool",
+      "category": "outdoors",
+      "name": {
+        "en": "Rain Pool",
+        "zhCn": "雨后水洼"
+      },
+      "description": {
+        "en": "Set reflected sky against wet pavement texture.",
+        "zhCn": "用倒影里的天光衬托路面纹理。"
+      },
+      "tags": [
+        "雨后水洼",
+        "Rain Pool",
+        "graphite",
+        "sky",
+        "asphalt"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "graphite",
+        "focal": "sky",
+        "supporting": "asphalt"
+      },
+      "guidance": "Set reflected sky against wet pavement texture.",
+      "pitfalls": "Compare at half strength. Check detail in sky and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 17,
+          "reason": "控制明暗层次 · 雨后水洼"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -22,
+          "reason": "控制明暗层次 · 雨后水洼"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 9,
+          "reason": "控制明暗层次 · 雨后水洼"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -13,
+          "reason": "控制明暗层次 · 雨后水洼"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": -18,
+          "reason": "区分相邻色带 · 雨后水洼"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": 10,
+          "reason": "区分相邻色带 · 雨后水洼"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 16,
+          "reason": "控制表面细节 · 雨后水洼"
+        }
+      ]
+    },
+    {
+      "id": "atlas-green-tide",
+      "category": "outdoors",
+      "name": {
+        "en": "Green Tide",
+        "zhCn": "翡翠潮"
+      },
+      "description": {
+        "en": "Check cyan gradients around rocks in shallow surf.",
+        "zhCn": "适合礁石与浅海，检查青色过渡。"
+      },
+      "tags": [
+        "翡翠潮",
+        "Green Tide",
+        "teal",
+        "foam",
+        "rock"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "teal",
+        "focal": "foam",
+        "supporting": "rock"
+      },
+      "guidance": "Check cyan gradients around rocks in shallow surf.",
+      "pitfalls": "Compare at half strength. Check detail in foam and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "hsl.aqua.hue",
+          "value": -18,
+          "reason": "区分相邻色带 · 翡翠潮"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": 14,
+          "reason": "区分相邻色带 · 翡翠潮"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": -22,
+          "reason": "区分相邻色带 · 翡翠潮"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -9,
+          "reason": "区分相邻色带 · 翡翠潮"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -35,
+          "reason": "控制明暗层次 · 翡翠潮"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 14,
+          "reason": "控制明暗层次 · 翡翠潮"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 7,
+          "reason": "控制表面细节 · 翡翠潮"
+        }
+      ]
+    },
+    {
+      "id": "atlas-moss-floor",
+      "category": "outdoors",
+      "name": {
+        "en": "Moss Floor",
+        "zhCn": "苔痕"
+      },
+      "description": {
+        "en": "Lift moss in overcast light and check shadow noise.",
+        "zhCn": "阴天苔藓提亮绿色，暗部噪点重时回调。"
+      },
+      "tags": [
+        "苔痕",
+        "Moss Floor",
+        "moss",
+        "droplets",
+        "soil"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "moss",
+        "focal": "droplets",
+        "supporting": "soil"
+      },
+      "guidance": "Lift moss in overcast light and check shadow noise.",
+      "pitfalls": "Compare at half strength. Check detail in droplets and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 214,
+          "reason": "选择中间调冷蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 4,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.lum",
+          "value": 19,
+          "reason": "区分相邻色带 · 苔痕"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.sat",
+          "value": -9,
+          "reason": "区分相邻色带 · 苔痕"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.hue",
+          "value": 12,
+          "reason": "区分相邻色带 · 苔痕"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 19,
+          "reason": "控制表面细节 · 苔痕"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 8,
+          "reason": "控制明暗层次 · 苔痕"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -10,
+          "reason": "控制明暗层次 · 苔痕"
+        }
+      ]
+    },
+    {
+      "id": "atlas-dune-lines",
+      "category": "outdoors",
+      "name": {
+        "en": "Sunset Dunes",
+        "zhCn": "沙脊"
+      },
+      "description": {
+        "en": "Preserve the long shadows of sunset dunes.",
+        "zhCn": "保留日落沙丘的长阴影。"
+      },
+      "tags": [
+        "沙脊",
+        "Sunset Dunes",
+        "ochre",
+        "rim light",
+        "umber"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "hard",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "ochre",
+        "focal": "rim light",
+        "supporting": "umber"
+      },
+      "guidance": "Preserve the long shadows of sunset dunes.",
+      "pitfalls": "Compare at half strength. Check detail in rim light and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.12,
+          "reason": "控制明暗层次 · 沙脊"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 14,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 21,
+          "reason": "控制明暗层次 · 沙脊"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": -13,
+          "reason": "控制明暗层次 · 沙脊"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -19,
+          "reason": "控制明暗层次 · 沙脊"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -12,
+          "reason": "区分相邻色带 · 沙脊"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 10,
+          "reason": "控制表面细节 · 沙脊"
+        }
+      ]
+    },
+    {
+      "id": "atlas-lavender-dusk",
+      "category": "outdoors",
+      "name": {
+        "en": "Lavender Dusk",
+        "zhCn": "暮紫"
+      },
+      "description": {
+        "en": "Watch for banding in violet twilight skies.",
+        "zhCn": "适合日落余晖，留意天空色带。"
+      },
+      "tags": [
+        "暮紫",
+        "Lavender Dusk",
+        "lavender",
+        "sunset",
+        "blue"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "lavender",
+        "focal": "sunset",
+        "supporting": "blue"
+      },
+      "guidance": "Watch for banding in violet twilight skies.",
+      "pitfalls": "Compare at half strength. Check detail in sunset and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -27,
+          "reason": "控制明暗层次 · 暮紫"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -8,
+          "reason": "控制明暗层次 · 暮紫"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": 14,
+          "reason": "区分相邻色带 · 暮紫"
+        },
+        {
+          "op": "set",
+          "id": "hsl.purple.sat",
+          "value": 10,
+          "reason": "区分相邻色带 · 暮紫"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 256,
+          "reason": "分离冷暖光 · 暮紫"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 12,
+          "reason": "分离冷暖光 · 暮紫"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 29,
+          "reason": "分离冷暖光 · 暮紫"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 11,
+          "reason": "分离冷暖光 · 暮紫"
+        }
+      ]
+    },
+    {
+      "id": "atlas-windblown-snow",
+      "category": "outdoors",
+      "name": {
+        "en": "Windblown Snow",
+        "zhCn": "风雪白"
+      },
+      "description": {
+        "en": "Keep a contour where the snow meets the sky.",
+        "zhCn": "雪线与天空接近时保留轮廓。"
+      },
+      "tags": [
+        "风雪白",
+        "Windblown Snow",
+        "snow",
+        "summit",
+        "cloud"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "snow",
+        "focal": "summit",
+        "supporting": "cloud"
+      },
+      "guidance": "Keep a contour where the snow meets the sky.",
+      "pitfalls": "Compare at half strength. Check detail in summit and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.31,
+          "reason": "控制明暗层次 · 风雪白"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -42,
+          "reason": "控制明暗层次 · 风雪白"
+        },
+        {
+          "op": "set",
+          "id": "light.whites",
+          "value": 6,
+          "reason": "控制明暗层次 · 风雪白"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 10,
+          "reason": "控制明暗层次 · 风雪白"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -22,
+          "reason": "区分相邻色带 · 风雪白"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 9,
+          "reason": "控制表面细节 · 风雪白"
+        },
+        {
+          "op": "set",
+          "id": "light.dehaze",
+          "value": 5,
+          "reason": "控制明暗层次 · 风雪白"
+        }
+      ]
+    },
+    {
+      "id": "atlas-rainforest-shade",
+      "category": "outdoors",
+      "name": {
+        "en": "Rainforest Shade",
+        "zhCn": "雨林深处"
+      },
+      "description": {
+        "en": "Preserve small pools of sunlight in dense foliage.",
+        "zhCn": "密林中保留斑驳日光，检查暗部。"
+      },
+      "tags": [
+        "雨林深处",
+        "Rainforest Shade",
+        "green",
+        "sun patches",
+        "shadow"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "green",
+        "focal": "sun patches",
+        "supporting": "shadow"
+      },
+      "guidance": "Preserve small pools of sunlight in dense foliage.",
+      "pitfalls": "Compare at half strength. Check detail in sun patches and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.18,
+          "reason": "控制明暗层次 · 雨林深处"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -38,
+          "reason": "控制明暗层次 · 雨林深处"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 19,
+          "reason": "控制明暗层次 · 雨林深处"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.hue",
+          "value": 23,
+          "reason": "区分相邻色带 · 雨林深处"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.lum",
+          "value": -13,
+          "reason": "区分相邻色带 · 雨林深处"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -17,
+          "reason": "区分相邻色带 · 雨林深处"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 185,
+          "reason": "分离冷暖光 · 雨林深处"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 8,
+          "reason": "分离冷暖光 · 雨林深处"
+        }
+      ]
+    },
+    {
+      "id": "atlas-tram-window",
+      "category": "city-light",
+      "name": {
+        "en": "Tram Window",
+        "zhCn": "电车窗边"
+      },
+      "description": {
+        "en": "Separate warm cabin light from cool daylight.",
+        "zhCn": "车厢暖光与窗外冷光分离。"
+      },
+      "tags": [
+        "电车窗边",
+        "Tram Window",
+        "slate",
+        "amber",
+        "glass"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "slate",
+        "focal": "amber",
+        "supporting": "glass"
+      },
+      "guidance": "Separate warm cabin light from cool daylight.",
+      "pitfalls": "Compare at half strength. Check detail in amber and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -22,
+          "reason": "控制明暗层次 · 电车窗边"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 18,
+          "reason": "控制明暗层次 · 电车窗边"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 4,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 201,
+          "reason": "分离冷暖光 · 电车窗边"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 13,
+          "reason": "分离冷暖光 · 电车窗边"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 38,
+          "reason": "分离冷暖光 · 电车窗边"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 12,
+          "reason": "分离冷暖光 · 电车窗边"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 8,
+          "reason": "调整画面质感 · 电车窗边"
+        }
+      ]
+    },
+    {
+      "id": "atlas-brick-alley",
+      "category": "city-light",
+      "name": {
+        "en": "Brick Alley",
+        "zhCn": "砖巷"
+      },
+      "description": {
+        "en": "Emphasize mortar lines without making brick brittle.",
+        "zhCn": "旧墙侧光保留砖缝，避免锐化过度。"
+      },
+      "tags": [
+        "砖巷",
+        "Brick Alley",
+        "brick",
+        "signs",
+        "shadow"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "brick",
+        "focal": "signs",
+        "supporting": "shadow"
+      },
+      "guidance": "Emphasize mortar lines without making brick brittle.",
+      "pitfalls": "Compare at half strength. Check detail in signs and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "hsl.red.hue",
+          "value": 9,
+          "reason": "区分相邻色带 · 砖巷"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -11,
+          "reason": "区分相邻色带 · 砖巷"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.lum",
+          "value": -8,
+          "reason": "区分相邻色带 · 砖巷"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -10,
+          "reason": "控制明暗层次 · 砖巷"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 21,
+          "reason": "控制表面细节 · 砖巷"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 12,
+          "reason": "控制明暗层次 · 砖巷"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 11,
+          "reason": "调整画面质感 · 砖巷"
+        }
+      ]
+    },
+    {
+      "id": "atlas-milk-glass",
+      "category": "city-light",
+      "name": {
+        "en": "Milk Glass",
+        "zhCn": "乳白玻璃"
+      },
+      "description": {
+        "en": "Soften glare on frosted glass while keeping edges.",
+        "zhCn": "磨砂玻璃柔化反光，保留边线。"
+      },
+      "tags": [
+        "乳白玻璃",
+        "Milk Glass",
+        "ivory",
+        "reflection",
+        "grey"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "balanced",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "ivory",
+        "focal": "reflection",
+        "supporting": "grey"
+      },
+      "guidance": "Soften glare on frosted glass while keeping edges.",
+      "pitfalls": "Compare at half strength. Check detail in reflection and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.22,
+          "reason": "控制明暗层次 · 乳白玻璃"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -29,
+          "reason": "控制明暗层次 · 乳白玻璃"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 22,
+          "reason": "控制明暗层次 · 乳白玻璃"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": -18,
+          "reason": "控制表面细节 · 乳白玻璃"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -15,
+          "reason": "平衡整体色彩 · 乳白玻璃"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -4,
+          "reason": "控制明暗层次 · 乳白玻璃"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 5,
+          "reason": "调整画面质感 · 乳白玻璃"
+        }
+      ]
+    },
+    {
+      "id": "atlas-cobalt-metro",
+      "category": "city-light",
+      "name": {
+        "en": "Cobalt Metro",
+        "zhCn": "钴蓝地铁"
+      },
+      "description": {
+        "en": "Isolate blue signage on cool platforms and check skin.",
+        "zhCn": "冷光站台突出蓝色标识，检查肤色。"
+      },
+      "tags": [
+        "钴蓝地铁",
+        "Cobalt Metro",
+        "steel",
+        "cobalt",
+        "lights"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "steel",
+        "focal": "cobalt",
+        "supporting": "lights"
+      },
+      "guidance": "Isolate blue signage on cool platforms and check skin.",
+      "pitfalls": "Compare at half strength. Check detail in cobalt and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 214,
+          "reason": "选择中间调冷蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 12,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -18,
+          "reason": "区分相邻色带 · 钴蓝地铁"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": 14,
+          "reason": "区分相邻色带 · 钴蓝地铁"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": -8,
+          "reason": "区分相邻色带 · 钴蓝地铁"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 19,
+          "reason": "控制明暗层次 · 钴蓝地铁"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -25,
+          "reason": "控制明暗层次 · 钴蓝地铁"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 228,
+          "reason": "分离冷暖光 · 钴蓝地铁"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 9,
+          "reason": "分离冷暖光 · 钴蓝地铁"
+        }
+      ]
+    },
+    {
+      "id": "atlas-paper-lanterns",
+      "category": "city-light",
+      "name": {
+        "en": "Paper Lanterns",
+        "zhCn": "灯笼街"
+      },
+      "description": {
+        "en": "Preserve red paper texture around lantern bulbs.",
+        "zhCn": "压住灯芯亮度，保留红纸纹理。"
+      },
+      "tags": [
+        "灯笼街",
+        "Paper Lanterns",
+        "red",
+        "flame",
+        "night"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "red",
+        "focal": "flame",
+        "supporting": "night"
+      },
+      "guidance": "Preserve red paper texture around lantern bulbs.",
+      "pitfalls": "Compare at half strength. Check detail in flame and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.19,
+          "reason": "控制明暗层次 · 灯笼街"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -53,
+          "reason": "控制明暗层次 · 灯笼街"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.hue",
+          "value": -5,
+          "reason": "区分相邻色带 · 灯笼街"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": -15,
+          "reason": "区分相邻色带 · 灯笼街"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 12,
+          "reason": "区分相邻色带 · 灯笼街"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 12,
+          "reason": "控制明暗层次 · 灯笼街"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 10,
+          "reason": "调整画面质感 · 灯笼街"
+        }
+      ]
+    },
+    {
+      "id": "atlas-brass-cafe",
+      "category": "city-light",
+      "name": {
+        "en": "Brass Cafe",
+        "zhCn": "黄铜咖啡馆"
+      },
+      "description": {
+        "en": "Hold highlights on warm metal indoors.",
+        "zhCn": "室内暖光保留金属高光。"
+      },
+      "tags": [
+        "黄铜咖啡馆",
+        "Brass Cafe",
+        "brown",
+        "brass",
+        "wood"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "brown",
+        "focal": "brass",
+        "supporting": "wood"
+      },
+      "guidance": "Hold highlights on warm metal indoors.",
+      "pitfalls": "Compare at half strength. Check detail in brass and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 12,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -33,
+          "reason": "控制明暗层次 · 黄铜咖啡馆"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -7,
+          "reason": "控制明暗层次 · 黄铜咖啡馆"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -17,
+          "reason": "区分相邻色带 · 黄铜咖啡馆"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.lum",
+          "value": 7,
+          "reason": "区分相邻色带 · 黄铜咖啡馆"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 9,
+          "reason": "调整画面质感 · 黄铜咖啡馆"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 14,
+          "reason": "调整画面质感 · 黄铜咖啡馆"
+        }
+      ]
+    },
+    {
+      "id": "atlas-concrete-noon",
+      "category": "city-light",
+      "name": {
+        "en": "Concrete Noon",
+        "zhCn": "水泥正午"
+      },
+      "description": {
+        "en": "Define hard architectural lines and check blocked shadows.",
+        "zhCn": "硬光建筑强调几何线条，留意阴影堵塞。"
+      },
+      "tags": [
+        "水泥正午",
+        "Concrete Noon",
+        "concrete",
+        "edge",
+        "sky"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "concrete",
+        "focal": "edge",
+        "supporting": "sky"
+      },
+      "guidance": "Define hard architectural lines and check blocked shadows.",
+      "pitfalls": "Compare at half strength. Check detail in edge and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 23,
+          "reason": "控制明暗层次 · 水泥正午"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -16,
+          "reason": "控制明暗层次 · 水泥正午"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -20,
+          "reason": "控制明暗层次 · 水泥正午"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 8,
+          "reason": "控制明暗层次 · 水泥正午"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -41,
+          "reason": "平衡整体色彩 · 水泥正午"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 17,
+          "reason": "控制表面细节 · 水泥正午"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 9,
+          "reason": "控制表面细节 · 水泥正午"
+        }
+      ]
+    },
+    {
+      "id": "atlas-violet-sign",
+      "category": "city-light",
+      "name": {
+        "en": "Violet Sign",
+        "zhCn": "紫光招牌"
+      },
+      "description": {
+        "en": "Tame competing magenta and violet neon.",
+        "zhCn": "霓虹灯牌收拢紫红杂色。"
+      },
+      "tags": [
+        "紫光招牌",
+        "Violet Sign",
+        "violet",
+        "lettering",
+        "blue"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "violet",
+        "focal": "lettering",
+        "supporting": "blue"
+      },
+      "guidance": "Tame competing magenta and violet neon.",
+      "pitfalls": "Compare at half strength. Check detail in lettering and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -46,
+          "reason": "控制明暗层次 · 紫光招牌"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 13,
+          "reason": "控制明暗层次 · 紫光招牌"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 214,
+          "reason": "选择中间调冷蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 9,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.magenta.sat",
+          "value": -17,
+          "reason": "区分相邻色带 · 紫光招牌"
+        },
+        {
+          "op": "set",
+          "id": "hsl.purple.hue",
+          "value": 12,
+          "reason": "区分相邻色带 · 紫光招牌"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.hue",
+          "value": 10,
+          "reason": "区分相邻色带 · 紫光招牌"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 236,
+          "reason": "分离冷暖光 · 紫光招牌"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 8,
+          "reason": "分离冷暖光 · 紫光招牌"
+        }
+      ]
+    },
+    {
+      "id": "atlas-faded-cinema",
+      "category": "city-light",
+      "name": {
+        "en": "Faded Cinema",
+        "zhCn": "旧影院"
+      },
+      "description": {
+        "en": "Try faded posters and watch lifted blacks.",
+        "zhCn": "适合褪色海报，黑位发灰时减弱。"
+      },
+      "tags": [
+        "旧影院",
+        "Faded Cinema",
+        "dusty red",
+        "poster",
+        "wall"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "soft",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "muted",
+        "dominant": "dusty red",
+        "focal": "poster",
+        "supporting": "wall"
+      },
+      "guidance": "Try faded posters and watch lifted blacks.",
+      "pitfalls": "Compare at half strength. Check detail in poster and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -12,
+          "reason": "控制明暗层次 · 旧影院"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 6,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -21,
+          "reason": "平衡整体色彩 · 旧影院"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 17,
+          "reason": "调整画面质感 · 旧影院"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 21,
+          "reason": "调整画面质感 · 旧影院"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -13,
+          "reason": "调整画面质感 · 旧影院"
+        }
+      ]
+    },
+    {
+      "id": "atlas-night-ferry",
+      "category": "city-light",
+      "name": {
+        "en": "Night Ferry",
+        "zhCn": "夜航"
+      },
+      "description": {
+        "en": "Protect reflected harbor lights after dark.",
+        "zhCn": "港口夜景保护灯光倒影。"
+      },
+      "tags": [
+        "夜航",
+        "Night Ferry",
+        "navy",
+        "lamps",
+        "water"
+      ],
+      "tonalProfile": {
+        "key": "low",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "navy",
+        "focal": "lamps",
+        "supporting": "water"
+      },
+      "guidance": "Protect reflected harbor lights after dark.",
+      "pitfalls": "Compare at half strength. Check detail in lamps and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": -0.22,
+          "reason": "控制明暗层次 · 夜航"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -39,
+          "reason": "控制明暗层次 · 夜航"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 17,
+          "reason": "控制明暗层次 · 夜航"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -7,
+          "reason": "控制明暗层次 · 夜航"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 216,
+          "reason": "分离冷暖光 · 夜航"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 16,
+          "reason": "分离冷暖光 · 夜航"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 48,
+          "reason": "分离冷暖光 · 夜航"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 14,
+          "reason": "分离冷暖光 · 夜航"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -9,
+          "reason": "调整画面质感 · 夜航"
+        }
+      ]
+    },
+    {
+      "id": "atlas-porcelain",
+      "category": "city-light",
+      "name": {
+        "en": "Porcelain",
+        "zhCn": "青瓷"
+      },
+      "description": {
+        "en": "Preserve glaze reflections and fine crazing.",
+        "zhCn": "静物保留釉面反射与细小裂纹。"
+      },
+      "tags": [
+        "青瓷",
+        "Porcelain",
+        "celadon",
+        "glaze",
+        "linen"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "cool",
+        "chroma": "balanced",
+        "dominant": "celadon",
+        "focal": "glaze",
+        "supporting": "linen"
+      },
+      "guidance": "Preserve glaze reflections and fine crazing.",
+      "pitfalls": "Compare at half strength. Check detail in glaze and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -30,
+          "reason": "控制明暗层次 · 青瓷"
+        },
+        {
+          "op": "set",
+          "id": "light.whites",
+          "value": 12,
+          "reason": "控制明暗层次 · 青瓷"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 15,
+          "reason": "控制明暗层次 · 青瓷"
+        },
+        {
+          "op": "set",
+          "id": "hsl.green.hue",
+          "value": 18,
+          "reason": "区分相邻色带 · 青瓷"
+        },
+        {
+          "op": "set",
+          "id": "hsl.aqua.sat",
+          "value": -13,
+          "reason": "区分相邻色带 · 青瓷"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 13,
+          "reason": "控制表面细节 · 青瓷"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 214,
+          "reason": "选择中间调冷蓝色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 3,
+          "reason": "保留原片白平衡，控制中间调染色"
+        }
+      ]
+    },
+    {
+      "id": "atlas-window-linen",
+      "category": "city-light",
+      "name": {
+        "en": "Window Linen",
+        "zhCn": "窗纱"
+      },
+      "description": {
+        "en": "Lift woven detail at a window without clipping whites.",
+        "zhCn": "窗前织物提亮暗纹，避免白色溢出。"
+      },
+      "tags": [
+        "窗纱",
+        "Window Linen",
+        "cream",
+        "linen",
+        "shadow"
+      ],
+      "tonalProfile": {
+        "key": "high",
+        "contrast": "soft",
+        "finish": "crisp"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "cream",
+        "focal": "linen",
+        "supporting": "shadow"
+      },
+      "guidance": "Lift woven detail at a window without clipping whites.",
+      "pitfalls": "Compare at half strength. Check detail in linen and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.exposure",
+          "value": 0.27,
+          "reason": "控制明暗层次 · 窗纱"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -37,
+          "reason": "控制明暗层次 · 窗纱"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 24,
+          "reason": "控制明暗层次 · 窗纱"
+        },
+        {
+          "op": "set",
+          "id": "detail.texture",
+          "value": 14,
+          "reason": "控制表面细节 · 窗纱"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": -11,
+          "reason": "控制明暗层次 · 窗纱"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 7,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -12,
+          "reason": "区分相邻色带 · 窗纱"
+        }
+      ]
+    },
+    {
+      "id": "atlas-vinyl-sleeve",
+      "category": "city-light",
+      "name": {
+        "en": "Vinyl Sleeve",
+        "zhCn": "唱片封套"
+      },
+      "description": {
+        "en": "Keep small print legible on album covers.",
+        "zhCn": "适合唱片与印刷品，检查细字可读性。"
+      },
+      "tags": [
+        "唱片封套",
+        "Vinyl Sleeve",
+        "ochre",
+        "ink",
+        "paper"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "matte"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "ochre",
+        "focal": "ink",
+        "supporting": "paper"
+      },
+      "guidance": "Keep small print legible on album covers.",
+      "pitfalls": "Compare at half strength. Check detail in ink and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 13,
+          "reason": "控制明暗层次 · 唱片封套"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -12,
+          "reason": "控制明暗层次 · 唱片封套"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 5,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.sat",
+          "value": -20,
+          "reason": "区分相邻色带 · 唱片封套"
+        },
+        {
+          "op": "set",
+          "id": "hsl.red.sat",
+          "value": 11,
+          "reason": "区分相邻色带 · 唱片封套"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 16,
+          "reason": "调整画面质感 · 唱片封套"
+        },
+        {
+          "op": "set",
+          "id": "effects.fade",
+          "value": 7,
+          "reason": "调整画面质感 · 唱片封套"
+        }
+      ]
+    },
+    {
+      "id": "atlas-arcade-mint",
+      "category": "city-light",
+      "name": {
+        "en": "Arcade Mint",
+        "zhCn": "薄荷街机"
+      },
+      "description": {
+        "en": "Set warm arcade buttons against mint shadows.",
+        "zhCn": "用薄荷色暗部衬托暖光按键。"
+      },
+      "tags": [
+        "薄荷街机",
+        "Arcade Mint",
+        "mint",
+        "buttons",
+        "plastic"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "balanced",
+        "dominant": "mint",
+        "focal": "buttons",
+        "supporting": "plastic"
+      },
+      "guidance": "Set warm arcade buttons against mint shadows.",
+      "pitfalls": "Compare at half strength. Check detail in buttons and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 164,
+          "reason": "分离冷暖光 · 薄荷街机"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 17,
+          "reason": "分离冷暖光 · 薄荷街机"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.hue",
+          "value": 40,
+          "reason": "分离冷暖光 · 薄荷街机"
+        },
+        {
+          "op": "set",
+          "id": "grading.highlights.sat",
+          "value": 10,
+          "reason": "分离冷暖光 · 薄荷街机"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -25,
+          "reason": "控制明暗层次 · 薄荷街机"
+        },
+        {
+          "op": "set",
+          "id": "hsl.blue.lum",
+          "value": -8,
+          "reason": "区分相邻色带 · 薄荷街机"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 11,
+          "reason": "控制明暗层次 · 薄荷街机"
+        }
+      ]
+    },
+    {
+      "id": "atlas-copper-kettle",
+      "category": "city-light",
+      "name": {
+        "en": "Copper Kettle",
+        "zhCn": "铜壶"
+      },
+      "description": {
+        "en": "Keep copper color in high contrast reflections.",
+        "zhCn": "高反差器物压低反射，保留铜色。"
+      },
+      "tags": [
+        "铜壶",
+        "Copper Kettle",
+        "copper",
+        "glint",
+        "table"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "balanced",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "warm",
+        "chroma": "balanced",
+        "dominant": "copper",
+        "focal": "glint",
+        "supporting": "table"
+      },
+      "guidance": "Keep copper color in high contrast reflections.",
+      "pitfalls": "Compare at half strength. Check detail in glint and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "后期调色全靠感觉？浅谈主色调、聚焦色和辅助色理论在摄影后期中的应用",
+          "url": "https://thomaskksj.tuchong.com/t/46608705/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "grading.midtones.hue",
+          "value": 42,
+          "reason": "选择中间调暖金色"
+        },
+        {
+          "op": "set",
+          "id": "grading.midtones.sat",
+          "value": 11,
+          "reason": "保留原片白平衡，控制中间调染色"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -48,
+          "reason": "控制明暗层次 · 铜壶"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -9,
+          "reason": "控制明暗层次 · 铜壶"
+        },
+        {
+          "op": "set",
+          "id": "hsl.orange.sat",
+          "value": 11,
+          "reason": "区分相邻色带 · 铜壶"
+        },
+        {
+          "op": "set",
+          "id": "hsl.yellow.sat",
+          "value": -19,
+          "reason": "区分相邻色带 · 铜壶"
+        },
+        {
+          "op": "set",
+          "id": "detail.clarity",
+          "value": 11,
+          "reason": "控制表面细节 · 铜壶"
+        },
+        {
+          "op": "set",
+          "id": "effects.vignette",
+          "value": -16,
+          "reason": "调整画面质感 · 铜壶"
+        }
+      ]
+    },
+    {
+      "id": "atlas-last-train",
+      "category": "city-light",
+      "name": {
+        "en": "Last Train",
+        "zhCn": "末班车"
+      },
+      "description": {
+        "en": "Preserve pools of light on a dim platform and check noise.",
+        "zhCn": "低照度站台保留灯下层次，注意噪点。"
+      },
+      "tags": [
+        "末班车",
+        "Last Train",
+        "steel",
+        "train",
+        "night"
+      ],
+      "tonalProfile": {
+        "key": "mid",
+        "contrast": "hard",
+        "finish": "balanced"
+      },
+      "colorRoles": {
+        "temperature": "neutral",
+        "chroma": "muted",
+        "dominant": "steel",
+        "focal": "train",
+        "supporting": "night"
+      },
+      "guidance": "Preserve pools of light on a dim platform and check noise.",
+      "pitfalls": "Compare at half strength. Check detail in train and nearby colors.",
+      "sources": [
+        {
+          "author": "Thomas Chu (Thomas看看世界)",
+          "title": "学会常见的配色原理，再也不怕后期调色啦",
+          "url": "https://chuweimin.com/tutorials/a/color-schemes-guide/"
+        },
+        {
+          "author": "Great Big Photography World",
+          "title": "Photo Editing Workflow Tutorial: 101 Guide",
+          "url": "https://greatbigphotographyworld.com/blog/photo-editing-workflow-tutorial"
+        }
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "id": "color.saturation",
+          "value": -47,
+          "reason": "平衡整体色彩 · 末班车"
+        },
+        {
+          "op": "set",
+          "id": "light.highlights",
+          "value": -31,
+          "reason": "控制明暗层次 · 末班车"
+        },
+        {
+          "op": "set",
+          "id": "light.shadows",
+          "value": 16,
+          "reason": "控制明暗层次 · 末班车"
+        },
+        {
+          "op": "set",
+          "id": "light.blacks",
+          "value": -14,
+          "reason": "控制明暗层次 · 末班车"
+        },
+        {
+          "op": "set",
+          "id": "light.contrast",
+          "value": 17,
+          "reason": "控制明暗层次 · 末班车"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.hue",
+          "value": 217,
+          "reason": "分离冷暖光 · 末班车"
+        },
+        {
+          "op": "set",
+          "id": "grading.shadows.sat",
+          "value": 7,
+          "reason": "分离冷暖光 · 末班车"
+        },
+        {
+          "op": "set",
+          "id": "effects.grain",
+          "value": 9,
+          "reason": "调整画面质感 · 末班车"
         }
       ]
     }

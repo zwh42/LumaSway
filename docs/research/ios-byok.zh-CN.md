@@ -1,6 +1,12 @@
 # iPhone 自带 API Key 调色
 
-[English](ios-byok.md) · 2026-12-16 · [服务商目录](../../knowledge/provider-catalog.json)
+[English](ios-byok.md) · 2026-12-19 · [服务商目录](../../knowledge/provider-catalog.json)
+
+**中国大陆店面 · 开发候选版**　打开 **Agent → 接入国内模型 · BYOK**，选深度求索、火山方舟、阿里云百炼、智谱或 Kimi 的中国站。仅接受对应开放平台的普通 API 密钥，地址和模型固定。默认每次输入，也可关闭「仅本次使用」以保存到这台 iPhone。服务商可能另行计费。选择 **摄影参数建议** 会填入可修改的曝光、影调与白平衡需求。每次发送和重试都需确认。先在本机查看调整前后的数值和效果，点 **方案步骤** 可逐项调整，再决定应用或放弃。
+
+默认只发指令与编辑摘要，包含画面统计、诊断和主动附带的方案。智谱和 Kimi 可在设置中开启「允许附加照片预览」，再为本次请求手动附图。确认页显示接收方、模型、指令和图片数。当前照片加参考图合计最多三张，每张 JPEG 长边最多 1024 像素并移除 EXIF 与 GPS。图像内容本身仍可能暴露身份或位置。仅在内存中保留最近 30 次成功请求的元数据，可在 **安全与隐私** 查看和清空。切换地区会中止待发请求，不沿用另一地区的配置或密钥。
+
+### 历史构建与其他店面
 
 **商店版 0.1.1（17）** 提供 14 个固定端点，含同一平台的不同区域。DeepSeek、智谱 GLM、Z.AI、OpenRouter、Kimi（国内和国际）、MiniMax（国内和国际）、硅基流动（国内和国际）、Groq、火山方舟、腾讯混元和百度千帆。外部服务限年满 18 岁且有权在所在地区使用相应服务的用户。未提供任意地址转发。下面的 24 项是开发目录，非本次上架清单。
 
@@ -53,4 +59,4 @@
 
 - [苹果审核指南](https://developer.apple.com/app-store/review/guidelines/) 3.1.1、5.1.2(i) 和 5.2.2 涉及功能解锁、第三方 AI 数据共享及服务授权。保留完整离线编辑，不卖密钥或额度，不引导购买。发送前明确征得许可，提审时备妥授权依据、可测试路径、隐私披露和审核说明。BYOK 没有自动豁免。
 - [苹果中国大陆合规声明](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/) 要求在当地上架的应用填写声明，按实际提供、停用或屏蔽情况作答。参见[暂行办法](https://www.cac.gov.cn/2023-07/13/c_1690898327029107.htm)与[网信办公告](https://www.cac.gov.cn/2026-11/20/c_1796918603542950.htm)。直接调用已备案模型也涉及属地登记和上线公示，应核对具体适用性。
-- 含中国大陆的首发继续使用 `AppStore` 本机版。`AppStoreBYOK` 是单独的候选构建。真机按 [StoreKit 商店](https://developer.apple.com/documentation/storekit/storefront) 判断，中国大陆或未知时停用，进入前台、商店变化及连接前复核。商店表示账号地区，无法证明物理位置，也不替代备案。两种配置不能作为同一 App Store 版本按地区自动分发不同二进制。
+- 含中国大陆的首发继续使用 `AppStore` 本机版。`AppStoreBYOK` 是单独的候选构建。真机按 [StoreKit 商店](https://developer.apple.com/documentation/storekit/storefront) 判断，本次候选源码在中国大陆限定五个固定模型，未知时停用，进入前台、商店变化及连接前复核。商店表示账号地区，无法证明物理位置，也不替代备案。两种配置不能作为同一 App Store 版本按地区自动分发不同二进制。

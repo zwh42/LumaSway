@@ -1,6 +1,6 @@
 # 从修图教程、对比照片和外部文件制作预设
 
-[English](portable-looks.md) · [Mac 暗房](mac-darkroom.zh-CN.md) · [按拍摄条件选预设](color-grading-first-principles.zh-CN.md#scene-presets)
+[English](portable-looks.md) · [Mac 暗房](mac-darkroom.zh-CN.md) · [按拍摄条件选预设](color-grading-first-principles.zh-CN.md#scene-presets) · [验收记录](../planning/photography-skills-verification.md)
 
 ## 选片时先看原片
 
@@ -10,9 +10,22 @@
 
 读取支持部分 [Sony FocusLocation](https://exiftool.sourceforge.net/TagNames/Sony.html)、[Nikon AFInfo2](https://exiftool.sourceforge.net/TagNames/Nikon.html#AFInfo2V0400)（0400/0401）和 [Fujifilm FocusPixel](https://exiftool.sourceforge.net/TagNames/FujiFilm.html) 记录。机型、固件和导出软件都会影响可读字段。缺少可信坐标时不画相机对焦框，优先尝试相机原文件。
 
+## 摄影技能与批量预设
+
+在支持 Agent 的版本中，打开照片，选 **Agent → 摄影技能**。先看步骤和来源，选 **加入草稿**。例如选「电影配色」，再补一句「保留路灯的暖色」。切换或移除技能会保留另起一行的补充要求。已手改的模板按个人文字保留。添加技能不会改变照片、勾选附件或发送请求。选「参考图追色」后另选参考成片，选「组照基准」只为当前照片建议可复用的调整。发送前核对模型与附件，预览后再决定应用或丢弃。
+
+Mac 打开 **⌘3 → 预设**，iPhone 打开 **风格 → 导入风格**。单选时预览，多选只存入本机风格库，重复文件只保留一份。选择解压后的独立文件，不能直接打开整个 ZIP 或 manifest.json。M01–M16「户外光影」与 N01–N16「城市微光」是独立创作的 32 套预设。社区文件由用户在本机导入，未随产品分发。
+
+```sh
+lumasway preset list --json | jq '.result.photoSkills[] | {id,title,prompt,reference}'
+lumasway preset import --project scene.photoproj --file street.rrpreset --strength 0.5 --dry-run --json
+```
+
+MCP 用 `list_presets` 读取 `photoSkills`，用 `import_preset` 预览转换。先核对 `creator`、`skipped` 与 `warnings`。
+
 ## 现有风格从哪里来
 
-按 **⌘3** 打开预设，按类别筛选或搜索。68 套内置配方分为 INS 风、摄影师、胶片、电影、日系、风光、人像、旅行、街头建筑、美食静物、夜景和单色。点预设的信息按钮看参考出处。[调色知识库](../../knowledge/grading-styles.json)记录每套的场景、注意事项和参数。公开教程、摄影社区与作品用于研究光线和色彩，参数由弄影独立编写。补充的参考链接不能证明原作者用了相同数值，也不代表其授权分发预设文件。
+按 **⌘3** 打开预设，按类别筛选或搜索。100 套内置配方分为 INS 风、摄影师、胶片、电影、日系、风光、人像、旅行、街头建筑、美食静物、夜景、单色、户外光影和城市微光。点预设的信息按钮看参考出处。[调色知识库](../../knowledge/grading-styles.json)记录每套的场景、注意事项和参数。公开教程、摄影社区与作品用于研究光线和色彩，参数由弄影独立编写。补充的参考链接不能证明原作者用了相同数值，也不代表其授权分发预设文件。
 
 - **雨窗街景**参考 [500px 雨天摄影练习](https://iso.500px.com/10-rainy-day-photo-tricks/)。高光 −26 保留亮点层次，纹理 +17 强调雨滴。如果远景的电线也变得扎眼，先回调纹理。
 - **反转负冲**参考 [Fuji X Weekly 的交叉冲洗示例](https://fujixweekly.com/2018/10/15/my-fujifilm-x100f-cross-process-film-simulation-recipe/)。绿通道曲线抬起暗部，蓝通道曲线压低亮部，让反光偏琥珀色。如果人物肤色偏绿，可先减小整体强度。
@@ -56,12 +69,13 @@ MCP 工具 `match_reference` 接受 `project`、`reference`、`mode`（`color`�
 | --- | --- | --- |
 | Lightroom / Camera Raw [XMP](https://developer.adobe.com/xmp/docs/xmp-namespaces/crs/) | 普通显影预设或边车文件中的兼容全局调整，如曝光、明暗、白平衡、HSL、分级、细节和点曲线 | 不重建[自适应蒙版](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/masking.html)、相机配置文件或嵌入式外观。局部参数不会套到全图。 |
 | Photoshop [ACV](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) | v1、v4 的主曲线和 RGB 分通道曲线，每条 2–19 个点 | 使用弄影的曲线插值。 |
-| RawTherapee [PP3](https://github.com/RawTherapee/RawTherapee/blob/dev/rtdata/profiles/Unclipped.pp3) | `[Exposure]` 区段的曝光补偿、对比度、饱和度及第一条标准模式点曲线 | 不加载其他区段引用的外部文件。 |
+| [RawTherapee PP3](https://github.com/RawTherapee/RawTherapee/tree/ed85e6628fdc7a7ef305cb8c32c7075f70111abf/rtdata/profiles) | 曝光、对比度、饱和度、黑白开关和 RGB 点曲线。主曲线优先取曝光区第一条 Standard、FilmLike 或 SatAndValueBlending 点曲线，缺失时尝试 LCurve。 | 不复现 Lab 运算、胶片混色、黑白通道混合、直方图自动匹配、像素位移或底片反相。 |
+| [RapidRAW 社区预设](https://github.com/CyberTimon/RapidRAW-Presets) | 单个 UTF-8 .rrpreset 文件中一套全局调整。读取明暗、HSL、三段分级、四条点曲线、细节、暗角和颗粒，保留有效作者署名。 | 相对冷暖与色调只用于普通图像。跳过嵌入 LUT、外部路径、局部蒙版和裁切。不同软件的参数并非等效。 |
 | DCP [ProfileToneCurve](https://exiftool.org/TagNames.pdf#page=18) | 将独立相机配置中的影调曲线近似转换为主曲线，超过 32 个节点会简化。 | 跳过相机矩阵、色相饱和度映射和颜色查找表。无曲线时拒绝导入，线性曲线会复原现有主曲线。 |
 | [CUBE、3DL、CSP](https://helpx.adobe.com/photoshop/desktop/save-and-export/export-files-to-different-formats/export-color-lookup-tables.html) 或 [Hald CLUT PNG](https://usage.imagemagick.org/color_mods/#hald-clut) | 独立 1D 表 2–65,536 点，3D 表每边 2–65 点。3DL 用等距整数网格，[CSP](https://aswf-openrv.readthedocs.io/en/latest/rv-manuals/rv-user-manual/rv-user-manual-chapter-g.html) 用线性预映射，Hald 用不透明的 2–8 级方图。 | 每个文件最多 32 MiB。应匹配显示域色彩空间。无自动 Log 转换，不支持复合 1D + 3D 表。未声明位深的 3DL 按最大值推断，极暗的表可能偏差较大。 |
 | 灰度 PNG / TIFF | 单张不透明 8 或 16 位覆盖图。白色应用整套调色，黑色保留原片，灰色混合。可反相。 | 对齐按方向转正、尚未裁切的原片，宽高比允许约 1% 误差。最大 6400 万像素、128 MiB。几何调整作用于混合后的整幅画面。 |
 
-XMP、ACV、PP3 和 DCP 文件各限 2 MiB，XMP 与 PP3 需 UTF-8。请检查转换详情和跳过项，跨软件渲染会有差异。若无兼容全局参数，导入会失败。可从原软件单独导出一张灰度蒙版。每张照片可同时启用一张 LUT 和一张蒙版，蒙版也会影响此前已应用的调色。
+XMP、ACV、PP3、RRPreset 和 DCP 文件各限 2 MiB，XMP 与 PP3 需 UTF-8。请检查转换详情和跳过项，跨软件渲染会有差异。若无兼容全局参数，导入会失败。可从原软件单独导出一张灰度蒙版。每张照片可同时启用一张 LUT 和一张蒙版，蒙版也会影响此前已应用的调色。
 
 App 的本机预设库存放转换后的调整。项目另存 LUT 原文件及去除元数据的标准化蒙版 PNG。导入蒙版或扩展 LUT 格式会将项目升级为格式 2，即使随后丢弃预览，项目资源仍会保留。若要用旧版打开，请先复制项目。分享项目之前检查 LUT 的分发许可。
 

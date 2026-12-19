@@ -18,6 +18,8 @@
 
 ![弄影暗房中，同一张街景左侧为彩色原片，右侧为黑白预设效果，旁边可预览其他风格](distribution/mac-app-store/screenshots/zh-Hans/02-presets.png)
 
+[摄影技能与预设导入](docs/guides/portable-looks.zh-CN.md) · 在 Agent 中选择摄影技能，审阅步骤后加入草稿。Mac 与 iPhone 共用 100 套内置配方，支持批量导入 RapidRAW 与 RawTherapee 预设。
+
 ## 选片、调色与导出
 
 - **连拍里，哪张对焦最准？** 导入时按连拍分组，RAW + JPEG 配对只算一张。在图库里并排放大 2–4 张，同步查看同一处细节，按 `P` 留下喜欢的画面。[选片与比较](docs/guides/studio-tools.zh-CN.md)
@@ -31,7 +33,7 @@
 ## 用《雨后街角》试一次调色
 
 1. 在「打开」菜单选择「打开示例照片」，无需导入自己的图库。
-2. 按 ⌘3，在 68 套预设中搜索「经典纪实」（Classic Chrome）。点缩略图，把强度从 100% 降到 50%，观察墙面和树叶的颜色变化。
+2. 按 ⌘3，在 100 套预设中搜索「经典纪实」（Classic Chrome）。点缩略图，把强度从 100% 降到 50%，观察墙面和树叶的颜色变化。
 3. 按住照片对比原片。满意后应用预设，按 ⌘E 导出 JPEG。
 
 想知道下一张该怎么调？从[调色案例练习](docs/guides/grading-examples.zh-CN.md)挑一个相似场景，或读[调色第一性原理指南](docs/guides/color-grading-first-principles.zh-CN.md)。
@@ -169,7 +171,7 @@ macOS 的 CLI 和 MCP 默认关闭题材识别。启用时加 `--classify`，或
 | [AI 接入指南](docs/guides/ai-providers-and-subscriptions.zh-CN.md) / [English](docs/guides/ai-providers-and-subscriptions.md) | [调研报告](docs/research/agent-integrations.zh-CN.md)涵盖官方 SDK、服务条款、密钥保护、CC Switch、MCP 与 ACP。 |
 | [拍摄信息与可编辑预设](docs/guides/portable-looks.zh-CN.md) / [English](docs/guides/portable-looks.md) | 从修前修后、文字、XMP 和曲线制作预设，使用 LUT 和灰度蒙版，附 CLI 与 MCP 演练。 |
 | [调色案例练习](docs/guides/grading-examples.zh-CN.md) / [English](docs/guides/grading-examples.md) | 16 个拍摄场景和四个可跟做的色卡练习。 |
-| [调色知识库与预设来源](knowledge/grading-styles.json) | 68 套预设的参数、使用场景、注意事项、参考资料与方法论。 |
+| [调色知识库与预设来源](knowledge/grading-styles.json) | 100 套预设的参数、使用场景、注意事项、参考资料与方法论。 |
 | [储卫民色彩课逐节核验](docs/guides/thomas-color-course-audit.md) | 45 节正课和先导片的原课定位及双语练习。 |
 | [SD 卡批量导入与零大模型分组选片（中文）](docs/planning/batch-import-culling-design.zh-CN.md) / [English](docs/planning/batch-import-culling-design.md) | Capture One 选片交互调研、弄影的轻量选片设计、本地分组与 CLI/MCP 契约。 |
 | [软件架构设计（中文）](docs/architecture/architecture.zh-CN.md) / [English](docs/architecture/architecture.md) | 深度模块 Rust 架构、Linear Rec.2020 + 显示域管线、混合 RAW 策略、`.photoproj` 协议与 CLI/MCP 契约。 |

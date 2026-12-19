@@ -1,10 +1,11 @@
 //! Convert user-supplied global adjustments into ordinary, validated edit operations.
 //! References: Adobe's XMP Camera Raw namespace and Photoshop File Formats
-//! Specification (Curves), and RawTherapee's public PP3 processing profiles.
-//! No profile payload, local correction, file reference or metadata value is executed
+//! Specification (Curves), RawTherapee PP3 profiles and RapidRAW community exports.
+//! A short creator credit is returned separately. No local edit or file reference is executed
 //! or copied to the recipe. All conversions use LumaSway's own pixel pipeline.
 
 mod dcp;
+mod rapidraw;
 
 use super::{
     EditOperation, InputClassification, MAX_CURVE_POINTS, control_spec, parse_and_validate_value,
@@ -20,6 +21,8 @@ const CURVES: [&str; 4] = ["curve.master", "curve.red", "curve.green", "curve.bl
 #[derive(Clone, Debug, Serialize)]
 pub struct ImportedPreset {
     pub format: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub creator: Option<String>,
     pub operations: Vec<EditOperation>,
     /// Source setting names only. Never include values, filenames or embedded data.
     pub skipped: Vec<String>,
@@ -30,6 +33,7 @@ impl ImportedPreset {
     fn new(format: &str, warning: &str) -> Self {
         Self {
             format: format.into(),
+            creator: None,
             operations: Vec::new(),
             skipped: Vec::new(),
             warnings: vec![warning.into()],
@@ -125,7 +129,7 @@ pub fn load_library_preset(
 ) -> Result<LibraryPreset, String> {
     let (bytes, ext) = read_preset_file(path)?;
     let primary = parse_preset(&bytes, ext, classification)?;
-    let alternate = if primary.format == "xmp" {
+    let alternate = if matches!(primary.format.as_str(), "xmp" | "rrpreset") {
         let raw = !classification.is_raw();
         let other = if raw {
             InputClassification::MosaicRaw
@@ -174,10 +178,11 @@ pub fn parse_preset(
         .as_str()
     {
         "xmp" => xmp(text_file(bytes)?, classification),
+        "rrpreset" => rapidraw::parse(text_file(bytes)?, classification),
         "pp3" => pp3(text_file(bytes)?, classification),
         "acv" => acv(bytes),
         "dcp" => dcp::parse(bytes),
-        _ => Err("Expected a .xmp, .acv, .pp3 or .dcp preset.".into()),
+        _ => Err("Expected a .xmp, .acv, .pp3, .rrpreset or .dcp preset.".into()),
     }
 }
 
@@ -544,15 +549,15 @@ fn acv(mut bytes: &[u8]) -> Result<ImportedPreset, String> {
     out.finish()
 }
 
-/// RawTherapee's text profiles contain many sections with identically named
-/// parameters. Only the explicit global Exposure section can supply these edits.
+/// PP3 tools reuse key names. Never treat a local block as global settings.
 fn pp3(text: &str, classification: InputClassification) -> Result<ImportedPreset, String> {
     let mut out = ImportedPreset::new(
         "pp3",
-        "Only global Exposure controls and the first standard point curve are approximated.",
+        "Global approximations. Point interpolation, channel mixing and RawTherapee processing order differ.",
     );
+    let mut sections = BTreeMap::new();
     let mut section = "";
-    let mut fields = BTreeMap::new();
+    let mut headers = 0;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with(['#', ';']) {
@@ -560,11 +565,18 @@ fn pp3(text: &str, classification: InputClassification) -> Result<ImportedPreset
         }
         if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             section = header.trim();
-            if section.is_empty() || section.len() > 96 || out.skipped.len() >= 512 {
+            headers += 1;
+            if section.is_empty() || section.len() > 96 || headers > 512 {
                 return Err("Invalid PP3 section or section limit exceeded.".into());
             }
-            if !matches!(section, "Version" | "Exposure") {
-                out.skipped.push(format!("[{section}]"));
+            match section {
+                "Exposure" | "Luminance Curve" | "Black & White" | "RGB Curves" => {
+                    if sections.insert(section, BTreeMap::new()).is_some() {
+                        return Err("Duplicate PP3 section.".into());
+                    }
+                }
+                "Version" => {}
+                _ => out.skipped.push(format!("[{section}]")),
             }
             continue;
         }
@@ -572,51 +584,110 @@ fn pp3(text: &str, classification: InputClassification) -> Result<ImportedPreset
         if section.is_empty() {
             return Err("PP3 setting outside a section.".into());
         }
-        if section == "Exposure"
+        if let Some(fields) = sections.get_mut(section)
             && (key.len() > 96
                 || fields.len() >= 256
                 || fields.insert(key.trim(), value.trim()).is_some())
         {
-            return Err("Invalid, duplicate or excessive PP3 exposure fields.".into());
+            return Err("Invalid, duplicate or excessive PP3 fields.".into());
         }
     }
-    if let Some(flag) = fields.remove("Enabled")
-        && !flag.eq_ignore_ascii_case("true")
-        && flag != "1"
-    {
-        return Err("PP3 Exposure section is disabled or has an invalid Enabled flag.".into());
-    }
-    let standard = fields.get("CurveMode").is_none_or(|s| *s == "Standard");
-    for (key, value) in fields {
-        match key {
-            "Compensation" => out.number(key, "light.exposure", value, classification)?,
-            "Contrast" => out.number(key, "light.contrast", value, classification)?,
-            "Saturation" => out.number(key, "color.saturation", value, classification)?,
-            "CurveMode" if standard => {}
-            "Curve" if standard => {
-                let mut values = value.trim_end_matches(';').split(';');
-                match values.next() {
-                    Some("0") if values.next().is_none() => {
-                        out.set("curve.master", json!([[0, 0], [1, 1]]))?
-                    }
-                    Some("1" | "3" | "4") => {
-                        let mut points = Vec::new();
-                        while let Some(x) = values.next() {
-                            let y = values.next().ok_or("Missing PP3 curve coordinate.")?;
-                            if points.len() >= MAX_CURVE_POINTS {
-                                return Err("Too many PP3 curve points.".into());
-                            }
-                            points.push([finite_number(x, key)?, finite_number(y, key)?]);
-                        }
-                        out.set("curve.master", json!(points))?;
-                    }
-                    _ => out.skipped.push(key.into()),
+    for (name, fields) in &mut sections {
+        if let Some(enabled) = fields.remove("Enabled") {
+            match enabled.to_ascii_lowercase().as_str() {
+                "true" | "1" => {
+                    fields.insert("Enabled", "true");
                 }
+                "false" | "0" => {
+                    fields.clear();
+                    out.skipped.push(format!("[{name}]"));
+                }
+                _ => return Err("Invalid PP3 Enabled flag.".into()),
             }
-            _ => out.skipped.push(key.into()),
+        }
+    }
+    let mono = sections
+        .get("Black & White")
+        .is_some_and(|bw| bw.contains_key("Enabled"));
+    if mono {
+        out.set("color.saturation", json!(-100))?;
+    }
+    let mut master = false;
+    for (name, fields) in sections {
+        let mode = fields.get("CurveMode").copied().unwrap_or("Standard");
+        let luma_mode = fields
+            .get("LumaMode")
+            .is_some_and(|v| !v.eq_ignore_ascii_case("false") && *v != "0");
+        for (key, value) in fields {
+            match (name, key) {
+                (_, "Enabled") => {}
+                ("Exposure", "Compensation") => {
+                    out.number(key, "light.exposure", value, classification)?
+                }
+                ("Exposure", "Contrast") => {
+                    out.number(key, "light.contrast", value, classification)?
+                }
+                ("Exposure", "Saturation") if !mono => {
+                    out.number(key, "color.saturation", value, classification)?
+                }
+                ("Exposure", "CurveMode") if mode == "Standard" => {}
+                ("Exposure", "Curve")
+                    if matches!(mode, "Standard" | "FilmLike" | "SatAndValueBlending") =>
+                {
+                    master = pp3_curve(&mut out, key, "curve.master", value)?;
+                    if master && mode != "Standard" {
+                        out.warnings.push(format!(
+                            "{mode} points mapped to master. Color mixing is skipped."
+                        ));
+                    }
+                }
+                ("Luminance Curve", "LCurve") if !master => {
+                    if pp3_curve(&mut out, key, "curve.master", value)? {
+                        out.warnings
+                            .push("Lab lightness approximated by the master curve.".into());
+                    }
+                }
+                ("RGB Curves", "rCurve" | "gCurve" | "bCurve") if !luma_mode => {
+                    let id = match key {
+                        "rCurve" => "curve.red",
+                        "gCurve" => "curve.green",
+                        _ => "curve.blue",
+                    };
+                    pp3_curve(&mut out, key, id, value)?;
+                }
+                ("RGB Curves", "LumaMode") if !luma_mode => {}
+                _ => out.skipped.push(if name == "Exposure" {
+                    key.into()
+                } else {
+                    format!("{name}.{key}")
+                }),
+            }
         }
     }
     out.finish()
+}
+
+fn pp3_curve(out: &mut ImportedPreset, key: &str, id: &str, value: &str) -> Result<bool, String> {
+    let mut values = value.trim_end_matches(';').split(';');
+    match values.next() {
+        Some("0") if values.next().is_none() => out.set(id, json!([[0, 0], [1, 1]]))?,
+        Some("1" | "3" | "4") => {
+            let mut points = Vec::new();
+            while let Some(x) = values.next() {
+                let y = values.next().ok_or("Missing PP3 curve coordinate.")?;
+                if points.len() >= MAX_CURVE_POINTS {
+                    return Err("Too many PP3 curve points.".into());
+                }
+                points.push([finite_number(x, key)?, finite_number(y, key)?]);
+            }
+            out.set(id, json!(points))?;
+        }
+        _ => {
+            out.skipped.push(key.into());
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -658,10 +729,15 @@ mod tests {
     fn lens_xmp_import_validates_manual_calibration_and_skips_external_profiles() {
         let bytes = xmp_bytes(
             r#"c:LensManualDistortionAmount="42" c:PerspectiveVertical="-24"
-               c:PerspectiveHorizontal="8" c:LensProfileName="not loaded""#, "");
+               c:PerspectiveHorizontal="8" c:LensProfileName="not loaded""#,
+            "",
+        );
         let result = parse_preset(&bytes, ".xmp", Raster).unwrap();
         let lens = apply(&result, Raster, 0.5).lens;
-        assert_eq!((lens.distortion, lens.vertical, lens.horizontal), (21.0, -12.0, 4.0));
+        assert_eq!(
+            (lens.distortion, lens.vertical, lens.horizontal),
+            (21.0, -12.0, 4.0)
+        );
         assert_eq!(result.skipped, ["LensProfileName"]);
         for value in ["500", "NaN", "-101"] {
             let invalid = xmp_bytes(&format!(r#"c:LensManualDistortionAmount="{value}""#), "");
@@ -804,6 +880,20 @@ mod tests {
         let r = apply(&p, Raster, 1.0);
         assert_eq!(r.curve_green[0], [0., 33. / 255.]);
         assert_eq!(r.curve_blue[1], [1., 200. / 255.]);
+    }
+
+    #[test]
+    fn pp3_uses_one_master_curve_and_respects_disabled_sections() {
+        let p = parse_preset(b"[Exposure]\nSaturation=33\nCurveMode=FilmLike\nCurve=1;0;0;0.5;0.7;1;1;\n[Black & White]\nEnabled=true\n[Luminance Curve]\nLCurve=0;\n[RGB Curves]\nLumaMode=false\nrCurve=3;0;0;1;0.9;", "pp3", Raster).unwrap();
+        let recipe = apply(&p, Raster, 1.);
+        assert_eq!(recipe.color_saturation, -100.);
+        assert_eq!(recipe.curve_red[1], [1., 0.9]);
+        assert_eq!(recipe.curve_master[1], [0.5, 0.7]);
+        assert!(p.skipped.contains(&"Luminance Curve.LCurve".to_owned()));
+        let p = parse_preset(b"[Luminance Curve]\nLCurve=3;0;0;1;0.8;\n[RGB Curves]\nEnabled=false\nrCurve=0;", "pp3", Raster).unwrap();
+        assert_eq!(apply(&p, Raster, 1.).curve_master[1], [1., 0.8]);
+        assert_eq!(p.operations.len(), 1);
+        assert!(parse_preset(b"[RGB Curves]\nLumaMode=true\ngCurve=0;", "pp3", Raster).is_err());
     }
 
     #[test]

@@ -13,6 +13,12 @@ version="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json
 [[ "$(uname -m)" = arm64 ]] || { echo 'Run on Apple silicon.' >&2; exit 2; }
 action="${1:-archive}"
 case "$action" in archive|export|build) ;; *) echo 'Expected build, archive or export.' >&2; exit 2;; esac
+# Xcode creates CodeResources during signing and embeds a profile on export.
+# Keep a private caller umask (e.g. 077) from making these root-only in the PKG.
+store_xcodebuild() (
+  umask 022
+  exec xcodebuild "$@"
+)
 mkdir -p "$out"
 dest="$out/$version-$number"
 mkdir -p "$dest"
@@ -33,7 +39,7 @@ with open(sys.argv[1],"wb") as f:
                        signingStyle="automatic", manageAppVersionAndBuildNumber=False,
                        uploadSymbols=True, testFlightInternalTestingOnly=False),f)
 PY
-  xcodebuild -exportArchive -archivePath "$archive" -exportPath "$dest/export" \
+  store_xcodebuild -exportArchive -archivePath "$archive" -exportPath "$dest/export" \
     -exportOptionsPlist "$dest/ExportOptions.plist" "${auth[@]}"
   pkgutil --check-signature "$dest/export/LumaSway.pkg"
   python3 "$src/verify.py" "$dest/export/LumaSway.pkg" "$bundle" "$version" "$number"
@@ -48,10 +54,10 @@ args=(-project "$src/LumaSwayStore.xcodeproj" -scheme LumaSway -configuration Re
       "DEVELOPMENT_TEAM=$team" "PRODUCT_BUNDLE_IDENTIFIER=$bundle"
       "MARKETING_VERSION=$version" "CURRENT_PROJECT_VERSION=$number")
 if [[ "$action" == archive ]]; then
-  xcodebuild "${args[@]}" "${auth[@]}" -archivePath "$archive" archive
+  store_xcodebuild "${args[@]}" "${auth[@]}" -archivePath "$archive" archive
   app="$archive/Products/Applications/LumaSway.app"
 else
-  xcodebuild "${args[@]}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build
+  store_xcodebuild "${args[@]}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build
   app="$out/Xcode/Build/Products/Release/LumaSway.app"
 fi
 codesign --verify --deep --strict "$app"

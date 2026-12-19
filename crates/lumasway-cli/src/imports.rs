@@ -132,6 +132,7 @@ pub(crate) fn import_preset(args: ImportPreset) -> Result<Value, CliErr> {
         .map_err(store_error)?;
     Ok(json!({
         "format": preset.format,
+        "creator": preset.creator,
         "skipped": preset.skipped,
         "warnings": preset.warnings,
         "plan": plan,

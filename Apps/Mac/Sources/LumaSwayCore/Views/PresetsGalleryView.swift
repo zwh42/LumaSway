@@ -140,6 +140,8 @@ public struct PresetsGalleryView: View {
         switch category {
         case "imported": "tray.and.arrow.down"
         case "ins": "square.grid.3x3"
+        case "outdoors": "mountain.2"
+        case "city-light": "building.2"
         case "photographers": "camera"
         case "film": "film"
         case "cinematic": "movieclapper"

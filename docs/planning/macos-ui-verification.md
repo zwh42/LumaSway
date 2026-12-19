@@ -17,6 +17,14 @@
 
 [Mac 商店版签名、导出和重启验收 / Mac App Store sandbox verification](mac-store-verification.md)
 
+<a id="mask-refresh"></a>
+
+## 2026-12-19 · 调节时的蒙版预览 / Mask refresh while adjusting
+
+macOS 26.7.3 arm64，Xcode 27.3，内置《雨后街角》。修改 `LocalAdjustmentLayer.swift`、`LocalLayersPanel.swift` 和 `LocalLayerTests.swift`。与 [iOS](ios-verification.md) 共用蒙版预览输入，图层曝光、冷暖、饱和度和不透明度变化不再触发选区重绘。Mask geometry, combination, project, layer selection and upstream image adjustments still invalidate the preview. The iOS mask area reserves 145 pt while loading.
+
+运行 `swift test --package-path Apps/Mac -c release --filter 'maskPreview|localLayer|sceneMask|slider|monochromeSelection|studioSymbols|previewStatisticsAndProposal|convertedPresets|tutorialPreview|referenceMatchPreviews'`，14 项通过。The composite mask pixels matched the full recipe byte for byte. Mac Apply and Save Preset already depend on the selected operations, independently of frame delivery. 本轮为模型测试和代码检查，未逐窗口复测明暗外观与拖动。CLI/MCP 无界面刷新状态，配方及输出契约未变。
+
 <a id="iphone-glm-live"></a>
 
 ## 2026-12-18 · 光晕与柔光 / Halation and bloom

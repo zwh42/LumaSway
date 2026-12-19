@@ -106,6 +106,15 @@ fn catalog_advertises_and_serves_only_embedded_data_and_inline_tutorials() {
             .len()
             > 5
     );
+    let skills = replies[3]["result"]["structuredContent"]["photoSkills"]
+        .as_array()
+        .unwrap();
+    assert_eq!(skills.len(), 6);
+    for skill in skills {
+        for lang in ["en", "zhCn"] {
+            assert!(!skill["prompt"][lang].as_str().unwrap().is_empty());
+        }
+    }
     let english = &replies[4]["result"]["structuredContent"];
     assert_eq!(english["operations"][0]["id"], "light.exposure");
     assert_eq!(english["operations"][0]["value"], 0.3);

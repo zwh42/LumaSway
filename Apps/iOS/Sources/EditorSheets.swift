@@ -188,8 +188,7 @@ struct AgentSettingsView: View {
                 LabeledContent(language.text("Provider", "服务商"), value: providerName)
             }
             .accessibilityIdentifier("provider.profile")
-            #if LUMASWAY_REVIEWED_BYOK
-            if !draft.isUnconfigured {
+            if requiresEligibility && !draft.isUnconfigured {
                 Toggle(isOn: Binding(get: { draft.eligibleAccount == true }, set: {
                     draft.eligibleAccount = $0
                     if !$0 { AgentAccess.lock(); clearModelSearch() }
@@ -200,7 +199,6 @@ struct AgentSettingsView: View {
                 }
                 .accessibilityIdentifier("provider.eligible")
             }
-            #endif
             if draft.canAuthorizeDevice {
                 Button(language.text("Sign in with device code", "通过设备码登录"), systemImage: "person.badge.key") {
                     deviceLogin = true
@@ -229,20 +227,25 @@ struct AgentSettingsView: View {
                 }
                 .accessibilityIdentifier("provider.services")
             } footer: {
-                Text(language.text("Choose your provider. OpenRouter supports browser authorization and Hugging Face supports device codes. Review sharing on your first send.",
+                Text(ProviderConfiguration.region == .mainland
+                     ? language.text("Use a personal API key for a listed mainland service. Review every request. Your provider may charge for usage.",
+                                     "使用下列中国大陆服务商的个人 API 密钥。每次发送前确认，服务商可能按用量计费。")
+                     : language.text("Choose your provider. OpenRouter supports browser authorization and Hugging Face supports device codes. Review sharing on your first send.",
                                    "选择服务商。OpenRouter 支持网页授权，Hugging Face 支持设备码登录。首次发送时确认共享范围。"))
             }
         }
     }
     #endif
 
-    private var eligible: Bool {
+    private var requiresEligibility: Bool {
         #if LUMASWAY_REVIEWED_BYOK
-        draft.eligibleAccount == true
-        #else
         true
+        #else
+        ProviderConfiguration.region == .mainland
         #endif
     }
+
+    private var eligible: Bool { !requiresEligibility || draft.eligibleAccount == true }
 
     private var suggestedIssuer: ProviderPreset? {
         let token = key.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -256,15 +259,13 @@ struct AgentSettingsView: View {
         if !trimmed.isEmpty && (draft.model.contains(trimmed) || draft.endpoint.contains(trimmed)) {
             return language.text("Keep the key out of the model and endpoint fields.", "请勿将密钥填入模型或端点。")
         }
-        #if LUMASWAY_REVIEWED_BYOK
-        if let issuer = MobileAPI.issuer(of: trimmed), issuer != draft.profile {
+        if requiresEligibility, let issuer = MobileAPI.issuer(of: trimmed), issuer != draft.profile {
             if let match = suggestedIssuer {
                 return language.text("This key looks like a key for \(match.displayName.text(for: language)).",
                                      "密钥格式与\(match.displayName.text(for: language))匹配。")
             }
             return language.text("This key type isn’t available in this version.", "此版本暂不支持这种密钥。")
         }
-        #endif
         if trimmed.hasPrefix("st-"), ["bailian", "bailian-sg"].contains(draft.profile) {
             return language.text("For a temporary key, turn on Enter a key for each request.", "百炼临时密钥请开启「仅本次使用」。")
         }
@@ -326,12 +327,20 @@ struct AgentSettingsView: View {
             if legacy { Text(AgentSecurityError.migration.message(language)).font(.footnote) }
         }
         LabeledContent(language.text("Model", "模型")) {
-            TextField(language.text("Model ID", "模型 ID"), text: $draft.model)
-                .multilineTextAlignment(.trailing)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .accessibilityIdentifier("provider.model")
+            if draft.isMainland {
+                Text(draft.selectedModel).accessibilityIdentifier("provider.fixed-model")
+            } else {
+                TextField(language.text("Model ID", "模型 ID"), text: $draft.model)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityIdentifier("provider.model")
+            }
         }
-        if draft.preset?.interactivePlan == true {
+        if draft.isMainland {
+            Text(language.text("Fixed mainland API and model. Review the recipient and attachments every time. Your provider may charge for usage.",
+                               "中国大陆版固定直连所选服务商和模型。每次发送前核对接收方和附件，服务商可能按用量计费。"))
+                .font(.footnote).foregroundStyle(.secondary)
+        } else if draft.preset?.interactivePlan == true {
             Text(language.text("Use your plan’s model ID. Connects only when you confirm in Agent.",
                                "请填写套餐内的模型 ID。仅在 Agent 中确认发送时连接。"))
                 .font(.footnote).foregroundStyle(.secondary)
@@ -466,7 +475,9 @@ struct AgentSettingsView: View {
     private func selectProfile(_ id: String) {
         guard draft.profile != id else { return }
         guard let preset = presets.first(where: { $0.id == id && $0.mobileGroup == .openAPI }) else { return }
-        draft = ProviderConfiguration(profile: id, endpoint: preset.baseUrl, model: preset.defaultModel)
+        let mainland = ProviderConfiguration.region == .mainland
+        draft = ProviderConfiguration(profile: id, endpoint: preset.baseUrl, model: preset.defaultModel,
+                                      oneTimeKey: mainland ? true : nil, mainland: mainland ? true : nil)
         resetCredentialDraft()
     }
 
@@ -847,7 +858,8 @@ private struct ProviderPicker: View {
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var apis: [ProviderPreset] { presets.filter { $0.mobileGroup == .openAPI && !$0.baseUrl.isEmpty } }
     private var featured: [ProviderPreset] {
-        ["deepseek", "glm", "openrouter", "kimi", "minimax"].compactMap { id in apis.first { $0.id == id } }
+        if ProviderConfiguration.region == .mainland { return apis }
+        return ["deepseek", "glm", "openrouter", "kimi", "minimax"].compactMap { id in apis.first { $0.id == id } }
     }
 
     private var custom: [ProviderPreset] { presets.filter { $0.mobileGroup == .openAPI && $0.baseUrl.isEmpty } }
@@ -862,7 +874,9 @@ private struct ProviderPicker: View {
                                        "可选 \(apis.count) 个端点。请按密钥签发方和区域选择，选好后再填密钥。"))
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                apiSection(language.text("Popular", "常用服务"), featured)
+                apiSection(ProviderConfiguration.region == .mainland
+                           ? language.text("Mainland China · fixed models", "中国大陆 · 固定模型")
+                           : language.text("Popular", "常用服务"), featured)
                 apiSection(language.text("Agent plans · interactive only", "Agent 套餐 · 仅限交互使用"),
                            apis.filter(\.interactivePlan))
                 apiSection(language.text("More providers and regions", "更多服务商与区域"),
@@ -905,7 +919,11 @@ private struct ProviderPicker: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name ?? preset.displayName.text(for: language)).foregroundStyle(.primary)
-                    if preset.interactivePlan {
+                    if ProviderConfiguration.region == .mainland {
+                        Text(preset.defaultModel + (preset.supportsVision
+                             ? language.text(" · Optional preview", " · 可选预览") : language.text(" · Summary only", " · 仅摘要")))
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if preset.interactivePlan {
                         Text(preset.supportsVision
                              ? language.text("Image input with ", "图片输入 · ") + preset.defaultModel
                              : language.text("Text and photo statistics only", "仅文字和照片统计"))

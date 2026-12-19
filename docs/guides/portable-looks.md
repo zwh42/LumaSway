@@ -1,6 +1,6 @@
 # Make editable presets from tutorials, photo pairs and external files
 
-[简体中文](portable-looks.zh-CN.md) · [Mac darkroom](mac-darkroom.md) · [Choosing a preset for the light](color-grading-first-principles.md#scene-presets)
+[简体中文](portable-looks.zh-CN.md) · [Mac darkroom](mac-darkroom.md) · [Choosing a preset for the light](color-grading-first-principles.md#scene-presets) · [Verification](../planning/photography-skills-verification.md)
 
 ## Check the camera settings while choosing a frame
 
@@ -10,9 +10,22 @@ Turn on **Show camera AF point** to see the position recorded by the camera. In 
 
 The reader recognizes some [Sony FocusLocation](https://exiftool.sourceforge.net/TagNames/Sony.html), [Nikon AFInfo2](https://exiftool.sourceforge.net/TagNames/Nikon.html#AFInfo2V0400) (0400/0401) and [Fujifilm FocusPixel](https://exiftool.sourceforge.net/TagNames/FujiFilm.html) records. Availability depends on the camera, firmware and export software. If no reliable coordinates are available, the camera AF square stays hidden. Try the original camera file.
 
+## Photo skills and batch imports
+
+Open a photo in an Agent-enabled build. Choose **Agent → Photo skills**, inspect the steps and source, then select **Add to draft**. Try Cinematic palette with “Keep the streetlights warm” on a separate line. Switching or removing a skill keeps your notes. A modified template becomes personal text. Adding a skill does not edit the image, enable attachments or send a request. Match a reference asks for a separate image. Series starting point proposes changes only to this frame. Check the model and attachments before sending, then preview before applying or discarding.
+
+Choose **⌘3 → Preset** on Mac or **Looks → Import look** on iPhone. One file opens a preview. Multiple files go to the local library without editing the photo. Identical files with the same name appear once. Select extracted files, not a ZIP or manifest.json. M01–M16 Outdoor Light and N01–N16 City Light are 32 original looks. Community files are imported locally and are not distributed with LumaSway.
+
+```sh
+lumasway preset list --json | jq '.result.photoSkills[] | {id,title,prompt,reference}'
+lumasway preset import --project scene.photoproj --file street.rrpreset --strength 0.5 --dry-run --json
+```
+
+In MCP use `list_presets` for `photoSkills` and `import_preset` to preview conversion. Review `creator`, `skipped` and `warnings`.
+
 ## Where the built-in looks come from
 
-Press **⌘3** to search or filter the 68 built-in recipes by Insta, Photographers, Film, Cinema, Japanese, Landscape, Portrait, Travel, Street & Architecture, Food & Still Life, Night or Mono. Click a preset’s info button for sources. The [grading library](../../knowledge/grading-styles.json) records each recipe’s intended use, pitfalls and settings. LumaSway developed the settings independently, studying lighting and color in public tutorials, photography communities and artwork. A reference added to a recipe documents the technique. It cannot establish the original creator’s slider values or grant permission to redistribute files.
+Press **⌘3** to search or filter the 100 built-in recipes by Insta, Photographers, Film, Cinema, Japanese, Landscape, Portrait, Travel, Street & Architecture, Food & Still Life, Night, Mono, Outdoor Light or City Light. Click a preset’s info button for sources. The [grading library](../../knowledge/grading-styles.json) records each recipe’s intended use, pitfalls and settings. LumaSway developed the settings independently, studying lighting and color in public tutorials, photography communities and artwork. A reference added to a recipe documents the technique. It cannot establish the original creator’s slider values or grant permission to redistribute files.
 
 - **Rain on Glass** draws on [500px’s rainy-day photography ideas](https://iso.500px.com/10-rainy-day-photo-tricks/). Highlights −26 retains detail in reflections. Texture +17 brings out the edges of drops. Lower texture first if distant wires become distracting.
 - **Cross Process** draws on [Fuji X Weekly’s cross-processing example](https://fujixweekly.com/2018/10/15/my-fujifilm-x100f-cross-process-film-simulation-recipe/). The green curve lifts shadows and the blue curve falls in the highlights, giving reflections an amber cast. Reduce overall strength if faces start to look green.
@@ -56,12 +69,13 @@ In **⌘3**, choose **Preset**, **LUT** or **Mask** in the import area. For PNGs
 | --- | --- | --- |
 | Lightroom / Camera Raw [XMP](https://developer.adobe.com/xmp/docs/xmp-namespaces/crs/) | Compatible global settings from normal develop presets or sidecars, including exposure, tone, white balance, HSL, grading, detail and point curves | [Adaptive masks](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/masking.html), camera profiles and embedded looks cannot be reconstructed. Local settings are skipped to prevent them from affecting the whole photo. |
 | Photoshop [ACV](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) | Version 1 or 4 composite and RGB channel curves, 2–19 points per curve | Uses LumaSway curve interpolation. |
-| RawTherapee [PP3](https://github.com/RawTherapee/RawTherapee/blob/dev/rtdata/profiles/Unclipped.pp3) | Exposure compensation, contrast, saturation and first standard-mode point curve in `[Exposure]` | External files referenced by other sections are ignored. |
+| [RawTherapee PP3](https://github.com/RawTherapee/RawTherapee/tree/ed85e6628fdc7a7ef305cb8c32c7075f70111abf/rtdata/profiles) | Exposure, contrast, saturation, monochrome switch and RGB point curves. The first Standard, FilmLike or SatAndValueBlending exposure curve takes priority over LCurve. | No Lab transform, film blending, monochrome channel mixing, automatic histogram matching, pixel shift or negative inversion. |
+| [RapidRAW community presets](https://github.com/CyberTimon/RapidRAW-Presets) | One look per UTF-8 .rrpreset file. Converts global tone, HSL, grading wheels, four point curves, detail, vignette and grain. Keeps a valid creator credit. | Relative warmth and tint apply to raster inputs. Skips embedded LUTs, file references, masks and crops. Rendering differs across apps. |
 | DCP [ProfileToneCurve](https://exiftool.org/TagNames.pdf#page=18) | Approximate a standalone camera profile’s tone curve as a master curve, reducing dense curves to at most 32 points. | Camera matrices, hue/saturation maps and look tables are skipped. Missing curves are rejected. A linear curve resets the existing master curve. |
 | [CUBE, 3DL, CSP](https://helpx.adobe.com/photoshop/desktop/save-and-export/export-files-to-different-formats/export-color-lookup-tables.html) or [Hald CLUT PNG](https://usage.imagemagick.org/color_mods/#hald-clut) | Standalone 1D tables with 2–65,536 points or 3D tables with 2–65 points per side. 3DL requires a uniform integer mesh, [CSP](https://aswf-openrv.readthedocs.io/en/latest/rv-manuals/rv-user-manual/rv-user-manual-chapter-g.html) a linear input mapping and Hald an opaque level 2–8 square. | Maximum 32 MiB each. Match the display color space. There is no automatic Log conversion or combined 1D + 3D table support. An undeclared 3DL bit depth is inferred from the peak, which may misrepresent very dark tables. |
 | Grayscale PNG / TIFF | One opaque 8- or 16-bit coverage map. White applies the complete grade, black preserves the original and gray blends. Invert to swap them. | Match the oriented, uncropped original within about 1% in aspect ratio. Maximum 64 MP and 128 MiB. Geometry applies to the whole blended image. |
 
-XMP, ACV, PP3 and DCP files are limited to 2 MiB each. Use UTF-8 for XMP and PP3. Check the conversion report and skipped fields because editors render differently. Import fails if there are no compatible global adjustments. If possible, export a separate grayscale mask from the source editor. A photo can have one active LUT and one active mask. The mask affects earlier adjustments too.
+XMP, ACV, PP3, RRPreset and DCP files are limited to 2 MiB each. Use UTF-8 for XMP and PP3. Check the conversion report and skipped fields because editors render differently. Import fails if there are no compatible global adjustments. If possible, export a separate grayscale mask from the source editor. A photo can have one active LUT and one active mask. The mask affects earlier adjustments too.
 
 The local app library stores converted preset adjustments. The project stores the original LUT file and a normalized PNG mask stripped of metadata. Importing a mask or an extended LUT format upgrades the project to format 2. Assets remain even if you discard the preview. Copy the project first if you need an older version of the app. Check the LUT’s redistribution terms before sharing a project.
 

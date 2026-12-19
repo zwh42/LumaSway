@@ -26,7 +26,8 @@ Run from the repository root with Rust, Xcode, XcodeGen and an authenticated asc
 
 ```sh
 export LUMASWAY_TEAM_ID=W6MRF6QT5F
-export LUMASWAY_BUILD_NUMBER=3
+export LUMASWAY_BUILD_NUMBER="${LUMASWAY_BUILD_NUMBER:?Set a fresh Mac build number}"
+python3 -m unittest discover -s distribution/mac-app-store -p test_permissions.py
 ./scripts/build_mac_store.sh archive
 ./scripts/build_mac_store.sh export
 LUMASWAY_MAC_APP_STORE=1 swift test --package-path Apps/Mac --scratch-path "$PWD/target/mac-store/offline-check"
@@ -36,6 +37,10 @@ LUMASWAY_MAC_APP_STORE=1 swift test --package-path Apps/Mac --scratch-path "$PWD
 The archive and distribution-signed PKG are under target/mac-store/VERSION-BUILD/. The verifier checks the extracted app, sandbox, privacy texts, icon, required resources, architecture and signature. Export does not upload. The capture script uses the built-in sample and an isolated store-configured window. [Mac screenshot dimensions](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
 
 归档与分发签名包保存在 target/mac-store/版本号-构建号/ 下。验证脚本解包检查签名、沙盒、隐私文本、图标、资源及架构。导出不会上传。拍摄脚本在隔离的商店配置窗口中打开内置样片。
+
+The script sets `umask 022` only for Xcode. To catch ITMS-90255, verification checks the archived app, the installer bill of materials and the expanded app. Files must be readable by all users. Directories and the main executable also need execute permission. If verification fails, correct the reported source permissions or signing environment, then archive and export again. Keep signed artifacts intact.
+
+脚本仅对 Xcode 设置 `umask 022`。为拦截 ITMS-90255，校验覆盖归档中的 App、安装包文件清单（BOM）和解包后的 App。所有用户均须能读取文件、遍历目录并执行主程序。若校验失败，按报错路径修正源文件权限或签名环境，重新归档、导出，保留已签名产物原样。
 
 The following commands were used before submitting 0.2.3 (2). They require an editable version. The metadata tool updates only the Mac version text with `--apply`. It leaves the shared app information and review contact unchanged. For a new draft, upload screenshots to its Mac localization IDs before running the release check. If the site is rebuilt, run site/build.py with `--site` pointing to the staged Pages branch after building the iPhone pages.
 

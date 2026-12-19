@@ -727,6 +727,7 @@ public final class RustSession: @unchecked Sendable {
         expectedRevision: UInt64? = nil,
         classifyFailures: Bool = false,
         mobileExtendedWait: Bool? = nil,
+        mobileMainland: Bool? = nil,
         onToken: (@Sendable (String) -> Void)? = nil
     ) throws -> AiPlanResponse {
         guard let handle else { throw BridgeError.rustError("Session closed") }
@@ -742,6 +743,7 @@ public final class RustSession: @unchecked Sendable {
             let expectedAssetId: String?
             let expectedRevision: UInt64?
             let mobileExtendedWait: Bool?
+            let mobileMainland: Bool?
         }
         final class TokenStreamBox {
             let callback: @Sendable (String) -> Void
@@ -760,7 +762,8 @@ public final class RustSession: @unchecked Sendable {
             requestId: requestId,
             expectedAssetId: expectedAssetId,
             expectedRevision: expectedRevision,
-            mobileExtendedWait: mobileExtendedWait
+            mobileExtendedWait: mobileExtendedWait,
+            mobileMainland: mobileMainland
         )
         let encoded = try JSONEncoder().encode(body)
         let jsonStr = String(decoding: encoded, as: UTF8.self)

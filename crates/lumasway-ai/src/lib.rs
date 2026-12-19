@@ -352,6 +352,17 @@ pub fn discover_provider_models_authorized(
 
 /// Retrieve top matching photography grading styles using lexical + first-principles axis matching.
 pub fn retrieve_matching_styles(prompt: &str, max_results: usize) -> Vec<SmartPreset> {
+    // Technical tasks should not inject an unrelated film or photographer into
+    // the model context. Preserve explicitly requested styles from user notes.
+    let prompt = match first_principles::technical_task(prompt) {
+        Some(_) => prompt
+            .split_once('\n')
+            .map_or("", |(_, notes)| notes.trim()),
+        None => prompt,
+    };
+    if prompt.is_empty() {
+        return Vec::new();
+    }
     first_principles::retrieve_matching_styles_first_principles(prompt, max_results)
 }
 
@@ -1013,6 +1024,33 @@ mod tests {
             assert!(scope.allows("local.3.exposure"));
             assert!(!scope.allows("light.exposure"));
             assert!(!scope.allows("point.3.red"));
+        }
+    }
+
+    #[test]
+    fn bilingual_skill_drafts_preserve_task_scope() {
+        for task in lumasway_contract::photo_skills() {
+            for prompt in [&task.prompt.en, &task.prompt.zh_cn] {
+                let req = base_req(prompt, AiInputMode::Summary);
+                let response = propose_local_plan_streaming(&req, None).unwrap();
+                let ops = response.plan.operations;
+                assert!(!ops.is_empty(), "{prompt}");
+                match task.id.as_str() {
+                    "finish" => {
+                        assert!(ops.iter().all(|op| op.control_id().starts_with("detail.")))
+                    }
+                    "series" => {
+                        assert!(ops.iter().all(|op| matches!(
+                            op.control_id(),
+                            "light.contrast" | "color.vibrance"
+                        )))
+                    }
+                    "tone" | "match" => {
+                        assert!(ops.iter().all(|op| op.control_id().starts_with("light.")))
+                    }
+                    _ => (),
+                }
+            }
         }
     }
 

@@ -1,6 +1,17 @@
 # Changelog · 更新记录
 
-## Unreleased · 未发布
+## v0.5.0
+
+### Photography skills and 100 editable looks · 摄影技能与 100 套可调风格
+
+- Choose a photo skill, review the proposed steps and add your own instructions. Adding a draft never sends a request or attaches a photo. Switch tasks without losing notes on separate lines. [Workflow examples](https://github.com/zwh42/LumaSway/blob/v0.5.0/docs/guides/portable-looks.md)
+- 从明暗校正、电影配色、参考图追色、自然肤色、组照基准和细节与降噪中选一项，预览步骤，再加入草稿。切换时保留另起一行的补充要求。加入草稿不会发送请求或附加照片。[操作示例](https://github.com/zwh42/LumaSway/blob/v0.5.0/docs/guides/portable-looks.zh-CN.md)
+
+- Explore 32 original outdoor and city looks on Mac and iPhone. Batch import presets, including single-look RapidRAW files, and convert more RawTherapee PP3 curves. Conversion is approximate. The CLI and MCP share the catalog. [Credits](https://github.com/zwh42/LumaSway/blob/v0.5.0/THIRD_PARTY_NOTICES)
+- 新增「户外光影」和「城市微光」共 32 套原创风格。Mac 和 iPhone 可批量导入预设，支持单套 RapidRAW 文件，扩展 RawTherapee PP3 曲线近似转换。CLI 和 MCP 共用相同目录。[来源和致谢](https://github.com/zwh42/LumaSway/blob/v0.5.0/THIRD_PARTY_NOTICES)
+
+- Improved local mask previews on Mac and adjustment controls on iPhone. GitHub downloads target Apple silicon. The iPhone source includes storefront-specific connection and photo sharing controls. App Store availability follows separate Apple reviews.
+- 优化 Mac 局部蒙版预览和 iPhone 强度控制。GitHub 提供 Apple 芯片 Mac 下载包和 iPhone 源码。iPhone 连接方式及附图权限取决于店面，商店版本由 Apple 分别审核。
 
 ## v0.4.0
 

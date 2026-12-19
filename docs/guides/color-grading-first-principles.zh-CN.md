@@ -476,4 +476,4 @@ lumasway preset apply --project study.photoproj --preset leiter-umbrella --stren
 4. **Alexis Van Hurkman**, *Color Correction Handbook: Professional Techniques for Video and Cinema* (Peachpit Press)（一级影调先于一级校色、一级与二级调色分离、示波器/直方图优先的影视调色标准范式）
 5. **Ansel Adams**, *The Negative* (Little, Brown and Company)（Zone 0–X 分区曝光体系与明度锚点理论）
 6. **darktable Project**, *Scene-Referred Workflow & Color Balance RGB Documentation*: <https://docs.darktable.org/>（线性光域与显示域分离处理的开源影像管线实践）
-7. [弄影调色知识库](../../knowledge/grading-styles.json)记录了 68 套内置预设的参数、用途、注意事项与参考来源。
+7. [弄影调色知识库](../../knowledge/grading-styles.json)记录了 100 套内置预设的参数、用途、注意事项与参考来源。

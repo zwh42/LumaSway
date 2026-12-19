@@ -256,9 +256,13 @@ private struct GeometryControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(language.text("Crop & guides", "自由裁切与辅助线"), systemImage: "crop") { cropEditor = true }
-                .disabled(model.lastRenderedRequest != model.previewRequest || model.displayedComparison != .result)
-                .sheet(isPresented: $cropEditor) { MobileCrop(model: model, language: language, recipe: model.displayFrame.recipe) }
+            Button(language.text("Crop & guides", "自由裁切与辅助线"), systemImage: "crop") {
+                Task {
+                    if await model.prepareCurrentPreview(), model.specialty == .geometry { cropEditor = true }
+                }
+            }
+            .disabled(model.displayedComparison != .result)
+            .sheet(isPresented: $cropEditor) { MobileCrop(model: model, language: language, recipe: model.displayFrame.recipe) }
             HStack {
                 Button(language.text("Rotate 90°", "旋转 90°"), systemImage: "rotate.right") {
                     model.rotateClockwise(label: language.text("Rotate", "旋转"))

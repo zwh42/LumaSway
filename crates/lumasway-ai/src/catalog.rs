@@ -228,6 +228,7 @@ pub struct ProviderCatalog {
     pub catalog_version: String,
     pub last_reviewed: String,
     pub maintenance_policy: MaintenancePolicy,
+    pub mainland_ios_profiles: Vec<String>,
     pub providers: Vec<ProviderPreset>,
     #[serde(default)]
     pub advisories: Vec<ProviderAdvisory>,

@@ -306,6 +306,9 @@ pub extern "C" fn lumasway_providers_json() -> *mut c_char {
             serde_json::to_string(&json!({
                 "catalogVersion": catalog.catalog_version,
                 "lastReviewed": catalog.last_reviewed,
+                "mainlandIosProfiles": catalog.mainland_ios_profiles.iter()
+                    .filter(|id| providers.iter().any(|p| &p.id == *id && mainland_ios_provider(p)))
+                    .collect::<Vec<_>>(),
                 "providers": providers,
                 "advisories": advisories
             }))
@@ -1851,6 +1854,59 @@ struct FfiAiRequest {
     expected_asset_id: Option<String>,
     expected_revision: Option<u64>,
     mobile_extended_wait: Option<bool>,
+    #[serde(default)]
+    mobile_mainland: bool,
+}
+
+fn mainland_ios_provider(p: &lumasway_ai::ProviderPreset) -> bool {
+    use lumasway_ai::{AuthMethod, PolicyStatus, ProviderCategory};
+    provider_catalog().mainland_ios_profiles.contains(&p.id)
+        && p.region == "cn"
+        && p.category == ProviderCategory::OpenPlatformApi
+        && p.auth_method == AuthMethod::ApiKey
+        && p.policy_status == PolicyStatus::Official
+        && p.oauth.is_none()
+        && !p.default_model.is_empty()
+        && p.base_url.starts_with("https://")
+}
+
+impl FfiAiRequest {
+    fn valid_mainland_request(&self) -> bool {
+        self.api_key.is_none() && provider_catalog().providers.iter().any(|p| {
+            p.id == self.profile && mainland_ios_provider(p)
+                && self.model.as_deref() == Some(p.default_model.as_str())
+                && self.base_url.as_deref() == Some(p.base_url.as_str())
+                && (!self.send_preview || p.supports_vision)
+                && (self.send_preview || (self.reference_after.is_none() && self.reference_before.is_none()))
+                && (self.reference_before.is_none() || self.reference_after.is_some())
+        })
+    }
+}
+
+#[test]
+fn mainland_ios_requires_exact_catalog_destination_and_input() {
+    for p in provider_presets().iter().filter(|p| mainland_ios_provider(p)) {
+        let mut req: FfiAiRequest = serde_json::from_value(json!({
+            "mobileMainland": true, "profile": p.id, "model": p.default_model,
+            "baseUrl": p.base_url, "prompt": "lift shadows", "requestId": "test"
+        })).unwrap();
+        assert!(req.mobile_mainland && req.valid_mainland_request());
+        req.api_key = Some(String::new());
+        assert!(!req.valid_mainland_request());
+        req.api_key = None;
+        req.send_preview = true;
+        assert_eq!(req.valid_mainland_request(), p.supports_vision);
+        req.send_preview = false;
+        req.reference_after = Some("ref.jpg".into());
+        assert!(!req.valid_mainland_request());
+        req.reference_after = None;
+        req.model = Some("alias".into());
+        assert!(!req.valid_mainland_request());
+        req.model = Some(p.default_model.clone());
+        req.base_url = Some(format!("{}/proxy", p.base_url));
+        assert!(!req.valid_mainland_request());
+    }
+    assert_eq!(provider_presets().iter().filter(|p| mainland_ios_provider(p)).count(), 5);
 }
 
 #[repr(C)]
@@ -1930,6 +1986,13 @@ pub unsafe extern "C" fn lumasway_session_ai_plan_streaming_with_credential_json
         let raw = unsafe { read_c_str(request_json, "request_json")? };
         let req_in: FfiAiRequest =
             serde_json::from_str(&raw).map_err(|_| "invalid AI request JSON")?;
+        if req_in.mobile_mainland && (!req_in.valid_mainland_request()
+            || unsafe { credential.borrow()? }.is_none_or(str::is_empty)
+            || !credential.permitted())
+        {
+            failure.exit_code = 3;
+            return Err("Invalid mainland iOS provider or input.".into());
+        }
         if let Err(error) = lumasway_ai::check_photo_edit(&req_in.prompt, req_in.model.as_deref().unwrap_or_default()) {
             failure.exit_code = error.error_code().exit_code();
             return Err("PHOTO_EDITS_ONLY".into());

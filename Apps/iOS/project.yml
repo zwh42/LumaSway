@@ -21,7 +21,7 @@ settings:
   configs:
     AppStoreBYOK:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_REVIEWED_BYOK"
-      MARKETING_VERSION: '0.1.2'
+      MARKETING_VERSION: '0.1.4'
 targets:
   LumaSway:
     type: application
@@ -53,6 +53,7 @@ targets:
       - ../Mac/Sources/LumaSwayCore/Views/PointColorPanel.swift
       - ../Mac/Sources/LumaSwayCore/Views/AgentRobotIcon.swift
       - ../Mac/Sources/LumaSwayCore/Views/ReferenceAdviceList.swift
+      - ../Mac/Sources/LumaSwayCore/Views/PhotoSkillPicker.swift
       - path: Resources
         buildPhase: resources
       - path: ../../docs/planning/ios-prototype/rainy-street.jpg
@@ -79,7 +80,7 @@ targets:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
         AppStoreBYOK:
-          CURRENT_PROJECT_VERSION: 18
+          CURRENT_PROJECT_VERSION: 21
         AppStore:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY"
           INFOPLIST_KEY_NSFaceIDUsageDescription: ""

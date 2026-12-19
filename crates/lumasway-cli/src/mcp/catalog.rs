@@ -18,7 +18,7 @@ pub(super) fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "list_presets",
-            "description": "List built-in presets with bilingual names, tags and editable operations.",
+            "description": "List built-in presets with bilingual names, tags, editable operations and reviewable photography task prompts.",
             "annotations": annotations,
             "inputSchema": empty
         }),
@@ -77,7 +77,7 @@ pub(super) fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
             Err("This tool accepts no arguments".into())
         }
         "list_controls" => Ok(json!({"controls": control_catalog()})),
-        "list_presets" => Ok(json!({"presets": smart_presets()})),
+        "list_presets" => Ok(json!({"presets": smart_presets(), "photoSkills": lumasway_contract::photo_skills()})),
         "parse_tutorial" if args.is_object() => tutorial(args),
         "parse_tutorial" => Err("Expected an object containing inline tutorial text".into()),
         _ => return None,

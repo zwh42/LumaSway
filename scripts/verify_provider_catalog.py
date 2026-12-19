@@ -114,6 +114,19 @@ def verify_catalog(check_live: bool = False) -> tuple[list[str], list[str]]:
         errors.append("providers must be a non-empty array")
         return errors, warnings
 
+    mainland = data.get("mainlandIosProfiles")
+    if (not isinstance(mainland, list) or not mainland or not all(isinstance(k, str) for k in mainland)
+            or len(set(mainland)) != len(mainland)):
+        errors.append("mainlandIosProfiles must list distinct provider IDs")
+    else:
+        for profile in mainland:
+            item = next((p for p in providers if p.get("id") == profile), {})
+            if (item.get("region") != "cn" or item.get("category") != "openPlatformApi"
+                    or item.get("authMethod") != "apiKey" or item.get("policyStatus") != "official"
+                    or item.get("oauth") or not item.get("defaultModel")
+                    or not is_safe_url(item.get("baseUrl", ""))):
+                errors.append(f"invalid mainland iOS API preset: {profile}")
+
     restricted = data.get("restrictedBaseUrls")
     if (
         not isinstance(restricted, list)

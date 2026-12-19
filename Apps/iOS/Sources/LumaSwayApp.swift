@@ -83,7 +83,8 @@ extension EnvironmentValues {
 }
 
 struct LibraryView: View {
-    @State private var externalProvidersAllowed = ProviderConfiguration.allowsExternalProviders
+    @State private var agentRegion = ProviderConfiguration.region
+    private var externalProvidersAllowed: Bool { agentRegion != .unavailable }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
@@ -91,7 +92,8 @@ struct LibraryView: View {
     @AppStorage("ios.language") private var preferredLanguage = ""
     @AppStorage("ios.agent") private var providerData = Data()
     @State private var schema: SchemaDocument?
-    @State private var providers: [ProviderPreset] = []
+    @AppStorage("ios.agent.cn") private var mainlandProviderData = Data()
+    private var providers: [ProviderPreset] { (try? ProviderConfiguration.catalog.get().providers) ?? [] }
     @State private var projects: [MobileProject] = []
     @State private var editor: EditorModel?
     @State private var singlePhoto: PhotosPickerItem?
@@ -147,7 +149,7 @@ struct LibraryView: View {
     }
 
     private var configuration: ProviderConfiguration {
-        externalProvidersAllowed ? ProviderConfiguration.effective(saved: providerData) : ProviderConfiguration()
+        externalProvidersAllowed ? ProviderConfiguration.effective(saved: agentRegion == .mainland ? mainlandProviderData : providerData) : ProviderConfiguration()
     }
 
     var body: some View {
@@ -180,16 +182,16 @@ struct LibraryView: View {
         .task { await loadMetadata() }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            await ProviderConfiguration.monitorStorefront { allowed in
-                guard externalProvidersAllowed != allowed else { return }
-                externalProvidersAllowed = allowed
-                if !allowed {
-                    AgentAccess.lock()
-                    showSettings = false
-                    editor?.sendPhoto = false
-                    editor?.cancelRequest()
-                    editor?.providerIssue = nil
-                }
+            await ProviderConfiguration.monitorStorefront { region in
+                guard agentRegion != region else { return }
+                AgentAccess.lock()
+                if agentRegion != .unavailable { AgentSendPermission.reset() }
+                AgentActivity.shared.clear()
+                showSettings = false
+                editor?.sendPhoto = false
+                editor?.cancelRequest()
+                editor?.providerIssue = nil
+                agentRegion = region
             }
         }
         .onOpenURL { url in
@@ -277,8 +279,11 @@ struct LibraryView: View {
                 language: language, preferredLanguage: $preferredLanguage, configuration: configuration,
                 presets: externalProvidersAllowed ? providers : [], startWithAPI: editor != nil && configuration.isUnconfigured && externalProvidersAllowed
             ) { value in
+                guard agentRegion == ProviderConfiguration.region, externalProvidersAllowed,
+                      value.isUnconfigured || (try? value.validate()) != nil else { return }
                 if configuration != value { AgentAccess.lock(); editor?.sendPhoto = false; editor?.cancelRequest() }
-                providerData = (try? JSONEncoder().encode(value)) ?? Data()
+                let data = (try? JSONEncoder().encode(value)) ?? Data()
+                if agentRegion == .mainland { mainlandProviderData = data } else { providerData = data }
             }
         }
         .sheet(isPresented: $showCamera) {
@@ -786,16 +791,10 @@ struct LibraryView: View {
         let library = self.library
         do {
             let data = try await Task.detached(priority: .userInitiated) {
-                #if LUMASWAY_LOCAL_ADVISOR_ONLY
-                let providers: [ProviderPreset] = []
-                #else
-                let providers = try ProviderConfiguration.catalog.get().providers
-                #endif
-                return (try RustSession.loadSchema(), providers, try library.list())
+                (try RustSession.loadSchema(), try library.list())
             }.value
             schema = data.0
-            providers = data.1
-            projects = data.2
+            projects = data.1
             #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-ui-test-open-jpeg"),
                let url = Bundle.main.url(forResource: "rainy-street", withExtension: "jpg") {

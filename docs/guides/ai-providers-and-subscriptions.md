@@ -2,7 +2,7 @@
 
 [简体中文](ai-providers-and-subscriptions.zh-CN.md) · [Back to README](../../README.md) · [Provider catalog](../../knowledge/provider-catalog.json) · [Integration and authorization research](../research/agent-integrations.md)
 
-**Catalog `2026.12.18`** covers Mac, iOS, the `lumasway` CLI and the shared Rust engine. Choose which app should hold the account, then decide whether to share a photo with a model.
+**Catalog `2026.12.19`** covers Mac, iOS, the `lumasway` CLI and the shared Rust engine. Choose which app should hold the account, then decide whether to share a photo with a model.
 
 ## Choose a connection
 
@@ -76,8 +76,9 @@ AppStoreBYOK 0.1.1 (17) limits external connections to 14 fixed endpoints and el
 
 On iOS, provider requests and OpenRouter authorization use Apple Security.framework for TLS and trust evaluation. HTTPS fails closed if the native connector cannot initialize. Mac and CLI builds retain their existing Rust TLS stack.
 
-- `AppStore`, mainland China and unknown storefronts disable external Agent access. Manual editing, [presets](../../knowledge/grading-styles.json) and learning a look need no key. iPhone no longer offers a built-in advisor.
-- `Debug`, `Release` and `AppStoreBYOK` offer [Agent → Connect API key · BYOK](../research/ios-byok.md) on eligible storefronts. Choose the issuer and region, supply a key and model, or authorize OpenRouter. Opening Agent only checks settings and the corresponding Keychain entry. Examples draft editable text. After the first approved send succeeds with a saved key, tap Send directly. A different key, destination, model or preview permission requires fresh consent. Attach images explicitly each time. Tap the shield to reset approval in Security & Privacy. One-time keys require input and approval every time.
+- `AppStore` and unknown storefronts disable external Agent access. Manual editing, [presets](../../knowledge/grading-styles.json) and learning a look need no key. iPhone no longer offers a built-in advisor.
+- The mainland candidate uses `mainlandIosProfiles` in the catalog. Only the fixed personal API models for DeepSeek, Volcengine Ark, Alibaba Cloud Model Studio, GLM and Kimi are available. Only the last two allow optional previews. Review every send and retry. Per-request keys are the default. Saved keys are scoped by region, profile and endpoint. No custom URLs, discovery, plans or web login. See the [iPhone workflow](../../Apps/iOS/README.md).
+- `Debug`, `Release` and `AppStoreBYOK` offer [Agent → Connect API key · BYOK](../research/ios-byok.md) on other supported storefronts. Choose the issuer and region, supply a key and model, or authorize OpenRouter. Opening Agent only checks settings and the corresponding Keychain entry. Examples draft editable text. After the first approved send succeeds with a saved key, tap Send directly. A different key, destination, model or preview permission requires fresh consent. Attach images explicitly each time. Tap the shield to reset approval in Security & Privacy. One-time keys require input and approval every time.
 - Check the actual submission build and regional requirements separately from development capabilities. LumaSway sells no provider credits and keeps checkout prompts out of credential entry. [Apple’s China mainland compliance information](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/)
 
 ### Protecting a provider key on iPhone

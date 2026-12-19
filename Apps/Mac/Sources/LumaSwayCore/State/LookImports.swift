@@ -7,7 +7,7 @@ enum LookFile: CaseIterable, Identifiable, Sendable {
 
     var extensions: [String] {
         switch self {
-        case .preset: ["xmp", "acv", "pp3", "dcp"]
+        case .preset: ["xmp", "acv", "pp3", "dcp", "rrpreset"]
         case .lut: ["cube", "3dl", "csp", "png"]
         case .mask: ["png", "tiff", "tif"]
         }
@@ -31,8 +31,8 @@ enum LookFile: CaseIterable, Identifiable, Sendable {
     func help(_ zh: Bool) -> String {
         switch self {
         case .preset:
-            zh ? "导入 XMP、ACV、PP3 的兼容调整或 DCP 影调曲线，先预览再应用。"
-               : "Preview compatible XMP, ACV or PP3 adjustments or a DCP tone curve before applying."
+            zh ? "可多选 XMP、ACV、PP3、RapidRAW (.rrpreset) 或 DCP 影调曲线。"
+               : "Select one or more XMP, ACV, PP3, RapidRAW (.rrpreset) or DCP tone curve files."
         case .lut:
             zh ? "导入显示域 LUT，支持 CUBE、3DL、CSP 和 Hald CLUT PNG。"
                : "Import a display LUT in CUBE, 3DL, CSP or Hald CLUT PNG format."
@@ -107,14 +107,15 @@ struct LocalPreset: Codable, Identifiable, Sendable {
             : origin.map { "\($0.1) · \(usable.count) editable adjustments" } ?? "\(format) · \(usable.count) edits. Rendering may differ from the source app."
         let zh = dcp ? "仅用 DCP 影调曲线替换主曲线，跳过相机矩阵和颜色查找表。"
             : origin.map { "\($0.0) · \(usable.count) 项可调参数" } ?? "\(format) · 已转换 \(usable.count) 项调整，效果可能与原软件有差异。"
+        let credit = adjustments.creator.map { " · " + $0 } ?? ""
         let description = LocalizedText(
-            en: en
+            en: en + credit
                 + (extra.isEmpty ? "" : "\nSkipped \(extra)"),
-            zhCn: zh
+            zhCn: zh + credit
                 + (extra.isEmpty ? "" : "\n已跳过 \(extra)")
         )
         return SmartPreset(id: id, category: "imported", name: .init(en: name, zhCn: name),
-                           description: description, tags: [format], guidance: "", pitfalls: "",
+                           description: description, tags: [format, adjustments.creator].compactMap { $0 }, guidance: "", pitfalls: "",
                            sources: [], operations: usable)
     }
 }
@@ -146,5 +147,46 @@ struct LocalPresetLibrary {
         guard let item = items.first(where: { $0.id == id }) else { return }
         try FileManager.default.removeItem(at: directory.appending(path: item.id + ".json"))
         items.removeAll { $0.id == id }
+    }
+}
+
+/// Batch imports never apply an arbitrary last file. Hold only converted
+/// settings, release each security scope before opening the next file.
+struct PresetBatch: Sendable {
+    var items: [LocalPreset] = []
+    var failures: [String] = []
+
+    static func read(_ urls: [URL], session: RustSession) async -> Self {
+        await Task.detached(priority: .userInitiated) {
+            var batch = Self()
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let preset = try session.importPreset(at: url)
+                    batch.items.append(try LocalPreset(name: url.deletingPathExtension().lastPathComponent,
+                                                       adjustments: preset))
+                } catch {
+                    batch.failures.append(url.lastPathComponent)
+                }
+            }
+            return batch
+        }.value
+    }
+
+    func save(to library: inout LocalPresetLibrary, language: AppLanguage) -> String {
+        var saved = Set<String>()
+        var failed = failures
+        for item in items {
+            do { try library.save(item); saved.insert(item.id) }
+            catch { failed.append(item.name) }
+        }
+        let zh = language == .zhCN
+        let status = zh ? "已存入 \(saved.count) 套风格，照片未改动。" :
+            "Saved \(saved.count) looks. Photo unchanged."
+        guard !failed.isEmpty else { return status }
+        let detail = failed.prefix(4).joined(separator: ", ")
+        return status + (zh ? "\n未导入 \(failed.count) 个文件 · \(detail)" :
+            "\nSkipped \(failed.count) files · \(detail)")
     }
 }

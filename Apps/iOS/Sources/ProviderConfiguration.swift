@@ -4,40 +4,46 @@ import Security
 import StoreKit
 import Synchronization
 
-struct ProviderConfiguration: Codable, Equatable, Sendable {
-    static func eligibleStorefront(_ code: String?) -> Bool {
-        guard let code, code.utf8.count == 3, code.utf8.allSatisfy({ (65...90).contains($0) }) else { return false }
-        return code != "CHN"
+enum AgentRegion: Sendable {
+    case unavailable, mainland, international
+
+    static func storefront(_ code: String?) -> Self {
+        guard let code, code.utf8.count == 3, code.utf8.allSatisfy({ (65...90).contains($0) }),
+              let region = Locale(identifier: "und_" + code).region,
+              region.identifier.count == 2, region.identifier != "ZZ" else { return .unavailable }
+        return region.identifier == "CN" ? .mainland : .international
     }
+}
 
-    // Never infer App Store territory from the language, time zone or device locale.
-    // Simulator fixtures exercise the same gate without requiring an App Store account.
+struct ProviderConfiguration: Codable, Equatable, Sendable {
+    // Only StoreKit selects a policy on devices. Locale above converts ISO codes, never user preferences.
     #if LUMASWAY_LOCAL_ADVISOR_ONLY
-    static let allowsExternalProviders = false
+    static let region = AgentRegion.unavailable
     #elseif targetEnvironment(simulator)
-    static let allowsExternalProviders = eligibleStorefront(ProcessInfo.processInfo.environment["LUMASWAY_TEST_STOREFRONT"] ?? "USA")
+    static let region = AgentRegion.storefront(ProcessInfo.processInfo.environment["LUMASWAY_TEST_STOREFRONT"] ?? "USA")
     #else
-    private static let allowed = Mutex(false)
-    static var allowsExternalProviders: Bool { allowed.withLock { $0 } }
+    private static let current = Mutex(AgentRegion.unavailable)
+    static var region: AgentRegion { current.withLock { $0 } }
     #endif
+    static var allowsExternalProviders: Bool { region != .unavailable }
 
-    static func monitorStorefront(_ changed: @MainActor (Bool) -> Void) async {
+    static func monitorStorefront(_ changed: @MainActor (AgentRegion) -> Void) async {
         #if !LUMASWAY_LOCAL_ADVISOR_ONLY && !targetEnvironment(simulator)
         func refresh() async {
-            let eligible = eligibleStorefront(await Storefront.current?.countryCode)
+            let value = AgentRegion.storefront(await Storefront.current?.countryCode)
             guard !Task.isCancelled else { return }
-            allowed.withLock { $0 = eligible }
-            await changed(eligible)
+            current.withLock { $0 = value }
+            await changed(value)
         }
         await refresh()
         for await _ in Storefront.updates { await refresh() }
         #endif
     }
 
-    static func checkBeforeConnection() async throws {
-        guard allowsExternalProviders else { throw ProviderConfigurationError.localAdvisorOnly }
+    static func checkBeforeConnection(for expected: AgentRegion = .international) async throws {
+        guard region == expected, expected != .unavailable else { throw ProviderConfigurationError.localAdvisorOnly }
         #if !LUMASWAY_LOCAL_ADVISOR_ONLY && !targetEnvironment(simulator)
-        guard eligibleStorefront(await Storefront.current?.countryCode) else {
+        guard AgentRegion.storefront(await Storefront.current?.countryCode) == expected, region == expected else {
             throw ProviderConfigurationError.localAdvisorOnly
         }
         #endif
@@ -45,20 +51,33 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
     }
 
     static func effective(saved: Data) -> Self {
-        guard allowsExternalProviders else { return Self() }
-        guard let value = try? JSONDecoder().decode(Self.self, from: saved),
-              value.preset?.mobileGroup == .openAPI, value.requiresKey else { return Self() }
+        guard allowsExternalProviders, let value = try? JSONDecoder().decode(Self.self, from: saved),
+              value.scope == region, value.preset?.mobileGroup == .openAPI, value.requiresKey,
+              (try? value.validate()) != nil else { return Self() }
         #if LUMASWAY_REVIEWED_BYOK
-        guard value.eligibleAccount == true, (try? value.validate()) != nil else { return Self() }
+        guard value.eligibleAccount == true else { return Self() }
         #endif
         return value
     }
 
-    static let catalog = Result {
-        let response = try RustSession.loadProviderCatalog()
-        let supported = response.providers.filter(MobileAPI.available)
-        return ProvidersResponse(catalogVersion: response.catalogVersion, lastReviewed: response.lastReviewed,
-                                 providers: supported, advisories: response.advisories)
+    private static let source = Result { try RustSession.loadProviderCatalog() }
+    static var catalog: Result<ProvidersResponse, Error> { catalog(for: region) }
+    static func catalog(for region: AgentRegion) -> Result<ProvidersResponse, Error> {
+        source.map { response in
+            let supported: [ProviderPreset]
+            switch region {
+            case .unavailable: supported = []
+            case .international: supported = response.providers.filter(MobileAPI.available)
+            case .mainland:
+                supported = (response.mainlandIosProfiles ?? []).compactMap { id in
+                    response.providers.first { $0.id == id && $0.mobileGroup == .openAPI &&
+                        $0.region == "cn" && $0.authMethod == "apiKey" && !$0.interactivePlan &&
+                        !$0.defaultModel.isEmpty && $0.baseUrl.hasPrefix("https://") }
+                }
+            }
+            return ProvidersResponse(catalogVersion: response.catalogVersion, lastReviewed: response.lastReviewed,
+                                     providers: supported, advisories: region == .international ? response.advisories : [])
+        }
     }
 
     var profile = ""
@@ -66,6 +85,11 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
     var model = ""
     var eligibleAccount: Bool?
     var oneTimeKey: Bool?
+    // Configurations saved before regional separation belong only to the international store.
+    var mainland: Bool?
+    var isMainland: Bool { mainland == true }
+    var scope: AgentRegion { isMainland ? .mainland : .international }
+    var requiresConfirmation: Bool { isMainland || usesOneTimeKey }
     var usesOneTimeKey: Bool { requiresKey && oneTimeKey == true }
 
     var preset: ProviderPreset? { (try? Self.catalog.get())?.providers.first { $0.id == profile } }
@@ -98,6 +122,9 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
     var imageInput: Bool? {
         guard !isUnconfigured, let preset, preset.mobileGroup != nil, !selectedModel.isEmpty,
               !requestEndpoint.isEmpty else { return nil }
+        if isMainland {
+            return endpoint == preset.baseUrl && model == preset.defaultModel && preset.supportsVision
+        }
         if preset.interactivePlan {
             return requestEndpoint == preset.baseUrl && selectedModel == preset.defaultModel && preset.supportsVision
         }
@@ -123,7 +150,7 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
 
     var requestEndpoint: String { Self.normalizedEndpoint(endpoint) }
     var host: String { URLComponents(string: requestEndpoint)?.host ?? "" }
-    var keyAccount: String { "\(profile)|\(requestEndpoint)" }
+    var keyAccount: String { (isMainland ? "cn|" : "") + "\(profile)|\(requestEndpoint)" }
     var canAuthorizeDevice: Bool {
         profile == "huggingface" && !usesOneTimeKey && preset?.supportsDeviceOAuth == true
             && hasFixedEndpoint && requestEndpoint == preset?.baseUrl
@@ -159,11 +186,18 @@ struct ProviderConfiguration: Codable, Equatable, Sendable {
         return value
     }
 
-    func validate() throws {
+    func validate() throws { try validate(for: Self.region) }
+
+    func validate(for region: AgentRegion) throws {
         if AgentAccess.looksLikeSecret(model) || AgentAccess.looksLikeSecret(endpoint) { throw AgentSecurityError.secret }
         if isUnconfigured { throw ProviderConfigurationError.missingKey }
-        guard Self.allowsExternalProviders else { throw ProviderConfigurationError.localAdvisorOnly }
-        guard let preset, preset.mobileGroup != nil else { throw ProviderConfigurationError.profile }
+        guard scope == region else { throw ProviderConfigurationError.localAdvisorOnly }
+        guard let preset = try Self.catalog(for: region).get().providers.first(where: { $0.id == profile }),
+              preset.mobileGroup != nil else { throw ProviderConfigurationError.profile }
+        if isMainland {
+            guard eligibleAccount == true, model == preset.defaultModel else { throw ProviderConfigurationError.profile }
+            guard endpoint == preset.baseUrl else { throw ProviderConfigurationError.providerEndpoint }
+        }
         guard let url = URLComponents(string: requestEndpoint),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil,
@@ -193,7 +227,7 @@ struct OpenRouterCodeLogin: Decodable, Identifiable, Sendable {
     enum Failure: Error { case begin, redeem }
 
     static func begin() throws -> Self {
-        guard ProviderConfiguration.allowsExternalProviders,
+        guard ProviderConfiguration.region == .international,
               let raw = lumasway_auth_openrouter_code_login_json() else { throw Failure.begin }
         defer { lumasway_secret_free(raw) }
         return try JSONDecoder().decode(Self.self, from: Data(String(cString: raw).utf8))
@@ -371,6 +405,7 @@ enum MobileAPI {
         case "qianfan-plan": "百度 千帆 Qianfan"
         case "step-plan": "阶跃星辰 StepFun Step Plan Token Plan"
         case "opencode-go": "OpenCode Go Plus"
+        case "bailian": "百炼 阿里云 通义 千问 qwen dashscope aliyun"
         case "deepseek": "深度求索 深度探索 深求 ds shenduqiusuo"
         case "glm", "zai": "智谱 清言 智谱清言 zhipu bigmodel chatglm glm"
         case "openrouter": "openrouter 开放路由 模型聚合 路由器"

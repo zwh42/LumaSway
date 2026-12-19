@@ -532,7 +532,7 @@ enum PresetCmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Convert and apply XMP, ACV, PP3 or DCP (tone curve only) settings. Use --dry-run to inspect skipped fields first.
+    /// Convert and apply XMP, ACV, PP3, RapidRAW (.rrpreset) or DCP (tone curve only) settings. Use --dry-run to inspect skipped fields first.
     Import(imports::ImportPreset),
     Apply {
         #[arg(long)]
@@ -1256,7 +1256,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
         Commands::Preset { action } => match action {
             PresetCmd::Learn { args, out } => learn::learn_preset(args, out),
             PresetCmd::Import(args) => imports::import_preset(args),
-            PresetCmd::List => Ok(json!({"presets": smart_presets()})),
+            PresetCmd::List => Ok(json!({"presets": smart_presets(), "photoSkills": lumasway_contract::photo_skills()})),
             PresetCmd::Apply {
                 project,
                 preset,

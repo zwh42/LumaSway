@@ -607,6 +607,113 @@ fn find_scalar_or_reset(ops: &[EditOperation], id: &str, default: f64) -> Option
     })
 }
 
+/// Recognize an intact visible task line, never a hidden instruction or a
+/// partial keyword match. Edited templates revert to ordinary free text.
+pub(crate) fn technical_task(prompt: &str) -> Option<&'static str> {
+    let line = prompt.lines().next()?.trim();
+    lumasway_contract::photo_skills()
+        .iter()
+        .find(|task| {
+            matches!(task.id.as_str(), "finish" | "tone" | "series" | "match")
+                && (line == task.prompt.en || line == task.prompt.zh_cn)
+        })
+        .map(|task| task.id.as_str())
+}
+
+fn technical_edits(req: &AiPlanRequest, task: &str, zh: bool) -> Vec<EditOperation> {
+    let mut ops = Vec::new();
+    let mut add = |id: &str, value: f64, cn: &str, en: &str| {
+        upsert_op(&mut ops, id, json!(value), if zh { cn } else { en }.into());
+    };
+    let r = &req.current_recipe;
+    match task {
+        "finish" => {
+            // Preview-scale high-frequency residuals also respond to texture.
+            // Use a bounded starting point and never claim a sensor noise level.
+            let residual = req
+                .photo_analysis
+                .as_ref()
+                .map(|a| a.composition.noise_sigma);
+            if let Some(sigma) = residual.filter(|s| *s > 0.) {
+                let suggested = f64::from(sigma).round().clamp(3., 18.);
+                if suggested > r.detail_denoise {
+                    add(
+                        "detail.denoise",
+                        suggested,
+                        "在平滑区域检查去噪是否抹去纹理",
+                        "Check smooth areas for smeared texture",
+                    );
+                }
+            }
+            let lift = if residual.is_some_and(|s| s > 10.) {
+                3.
+            } else {
+                7.
+            };
+            add(
+                "detail.sharpness",
+                (r.detail_sharpness + lift).min(100.),
+                "放大检查高反差边缘的光晕",
+                "Inspect high-contrast edges for halos at full size",
+            );
+        }
+        "series" => {
+            let span = req.stats.luma_p95 - req.stats.luma_p05;
+            add(
+                "light.contrast",
+                if span < 0.55 { 7. } else { -6. },
+                "为组照建立温和反差，逐张复核曝光",
+                "Start with gentle contrast and review exposure per photo",
+            );
+            add(
+                "color.vibrance",
+                6.,
+                "统一低饱和色彩，白平衡留给各张照片",
+                "Lift muted colors and leave white balance to each photo",
+            );
+        }
+        _ => {
+            let clipped = req.stats.highlight_clip_ratio > 0.01 || req.stats.luma_p95 > 0.92;
+            if clipped {
+                add(
+                    "light.highlights",
+                    (r.light_highlights - 16.).max(-100.),
+                    "压低亮部，检查接近白场的细节",
+                    "Ease highlights and check near-white detail",
+                );
+            }
+            if req.stats.luma_p25 < 0.25
+                && !parse_subjective_intent(&req.prompt).preserve_silhouette
+            {
+                add(
+                    "light.shadows",
+                    (r.light_shadows + 8.).min(100.),
+                    "轻提暗部，检查黑位",
+                    "Lift deep tones gently and check the black point",
+                );
+            }
+            if ops.is_empty() {
+                upsert_op(
+                    &mut ops,
+                    "light.contrast",
+                    json!(if req.stats.luma_p95 - req.stats.luma_p05 < 0.6 {
+                        5.
+                    } else {
+                        -4.
+                    }),
+                    if zh {
+                        "轻调反差，保留现有光线"
+                    } else {
+                        "Balance contrast while retaining the lighting"
+                    }
+                    .into(),
+                );
+            }
+        }
+    }
+    ops
+}
+
 /// Synthesize a photo-aware, first-principles offline grading plan grounded in `ImageStats`,
 /// optional `GradingScope`, decoded `SubjectiveIntent`, and matched knowledge-base styles.
 pub fn synthesize_first_principles_plan(
@@ -1135,6 +1242,20 @@ pub fn synthesize_first_principles_plan(
             }
             .into(),
         );
+    }
+
+    if let Some(task) = technical_task(&req.prompt) {
+        ops = technical_edits(req, task, is_zh);
+        if task == "match" {
+            protected_notes.push(
+                if is_zh {
+                    "未读入参考图，仅提供基础影调建议"
+                } else {
+                    "No reference image supplied. Basic tone adjustments only."
+                }
+                .into(),
+            );
+        }
     }
 
     let mut plan = EditPlan {

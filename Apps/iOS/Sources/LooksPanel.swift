@@ -6,6 +6,7 @@ struct LookImportButton: View {
     let language: AppLanguage
     let kind: LookFile
     @State private var picking = false
+    @State private var importSummary: String?
 
     private var title: String {
         switch kind {
@@ -17,7 +18,7 @@ struct LookImportButton: View {
 
     private var formats: String {
         switch kind {
-        case .preset: "XMP · ACV · PP3"
+        case .preset: "RRPreset · XMP · PP3\nACV · DCP"
         case .lut: "CUBE · 3DL · CSP · Hald PNG"
         case .mask: "PNG · TIFF"
         }
@@ -36,10 +37,20 @@ struct LookImportButton: View {
             .frame(minHeight: kind == .preset ? 62 : 44)
         }
         .accessibilityIdentifier("import.\(String(describing: kind))")
-        .fileImporter(isPresented: $picking, allowedContentTypes: fileTypes) { result in
+        .alert(language.text("Import looks", "导入风格"), isPresented: Binding(
+            get: { importSummary != nil }, set: { if !$0 { importSummary = nil } }
+        )) { Button(language.text("Done", "完成")) { importSummary = nil } }
+            message: { Text(importSummary ?? "") }
+        .fileImporter(isPresented: $picking, allowedContentTypes: fileTypes,
+                      allowsMultipleSelection: kind == .preset) { result in
             switch result {
-            case .success(let url):
+            case .success(let urls):
+                guard let url = urls.first else { return }
                 Task {
+                    if kind == .preset && urls.count > 1 {
+                        importSummary = await model.importPresets(urls, language: language)
+                        return
+                    }
                     switch kind {
                     case .preset: await model.importPreset(url)
                     case .lut: await model.importLUT(url, language: language)
@@ -62,7 +73,7 @@ struct FilmstripLook: Identifiable {
     static func ordered(_ presets: [SmartPreset]) -> [FilmstripLook] {
         // Append new series and keep catalog order within each letter so existing codes stay stable.
         let series = ["ins", "photographers", "film", "cinematic", "japanese", "landscape",
-                      "portrait", "travel", "street", "still-life", "night", "monochrome"]
+                      "portrait", "travel", "street", "still-life", "night", "monochrome", "outdoors", "city-light"]
         var groups = Dictionary(grouping: presets, by: \.category)
         var looks = (groups.removeValue(forKey: "imported") ?? []).map { FilmstripLook(preset: $0, code: nil) }
         for (letter, category) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", series) {
@@ -145,6 +156,7 @@ struct LooksPanel: View {
                         .accessibilityIdentifier("look.strength")
                     Text(model.presetStrength.formatted(.percent.precision(.fractionLength(0))))
                         .font(.footnote.monospacedDigit()).foregroundStyle(Color.studioInk)
+                        .frame(minWidth: 38, alignment: .trailing)
                 }
                 HStack {
                     Button(language.text("Cancel", "取消")) {

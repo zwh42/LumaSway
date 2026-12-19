@@ -54,7 +54,10 @@ struct AgentPrivacyView: View {
                     Label(language.text("The next send requires approval", "下次发送前需确认"), systemImage: "hand.raised")
                 }
                 Label(language.text("Optional previews omit EXIF and GPS", "可选预览移除 EXIF 和 GPS"), systemImage: "photo")
-                Text(language.text("The selected service receives your credential for authentication. A gateway can process your data. Verify its address before sending.",
+                Text(ProviderConfiguration.region == .mainland
+                     ? language.text("Review every send and retry. The selected mainland service receives the key for authentication and may charge for usage. Photos stay local unless you attach them.",
+                                     "每次发送和重试都需确认。所选国内服务商会收到用于鉴权的密钥，可能按用量计费。未主动附加的照片留在本机。")
+                     : language.text("The selected service receives your credential for authentication. A gateway can process your data. Verify its address before sending.",
                                    "所选服务会收到用于鉴权的凭据。网关也可能处理数据，请在发送前核对地址。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -150,6 +153,11 @@ struct AgentPrivacyView: View {
                 ForEach(history.entries) { entry in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(entry.provider + " · " + title(entry.operation))
+                        if let destination = entry.destination {
+                            Text(destination).font(.caption)
+                            Text(language.text("JPEG previews", "JPEG 预览数量") + " · " + String(entry.photos))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         Text(entry.date.formatted() + (entry.tokens.map { " · \($0) tokens" } ?? ""))
                             .foregroundStyle(.secondary).font(.caption)
                     }

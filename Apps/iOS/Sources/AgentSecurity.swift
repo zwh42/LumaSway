@@ -52,11 +52,11 @@ enum AgentSendPermission {
     }
 
     static func allows(_ config: ProviderConfiguration, in defaults: UserDefaults = .standard) -> Bool {
-        !config.usesOneTimeKey && config.requiresKey && defaults.data(forKey: key) == scope(config)
+        !config.requiresConfirmation && config.requiresKey && defaults.data(forKey: key) == scope(config)
     }
 
     static func remember(_ config: ProviderConfiguration, in defaults: UserDefaults = .standard) {
-        guard !config.usesOneTimeKey, config.requiresKey else { return }
+        guard !config.requiresConfirmation, config.requiresKey else { return }
         defaults.set(scope(config), forKey: key)
     }
 
@@ -232,10 +232,11 @@ struct ProviderKeyStore: Sendable {
     }
 
     func contains(for configuration: ProviderConfiguration) -> Bool {
-        slots.contains { (try? exists(configuration, $0)) == true }
+        configuration.scope == ProviderConfiguration.region && slots.contains { (try? exists(configuration, $0)) == true }
     }
 
     func protection(for configuration: ProviderConfiguration) throws -> KeyProtection? {
+        guard configuration.scope == ProviderConfiguration.region else { throw ProviderConfigurationError.profile }
         let matches = try slots.filter { try exists(configuration, $0) }
         guard matches.count <= 1 else { throw AgentSecurityError.conflict }
         guard let first = matches.first else { return nil }
@@ -327,6 +328,7 @@ struct ProviderKeyStore: Sendable {
         }
         var bytes = try Data((login?.encoded() ?? input).utf8)
         defer { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }
+        if !bytes.isEmpty { try Self.validate(bytes, configuration) }
         if let previous = matches.first {
             var old: Data
             if let previous {
@@ -375,6 +377,8 @@ struct ProviderKeyStore: Sendable {
 
     static func validate(_ bytes: Data, _ configuration: ProviderConfiguration) throws {
         guard !bytes.isEmpty else { throw ProviderConfigurationError.missingKey }
+        if configuration.isMainland, let issuer = MobileAPI.issuer(of: String(decoding: bytes, as: UTF8.self)),
+           issuer != configuration.profile { throw AgentSecurityError.secret }
         if let login = try storedLogin(bytes, configuration) {
             for secret in [login.access, login.refresh].compactMap({ $0 }) {
                 guard !configuration.model.contains(secret), !configuration.requestEndpoint.contains(secret) else {
@@ -401,7 +405,14 @@ struct ProviderKeyStore: Sendable {
         }
         if configuration.requiresKey { try Self.validate(data, configuration) }
         try AgentAccess.check(grant)
-        return ProviderCredential(data, grant: grant, allowed: { AgentAccess.permits($0) })
+        if configuration.isMainland {
+            return ProviderCredential(data, grant: grant, allowed: {
+                AgentAccess.permits($0) && ProviderConfiguration.region == .mainland
+            })
+        }
+        return ProviderCredential(data, grant: grant, allowed: {
+            AgentAccess.permits($0) && ProviderConfiguration.region == .international
+        })
     }
 
     private func remove(_ configuration: ProviderConfiguration?, _ mode: KeyProtection?) throws {
@@ -432,13 +443,21 @@ struct OpenRouterLimits: Decodable, Sendable {
         let id = UUID()
         let date = Date()
         let provider: String
+        let destination: String?
+        let photos: Int
         let operation: Operation
         let tokens: UInt64?
     }
     enum Operation { case summary, preview, models, limits }
     private(set) var entries: [Entry] = []
-    func record(_ configuration: ProviderConfiguration, _ operation: Operation, tokens: UInt64? = nil) {
-        entries.insert(Entry(provider: configuration.profile, operation: operation, tokens: tokens), at: 0)
+    func record(_ configuration: ProviderConfiguration, _ operation: Operation, tokens: UInt64? = nil, photos: Int = 0) {
+        guard configuration.scope == ProviderConfiguration.region else { return }
+        // Keep only known catalog labels. Never store user-entered URLs or model names.
+        let destination = configuration.isMainland ? configuration.preset.map {
+            [URL(string: $0.baseUrl)?.host, $0.defaultModel].compactMap { $0 }.joined(separator: " · ")
+        } : nil
+        entries.insert(Entry(provider: configuration.profile, destination: destination, photos: photos,
+                             operation: operation, tokens: tokens), at: 0)
         entries = Array(entries.prefix(30))
     }
     func clear() { entries.removeAll() }
@@ -494,12 +513,12 @@ struct AgentConnection: Sendable {
 
     private func authorize(_ configuration: ProviderConfiguration, language: AppLanguage,
                            grant: UInt64, draft: String = "") async throws -> ProviderCredential {
-        try await ProviderConfiguration.checkBeforeConnection()
+        try await ProviderConfiguration.checkBeforeConnection(for: configuration.scope)
         #if LUMASWAY_REVIEWED_BYOK
         guard configuration.eligibleAccount == true else { throw ProviderConfigurationError.profile }
         #endif
         let credential = try await keys.credential(configuration, language: language, grant: grant, draft: draft)
-        try await ProviderConfiguration.checkBeforeConnection()
+        try await ProviderConfiguration.checkBeforeConnection(for: configuration.scope)
         try AgentAccess.check(grant)
         return credential
     }
@@ -526,7 +545,8 @@ struct AgentConnection: Sendable {
                 referenceAfter: after, referenceBefore: before, prompt: request.content,
                 requestId: request.id.uuidString, expectedAssetId: request.assetID,
                 expectedRevision: request.revision, classifyFailures: true,
-                mobileExtendedWait: request.extendedWait, onToken: { output.append($0) })
+                mobileExtendedWait: request.extendedWait, mobileMainland: config.isMainland,
+                onToken: { if !config.isMainland { output.append($0) } })
         }
         let response: AiPlanResponse
         if let references = request.references {
@@ -536,11 +556,17 @@ struct AgentConnection: Sendable {
             response = try dispatch(after: nil, before: nil)
         }
         try AgentAccess.check(grant)
-        await AgentActivity.shared.record(config, request.attachPreview ? .preview : .summary, tokens: response.usage?.totalTokens)
+        try await ProviderConfiguration.checkBeforeConnection(for: config.scope)
+        try AgentAccess.check(grant)
+        await AgentActivity.shared.record(config, request.attachPreview ? .preview : .summary,
+                                          tokens: response.usage?.totalTokens, photos: request.photoCount)
         return response
     }
 
     func models(_ config: ProviderConfiguration, draft: String, language: AppLanguage, grant: UInt64) async throws -> [DiscoveredModel] {
+        guard config.scope == .international, ProviderConfiguration.region == .international else {
+            throw ProviderConfigurationError.profile
+        }
         let credential: ProviderCredential
         if config.preset?.publicModelList == true {
             try config.validate()

@@ -36,3 +36,28 @@ The sandbox tests did not exercise every external drive or every RAW decoder, Te
 ## 本机安装 / Local installation
 
 2026-12-12，执行 `./scripts/build_macos_app.sh`，正常退出旧进程，完整替换 `/Applications/LumaSway.app`。运行 `codesign --verify --deep --strict /Applications/LumaSway.app` 和 `open /Applications/LumaSway.app`，校验通过并确认进程已启动。直接发行版 0.2.3 保留外部模型和命令行工具，已实跑 `--version`、`schema`、`mcp --print-config` 与 `licenses`。/ Rebuilt the full direct-download edition, quit the previous instance and replaced the entire app bundle. Its executable matched the local build. Strict signature verification, launch and CLI smoke tests passed. The separately signed Mac App Store package remains in the release directory.
+
+## 2026-12-19 · 0.4.0 · ITMS-90255
+
+macOS 26.7.3 (25G342), Apple silicon, Xcode 27.3 (27C47). 本次仅检查 Mac 发行流程。改动涉及 `scripts/build_mac_store.sh`、`distribution/mac-app-store/{verify.py,test_permissions.py,README.md}` 和本记录。图像引擎、GUI、CLI、MCP 与 iOS 发行配置均不在本次修复范围内。 / Mac packaging only. Xcode runs with `umask 022` inside a subshell. The verifier checks the archive, installer bill of materials (BOM) and extracted app before publication.
+
+| 原始签名包 / Original signed PKG | 实测 / Observed result |
+| --- | --- |
+| 0.4.0 (3) · SHA-256 `513960ad4bddeab8301bb050d0a465eaefea06b7617125561ba9d687ed604535` | 归档中 `Contents/_CodeSignature/CodeResources` 为 0600。BOM 中该文件和 `Contents/embedded.provisionprofile` 属于 root，权限均为 0600，另有两个对应的资源元数据条目。新校验拒绝归档及安装包。 / The previous owner-based test passed. The new check rejected the archive and both root-only files in the PKG. |
+| 0.4.0 (4) · SHA-256 `32b656e1fbf1e7173b0e1462ae8eebcea179f96772e884e6038b405b3ae3493a` | 两个文件均为 0644，主程序为 0755。归档、BOM、解包和签名校验通过。 / Both files are 0644. The original archive and distribution PKG passed. |
+
+复查命令 / Local reproduction from the repository root. Expect exit 1 for both Build 3 checks and exit 0 for both Build 4 checks.
+
+```sh
+python3 -m unittest discover -s distribution/mac-app-store -p test_permissions.py
+for n in 3 4; do
+  dir="target/mac-store/0.4.0-$n"
+  python3 distribution/mac-app-store/verify.py "$dir/LumaSway.xcarchive/Products/Applications/LumaSway.app" com.lumasway.ios 0.4.0 "$n"
+  python3 distribution/mac-app-store/verify.py "$dir/export/LumaSway.pkg" com.lumasway.ios 0.4.0 "$n"
+done
+```
+
+- 在临时副本上重新签名，`umask 077` 和 `022` 分别生成 0600 和 0644 的 CodeResources，两者都通过当前用户的严格签名校验。两个权限回归测试均通过。 / Re-signing disposable copies reproduced both modes. Strict signature verification alone passed for both as the owner. Both permission regression tests passed.
+- 从 `umask 077` 启动修复后的 `./scripts/build_mac_store.sh archive`，仅本机测试号 900003，使用临时 xcconfig 指定手动临时签名、关闭调试权限注入。归档和本地 `productbuild --component` 包均通过权限检查，签名资源为 0644。 / Ad hoc archive and local component package passed. No new distribution export, upload, submission or review change. The pre-existing Build 4 was VALID and WAITING_FOR_REVIEW on read-back.
+- 单独的本机 `build` 模式生成 0644，但完整校验先报 `com.apple.security.get-task-allow`，试验禁用自动注入后又报 `ring_core_`。保留原有校验及签名设置。 / The separate non-archive build failed the existing entitlement and transport-marker checks in two runs. Neither check was relaxed.
+- 本机直装版从当前工作区运行 `./scripts/build_macos_app.sh` 构建，完整替换 `/Applications/LumaSway.app`。严格验签、主程序逐字节比较、启动及内置 CLI 版本检查通过。 / The direct build from the working tree passed `codesign --verify --deep --strict /Applications/LumaSway.app`, matched the built executable and launched via `open`. The bundled CLI reported 0.4.0.

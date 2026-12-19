@@ -127,8 +127,8 @@ def build(out, config, draft, local_advisor_only=False, email_contact_only=False
         support_title = "弄影支持" if zh else "LumaSway Support"
         privacy_title = "弄影隐私政策" if zh else "LumaSway Privacy Policy"
         support_description = (
-            "查看弄影的照片导入和 OpenRouter 授权帮助，以及联系支持时需要提供的信息。"
-            if zh else "Get help importing photos, authorizing OpenRouter, and contacting LumaSway support."
+            "查看弄影的照片导入和 Agent 接入帮助，以及联系支持时需要提供的信息。"
+            if zh else "Get help importing photos, connecting Agent and contacting LumaSway support."
         )
         privacy_description = (
             "了解弄影如何在设备上处理照片，以及选择外部 AI 服务时会发送哪些数据。"
@@ -171,10 +171,12 @@ def build(out, config, draft, local_advisor_only=False, email_contact_only=False
             )
         else:
             support_body += (
-                "<p>OpenRouter 授权码过期时，请返回「设置」重新授权。将新授权码粘贴到 App 验证，点「保存」后再使用。</p>"
+                "<p>支持中国大陆 Agent 的版本在大陆店面只显示国内固定模型。请选密钥所属平台，每次发送前检查接收方与附件。允许预览后仍需手动附图。商店地区无法确认时仍可在本机调色。</p>"
+                "<p>在提供 OpenRouter 的其他店面，授权码过期时，请返回「设置」重新授权。将新授权码粘贴到 App 验证，点「保存」后再使用。</p>"
                 "<p>如需反馈，请提供 App 版本、iOS 版本和复现步骤。请勿附上私密照片或 API 密钥。</p>"
                 if zh else
-                "<p>If your OpenRouter authorization code expires, authorize again in Settings. Paste and verify the new code in the app, then tap Save.</p>"
+                "<p>In versions with mainland Agent support, the mainland storefront offers fixed domestic models. Choose the issuer of your API key and review each recipient and attachment. Enabling previews still requires attaching an image manually. Local edits work even if the storefront is unknown.</p>"
+                "<p>On other storefronts that offer OpenRouter, if your authorization code expires, authorize again in Settings. Paste and verify the new code in the app, then tap Save.</p>"
                 "<p>When contacting support, share the app version, iOS version and steps to reproduce. Keep private photos and API keys out of the message.</p>"
             )
         for section, title, description, body in [

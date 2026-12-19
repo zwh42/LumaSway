@@ -296,7 +296,8 @@ private struct MaskCoveragePreview: View {
     @State private var result: (Request, CGImage?)?
 
     var body: some View {
-        let request = Request(project: vm.inspect?.projectPath, slot: slot, recipe: vm.draftRecipe)
+        let request = Request(project: vm.inspect?.projectPath, slot: slot,
+                              recipe: vm.draftRecipe.maskPreviewRecipe(slot: slot))
         let zh = vm.language == .zhCN
         VStack(alignment: .leading, spacing: 4) {
             ZStack {

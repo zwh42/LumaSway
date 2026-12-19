@@ -1,5 +1,7 @@
 # 弄影 iOS 上架准备
 
+**2026-12-20 · iOS 0.1.4（21）** · AppStoreBYOK，保留分区授权和手动发布。[摄影技能验收](../../../docs/planning/photography-skills-verification.md) · [地区核对](china.zh-CN.md)
+
 **2026-12-19 · iOS 0.1.2（18）** · [送审资料与验收](byok-0.1.2/README.md)。
 
 **2026-12-18 · iOS 0.1.1（17）**。本次使用 AppStoreBYOK，见[送审资料与核查表](byok-0.1.1/README.md)。下文的本机版材料仅供旧版核查。

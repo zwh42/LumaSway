@@ -359,4 +359,4 @@ This handbook is an original technical synthesis by LumaSway built on optical/co
 4. **Alexis Van Hurkman**, *Color Correction Handbook: Professional Techniques for Video and Cinema* (Peachpit Press) (Primary Contrast before Primary Color Balance, Primary vs. Secondary grading separation, scope-first grading)
 5. **Ansel Adams**, *The Negative* (Zone 0–X tonal mapping framework)
 6. **darktable Project**, *Scene-Referred Workflow Documentation*: <https://docs.darktable.org/> (Linear scene-referred vs. perceptual display-referred pipeline architecture)
-7. The [LumaSway grading knowledge base](../../knowledge/grading-styles.json) records the settings, use cases, pitfalls and references for all 68 built-in presets.
+7. The [LumaSway grading knowledge base](../../knowledge/grading-styles.json) records the settings, use cases, pitfalls and references for all 100 built-in presets.

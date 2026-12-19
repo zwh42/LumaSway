@@ -63,7 +63,7 @@ Always pass `--json` when invoking `lumasway` from an agent. Check the JSON enve
    ```
    - LUT and mask imports register project assets. Set `look.lut` to `{"sha256":"<LUT digest>","strength":0.7}` and `look.mask` to `{"sha256":"<mask digest>","inverted":false}` using the respective returned digests. Use `reset` to remove either from the recipe.
    - The LUT reader accepts separate 1D or 3D Cube, integer 3DL, linear-preLUT CSP and Hald CLUT PNG. A grayscale PNG or TIFF mask should match the uncropped, oriented photo. White applies the grade, black preserves the original and gray blends. Geometry affects the entire result.
-   - XMP, ACV and PP3 imports approximate supported global settings. Inspect `result.skipped`, `warnings`, `plan` and `receipt.changes` before applying. An embedded mask cannot be treated as a global adjustment. The CLI commits unless `--dry-run` is present. To apply the reviewed conversion, save `result.plan` and use `recipe apply` at the same strength. Alternatively, rerun `preset import` with `--base-revision` from the reviewed plan and a stable `--request-id`.
+   - XMP, ACV, PP3, DCP and single-look RapidRAW (.rrpreset) imports approximate supported global settings. Inspect `result.skipped`, `warnings`, `plan` and `receipt.changes` before applying. An embedded mask cannot be treated as a global adjustment. The CLI commits unless `--dry-run` is present. To apply the reviewed conversion, save `result.plan` and use `recipe apply` at the same strength. Alternatively, rerun `preset import` with `--base-revision` from the reviewed plan and a stable `--request-id`.
 
 5. **Apply a curated preset or a custom `EditPlan`:**
    ```sh
@@ -121,6 +121,8 @@ lumasway recipe apply --project scene.photoproj --plan pair.json --strength 0.7 
 ```
 
 ## MCP stdio mode
+
+Read `result.photoSkills` from `lumasway preset list --json` or MCP `list_presets`. Let the user review a localized task draft and its source, preserve their notes and ask separately before sending any reference images.
 
 Use `lumasway mcp --print-config` for a host such as CC Switch. The generated entry runs `lumasway mcp --catalog-only` with `list_controls`, `list_presets` and `parse_tutorial`. No project or credential access is needed. Use `lumasway acp` for limited offline ACP v1 sessions with text lessons and an empty MCP server list. Return the JSON object containing `operations` for Mac preview.
 

@@ -411,3 +411,55 @@ func seriesPickerAcceptsBothPackagesAndFolders() {
     #expect(picker.canChooseFiles && picker.canChooseDirectories)
     #expect(picker.allowsMultipleSelection)
 }
+
+@Test func photographyDraftSwitchRetainsNotes() throws {
+    let skills = try RustSession.loadSchema().photoSkills
+    #expect(Set(skills.map(\.id)).count == 6)
+    for skill in skills {
+        #expect(skill.reference.hasPrefix("https://github.com/"))
+        for lang in AppLanguage.allCases {
+            let draft = skill.inserting(into: "keep clouds", language: lang)
+            #expect(skill.remainder(in: draft) == "keep clouds")
+            #expect(skill.remainder(in: "edited " + draft) == nil)
+            #expect(skill.remainder(in: skill.prompt.text(for: lang)) == "")
+        }
+    }
+    let notes = "保留路灯的暖色"
+    let first = skills[0].inserting(into: notes, language: .zhCN)
+    let second = skills[1].inserting(into: try #require(skills[0].remainder(in: first)), language: .zhCN)
+    #expect(second == skills[1].prompt.zhCn + "\n" + notes)
+}
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: cli.path)))
+func rapidRawPresetParity() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = repoRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg")
+    let original = try digest(source)
+    let project = root.appending(path: "street.photoproj")
+    let session = try RustSession.create(inputURL: source, projectDir: project)
+    let rr = root.appending(path: "Street.rrpreset")
+    try #"{"creator":"Test artist","presets":[{"preset":{"adjustments":{"exposure":0.6,"contrast":12}}}]}"#
+        .write(to: rr, atomically: true, encoding: .utf8)
+    var library = LocalPresetLibrary(directory: root.appending(path: "looks"))
+    let batch = await PresetBatch.read([rr, rr, source], session: session)
+    #expect(batch.failures.count == 1)
+    _ = batch.save(to: &library, language: .en)
+    let restored = LocalPresetLibrary(directory: library.directory)
+    #expect(restored.items.count == 1)
+    let saved = try #require(restored.items.first?.adjustments)
+    #expect(saved.creator == "Test artist")
+    let before = try session.inspect(includeStats: false).project
+    #expect(before.currentRevision == 0)
+    struct Conversion: Decodable { let plan: EditPlanPayload; let creator: String }
+    let converted = try runCLI(Conversion.self, "preset", "import", "--file", rr.path,
+                               "--project", project.path, "--strength", "0.5", "--dry-run")
+    #expect(converted.plan.operations == saved.operations)
+    #expect(converted.creator == saved.creator)
+    let recipe = try session.previewPlan(converted.plan, strength: 0.5).recipe
+    #expect(recipe.lightExposure == 0.3 && recipe.lightContrast == 6)
+    #expect(try session.applyPlan(converted.plan, strength: 0.5).recipe == recipe)
+    #expect(try session.undo().recipe == before.recipe)
+    #expect(try digest(source) == original)
+}

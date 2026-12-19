@@ -18,6 +18,8 @@
 
 ![LumaSway showing a street scene with the color original on the left, a monochrome preview on the right and alternative presets alongside](distribution/mac-app-store/screenshots/en-US/02-presets.png)
 
+[Photo skills and preset imports](docs/guides/portable-looks.md) · Choose a task in Agent and review its steps before adding it to your draft. Mac and iPhone share 100 built-in looks and support batch imports of RapidRAW and RawTherapee presets.
+
 ## From a burst to a finished set
 
 - **Which frame is sharpest?** Group bursts on import and count each RAW + JPEG pair once. Compare 2–4 photos side by side in the library. Zoom in on the same detail across frames, then press `P` to keep your favorites in Picks. [Culling and comparison](docs/guides/studio-tools.md)
@@ -31,7 +33,7 @@
 ## Try an edit with *After the Rain*
 
 1. Choose **Open → Open Sample Photo**. You can start without importing a library.
-2. Press ⌘3 and search the 68 presets for **Classic Chrome**. Click its thumbnail and lower the strength from 100% to 50%. Watch how the colors of the walls and foliage change.
+2. Press ⌘3 and search the 100 presets for **Classic Chrome**. Click its thumbnail and lower the strength from 100% to 50%. Watch how the colors of the walls and foliage change.
 3. Hold the photo to compare it with the original. Apply the preset when you’re happy with it, then press ⌘E to export a JPEG.
 
 For your own photos, find a similar scene in the [grading exercises](docs/guides/grading-examples.md) or explore the [color grading guide](docs/guides/color-grading-first-principles.md).
@@ -169,7 +171,7 @@ Add `lumasway mcp` to any MCP-compatible client:
 | [AI connection guide](docs/guides/ai-providers-and-subscriptions.md) / [简体中文](docs/guides/ai-providers-and-subscriptions.zh-CN.md) | [Research](docs/research/agent-integrations.md) on vendor SDKs, terms, credential handling, CC Switch, MCP and ACP. |
 | [Photo Info and editable presets](docs/guides/portable-looks.md) / [简体中文](docs/guides/portable-looks.zh-CN.md) | Learn from a photo pair or text, import XMP or curves, and use LUTs and masks. Includes CLI and MCP exercises. |
 | [Grading Examples](docs/guides/grading-examples.md) / [简体中文](docs/guides/grading-examples.zh-CN.md) | 16 scene examples and four runnable exercises with original color charts. |
-| [Grading Knowledge Base](knowledge/grading-styles.json) | Settings, use cases, pitfalls, references and methodology for all 68 presets. |
+| [Grading Knowledge Base](knowledge/grading-styles.json) | Settings, use cases, pitfalls, references and methodology for all 100 presets. |
 | [Thomas Chu course review](docs/guides/thomas-color-course-audit.md) | Source moments and exercises for all 45 paid lessons and the trailer, in Chinese and English. |
 | [Batch SD Card Import & Non-LLM Culling (EN)](docs/planning/batch-import-culling-design.md) / [简体中文](docs/planning/batch-import-culling-design.zh-CN.md) | Capture One culling research, LumaSway’s enthusiast workflow, local grouping, and CLI/MCP contracts. |
 | [Software Architecture (EN)](docs/architecture/architecture.md) / [简体中文](docs/architecture/architecture.zh-CN.md) | Deep-module Rust workspace design, Linear Rec.2020 + display pipeline, hybrid RAW strategy, `.photoproj` protocol, and CLI/MCP contracts. |

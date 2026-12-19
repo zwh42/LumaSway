@@ -310,6 +310,7 @@ public struct SchemaDocument: Codable, Sendable {
     public let renderVersion: UInt32
     public let controls: [ControlSpec]
     public let presets: [SmartPreset]
+    let photoSkills: [PhotoSkill]
 }
 
 public struct ProviderPreset: Codable, Identifiable, Equatable, Sendable {
@@ -359,6 +360,7 @@ public struct ProviderAdvisory: Codable, Identifiable, Equatable, Sendable {
 }
 
 public struct ProvidersResponse: Codable, Sendable {
+    public var mainlandIosProfiles: [String]? = nil
     public let catalogVersion: String?
     public let lastReviewed: String?
     public let providers: [ProviderPreset]
@@ -486,6 +488,7 @@ public struct ImportedPreset: Codable, Equatable, Sendable {
         public let warnings: [String]
     }
     public let alternate: Alternate?
+    var creator: String? = nil
     public let format: String
     public let operations: [EditOperationPayload]
     public let skipped: [String]

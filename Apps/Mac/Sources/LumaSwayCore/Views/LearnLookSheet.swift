@@ -32,7 +32,7 @@ struct LearnLookSheet: View {
     @State private var text = ""
     @State private var problem: String?
     @State private var vision = false
-    @State private var instruction = ""
+    @State var instruction = ""
     private var useVision: Bool {
         #if LUMASWAY_LOCAL_ADVISOR_ONLY
         false

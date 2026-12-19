@@ -48,7 +48,9 @@ struct ChatPanel: View {
                 composer.layoutPriority(1)
             } else if externalProvidersAllowed {
                 Button(action: onSettings) {
-                    Label(language.text("Connect API key · BYOK", "接入 API Key · BYOK"), systemImage: "key.fill")
+                    Label(ProviderConfiguration.region == .mainland
+                          ? language.text("Connect mainland API · BYOK", "接入国内模型 · BYOK")
+                          : language.text("Connect API key · BYOK", "接入 API Key · BYOK"), systemImage: "key.fill")
                         .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent).tint(.studioInk)
@@ -68,7 +70,7 @@ struct ChatPanel: View {
             if !Task.isCancelled { setup = result }
         }
         .modifier(AgentPrivacyCover())
-        .sheet(item: $learningSource) { source in
+        .sheet(item: $learningSource) { [startWithPair] source in
             LearnLookSheet(model: model, language: language, source: source,
                            visionAvailable: connected && configuration.canAttachPhoto,
                            canConfigure: externalProvidersAllowed, includeBefore: startWithPair)
@@ -78,12 +80,19 @@ struct ChatPanel: View {
             Button(language.text("Cancel", "取消"), role: .cancel) {}
             Button(language.text("Save", "保存")) {
                 let name = String(lookName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
-                if model.saveProposal(named: name, language: language) { savedName = name }
+                Task {
+                    if await model.saveProposal(named: name, language: language) { savedName = name }
+                }
             }
             .disabled(lookName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
             Text(language.text("Save the selected color and tone adjustments at this strength to the start of Looks.",
                                "按当前强度将勾选的调色参数保存到「风格」最前面。"))
+        }
+        .onChange(of: configuration) { _, _ in
+            oneTimeInput = ""
+            awaitingConsent = nil
+            inputIssue = nil
         }
         .onChange(of: phase) { _, phase in
             if phase == .background {
@@ -185,6 +194,17 @@ struct ChatPanel: View {
         }
     }
 
+    private var examples: [AppStrings.EditExample] {
+        let regular = AppStrings(language).editExamples
+        guard ProviderConfiguration.region == .mainland else { return regular }
+        let parameters = AppStrings.EditExample(
+            id: "parameters", icon: "slider.horizontal.3", title: language.text("Photo settings", "摄影参数建议"),
+            prompt: language.text(
+                "Use the image statistics and current edit to suggest up to three adjustments to exposure, highlights, shadows or white balance. Explain each one. Preserve highlight detail and avoid guessing about subjects.",
+                "结合画面统计和当前调色参数，从曝光、高光、阴影、白平衡中选出最多三项值得调整的参数，逐项说明原因。保留高光细节，不猜测画面主体。"))
+        return [parameters] + regular.dropLast()
+    }
+
     private var starter: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(AppStrings(language).agentEmptyTitle).font(.headline)
@@ -194,7 +214,7 @@ struct ChatPanel: View {
                 .accessibilityIdentifier("chat.photoOnly")
             if externalProvidersAllowed {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 144), spacing: 8)], spacing: 8) {
-                    ForEach(AppStrings(language).editExamples) { example in
+                    ForEach(examples) { example in
                         idea(example)
                     }
                 }
@@ -260,6 +280,9 @@ struct ChatPanel: View {
             ReferenceAdviceList(directions: candidate.directions, controls: model.schema.controls, language: language)
             switch candidate.state {
             case .staged:
+                if configuration.isMainland && candidate.generatedByAI && candidate.id == model.currentCandidate?.id {
+                    parameterReadings
+                }
                 strength(candidate)
                 ViewThatFits(in: .horizontal) {
                     HStack { discardButton; Spacer(); applyButton }
@@ -278,6 +301,33 @@ struct ChatPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white.opacity(0.42), in: .rect(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.studioInk.opacity(0.19)))
+    }
+
+    // Use rendered recipe differences, including the user's strength and toggles.
+    // Never extract numbers from provider prose.
+    @ViewBuilder private var parameterReadings: some View {
+        let readings = model.proposalChanges.filter {
+            if case .number = $0.before, case .number = $0.after { return true }
+            return false
+        }
+        if !readings.isEmpty {
+            Button { showSteps = true } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(readings.prefix(3)) { change in
+                        let spec = model.schema.controls.first { $0.id == change.id }
+                        let name = spec?.label.text(for: language) ?? change.id
+                        let unit = change.id == "light.exposure" ? " EV" : ""
+                        LabeledContent(name, value: change.before.shortDisplay + " → " + change.after.shortDisplay + unit)
+                            .monospacedDigit()
+                    }
+                }
+                .font(.footnote).frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(language.text("Review all steps and adjust each one", "查看全部步骤并逐项调整"))
+            .accessibilityIdentifier("chat.parameterReadings")
+        }
     }
 
     private var generatedLabel: some View {
@@ -398,6 +448,11 @@ struct ChatPanel: View {
 
     private var referenceTools: some View {
         HStack(spacing: 4) {
+            if externalProvidersAllowed {
+                PhotoSkillPicker(skills: model.schema.photoSkills, language: language, prompt: $model.prompt,
+                                 hasReference: model.references != nil && model.sendPhoto && configuration.canAttachPhoto,
+                                 connected: connected)
+            }
             referenceButton(pair: false)
             referenceButton(pair: true)
             Button {
@@ -522,6 +577,11 @@ struct ChatPanel: View {
         .presentationDetents([.medium, .large])
     }
 
+    private var needsSkillReference: Bool {
+        model.schema.photoSkills.contains { $0.id == "match" && $0.remainder(in: model.prompt) != nil }
+            && !(model.references != nil && model.sendPhoto && configuration.canAttachPhoto)
+    }
+
     private var composer: some View {
         VStack(spacing: 0) {
             if typing.wrappedValue {
@@ -575,11 +635,19 @@ struct ChatPanel: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
+                Button {
+                    if needsSkillReference {
+                        typing.wrappedValue = false
+                        startWithPair = false
+                        learningSource = .reference
+                    } else {
+                        send()
+                    }
+                } label: {
+                    Image(systemName: needsSkillReference ? "photo.badge.plus" : "arrow.up.circle.fill").font(.system(size: 32))
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .accessibilityLabel(language.text("Send", "发送"))
+                .accessibilityLabel(needsSkillReference ? language.text("Choose reference", "选择参考成片") : language.text("Send", "发送"))
                 .accessibilityIdentifier("chat.send")
                 .disabled(model.pendingPrompt != nil || model.info.readOnly || model.busy ||
                           model.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -670,7 +738,7 @@ struct ChatPanel: View {
                     "请求内容或设置已变化，请检查后重新发送。"))
                 return
             }
-            if request.configuration.usesOneTimeKey {
+            if request.configuration.requiresConfirmation {
                 awaitingConsent = request
             } else {
                 model.send(configuration: configuration, language: language, approved: request)
@@ -724,7 +792,19 @@ struct ChatPanel: View {
                         if let inputIssue { Text(inputIssue).font(.footnote) }
                     }
                 }
-                if !request.configuration.usesOneTimeKey {
+                if request.configuration.isMainland {
+                    Section(language.text("Only this request", "仅授权本次请求")) {
+                        Text(request.input).accessibilityIdentifier("chat.consent.prompt")
+                        LabeledContent(language.text("JPEG previews", "JPEG 预览数量"), value: String(request.photoCount))
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(language.text("JPEG previews", "JPEG 预览数量"))
+                            .accessibilityValue(Text(String(request.photoCount)))
+                            .accessibilityIdentifier("chat.consent.photos")
+                        Text(language.text("The provider may charge for this request. You review suggested adjustments on this iPhone before applying them.",
+                                           "服务商可能按用量计费。调色建议在本机预览，由你决定是否应用。"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else if !request.configuration.usesOneTimeKey {
                     Section(language.text("Remember this choice", "记住本次授权")) {
                         Text(language.text("After a successful request, Send will share your message, edit data and any proposal you attach with this model. Reset access in Security & Privacy.",
                                            "首次发送成功后，点发送即可向这个模型提交消息、编辑数据和你附上的方案。可在安全与隐私中重置授权。"))
@@ -748,6 +828,9 @@ struct ChatPanel: View {
                         Text(language.text("Each JPEG is at most 1024 px with metadata removed. Includes reference statistics and any estimated adjustments.",
                                            "每张 JPEG 长边最多 1024 像素，已移除元数据。附上参考图统计和可估算的调色参数。"))
                     } else {
+                        if request.attachPreview && request.configuration.isMainland {
+                            consentPhoto(model.attachmentImage, language.text("Current edit", "当前照片"))
+                        }
                         Text(request.attachPreview
                          ? language.text("Includes the selected JPEG preview up to 1024 px, with location and camera metadata removed.", "包含选中的 JPEG 预览，最长边 1024 px，已移除位置和相机元数据。")
                          : language.text("Photo preview is off for this request.", "本次未附加照片预览。"))
@@ -789,7 +872,7 @@ struct ChatPanel: View {
                             inputIssue = language.text("Check the key and its issuer.", "请核对密钥和所属服务商。")
                         }
                     } label: {
-                        Text(request.configuration.usesOneTimeKey
+                        Text(request.configuration.requiresConfirmation
                              ? language.text("Agree and send once", "同意并仅发送本次")
                              : language.text("Agree and send", "同意并发送"))
                             .frame(maxWidth: .infinity)

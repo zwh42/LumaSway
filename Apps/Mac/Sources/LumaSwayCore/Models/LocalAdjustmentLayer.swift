@@ -59,6 +59,17 @@ public struct LocalAdjustmentLayer: Codable, Equatable, Sendable {
 }
 
 extension EditRecipe {
+    /// Rust computes coverage before local corrections and opacity. Keep the
+    /// upstream image adjustments because hue and luminance masks sample them.
+    func maskPreviewRecipe(slot: Int) -> EditRecipe {
+        let layer = self[local: slot]
+        var input = self
+        input.localLayers = nil
+        input[local: slot] = LocalAdjustmentLayer(combine: layer.combine, a: layer.a,
+                                                 b: layer.combine == 0 ? .init() : layer.b)
+        return input
+    }
+
     /// The default array is omitted in legacy and neutral recipes. Use one-based contract slots.
     subscript(local slot: Int) -> LocalAdjustmentLayer {
         get {

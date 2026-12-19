@@ -39,7 +39,9 @@ public struct AgentStudioView: View {
             .controlSize(.regular)
             .disabled(!vm.canAdjust || vm.isGeneratingAI || vm.readingLook)
             .padding(.horizontal, 14).padding(.bottom, 12)
-            .sheet(item: $lesson) { LearnLookSheet(vm: vm, mode: $0) }
+            .sheet(item: $lesson) { mode in
+                LearnLookSheet(vm: vm, mode: mode, instruction: mode == .match && vm.isMatchDraft ? vm.aiPrompt : "")
+            }
             if let record = vm.lastAgentSteps { pinnedSteps(record) }
             Divider().overlay(Color.white.opacity(0.08))
 
@@ -209,6 +211,9 @@ public struct AgentStudioView: View {
             }
             #endif
 
+            PhotoSkillPicker(skills: vm.photoSkills, language: vm.language, prompt: $vm.aiPrompt,
+                             hasReference: false)
+                .disabled(vm.isGeneratingAI || !vm.hasProject)
             Button { vm.editingAgentPrompt = true } label: {
                 Text(vm.aiPrompt.isEmpty ? vm.strings.aiPromptPlaceholder : vm.aiPrompt)
                     .foregroundStyle(vm.aiPrompt.isEmpty ? Color.secondary : Color.primary)
@@ -233,7 +238,7 @@ public struct AgentStudioView: View {
                 Spacer()
 
                 Button {
-                    vm.requestAiProposal()
+                    if vm.isMatchDraft { lesson = .match } else { vm.requestAiProposal() }
                 } label: {
                     HStack(spacing: 5) {
                         if vm.isGeneratingAI {
@@ -241,7 +246,7 @@ public struct AgentStudioView: View {
                         } else {
                             Image(systemName: "arrow.up.circle")
                         }
-                        Text(vm.strings.aiGenerate)
+                        Text(vm.isMatchDraft ? LessonMode.match.title(vm.language == .zhCN) : vm.strings.aiGenerate)
                     }
                     .font(.system(size: 12, weight: .semibold))
                 }
@@ -282,14 +287,20 @@ struct AgentPromptEditor: View {
                 .accessibilityLabel(vm.strings.aiPromptPlaceholder)
                 .accessibilityIdentifier("agent.prompt")
             HStack {
+                PhotoSkillPicker(skills: vm.photoSkills, language: vm.language, prompt: $vm.aiPrompt, hasReference: false)
                 Spacer()
-                Button(vm.strings.aiGenerate, systemImage: "arrow.up.circle") {
-                    vm.editingAgentPrompt = false
-                    vm.requestAiProposal()
+                if vm.isMatchDraft {
+                    Text(vm.language == .zhCN ? "点完成，再选择参考成片。" : "Choose Done, then Reference.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Button(vm.strings.aiGenerate, systemImage: "arrow.up.circle") {
+                        vm.editingAgentPrompt = false
+                        vm.requestAiProposal()
+                    }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .buttonStyle(StudioActionStyle())
+                    .disabled(vm.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.isGeneratingAI || !vm.canAdjust)
                 }
-                .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(StudioActionStyle())
-                .disabled(vm.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.isGeneratingAI || !vm.canAdjust)
             }
         }
         .padding(24).background(StudioStyle.panel)

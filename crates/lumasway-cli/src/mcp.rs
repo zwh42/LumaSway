@@ -399,7 +399,7 @@ fn project_tool_definitions() -> Value {
         },
         {
             "name": "import_preset",
-            "description": "Convert supported XMP, ACV, PP3 or DCP (tone curve only) settings. Review the plan, skipped fields and warnings. To commit use dryRun=false with requestId and the reviewed baseRevision.",
+            "description": "Convert supported XMP, ACV, PP3, RapidRAW (.rrpreset) or DCP (tone curve only) settings. Review the plan, skipped fields and warnings. To commit use dryRun=false with requestId and the reviewed baseRevision.",
             "annotations": {"readOnlyHint": false},
             "inputSchema": {
                 "type": "object",

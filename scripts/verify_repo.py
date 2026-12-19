@@ -38,6 +38,35 @@ def verify_upstream_lock() -> list[str]:
     return errors
 
 
+def verify_photo_skills() -> list[str]:
+    """Ensure every in-app reference is pinned and credited in the bundled notices."""
+    sources = json.loads((ROOT / "ThirdParty/UPSTREAM.lock.json").read_text())["sources"]
+    notices = (ROOT / "THIRD_PARTY_NOTICES").read_text()
+    refs = {
+        f"{src['repository']}/blob/{src['revision']}/{item['upstreamPath']}"
+        for src in sources
+        if src["repository"] in notices and src["revision"] in notices
+        for item in src["files"]
+        if item["upstreamPath"].endswith("SKILL.md")
+        and re.fullmatch("[0-9a-f]{40}", item["gitBlob"])
+        and item["role"] == "design-reference" and item["localPath"] is None
+    }
+    errors = []
+    seen = set()
+    tasks = json.loads((ROOT / "knowledge/photo-skills.json").read_text())
+    for task in tasks:
+        name = task["id"]
+        if name in seen or task["reference"] not in refs:
+            errors.append(f"duplicate photo task or missing reference credit: {name}")
+        seen.add(name)
+        for lang in ("en", "zhCn"):
+            prompt = task["prompt"][lang]
+            if not task["title"][lang].strip() or not 0 < len(prompt.strip()) <= 2000 or len(prompt.splitlines()) != 1:
+                errors.append(f"invalid photo task draft: {name}/{lang}")
+    print(f"[ok] Photo skill drafts checked against pinned references: {len(seen)}")
+    return errors
+
+
 def verify_markdown_links() -> list[str]:
     errors = []
     md_files = (
@@ -83,7 +112,7 @@ def main() -> int:
     catalog_errors, catalog_warnings = verify_catalog(check_live=False)
     for warning in catalog_warnings:
         print(f"[WARN] {warning}", file=sys.stderr)
-    errors = verify_upstream_lock() + verify_markdown_links() + catalog_errors
+    errors = verify_upstream_lock() + verify_photo_skills() + verify_markdown_links() + catalog_errors
     if errors:
         for err in errors:
             print(f"[FAIL] {err}", file=sys.stderr)

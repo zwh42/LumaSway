@@ -23,6 +23,26 @@ import Testing
     }
 }
 
+@Test func maskPreviewIgnoresLocalCorrectionsButTracksSelectionAndInput() {
+    var draft = EditRecipe.neutral
+    draft[local: 1] = MaskStart.luminance.layer
+    let initial = draft.maskPreviewRecipe(slot: 1)
+    draft[local: 1].exposure = 0.6
+    draft[local: 1].warmth = 10
+    draft[local: 1].saturation = -20
+    draft[local: 1].opacity = 0.4
+    draft[local: 1].b.x = 0.75
+    draft[local: 2] = MaskStart.rectangle.layer
+    #expect(draft.maskPreviewRecipe(slot: 1) == initial)
+    draft[local: 1].combine = 1
+    let combined = draft.maskPreviewRecipe(slot: 1)
+    #expect(combined != initial)
+    draft[local: 1].b.x = 0.1
+    #expect(draft.maskPreviewRecipe(slot: 1) != combined)
+    draft.lightExposure = 1
+    #expect(draft.maskPreviewRecipe(slot: 1).lightExposure == 1)
+}
+
 @Test func localLayerLocatorUsesOriginalAspectAndClampsToImage() {
     let size = CGSize(width: 200, height: 100)
     let mask = LocalAdjustmentLayer.Mask()
@@ -55,6 +75,9 @@ import Testing
     let image = try #require(coverage)
     #expect(max(image.width, image.height) <= 384)
     let raw = try #require(image.dataProvider?.data)
+    let normalized = await vm.localMaskPreview(recipe: base.recipe.maskPreviewRecipe(slot: 3), slot: 3)
+    let normalizedBytes = try #require(normalized?.dataProvider?.data)
+    #expect(CFEqual(raw, normalizedBytes))
     let pixels = try #require(CFDataGetBytePtr(raw))
     let values = stride(from: 0, to: image.width * image.height * 4, by: 4)
     #expect(values.allSatisfy { pixels[$0] == pixels[$0 + 1] && pixels[$0] == pixels[$0 + 2] })

@@ -152,3 +152,61 @@ SUCH DAMAGE.
 craft-libs，CLI 设计参考了 CLI-Anything。感谢 ArtCraft Team、LightCraft、
 craft-libs 以及 HKUDS/CLI-Anything 社区贡献者。
 所有上游文件与修订标识均记录于 ThirdParty/UPSTREAM.lock.json。
+
+Photography formats and Agent workflows / 摄影格式与智能助手工作流
+Design and interoperability references only. LumaSway wrote its converters,
+32 outdoor and city looks and bilingual task prompts independently. No upstream
+code, skill instructions, presets, LUTs or sample photos from these projects
+are distributed. NOASSERTION means no root license was found at review.
+以下项目仅作格式与工作流参考，未打包上游实现、提示词、预设或样片。
+感谢各项目维护者与社区预设作者。项目根目录未见许可时标记为 NOASSERTION。
+
+CyberTimon/RapidRAW — RapidRAW contributors
+Source: https://github.com/CyberTimon/RapidRAW
+Revision: 1443ffddd4235f69cc1fbe300f7f38385ccf28d4
+Root license: AGPL-3.0
+Reference: Editor workflows and community preset format
+
+CyberTimon/RapidRAW-Presets — RapidRAW community
+Source: https://github.com/CyberTimon/RapidRAW-Presets
+Revision: 2e08bee4484a0a55db9b91553b19c96c926ef3cc
+Root license: NOASSERTION
+Reference: Individual .rrpreset files for local compatibility testing
+Anton Rehrl — ARP Fizz
+avoiceofreason — AVOR - Absolute Polaroid, AVOR - Dynamic Black and White, AVOR - Dynamic Velvia, AVOR - Urban Mood, AVOR - Urban Myth
+Kacper Węgrowski — Casper, Mattia, Vadim
+Timon Käch — Cinematic, Desert, Dramatic B&W, Golden Hour Glow, Moody Forest, Urban Teal & Orange, Vintage Film
+wholemonkey — Film Inspired P400UC _rev2
+Matt Kelly — Hyper exposed
+ellatuk — Misty
+ArqRichard — Urban Matte
+
+RawTherapee/RawTherapee — RawTherapee team and contributors
+Source: https://github.com/RawTherapee/RawTherapee
+Revision: ed85e6628fdc7a7ef305cb8c32c7075f70111abf
+Root license: GPL-3.0
+Reference: PP3 global curve and monochrome settings
+
+adobe/skills — Adobe
+Source: https://github.com/adobe/skills
+Revision: 365c512b2b85fc60599944bb64bc56c7d454703d
+Root license: Apache-2.0
+Reference: Batch photo editing and portrait tone workflows
+
+Wyyyyuu/lightroom-style — Photo Style Match contributors
+Source: https://github.com/Wyyyyuu/lightroom-style
+Revision: 0dfe6649c439f28a4a9a037ee80016beb292f97c
+Root license: MIT
+Reference: Reference matching workflow
+
+konanok/photo-skills — konanok
+Source: https://github.com/konanok/photo-skills
+Revision: 85c58e83baa2405bbf90ed4d01fb865870bb4684
+Root license: NOASSERTION
+Reference: Photo Grader workflow
+
+aipiratesMunich/photo-editing-craft — photo-editing-craft contributors
+Source: https://github.com/aipiratesMunich/photo-editing-craft
+Revision: 448f34fc8e53f406e8c002cf061c0471fe6030c2
+Root license: MIT
+Reference: Photo editing and finishing workflow

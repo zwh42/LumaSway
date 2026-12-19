@@ -321,6 +321,11 @@ struct AgentRequest: Identifiable, Equatable, Sendable {
     let input: String
     let content: String
     let attachPreview: Bool
+    var photoCount: Int {
+        guard attachPreview else { return 0 }
+        guard let references else { return 1 }
+        return references.before == nil ? 2 : 3
+    }
     let references: AgentReferences?
     let proposal: Proposal?
     var extendedWait = false
@@ -557,10 +562,31 @@ private struct ProposalHistory {
 
     var canApplyPreview: Bool {
         guard !busy, !info.readOnly, displayedComparison == .result else { return false }
-        // Interactive frames intentionally lag behind the slider. Done commits the latest
-        // manual plan, whereas Looks and Agent must match the displayed proposal.
         if mode == .adjust { return manualDraft != nil }
-        return lastRenderedRequest == previewRequest && !displayFrame.changes.isEmpty
+        // Require a preview of this exact selection, but not a new frame for every
+        // strength tick, histogram toggle or change in rendering resolution.
+        guard case let .plan(plan, strength) = previewRequest.source,
+              plan.baseRevision == info.currentRevision, plan.assetId == info.assetId,
+              !plan.operations.isEmpty, strength > 0, strength <= 1,
+              case let .plan(rendered, _) = lastRenderedRequest?.source,
+              rendered == plan else { return false }
+        return !displayFrame.changes.isEmpty
+    }
+
+    /// Resolve a lagging frame only when an action needs its recipe or change list.
+    /// A different edit, comparison or project revision supersedes the tap.
+    func prepareCurrentPreview() async -> Bool {
+        guard !busy, !info.readOnly, displayedComparison == .result else { return false }
+        interactive = false
+        let request = previewRequest
+        let originalMode = mode
+        let revision = info.currentRevision
+        if lastRenderedRequest?.source != request.source {
+            await render(request)
+        }
+        return !Task.isCancelled && !busy && !info.readOnly && mode == originalMode
+            && info.currentRevision == revision && displayedComparison == .result
+            && previewRequest.source == request.source && lastRenderedRequest?.source == request.source
     }
 
     var displayedComparison: Comparison { isHoldingOriginal ? .original : comparison }
@@ -948,6 +974,9 @@ private struct ProposalHistory {
 
     func commitPreview() async {
         guard canApplyPreview else { return }
+        if mode != .adjust {
+            guard await prepareCurrentPreview(), canApplyPreview else { return }
+        }
         let currentMode = mode
         let renderedRecipe = displayFrame.recipe
         let appliedChanges = displayFrame.changes
@@ -1102,6 +1131,14 @@ private struct ProposalHistory {
             errorMessage = error.localizedDescription
             return nil
         }
+    }
+
+    func importPresets(_ urls: [URL], language: AppLanguage) async -> String? {
+        guard !busy, !info.readOnly else { return nil }
+        busy = true
+        defer { busy = false }
+        let batch = await PresetBatch.read(urls, session: session)
+        return batch.save(to: &localPresets, language: language)
     }
 
     func importPreset(_ url: URL) async {
@@ -1287,22 +1324,24 @@ private struct ProposalHistory {
         comparison = .result
     }
 
-    // Preserve exactly the selected controls at the strength that produced the visible preview.
-    // For a committed proposal use its snapshot so a later manual edit cannot change the saved look.
-    private var savableRecipe: EditRecipe? {
-        guard mode == .chat, let candidate = currentCandidate, !busy, pendingRequest == nil else { return nil }
-        if candidate.state == .applied { return candidate.acceptedRecipe }
-        guard candidate.state == .staged, displayedComparison == .result, canApplyPreview,
-              currentProposalSource == lastRenderedRequest?.source else { return nil }
-        return displayFrame.recipe
+    var canSaveProposal: Bool {
+        guard mode == .chat, let candidate = currentCandidate, !busy, pendingRequest == nil else { return false }
+        if candidate.state == .applied { return candidate.acceptedRecipe != nil }
+        return candidate.state == .staged && canApplyPreview
     }
 
-    var canSaveProposal: Bool { savableRecipe != nil }
-
     @discardableResult
-    func saveProposal(named name: String, language: AppLanguage) -> Bool {
+    func saveProposal(named name: String, language: AppLanguage) async -> Bool {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, let recipe = savableRecipe, let candidate = currentCandidate else { return false }
+        guard !title.isEmpty, canSaveProposal, let candidate = currentCandidate else { return false }
+        let recipe: EditRecipe
+        if candidate.state == .applied, let accepted = candidate.acceptedRecipe {
+            // Later manual edits must not change an already accepted look.
+            recipe = accepted
+        } else {
+            guard await prepareCurrentPreview(), canSaveProposal else { return false }
+            recipe = displayFrame.recipe
+        }
         do {
             let item = try LocalPreset(name: title, format: candidate.learningSource?.rawValue ?? "agent",
                                        recipe: recipe, operations: candidate.filteredPlan.operations)

@@ -2015,12 +2015,30 @@ fn normalize_operation(op: &EditOperation) -> serde_json::Value {
     }
 }
 
+/// User-reviewable task drafts. No code, tool calls or provider settings.
+#[derive(Serialize, Deserialize)]
+pub struct PhotoSkill {
+    pub id: String,
+    pub title: LocalizedText,
+    pub prompt: LocalizedText,
+    pub reference: String,
+}
+
+pub fn photo_skills() -> &'static [PhotoSkill] {
+    static TASKS: OnceLock<Vec<PhotoSkill>> = OnceLock::new();
+    TASKS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../knowledge/photo-skills.json"))
+            .expect("invalid bundled photography tasks")
+    })
+}
+
 pub fn schema_document() -> serde_json::Value {
     serde_json::json!({
         "schemaVersion": SCHEMA_VERSION,
         "renderVersion": RENDER_VERSION,
         "controls": control_catalog(),
         "presets": smart_presets(),
+        "photoSkills": photo_skills(),
         "exitCodes": {
             "0": "success",
             "1": "unexpected internal error",
@@ -2092,7 +2110,7 @@ mod tests {
         let ctrls = control_catalog();
         assert!(ctrls.len() >= 55, "got {}", ctrls.len());
         let presets = smart_presets();
-        assert_eq!(presets.len(), 68);
+        assert_eq!(presets.len(), 100);
         let mut ids = std::collections::BTreeSet::new();
         let mut recipes = Vec::new();
         let base = EditRecipe::default();

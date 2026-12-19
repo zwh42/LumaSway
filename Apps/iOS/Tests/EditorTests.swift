@@ -328,7 +328,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let editor = EditorModel(try library.create(from: source), schema: try RustSession.loadSchema(), library: library)
         let tools = Set(StudioTool.available(in: editor, language: .zhCN).map(\.id))
         let categories = Set(editor.schema.presets.map(\.category))
-        XCTAssertEqual(editor.schema.presets.count, 68)
+        XCTAssertEqual(editor.schema.presets.count, 100)
         for category in ["ins", "photographers"] {
             let collection = editor.schema.presets.filter { $0.category == category }
             XCTAssertEqual(collection.count, 10)
@@ -356,6 +356,36 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(editor.info.currentRevision, 0)
     }
 
+    func testPhotoSkillsAndPresetBatch() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let schema = try RustSession.loadSchema()
+        let editor = EditorModel(try library.create(from: source), schema: schema, library: library)
+        XCTAssertEqual(schema.photoSkills.count, 6)
+        XCTAssertTrue(try RustSession.loadLicenses().notices.contains("RapidRAW-Presets"))
+        let rapid = root.appending(path: "Street.rrpreset")
+        let pp3 = root.appending(path: "Light.pp3")
+        try #"{"creator":"Test artist","presets":[{"preset":{"adjustments":{"exposure":0.6,"contrast":12}}}]}"#
+            .write(to: rapid, atomically: true, encoding: .utf8)
+        try "[Luminance Curve]\nEnabled=true\nLCurve=3;0;0;0.5;0.61;1;1;".write(to: pp3, atomically: true, encoding: .utf8)
+        editor.mode = .looks
+        let message = await editor.importPresets([rapid, pp3, rapid, source], language: .en)
+        XCTAssertTrue(message?.contains("Saved 2") == true)
+        XCTAssertNil(editor.presetDraft)
+        XCTAssertEqual(editor.info.currentRevision, 0)
+        let item = try XCTUnwrap(editor.galleryPresets.first { $0.name.en == "Street" })
+        XCTAssertTrue(item.description.zhCn.contains("Test artist"))
+        editor.selectPreset(item, name: item.name.en)
+        editor.presetStrength = 0.5
+        await editor.render(editor.previewRequest)
+        XCTAssertEqual(editor.displayFrame.recipe.lightExposure, 0.3, accuracy: 0.0001)
+        await editor.commitPreview()
+        XCTAssertEqual(editor.info.recipe.lightContrast, 6)
+        await editor.undo()
+        XCTAssertEqual(editor.info.recipe.lightExposure, 0)
+    }
+
     func testFilmstripCodesCoverTheCatalogInSeriesOrder() throws {
         let presets = try RustSession.loadSchema().presets
         let strip = FilmstripLook.ordered(presets)
@@ -364,9 +394,98 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(Set(codes).count, presets.count)
         XCTAssertEqual(codes, codes.sorted())
         XCTAssertEqual(strip.first?.code, "A01")
+        XCTAssertEqual(strip.first { $0.id == "atlas-sunlit-salt" }?.code, "M01")
+        XCTAssertEqual(strip.last?.code, "N16")
         XCTAssertEqual(strip.first?.id, "ins-oat")
         XCTAssertEqual(strip.first { $0.id == "leiter-umbrella" }?.code, "B01")
         XCTAssertEqual(strip.first { $0.id == "kodak-portra-400" }?.code, "C01")
+    }
+
+    func testApplyLookStaysEnabledAcrossStrengthFrames() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let preset = try XCTUnwrap(model.galleryPresets.first { $0.id == "ins-oat" })
+        model.mode = .looks
+        model.selectPreset(preset, name: preset.name.en)
+        XCTAssertFalse(model.canApplyPreview)
+        await model.render(model.previewRequest)
+        XCTAssertTrue(model.canApplyPreview)
+        for dragging in [false, true] {
+            model.interactive = dragging
+            for strength in [0.8, 0.35, 0.65] {
+                model.presetStrength = strength
+                XCTAssertTrue(model.canApplyPreview, "Apply look disabled before frame at \(strength)")
+                await model.render(model.previewRequest)
+                XCTAssertTrue(model.canApplyPreview)
+            }
+        }
+        model.interactive = false
+        XCTAssertTrue(model.canApplyPreview)
+        model.presetStrength = 0
+        XCTAssertFalse(model.canApplyPreview)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 0)
+        model.presetStrength = 0.42
+        model.showsHistogram = true
+        model.isHoldingOriginal = true
+        XCTAssertFalse(model.canApplyPreview)
+        model.isHoldingOriginal = false
+        XCTAssertTrue(model.canApplyPreview)
+        let expected = try project.session.previewPlan(XCTUnwrap(model.presetDraft), strength: 0.42)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.recipe, expected.recipe)
+        XCTAssertEqual(model.info.currentRevision, 1)
+        model.presetDraft = EditPlanPayload(
+            schemaVersion: 1, assetId: model.info.assetId, baseRevision: 1,
+            requestId: UUID().uuidString, summary: "Unchanged exposure", intentUnderstanding: nil,
+            operations: [.init(op: "set", id: "light.exposure", value: .number(model.info.recipe.lightExposure))]
+        )
+        model.presetStrength = 1
+        await model.render(model.previewRequest)
+        XCTAssertFalse(model.canApplyPreview)
+        model.presetStrength = 0.5
+        XCTAssertFalse(model.canApplyPreview, "A no-op look should not flash enabled between frames")
+        await model.finishThumbnailUpdate()
+    }
+
+    func testProposalButtonsStayEnabledAndUseLatestStrength() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        try await model.learnTutorial("曝光 +0.6 EV\n高光 -20", language: .zhCN)
+        await model.render(model.previewRequest)
+        let candidate = try XCTUnwrap(model.currentCandidate)
+        let operation = try XCTUnwrap(candidate.plan.operations.first)
+        model.toggleOperation(operation)
+        XCTAssertFalse(model.canApplyPreview)
+        XCTAssertFalse(model.canSaveProposal)
+        model.toggleOperation(operation)
+        model.interactive = true
+        for strength in [0.35, 0.9, 0.5] {
+            model.updateStrength(strength)
+            XCTAssertTrue(model.canApplyPreview)
+            XCTAssertTrue(model.canSaveProposal)
+            await model.render(model.previewRequest)
+        }
+        model.interactive = false
+        model.updateStrength(0.25)
+        let didSave = await model.saveProposal(named: "Quarter", language: .en)
+        XCTAssertTrue(didSave)
+        let saved = try XCTUnwrap(model.galleryPresets.first { $0.name.en == "Quarter" })
+        XCTAssertEqual(saved.operations.first { $0.controlId == "light.exposure" }?.value, .number(0.15))
+        model.updateStrength(0.75)
+        let expected = try project.session.previewPlan(candidate.filteredPlan, strength: 0.75)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 1)
+        XCTAssertEqual(model.info.recipe, expected.recipe)
+        XCTAssertEqual(model.currentCandidate?.acceptedRecipe, expected.recipe)
+        XCTAssertEqual(model.lastAgentSteps, AgentStepRecord(changes: expected.changes, applied: true))
+        await model.finishThumbnailUpdate()
     }
 
     func testFeaturedLooksCommitHalfStrengthAndUndo() async throws {
@@ -416,7 +535,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         editor.updateStrength(0.5)
         XCTAssertFalse(editor.canSaveProposal)
         await editor.render(editor.previewRequest)
-        XCTAssertTrue(editor.saveProposal(named: "半强度", language: .zhCN), editor.errorMessage ?? "")
+        let didSave = await editor.saveProposal(named: "半强度", language: .zhCN)
+        XCTAssertTrue(didSave, editor.errorMessage ?? "")
         XCTAssertEqual(editor.info.currentRevision, 0)
         await editor.commitPreview()
         XCTAssertEqual(editor.info.currentRevision, 1)
@@ -507,7 +627,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(editor.info.currentRevision, base)
         await editor.commitPreview()
         XCTAssertEqual(editor.info.recipe, preview)
-        XCTAssertTrue(editor.saveProposal(named: "Brighter", language: .en), editor.errorMessage ?? "")
+        let didSave = await editor.saveProposal(named: "Brighter", language: .en)
+        XCTAssertTrue(didSave, editor.errorMessage ?? "")
         let item = try XCTUnwrap(editor.galleryPresets.first { $0.name.en == "Brighter" })
         XCTAssertEqual(item.tags, ["PAIR"])
         let savedOriginal = project.project.directory.appending(path: editor.info.originalPath)
@@ -1127,7 +1248,8 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         model.mode = .chat
         model.updateStrength(0.5)
         await model.render(model.previewRequest)
-        XCTAssertTrue(model.saveProposal(named: "Half-strength Agent", language: .en))
+        let didSave = await model.saveProposal(named: "Half-strength Agent", language: .en)
+        XCTAssertTrue(didSave)
         let saved = try XCTUnwrap(model.galleryPresets.first { $0.name.en == "Half-strength Agent" })
         XCTAssertEqual(saved.tags, ["AGENT"])
         XCTAssertEqual(saved.operations.first?.value, .number(0.3))
@@ -1291,7 +1413,9 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
 
         let draft = try XCTUnwrap(model.manualDraft)
         XCTAssertEqual(draft.operations.map(\.controlId), ["geometry.rotate90", "geometry.flipH", "geometry.crop"])
-        await model.render(model.previewRequest)
+        let readyForCrop = await model.prepareCurrentPreview()
+        XCTAssertTrue(readyForCrop)
+        XCTAssertEqual(model.displayFrame.recipe.geometryRotate90, 90)
         let preview = model.displayFrame.image
         XCTAssertEqual(Double(preview.width) / Double(preview.height), 0.8, accuracy: 0.002)
         XCTAssertEqual(model.info.currentRevision, 0)
@@ -1467,12 +1591,83 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         }
     }
 
+    func testMainlandStorefrontPolicy() throws {
+        XCTAssertEqual(AgentRegion.storefront("CHN"), .mainland)
+        XCTAssertTrue(try ProviderConfiguration.catalog(for: .unavailable).get().providers.isEmpty)
+        let presets = try ProviderConfiguration.catalog(for: .mainland).get().providers
+        XCTAssertEqual(presets.map(\.id), ["deepseek", "volcengine", "bailian", "glm", "kimi"])
+        XCTAssertEqual(presets.filter(\.supportsVision).map(\.id), ["glm", "kimi"])
+        for preset in presets {
+            let config = ProviderConfiguration(profile: preset.id, endpoint: preset.baseUrl, model: preset.defaultModel,
+                                               eligibleAccount: true, mainland: true)
+            try config.validate(for: .mainland)
+            XCTAssertThrowsError(try config.validate(for: .international))
+            XCTAssertThrowsError(try config.validate(for: .unavailable))
+            var other = config
+            other.mainland = nil
+            XCTAssertNotEqual(other.keyAccount, config.keyAccount)
+            XCTAssertThrowsError(try other.validate(for: .mainland))
+            XCTAssertFalse(AgentSendPermission.allows(config))
+            XCTAssertThrowsError(try ProviderKeyStore.validate(Data("hf_test_only".utf8), config))
+            for (key, replacement) in [(\ProviderConfiguration.endpoint, preset.baseUrl + "/proxy"),
+                                       (\.model, ""), (\.model, "alias"), (\.profile, "openrouter")] {
+                var changed = config
+                changed[keyPath: key] = replacement
+                XCTAssertThrowsError(try changed.validate(for: .mainland))
+            }
+            other = config
+            other.eligibleAccount = false
+            XCTAssertThrowsError(try other.validate(for: .mainland))
+        }
+    }
+
+    func testMainlandConnectionRejectsForeignAndStaleSettings() async throws {
+        try XCTSkipUnless(ProviderConfiguration.region == .mainland)
+        let catalog = try ProviderConfiguration.catalog.get()
+        let api = try XCTUnwrap(catalog.providers.first { $0.id == "deepseek" })
+        var config = ProviderConfiguration(profile: api.id, endpoint: api.baseUrl, model: api.defaultModel,
+                                           eligibleAccount: true, mainland: true)
+        config.photoOption = .init(account: config.keyAccount, model: config.model, declaredInput: true, enabled: true)
+        XCTAssertFalse(config.canAttachPhoto)
+        XCTAssertEqual(ProviderConfiguration.effective(saved: try JSONEncoder().encode(config)), config)
+        var foreign = config
+        foreign.mainland = nil
+        XCTAssertTrue(ProviderConfiguration.effective(saved: try JSONEncoder().encode(foreign)).isUnconfigured)
+        XCTAssertThrowsError(try OpenRouterCodeLogin.begin())
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        AgentSendPermission.remember(config, in: defaults)
+        XCTAssertFalse(AgentSendPermission.allows(config, in: defaults))
+        do {
+            _ = try await AgentConnection().models(config, draft: "", language: .en, grant: AgentAccess.generation)
+            XCTFail("Mainland model discovery must stay disabled")
+        } catch ProviderConfigurationError.profile {}
+        let activity = AgentActivity()
+        activity.record(config, .summary)
+        XCTAssertTrue(activity.entries.first?.destination?.contains(api.defaultModel) == true)
+        activity.record(foreign, .summary)
+        XCTAssertEqual(activity.entries.count, 1)
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let model = EditorModel(try library.create(from: photo), schema: try RustSession.loadSchema(), library: library)
+        model.prompt = "适当提亮阴影"
+        let request = try XCTUnwrap(model.prepareAgentRequest(configuration: config, language: .zhCN))
+        XCTAssertEqual(request.photoCount, 0)
+        model.prompt += "，保护高光"
+        model.send(configuration: config, language: .zhCN, approved: request)
+        XCTAssertNotNil(model.providerIssue)
+        XCTAssertNil(model.pendingPrompt)
+        XCTAssertEqual(model.info.currentRevision, 0)
+    }
+
     func testStorefrontAndBYOKProfiles() throws {
-        for region in [nil, "", "CN", "CHN", "chn", "???"] {
-            XCTAssertFalse(ProviderConfiguration.eligibleStorefront(region))
+        for region in [nil, "", "CN", "chn", "???", "ZZZ", "XXX"] {
+            XCTAssertEqual(AgentRegion.storefront(region), .unavailable)
         }
         for region in ["HKG", "MAC", "TWN", "USA", "SGP"] {
-            XCTAssertTrue(ProviderConfiguration.eligibleStorefront(region))
+            XCTAssertEqual(AgentRegion.storefront(region), .international)
         }
         let catalog = try ProviderConfiguration.catalog.get()
         let apps = catalog.providers.filter { $0.mobileGroup == .openAPI && !$0.baseUrl.isEmpty }

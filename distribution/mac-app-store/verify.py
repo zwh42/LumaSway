@@ -2,6 +2,7 @@
 """Verify the archive or the distribution-signed app extracted from a Mac App Store PKG."""
 import plistlib
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -18,10 +19,41 @@ def run(*args):
     return subprocess.check_output(args, stderr=subprocess.PIPE)
 
 
+def verify_permissions(entries):
+    # The build user owns extracted files. Check the mode installed for other
+    # users instead of asking whether the current process can read the file.
+    failures = []
+    for path, mode in entries:
+        if stat.S_ISLNK(mode):
+            continue
+        required = 0o555 if stat.S_ISDIR(mode) or path.endswith("/Contents/MacOS/LumaSway") else 0o444
+        if mode & required != required:
+            failures.append(f"{stat.S_IMODE(mode):04o} {path}")
+    check(not failures, "ITMS-90255: insufficient installed permissions\n" + "\n".join(failures))
+
+
+def app_modes(path):
+    mode = path.lstat().st_mode
+    yield str(path), mode
+    if stat.S_ISDIR(mode):
+        for child in path.iterdir():
+            yield from app_modes(child)
+
+
+def installer_modes(bom):
+    # The installer bill of materials also includes metadata entries that
+    # pkgutil merges into files when expanding the payload.
+    for line in run("lsbom", "-p", "mf", bom).decode().splitlines():
+        mode, path = line.split("\t", 1)
+        if path != ".":
+            yield path, int(mode, 8)
+
+
 def verify(app, bundle, version, number, distribution):
     contents = app / "Contents"
     resources = contents / "Resources"
     exe = contents / "MacOS/LumaSway"
+    verify_permissions(app_modes(app))
     run("codesign", "--verify", "--deep", "--strict", app)
     attrs = plistlib.loads((contents / "Info.plist").read_bytes())
     expected = dict(CFBundleIdentifier=bundle, CFBundleVersion=number, CFBundleShortVersionString=version,
@@ -54,7 +86,7 @@ def verify(app, bundle, version, number, distribution):
         details = subprocess.check_output(["codesign", "-dvvv", app], stderr=subprocess.STDOUT)
         check(b"Authority=Apple Distribution:" in details or b"Authority=3rd Party Mac Developer Application:" in details,
               "Mac App Store application signature")
-    print(f"Verified {bundle} {version} ({number}), arm64, sandbox, selected files, no network, privacy and licenses.")
+    print(f"Verified {bundle} {version} ({number}), permissions, arm64, sandbox, selected files, no network, privacy and licenses.")
 
 
 if __name__ == "__main__":
@@ -65,6 +97,10 @@ if __name__ == "__main__":
               "Mac App Store installer signature")
         with tempfile.TemporaryDirectory() as temp:
             run("pkgutil", "--expand-full", artifact, Path(temp) / "expanded")
+            boms = list(Path(temp).rglob("*.pkg/Bom"))
+            check(boms, "missing installer bill of materials")
+            for bom in boms:
+                verify_permissions(installer_modes(bom))
             apps = list(Path(temp).rglob("*.app"))
             check(len(apps) == 1, "single installed app")
             verify(apps[0], *sys.argv[2:], distribution=True)

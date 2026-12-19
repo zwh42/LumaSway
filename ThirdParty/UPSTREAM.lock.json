@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-12-17",
+  "verifiedOn": "2026-12-20",
   "importedSourceFiles": [
     {
       "project": "lightcraft",
@@ -421,6 +421,419 @@
         {
           "upstreamPath": "LICENSE",
           "gitBlob": "269c94af46f3098650f10e90f7b2ecf68e601f15",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "RapidRAW",
+      "repository": "https://github.com/CyberTimon/RapidRAW",
+      "revision": "1443ffddd4235f69cc1fbe300f7f38385ccf28d4",
+      "use": "Editor workflows and community preset format. Reference only, no redistribution.",
+      "licenseAtRoot": "AGPL-3.0",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Agent maintainers",
+      "files": [
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "0ad25db4bd1d86c452db3f9602ccdbe172438f52",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "c1dddac2c5f340e22efa715faa04af90f17d9951",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "RapidRAW-Presets",
+      "repository": "https://github.com/CyberTimon/RapidRAW-Presets",
+      "revision": "2e08bee4484a0a55db9b91553b19c96c926ef3cc",
+      "use": "Individual .rrpreset files for local compatibility testing. Reference only, no redistribution.",
+      "licenseAtRoot": "NOASSERTION",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Agent maintainers",
+      "files": [
+        {
+          "upstreamPath": ".github/ISSUE_TEMPLATE/preset_submission.md",
+          "gitBlob": "37d3a4d4f4c975174f8f95343242fac145608b58",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "manifest.json",
+          "gitBlob": "146ff58af42168f00c974260ca6ee5bda9806f1c",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/ARP Fizz.rrpreset",
+          "gitBlob": "4402e02a0efb082f1bc9201d1496733e10ff8273",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/AVOR - Absolute Polaroid.rrpreset",
+          "gitBlob": "8d5a035bdc9d2d8e69d14b528a3411871879e0e9",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/AVOR - Dynamic Black and White.rrpreset",
+          "gitBlob": "559404a607762fc9d58bcd01a37b6e6cb1ffe774",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/AVOR - Dynamic Velvia.rrpreset",
+          "gitBlob": "47e8aa5c24c0720d9539257bf90346b421480d16",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/AVOR - Urban Mood.rrpreset",
+          "gitBlob": "b9a3bb5eeb854243aee6882177a4a84396110f80",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/AVOR - Urban Myth.rrpreset",
+          "gitBlob": "3ce3e89b57776549d5a54b61e9c826d64568c599",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Casper.rrpreset",
+          "gitBlob": "268592b9e760cac239b41638faa5e228ae4d4999",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Cinematic.rrpreset",
+          "gitBlob": "bc100134c7234e4094f600dc3bf9200dff9b9ce7",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Desert.rrpreset",
+          "gitBlob": "d0158bf42546105bfa4cd373291a099663b30f09",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Dramatic B&W.rrpreset",
+          "gitBlob": "7a2034b6a5a67cad7607ca316ed5337631dc3a37",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Golden Hour Glow.rrpreset",
+          "gitBlob": "4d78519c3095c2c8612a9c754e0e1dc1e043b5b1",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Hyper.exposed.rrpreset",
+          "gitBlob": "a854c22e0b962dc13ba62e00ba3e116f9a98f221",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Mattia.rrpreset",
+          "gitBlob": "a956486aad51a5e7544566771fd733b08f808490",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Misty.rrpreset",
+          "gitBlob": "184bdbbd317817b8a5fbbd31ef6d67c1658ec1fe",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Moody Forest.rrpreset",
+          "gitBlob": "b97ccf11724efe2b4b6fb9f6b9601c715da6cef3",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Urban Teal & Orange.rrpreset",
+          "gitBlob": "7be2ab0c589e87b659f308de196f2589a5bf65e1",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Urban.Matte.rrpreset",
+          "gitBlob": "cccff6c98a2e87186850bb86d56ccdd43d291490",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Vadim.rrpreset",
+          "gitBlob": "c03fdba689e06f47729ce20b268bfcf41ea68695",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/Vintage Film.rrpreset",
+          "gitBlob": "3eba13b0690232ad48d70c54e084c08271788458",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "presets/wholemonkey_Film-Inspired-P400UC_rev2.rrpreset",
+          "gitBlob": "6b5c13e18b0a2dc8290f069af451bfaad1a0accb",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "RawTherapee",
+      "repository": "https://github.com/RawTherapee/RawTherapee",
+      "revision": "ed85e6628fdc7a7ef305cb8c32c7075f70111abf",
+      "use": "PP3 global curve and monochrome settings. Reference only, no redistribution.",
+      "licenseAtRoot": "GPL-3.0",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Agent maintainers",
+      "files": [
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "e963df8294069543e782fd72aa71832dca1571ca",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "ebaafce1b4732d0199d870749b450e284bdde176",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Auto-Matched Curve - ISO High.pp3",
+          "gitBlob": "16c9a71f5e91c82839fc187dcdfe164a4ce16223",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Auto-Matched Curve - ISO Low.pp3",
+          "gitBlob": "e6c7fb96cd0b0e7f662246a28ece4a41ce21b947",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Auto-Matched Curve - ISO Medium.pp3",
+          "gitBlob": "ffb5587b94f6ee2cf024d2c476f7a60eede1547f",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Film Negative - Black and White.pp3",
+          "gitBlob": "3bebe7e3caaec49e910e09363dae14dc66cab3c4",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Film Negative.pp3",
+          "gitBlob": "e76c61866d1ca00c523c8261c3e356dc5716c892",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Non-raw/Brighten.pp3",
+          "gitBlob": "37f66fb7533559c958821c2a836a8e00e4d6ec5f",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Pixel Shift/PS ISO High.pp3",
+          "gitBlob": "02cd7047c1b8b9b93de57c20b017594a59257ea0",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Pixel Shift/PS ISO Low.pp3",
+          "gitBlob": "286b5a2891b70a1dcdb68fbef48ba2116167af60",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Pixel Shift/PS ISO Medium.pp3",
+          "gitBlob": "71e9c39197cb2f4db0dcc9d5121442553de428f9",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Pixel Shift/PS No Motion.pp3",
+          "gitBlob": "0975251e2d17ecdcf511ecda86cd7f7dfda65d16",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Pop/Pop 1.pp3",
+          "gitBlob": "cbdf4ab5b3c92393a714eca1d810d0ad46b0c367",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Pop/Pop 2 Lab.pp3",
+          "gitBlob": "f4c01fd1ba9b5494c51df82d35802ad2798a5a74",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Pop/Pop 3 Skin.pp3",
+          "gitBlob": "ebce37b585fba0113f0f44c06fade0abc33cb175",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Pop/Pop 4 Black-and-White.pp3",
+          "gitBlob": "1e3527cebe98808f65abe3f0adc3c524f5e18460",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Standard Film Curve - ISO High.pp3",
+          "gitBlob": "42bbed6d3def520e279a58aeeb6307d824ffce9d",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Standard Film Curve - ISO Low.pp3",
+          "gitBlob": "342b1c8d3853bf27de463ca84232f0aefb4f0ef5",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Standard Film Curve - ISO Medium.pp3",
+          "gitBlob": "f3b2920940669b86d35fa670e996b857ea9ba637",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "rtdata/profiles/Unclipped.pp3",
+          "gitBlob": "48cf72f8615dbecfb69c43de445414312d867d18",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "adobe-skills",
+      "repository": "https://github.com/adobe/skills",
+      "revision": "365c512b2b85fc60599944bb64bc56c7d454703d",
+      "use": "Batch photo editing and portrait tone workflows. Reference only, no redistribution.",
+      "licenseAtRoot": "Apache-2.0",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Agent maintainers",
+      "files": [
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "f91448f5a8a893baa40e3e9158d48e8e581e63bf",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "plugins/creative-cloud/adobe-for-creativity/skills/adobe-batch-edit-photos/SKILL.md",
+          "gitBlob": "625aa03db219b95ad766971474208d5b33e93316",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "plugins/creative-cloud/adobe-for-creativity/skills/adobe-retouch-portraits/SKILL.md",
+          "gitBlob": "cb5885a492ee0c96f3c2fa023cb479dc92e409fc",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "lightroom-style",
+      "repository": "https://github.com/Wyyyyuu/lightroom-style",
+      "revision": "0dfe6649c439f28a4a9a037ee80016beb292f97c",
+      "use": "Reference matching workflow. Reference only, no redistribution.",
+      "licenseAtRoot": "MIT",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Agent maintainers",
+      "files": [
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "ff8c0e05b522a36f732ca0dbd798d9f920f6b1ca",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "0d30f0e9843b9a04fb400a06b7f4daa00a03b7b1",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "lightroom-style/SKILL.md",
+          "gitBlob": "a764c2f6b95cbac8aa2efb11975bfddab06b810e",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "photo-skills",
+      "repository": "https://github.com/konanok/photo-skills",
+      "revision": "85c58e83baa2405bbf90ed4d01fb865870bb4684",
+      "use": "Photo Grader workflow. Reference only, no redistribution.",
+      "licenseAtRoot": "NOASSERTION",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Agent maintainers",
+      "files": [
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "abd561706ef67774f4281f570f0f7efc7cb62471",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "photo-grader/SKILL.md",
+          "gitBlob": "05071372a63e56bb8f068ccf9e54ca3401d2707f",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "photo-editing-craft",
+      "repository": "https://github.com/aipiratesMunich/photo-editing-craft",
+      "revision": "448f34fc8e53f406e8c002cf061c0471fe6030c2",
+      "use": "Photo editing and finishing workflow. Reference only, no redistribution.",
+      "licenseAtRoot": "MIT",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Agent maintainers",
+      "files": [
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "1cfbf2093edef1cb11a60f17d2d4e718000090f5",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "08fcd2ef3d4f0436e46146b05f48d661486c06fb",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "SKILL.md",
+          "gitBlob": "d7822340954f7a1f56da002d5a85d72576f7424c",
           "role": "design-reference",
           "localPath": null
         }

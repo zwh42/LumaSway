@@ -2,6 +2,24 @@
 
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
+## 2026-12-19 · 国区 Agent 候选版 / Mainland BYOK candidate
+
+**开发验证 / Development evidence** · macOS 26.7.3, Xcode 27.3, iPhone 17 simulator on iOS 27.2, minimum iOS 27.0. This is a source change after submission of 0.1.2 (18). No upload, store change, live key, paid request or physical device. [上架复核](../../Apps/iOS/Release/china.zh-CN.md) · [使用步骤](../research/ios-byok.zh-CN.md) · [Workflow](../research/ios-byok.md)
+
+- **地区 / StoreKit fixtures** · 在专用模拟器运行 LumaSway scheme，使用 ENABLE_TESTABILITY=YES，关闭并发。AppStoreBYOK 下 CHN 仅有 deepseek、volcengine、bailian、glm、kimi，只有后两者允许附图。测试 testMainlandStorefrontPolicy、testStorefrontAndBYOKProfiles 覆盖固定地址、默认模型、账号资格、跨区密钥标识、国际目录 27 项和无效地区。TEST_RUNNER_LUMASWAY_TEST_STOREFRONT=CHN 下 testMainlandConnectionRejectsForeignAndStaleSettings 验证旧配置、伪造图片能力、OAuth、模型发现、授权记忆及改写草稿均不能绕过限制。商店切换事件和 Face ID 尚待真机验证。
+- **界面 / Simulator UI** · testMainlandStorefrontFixedServicesAndExplicitPreview selects the DeepSeek summary-only preset, then GLM. It checks one-time entry and the default-off permission. With the bundled rainy-street JPEG, the review sheet reports zero and one attachment in sequence. Both sends are cancelled with no key entered. The attachment count now has an explicit accessibility value. The international preview flow and unknown-storefront denial passed. AppStore passed testAppStoreBuildHasNoAgentTransport.
+- **替身 / Loopback** · Debug 使用 scripts/test_ios_provider_stub.py，模拟器访问 127.0.0.1。验证摘要、显式附图、参考图、凭据隔离、草稿变更、授权撤销、失败及 504 超时重试。国区固定端点没有为测试开放回环例外。此结果不证明五个平台的真实模型、授权、计费或网络可用性。
+- **共享内核 / Parity** · cargo test --locked -p lumasway-ai -p lumasway-ffi passed 72 + 8 tests. Two CLI/MCP integration cases checked read-only Agent preview equivalence and catalog/auth isolation. Four catalog_mcp tests passed. scripts/prepare_ios_export_parity.py generated a manifest from target/debug/lumasway with rainy-street.jpg, +0.35 EV, contrast +12, curves and color grading. testAppExportsMatchCLIReferenceBytes matched all eight export hashes. The same recipe contract, renderer and validation remain available through CLI and MCP. StoreKit, Keychain, consent sheets and attachment selection are iPhone-specific.
+- **改动范围 / Files** · iOS Sources/{ProviderConfiguration, LumaSwayApp, EditorSheets, AgentSecurity, AgentPrivacyView, ChatPanel, EditorModel}.swift，EditorTests.swift，EditorUITests.swift，双语 README 与 PrivacyPolicy，Release/china.zh-CN.md 及 Release/site/build.py。共享改动包括 knowledge/provider-catalog.json、scripts/verify_provider_catalog.py、lumasway-ai/src/catalog.rs、lumasway-ffi/src/lib.rs、RustEngineBridge.swift 和 EditorModels.swift。同步两种语言的 ai-providers-and-subscriptions 与 ios-byok。双语 BYOK 站点和本机版站点均以 --draft 在本地生成，未发布。
+
+## 2026-12-19 · 强度调节与按钮状态 / Strength and action availability
+
+**iOS 模拟器 / Simulator** · Xcode 27.3，iOS 27.2，最低版本 27.0。使用随包《雨后街角》JPEG 和本机教程示例。未用真机、线上推理或付费账户。Changes cover iOS `EditorModel.swift`, `LooksPanel.swift`, `ChatPanel.swift`, `ToolPanels.swift`, `StudioControls.swift`, `EditorTests.swift`, `EditorUITests.swift` and both iOS READMEs. [Mac mask checks](macos-ui-verification.md#mask-refresh)
+
+- **复现与修复 / Reproduction and fix** — A01 首次预览后依次改为 80%、35%、65%。修复前，每次新帧到达前「应用风格」都被禁用，帧到达后恢复。Agent 的应用、保存也受影响。After the first preview, the buttons track the selected plan and its effective changes. Apply, Save and Crop check the latest recipe on tap. A superseding edit cancels the pending action. Unchanged looks and 0% strength stay disabled.
+- **回归 / Regression** — `xcodebuild test -scheme LumaSway -parallel-testing-enabled NO` 分组运行 24 项 EditorTests 和 6 项 EditorUITests。覆盖滑块与画布、手动参数、色轮、旋转裁切、对比、撤销、导入风格、教程和方案交接。The tests check availability between frames, the Apply button’s frame after three slider moves, immediate look commit at 42%, saving at 25% and applying at 75% with matching Agent steps. The first Before & After presentation also opens with the pair option selected.
+- **CLI 对照 / Parity** — 同一 JPEG 分别新建项目，运行 `lumasway preset apply --project sample.photoproj --preset ins-oat --strength 0.5`，再用 `leiter-umbrella` 重复。Exported sRGB PNGs at `--max-edge 320` matched iOS `testFeaturedLooksCommitHalfStrengthAndUndo` byte for byte (SHA-256 prefixes `cb0378080624` and `3093d5da442c`). 仅改原生交互和预览刷新，CLI 与 MCP 没有对应的按钮状态。未修改配方、渲染顺序或历史契约。
+
 ## 2026-12-18 · 手填密钥跨启动复用 / Manual keys after relaunch
 
 **开发版 / Development only** — macOS 26.7.3, Xcode 27.3, iOS 27.2 iPhone 17e simulator. Files include iOS `EditorSheets.swift`, `EditorTests.swift`, `EditorUITests.swift`, Mac `AppStrings.swift`, `RustEngineBridge.swift`, `ProviderKeySessionTests.swift`, bilingual iOS readmes and provider guides.

@@ -34,3 +34,19 @@ LightCraft 的 [LUT 入口](https://github.com/storytold/lightcraft/blob/84fad67
 LumaSway 自有内容采用 Apache-2.0 许可（见根目录 [LICENSE](../LICENSE)）。`LICENSES/` 内各项原文按所属上游项目归档。
 
 **English summary.** The lock manifest distinguishes candidate source files, references and archived legal documents. The originals of the license and attribution documents were verified against the pinned Git blobs. Future imports need their own file inventory, license election, modification history and release notices. The archived third-party licenses apply to their respective materials.
+
+## 摄影格式和任务参考 / Photography interoperability
+
+仅用于研究公开文件结构与工作流。转换器、内置风格和任务提示均由弄影独立编写。没有导入下表中的源码、提示词、预设或图像。每个测试文件的 Git blob 见[版本清单](UPSTREAM.lock.json)。
+
+No material from these repositories is bundled. NOASSERTION denotes no observed root license. The [notices](../THIRD_PARTY_NOTICES) credit contributors.
+
+| Project | Root license | Reference only |
+|---|---|---|
+| [CyberTimon/RapidRAW](https://github.com/CyberTimon/RapidRAW/tree/1443ffddd4235f69cc1fbe300f7f38385ccf28d4) | AGPL-3.0 | Editor workflows and community preset format |
+| [CyberTimon/RapidRAW-Presets](https://github.com/CyberTimon/RapidRAW-Presets/tree/2e08bee4484a0a55db9b91553b19c96c926ef3cc) | NOASSERTION | Individual .rrpreset files for local compatibility testing |
+| [RawTherapee/RawTherapee](https://github.com/RawTherapee/RawTherapee/tree/ed85e6628fdc7a7ef305cb8c32c7075f70111abf) | GPL-3.0 | PP3 global curve and monochrome settings |
+| [adobe/skills](https://github.com/adobe/skills/tree/365c512b2b85fc60599944bb64bc56c7d454703d) | Apache-2.0 | Batch photo editing and portrait tone workflows |
+| [Wyyyyuu/lightroom-style](https://github.com/Wyyyyuu/lightroom-style/tree/0dfe6649c439f28a4a9a037ee80016beb292f97c) | MIT | Reference matching workflow |
+| [konanok/photo-skills](https://github.com/konanok/photo-skills/tree/85c58e83baa2405bbf90ed4d01fb865870bb4684) | NOASSERTION | Photo Grader workflow |
+| [aipiratesMunich/photo-editing-craft](https://github.com/aipiratesMunich/photo-editing-craft/tree/448f34fc8e53f406e8c002cf061c0471fe6030c2) | MIT | Photo editing and finishing workflow |

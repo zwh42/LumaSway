@@ -222,25 +222,33 @@ private struct CoverageView: View {
     let model: EditorModel
     let slot: Int
     let language: AppLanguage
-    @State private var image: CGImage?
-    @State private var failed = false
-    private struct Input: Equatable { let recipe: EditRecipe; let slot: Int }
+    private struct Input: Equatable { let project: String; let slot: Int; let recipe: EditRecipe }
+    @State private var result: (input: Input, image: CGImage?)?
     var body: some View {
-        let input = Input(recipe: model.displayFrame.recipe, slot: slot)
+        let input = Input(project: model.info.projectPath, slot: slot,
+                          recipe: model.displayFrame.recipe.maskPreviewRecipe(slot: slot))
         VStack {
-            if let image { Image(decorative: image, scale: 1).resizable().scaledToFit().frame(height: 145) }
-            else if failed { Text(language.text("No preview", "暂无预览")) }
-            else { ProgressView() }
+            // Keep the slider below the mask stationary while the next sample renders.
+            ZStack {
+                if let result, result.input == input {
+                    if let image = result.image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    } else {
+                        Text(language.text("No preview", "暂无预览"))
+                    }
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(height: 145)
             Text(language.text("Combined selection before opacity", "合成选区 · 未计入不透明度")).font(.caption)
         }.task(id: input) {
-            image = nil
-            failed = false
             let session = model.session
             do {
                 try await Task.sleep(for: .milliseconds(100))
-                let result = try await Task.detached { try session.localMaskCoverage(recipe: input.recipe, slot: input.slot) }.value
-                if !Task.isCancelled { image = result }
-            } catch { if !Task.isCancelled { failed = true } }
+                let image = try await Task.detached { try session.localMaskCoverage(recipe: input.recipe, slot: input.slot) }.value
+                if !Task.isCancelled { result = (input, image) }
+            } catch { if !Task.isCancelled { result = (input, nil) } }
         }
     }
 }

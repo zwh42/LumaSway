@@ -1,5 +1,7 @@
 # LumaSway iOS release preparation
 
+**2026-12-20 · iOS 0.1.4 (21)** · AppStoreBYOK candidate with storefront restrictions and manual release. [Photography skill checks](../../../docs/planning/photography-skills-verification.md) · [Storefront checklist](china.zh-CN.md)
+
 **2026-12-19 · iOS 0.1.2 (18)** · [App Store submission and verification](byok-0.1.2/README.md).
 
 **2026-12-18 · iOS 0.1.1 (17)** uses AppStoreBYOK. See the [submission materials and checks](byok-0.1.1/README.md). The local-only launch materials below refer to previous versions.

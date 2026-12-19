@@ -1,7 +1,8 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.18",
-  "lastReviewed": "2026-12-18",
+  "catalogVersion": "2026.12.19",
+  "lastReviewed": "2026-12-19",
+  "mainlandIosProfiles": ["deepseek", "volcengine", "bailian", "glm", "kimi"],
   "maintenancePolicy": {
     "reviewCadenceDays": 30,
     "singleSourceOfTruth": "knowledge/provider-catalog.json",

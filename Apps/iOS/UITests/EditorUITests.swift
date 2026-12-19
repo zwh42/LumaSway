@@ -72,9 +72,69 @@ import XCTest
     #endif
 
     #if !LUMASWAY_LOCAL_ADVISOR_ONLY
-    func testMainlandStorefrontHidesBYOKAndIgnoresSavedService() {
+    func testMainlandStorefrontFixedServicesAndExplicitPreview() {
         let app = XCUIApplication()
         app.launchEnvironment["LUMASWAY_TEST_STOREFRONT"] = "CHN"
+        app.launchArguments = ["-AppleLanguages", "(zh-CN)", "-AppleLocale", "zh_CN", "-ios.language", "zh-CN"]
+        app.launch()
+        waitEnabled(app.buttons["library.settings"])
+        app.buttons["library.settings"].tap()
+        waitEnabled(app.buttons["provider.profile"])
+        app.buttons["provider.profile"].tap()
+        waitEnabled(app.buttons["provider.option.deepseek"])
+        captureAccessibilityState(app, name: "Mainland services")
+        for id in ["deepseek", "volcengine", "bailian", "glm", "kimi"] {
+            XCTAssertTrue(app.buttons["provider.option.\(id)"].exists, id)
+        }
+        for id in ["openrouter", "kimi-global", "huggingface", "ark-plan", "custom"] {
+            XCTAssertFalse(app.buttons["provider.option.\(id)"].exists, id)
+        }
+        app.buttons["provider.option.deepseek"].tap()
+        let photos = app.switches["provider.photo-permission"].switches.firstMatch
+        XCTAssertTrue(photos.waitForExistence(timeout: 6))
+        XCTAssertFalse(photos.isEnabled)
+        XCTAssertFalse(app.textFields["provider.model"].exists)
+        XCTAssertFalse(app.textFields["provider.endpoint"].exists)
+        XCTAssertFalse(app.buttons["provider.find-models"].exists)
+        app.buttons["provider.profile"].tap()
+        waitEnabled(app.buttons["provider.option.glm"])
+        app.buttons["provider.option.glm"].tap()
+        let eligible = app.switches["provider.eligible"].switches.firstMatch
+        waitEnabled(eligible)
+        if eligible.value as? String == "0" { eligible.tap() }
+        XCTAssertEqual(app.switches["provider.one-time"].switches.firstMatch.value as? String, "1")
+        waitEnabled(photos)
+        XCTAssertEqual(photos.value as? String, "0")
+        if !photos.isHittable { app.swipeUp() }
+        photos.tap()
+        app.buttons["provider.save"].tap()
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        let attach = app.buttons["chat.attach"]
+        waitEnabled(attach)
+        XCTAssertFalse(attach.isSelected)
+        captureAccessibilityState(app, name: "Mainland photo suggestions")
+        app.buttons["chat.suggest-parameters"].tap()
+        waitEnabled(app.buttons["chat.collapse"])
+        app.buttons["chat.collapse"].tap()
+        for preview in [false, true] {
+            if preview { attach.tap() }
+            waitEnabled(app.buttons["chat.send"])
+            app.buttons["chat.send"].tap()
+            XCTAssertTrue(app.secureTextFields["chat.consent.key"].waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["chat.consent.send"].isEnabled)
+            XCTAssertFalse(app.staticTexts["记住本次授权"].exists)
+            let count = app.descendants(matching: .any)["chat.consent.photos"].firstMatch
+            XCTAssertTrue(count.waitForExistence(timeout: 5))
+            XCTAssertEqual(count.value as? String, preview ? "1" : "0")
+            captureAccessibilityState(app, name: preview ? "Mainland preview" : "Mainland summary")
+            app.buttons["chat.consent.cancel"].tap()
+        }
+    }
+
+    func testUnknownStorefrontHidesBYOKAndIgnoresSavedService() {
+        let app = XCUIApplication()
+        app.launchEnvironment["LUMASWAY_TEST_STOREFRONT"] = "???"
         app.launchArguments = ["-ios.language", "en"]
         app.launch()
         waitEnabled(app.buttons["library.settings"])
@@ -137,6 +197,25 @@ import XCTest
         XCTAssertFalse(app.buttons["chat.send"].exists)
     }
     #endif
+
+    func testSkillDraftDoesNotSend() {
+        let app = launch(language: "zh-CN", clearAgentSettings: true)
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        let picker = app.buttons["agent.skills"]
+        waitEnabled(picker)
+        picker.tap()
+        waitEnabled(app.buttons["agent.skill.palette"])
+        app.buttons["agent.skill.palette"].tap()
+        captureAccessibilityState(app, name: "Photography skills")
+        app.buttons["agent.skill.insert"].tap()
+        waitForLabel("电影配色", on: picker)
+        XCTAssertFalse(app.buttons["chat.consent.send"].exists)
+        picker.tap()
+        waitEnabled(app.buttons["agent.skill.remove"])
+        app.buttons["agent.skill.remove"].tap()
+        waitForLabel("摄影技能", on: picker)
+    }
 
     func testReferenceEntryWithoutAProvider() {
         let app = launch(language: "zh-CN", clearAgentSettings: true)
@@ -774,6 +853,7 @@ import XCTest
         start.press(forDuration: 0.05, thenDragTo: end)
         let reduced = strength.value as? String
         XCTAssertNotEqual(reduced, full)
+        XCTAssertTrue(apply.isEnabled)
         start.doubleTap()
         XCTAssertEqual(canvas.value as? String, "200%")
         start.press(forDuration: 0.05, thenDragTo: end)
@@ -1910,11 +1990,18 @@ import XCTest
         let timeline = app.scrollViews["chat.timeline"]
         let save = app.buttons["chat.saveLook"]
         waitEnabled(save)
+        let apply = app.buttons["chat.apply"]
+        let strength = app.sliders["chat.strength"]
+        for _ in 0..<3 where !strength.isHittable { timeline.swipeUp() }
+        for x in [0.4, 0.75, 1.0] {
+            strength.adjust(toNormalizedSliderPosition: CGFloat(x))
+            XCTAssertTrue(save.isEnabled)
+            XCTAssertTrue(apply.isEnabled)
+        }
         for _ in 0..<3 where !save.isHittable { timeline.swipeDown() }
         save.tap()
         XCTAssertTrue(app.alerts.textFields.firstMatch.waitForExistence(timeout: 5))
         app.alerts.buttons["Cancel"].tap()
-        let apply = app.buttons["chat.apply"]
         waitEnabled(apply)
         for _ in 0..<3 where !apply.isHittable { timeline.swipeUp() }
         apply.tap()
@@ -1987,8 +2074,12 @@ import XCTest
         app.buttons["look.ins-oat"].tap()
         let apply = app.buttons["look.apply"]
         waitEnabled(apply)
-        app.sliders["look.strength"].adjust(toNormalizedSliderPosition: 0.5)
-        waitEnabled(apply)
+        let position = apply.frame
+        for x in [0.78, 0.27, 0.5] {
+            app.sliders["look.strength"].adjust(toNormalizedSliderPosition: CGFloat(x))
+            XCTAssertTrue(apply.isEnabled)
+            XCTAssertEqual(apply.frame, position)
+        }
         captureAccessibilityState(app, name: "风格胶片带")
         app.buttons["compare.split"].tap()
         app.buttons["look.recipe"].tap()

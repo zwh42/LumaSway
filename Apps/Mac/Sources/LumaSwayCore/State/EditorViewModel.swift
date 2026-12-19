@@ -149,6 +149,10 @@ public final class EditorViewModel {
     // Catalog & metadata loaded once from Rust core
     public var controls: [ControlSpec] = []
     public var presets: [SmartPreset] = []
+    var photoSkills: [PhotoSkill] = []
+    var isMatchDraft: Bool {
+        photoSkills.contains { $0.id == "match" && $0.remainder(in: aiPrompt) != nil }
+    }
     public var providers: [ProviderPreset] = []
     public var providerAdvisories: [ProviderAdvisory] = []
     public var authStatuses: [String: ProviderAuthStatus] = [:]
@@ -332,6 +336,7 @@ public final class EditorViewModel {
             let schema = try RustSession.loadSchema()
             self.controls = schema.controls
             self.presets = schema.presets
+            self.photoSkills = schema.photoSkills
             let catalog = try RustSession.loadProviderCatalog()
             #if LUMASWAY_LOCAL_ADVISOR_ONLY
             self.providers = catalog.providers.filter { $0.id == selectedProviderId && $0.offline }
@@ -1215,8 +1220,23 @@ public final class EditorViewModel {
         panel.message = kind.help(zh)
         panel.canChooseDirectories = false
         panel.allowedContentTypes = kind.extensions.compactMap { UTType(filenameExtension: $0) }
+        panel.allowsMultipleSelection = kind == .preset
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await importLook(kind, at: url) }
+        let urls = panel.urls
+        if kind == .preset, urls.count > 1 {
+            Task { await importPresets(urls) }
+        } else {
+            Task { await importLook(kind, at: url) }
+        }
+    }
+
+    func importPresets(_ urls: [URL]) async {
+        guard let session, canAdjust, !readingLook, !isGeneratingAI else { return }
+        readingLook = true
+        defer { readingLook = false }
+        let batch = await PresetBatch.read(urls, session: session)
+        guard self.session === session else { return }
+        showToast(batch.save(to: &localPresets, language: language))
     }
 
     func importLook(_ kind: LookFile, at url: URL) async {
