@@ -1,0 +1,9 @@
+LumaSway for iPhone 0.1.4 (21)
+
+Import a test photo from Photos or Files. In Looks, preview a look from series M or N. Change strength, compare, apply and undo. Export saves a copy. Use Import look to select one or more supported preset files in Files. Single-file previews and batch import work locally.
+
+In Agent, choose Photo skills, select Cinematic palette and add the suggested instructions to the draft. Add a note on a separate line, change skills and remove the template. These steps do not contact a model or attach images. A model account is optional. There is no LumaSway account or in-app purchase.
+
+The storefront and sharing restrictions are unchanged from 0.1.3 (20). An unknown storefront disables external connections. On the mainland China storefront, eligible adults may choose from five fixed mainland API services. Each request requires approval. Photos are off by default. Only the supported GLM and Kimi options accept explicitly attached previews after permission. Other eligible storefronts offer their existing API and interactive plan choices. Photo edits are rendered from the original on the device.
+
+中国大陆店面沿用 0.1.3（20）的服务商和逐次确认限制。加入摄影技能草稿不会发送请求或自动附图。无需密钥即可使用本机风格、批量导入与参考图分析。

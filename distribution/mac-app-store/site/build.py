@@ -21,6 +21,10 @@ SUPPORT = {
          "Press ⌘L in the editor to try the on-device photo advisor. Review the suggested changes before applying them. "
          "Press ⌘E to export and select a writable destination. RAW support varies by camera and file format. "
          "An embedded preview uses the image stored by the camera and may have fewer pixels than the original."),
+        ("Photo skills and presets in 0.5.0",
+         "Press ⌘L and choose Photo skills. Review the steps and add a draft. Put notes on a separate line to keep them when changing tasks. "
+         "For preset import, press ⌘3 and open Preset. Choose extracted files. A single file opens a preview and multiple files go into the library. "
+         "Use one look per RapidRAW file. Some PP3 adjustments are approximate."),
         ("Contact support",
          "Include the LumaSway version, macOS version and steps to reproduce the problem. "
          "For RAW issues, include the camera model and file extension. Please omit private photos and file paths."),
@@ -35,6 +39,9 @@ SUPPORT = {
         ("调整与导出",
          "在暗房按 ⌘L 打开本机照片顾问，预览建议后再决定是否应用。按 ⌘E 导出，选择可写入的位置。"
          "RAW 支持取决于机型和文件格式。内嵌预览使用相机存入文件的预览图，像素数可能低于原片。"),
+        ("0.5.0 的摄影技能与预设",
+         "按 ⌘L 选择「摄影技能」，先看步骤，再加入草稿。另起一行填写补充要求，切换技能时会保留。"
+         "按 ⌘3 打开「预设」，选择解压后的文件。单选可预览，多选会存入风格库。每个 RapidRAW 文件限一套风格，部分 PP3 设置只能近似转换。"),
         ("联系支持",
          "请提供弄影版本、macOS 版本和问题复现步骤。如果 RAW 打开失败，请一并提供相机型号和文件扩展名。"
          "请勿发送私密照片或文件路径。"),

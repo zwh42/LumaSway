@@ -52,3 +52,15 @@ xcodebuild -project Apps/iOS/LumaSway.xcodeproj -scheme LumaSway \
 xcodebuild -project Apps/iOS/LumaSway.xcodeproj -scheme LumaSway -configuration Release \
   -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO LUMASWAY_RUST_BIN="$PWD/target/ios-look-tools" build
 ```
+
+## 2026-12-20 · 发布验证 / Release verification
+
+Source [7a85879](https://github.com/zwh42/LumaSway/commit/7a85879) · [macOS build](https://github.com/zwh42/LumaSway/actions/runs/50520580717) · [iOS 0.1.4](../../Apps/iOS/Release/byok-0.1.4/README.md) · [support site](https://github.com/zwh42/LumaSway/actions/runs/50521169615)
+
+- **Mac 直装版 / Direct Mac**. Version 0.5.0. Repeated the workspace tests and nonparallel Mac suite. Clippy with warnings denied passed, as did eight local-advisor FFI tests and two package permissions tests. Built and verified local DMG, ZIP, standalone CLI and checksums. Replaced the entire application, verified the signature and launched it. Repeated the installed CLI and MCP checks above. GitHub builds its own downloads.
+- **Mac 商店版 / Mac App Store**. Built 0.5.0 (6) with scripts/build_mac_store.sh archive and export. PKG SHA-256 `afb61ffff6f78605c4daa7affb3a35a5b10d520c586e0eb70ac29d8e80601d9c`. Checked archive permissions, installer contents, sandbox, offline configuration, privacy, notices, localizations and eight screenshots. Apple validation returned zero errors and zero warnings. Submitted at 2026-12-19 18:03:53 UTC. Initial read-back was WAITING_FOR_REVIEW and AFTER_APPROVAL.
+- **iPhone 签名包 / Signed iPhone**. AppStoreBYOK 0.1.4 (21), iOS 27.3 SDK. IPA SHA-256 `e157c65998aaf31f964a5985a64e50f91004c667fa6543486c637a682500243a`. Checked distribution signature, production support URL, filing number and both privacy hashes via Apps/iOS/Release/verify-ipa.py. App Store Connect returned VALID and TestFlight returned READY_FOR_BETA_TESTING for internal testing. No tester invitations or external beta submissions. Version creation was blocked by the pending 0.1.3 review.
+- **分区回归 / Simulator storefronts**. Tested AppStoreBYOK with ENABLE_TESTABILITY=YES and parallel testing off. A global CHN override initially caused testStorefrontAndBYOKProfiles to reject international profiles. Repeated with separate fixtures. The default run passed testStorefrontAndBYOKProfiles, testMainlandStorefrontPolicy, testPhotoSkillsAndPresetBatch, testMainlandStorefrontFixedServicesAndExplicitPreview, testReferenceEntryWithoutAProvider and testSkillDraftDoesNotSend. With TEST_RUNNER_LUMASWAY_TEST_STOREFRONT=CHN, testMainlandConnectionRejectsForeignAndStaleSettings passed. No device, paid model or live API validation.
+- **支持站 / Support site**. Updated both site generators and deployed the bilingual help for iPhone and Mac. Restored platform navigation while keeping policy text unchanged. Verified the public site with Apps/iOS/Release/site/smoke.py --email-contact-only. Compared four support pages and health.json byte for byte against the staged site.
+
+以上是提交时的状态。Mac 商店版等待 Apple 审核，iOS 新版已上传并可供内部测试，旧版仍在排队。未调整定价、销售地区或合规声明。本次验收不代表商店已上架。

@@ -170,6 +170,11 @@ def build(out, config, draft, local_advisor_only=False, email_contact_only=False
                 if zh else "<p>When contacting support, share the app version, iOS version and steps to reproduce. Keep private photos out of the message.</p>"
             )
         else:
+            support_body = (
+                "<p>中国大陆店面的 iPhone 0.1.2 未开放外部 Agent。以下国内模型说明仅适用于已开放该功能的 0.1.3 及后续版本。请以所在店面的版本和应用内实际可用的选项为准。</p><p>在 iPhone 0.1.4 及后续支持的版本中，打开照片，选择「Agent → 摄影技能」。可先查看步骤，再加入草稿。另起一行添加要求，切换技能时就能保留。加入草稿不会发送请求或附加照片。</p><p>在「风格 → 导入风格」中选择解压后的预设文件。单选可预览，多选会存入风格库。每个 RapidRAW 文件限一套风格，部分 PP3 设置只能近似转换。</p>"
+                if zh else
+                "<p>In the China mainland storefront, iPhone version 0.1.2 has external Agent connections disabled. The mainland provider options described here apply only to version 0.1.3 or later where enabled. Check the installed version and the options available in your storefront.</p><p>On supported iPhone builds starting with 0.1.4, open a photo and choose Agent → Photo skills. Review the steps and add a draft. Put your own instructions on a separate line to keep them when switching tasks. Adding a draft never sends a request or attaches a photo.</p><p>Open Looks → Import look and choose extracted preset files. Preview one file or select several to save them to the library. Use one look per RapidRAW file. Some PP3 adjustments are approximate.</p>"
+            ) + support_body
             support_body += (
                 "<p>支持中国大陆 Agent 的版本在大陆店面只显示国内固定模型。请选密钥所属平台，每次发送前检查接收方与附件。允许预览后仍需手动附图。商店地区无法确认时仍可在本机调色。</p>"
                 "<p>在提供 OpenRouter 的其他店面，授权码过期时，请返回「设置」重新授权。将新授权码粘贴到 App 验证，点「保存」后再使用。</p>"
