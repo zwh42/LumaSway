@@ -13,7 +13,7 @@ import XCTest
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", "en_US",
                                "-ios.language", language]
         app.launch()
-        openCameraImport(in: app, label: "From camera")
+        openCameraImport(in: app)
         let start = app.buttons["camera.start"]
         waitFor(NSPredicate(format: "exists == YES AND enabled == YES"), on: start)
         start.tap()
@@ -441,12 +441,9 @@ import XCTest
         XCTAssertTrue(app.navigationBars["Camera import"].waitForNonExistence(timeout: 8))
     }
 
-    private func openCameraImport(in app: XCUIApplication, label: String = "From camera") {
-        let more = app.buttons["library.more-import"]
-        waitFor(NSPredicate(format: "exists == YES AND enabled == YES"), on: more, timeout: 12)
-        more.tap()
-        let camera = app.buttons[label]
-        XCTAssertTrue(camera.waitForExistence(timeout: 5))
+    private func openCameraImport(in app: XCUIApplication) {
+        let camera = app.buttons["library.wireless-import"]
+        waitFor(NSPredicate(format: "exists == YES AND enabled == YES"), on: camera, timeout: 12)
         camera.tap()
     }
 

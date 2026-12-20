@@ -43,6 +43,7 @@ import XCTest
         app.launch()
         let settings = app.buttons["library.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["library.connect-model"].exists)
         settings.tap()
         XCTAssertTrue(app.buttons["Privacy policy"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["provider.profile"].exists)
@@ -72,15 +73,49 @@ import XCTest
     #endif
 
     #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+    func testLibraryModelTipOpensProviderPickerAndCanBeDismissed() {
+        let app = XCUIApplication()
+        app.launchEnvironment["LUMASWAY_TEST_STOREFRONT"] = "USA"
+        app.launchArguments = ["-ios.language", "zh-CN", "-ios.agent", "<>"]
+        app.launchArguments += ["-ios.library.modelTipDismissed", "NO"]
+        app.launch()
+        let tip = app.buttons["library.connect-model"]
+        waitEnabled(tip)
+        XCTAssertTrue(tip.label.contains("API Key"))
+        captureAccessibilityState(app, name: "Library model setup")
+        tip.tap()
+        waitEnabled(app.buttons["provider.option.deepseek"])
+        XCTAssertTrue(app.buttons["provider.option.openrouter"].exists)
+        app.buttons["provider.option.deepseek"].tap()
+        waitEnabled(app.buttons["provider.profile"])
+        app.buttons["关闭"].tap()
+        let dismiss = app.buttons["library.dismiss-model-tip"]
+        waitEnabled(dismiss)
+        dismiss.tap()
+        app.launchArguments.removeLast(2)
+        app.terminate()
+        app.launch()
+        waitEnabled(app.buttons["library.settings"])
+        XCTAssertFalse(tip.exists)
+        app.buttons["library.settings"].tap()
+        waitEnabled(app.buttons["provider.profile"])
+    }
+
     func testMainlandStorefrontFixedServicesAndExplicitPreview() {
         let app = XCUIApplication()
         app.launchEnvironment["LUMASWAY_TEST_STOREFRONT"] = "CHN"
-        app.launchArguments = ["-AppleLanguages", "(zh-CN)", "-AppleLocale", "zh_CN", "-ios.language", "zh-CN"]
+        app.launchArguments = ["-AppleLanguages", "(zh-CN)", "-AppleLocale", "zh_CN", "-ios.language", "zh-CN",
+                               "-ios.library.modelTipDismissed", "NO"]
         app.launch()
         waitEnabled(app.buttons["library.settings"])
-        app.buttons["library.settings"].tap()
-        waitEnabled(app.buttons["provider.profile"])
-        app.buttons["provider.profile"].tap()
+        let tip = app.buttons["library.connect-model"]
+        if tip.exists {
+            tip.tap()
+        } else {
+            app.buttons["library.settings"].tap()
+            waitEnabled(app.buttons["provider.profile"])
+            app.buttons["provider.profile"].tap()
+        }
         waitEnabled(app.buttons["provider.option.deepseek"])
         captureAccessibilityState(app, name: "Mainland services")
         for id in ["deepseek", "volcengine", "bailian", "glm", "kimi"] {
@@ -108,6 +143,8 @@ import XCTest
         if !photos.isHittable { app.swipeUp() }
         photos.tap()
         app.buttons["provider.save"].tap()
+        waitEnabled(app.buttons["library.photos"])
+        XCTAssertFalse(tip.exists)
         openSample(app)
         app.buttons["mode.chat"].tap()
         let attach = app.buttons["chat.attach"]
@@ -135,9 +172,10 @@ import XCTest
     func testUnknownStorefrontHidesBYOKAndIgnoresSavedService() {
         let app = XCUIApplication()
         app.launchEnvironment["LUMASWAY_TEST_STOREFRONT"] = "???"
-        app.launchArguments = ["-ios.language", "en"]
+        app.launchArguments = ["-ios.language", "en", "-ios.library.modelTipDismissed", "NO"]
         app.launch()
         waitEnabled(app.buttons["library.settings"])
+        XCTAssertFalse(app.buttons["library.connect-model"].exists)
         app.buttons["library.settings"].tap()
         waitEnabled(app.buttons["Privacy policy"])
         XCTAssertFalse(app.buttons["provider.profile"].exists)
@@ -639,21 +677,18 @@ import XCTest
         waitEnabled(app.buttons["camera.start"])
     }
 
-    func testCameraImportLivesInSecondaryLibraryMenu() {
+    func testMoreImportsGroupsAdvancedOptionsWithoutDuplicatingWireless() {
         let app = launch()
         waitEnabled(app.buttons["library.photos"])
         XCTAssertTrue(app.buttons["library.files"].exists)
         let more = app.buttons["library.more-import"]
         waitEnabled(more)
         more.tap()
-        let camera = app.buttons["From camera"]
-        XCTAssertTrue(camera.waitForExistence(timeout: 5))
-        camera.tap()
-        XCTAssertTrue(app.navigationBars["Camera import"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["camera.start"].exists)
-        XCTAssertFalse(app.buttons["camera.import-selected"].exists)
-        app.buttons["Done"].tap()
-        waitEnabled(app.buttons["library.photos"])
+        XCTAssertTrue(app.buttons["library.review-folder"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["library.raw-original"].exists)
+        XCTAssertTrue(app.buttons["library.restore-project"].exists)
+        XCTAssertFalse(app.buttons["From camera"].exists)
+        captureAccessibilityState(app, name: "Additional import options")
     }
 
     func testToolShelfSearchAndDraftRecovery() {
@@ -703,13 +738,26 @@ import XCTest
         let app = launch(language: "zh-CN")
         let photos = app.buttons["library.photos"]
         waitEnabled(photos)
+        XCTAssertFalse(app.staticTexts["修图"].exists)
+        XCTAssertTrue(app.buttons["library.settings"].isHittable)
         XCTAssertTrue(photos.isHittable)
         XCTAssertTrue(photos.label.contains("导入照片"))
         XCTAssertTrue(app.buttons["library.batch"].isHittable)
         XCTAssertFalse(app.buttons["library.sample"].exists)
-        XCTAssertEqual(photos.frame.midX, app.frame.midX, accuracy: 3)
-        XCTAssertLessThan(app.buttons["library.files"].frame.midX, photos.frame.midX)
-        XCTAssertLessThan(photos.frame.midX, app.buttons["library.batch"].frame.midX)
+        let settings = app.buttons["library.settings"]
+        XCTAssertLessThan(photos.frame.maxX, settings.frame.minX)
+        XCTAssertEqual(photos.frame.midY, settings.frame.midY, accuracy: 2)
+        let shortcuts = ["library.batch", "library.files", "library.wireless-import", "library.more-import"]
+            .map { app.buttons[$0] }
+        var edge = app.frame.minX
+        for shortcut in shortcuts {
+            XCTAssertTrue(shortcut.isHittable)
+            XCTAssertGreaterThanOrEqual(shortcut.frame.minX, edge - 1)
+            XCTAssertGreaterThan(shortcut.frame.minY, photos.frame.maxY)
+            XCTAssertEqual(shortcut.frame.midY, shortcuts[0].frame.midY, accuracy: 2)
+            XCTAssertGreaterThanOrEqual(shortcut.frame.height, 44)
+            edge = shortcut.frame.maxX
+        }
         captureAccessibilityState(app, name: "Photo import and shortcuts")
         openSample(app)
         app.buttons["editor.back"].tap()
@@ -718,8 +766,8 @@ import XCTest
         waitEnabled(project)
         let menu = app.buttons["library.latest-actions"]
         waitEnabled(menu)
-        captureAccessibilityState(app, name: "Recent project edit button")
-        // Hit the visible edit action beside the menu, not the thumbnail.
+        captureAccessibilityState(app, name: "Recent project and actions")
+        // Tapping the project name next to the menu should reopen the editor.
         let edit = project.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1))
             .withOffset(CGVector(dx: (menu.frame.minX - project.frame.minX) / 2, dy: -22))
         edit.tap()
@@ -1694,28 +1742,26 @@ import XCTest
         let files = app.buttons["library.files"]
         let more = app.buttons["library.more-import"]
         waitEnabled(photos)
-        for button in [photos, files, more] { XCTAssertTrue(button.isHittable) }
-        XCTAssertLessThan(photos.frame.maxY, files.frame.minY)
-        XCTAssertLessThan(files.frame.maxY, more.frame.minY)
+        let imports = [photos, app.buttons["library.batch"], files, app.buttons["library.wireless-import"], more]
+        for button in imports { XCTAssertTrue(button.isHittable) }
+        for (upper, lower) in zip(imports, imports.dropFirst()) {
+            XCTAssertLessThan(upper.frame.maxY, lower.frame.minY)
+        }
         captureAccessibilityState(app, name: "Library import controls at largest text size")
+        checkCameraReceiverAtAccessibilityTextSize(app, language: "en")
         more.tap()
         XCTAssertTrue(app.buttons["library.restore-project"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["library.camera-import"].exists)
-        checkCameraReceiverAtAccessibilityTextSize(app, language: "en")
     }
 
     func testChineseCameraReceiverAtAccessibilityTextSize() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["IOS_ACCESSIBILITY_WORKFLOW"] == "1")
         let app = launch(language: "zh-CN")
-        let more = app.buttons["library.more-import"]
-        waitEnabled(more)
-        more.tap()
         checkCameraReceiverAtAccessibilityTextSize(app, language: "zh-CN")
     }
 
     private func checkCameraReceiverAtAccessibilityTextSize(_ app: XCUIApplication, language: String) {
         let english = language == "en"
-        let camera = app.buttons["library.camera-import"]
+        let camera = app.buttons["library.wireless-import"]
         waitEnabled(camera)
         camera.tap()
         let start = app.buttons["camera.start"]
@@ -1726,6 +1772,36 @@ import XCTest
         captureAccessibilityState(app, name: "\(language) · Camera receiver at largest text size")
         app.buttons[english ? "Done" : "完成"].tap()
         XCTAssertTrue(start.waitForNonExistence(timeout: 6))
+    }
+
+    func testContinueEditingLimitsEachFilterWithoutLimitingReview() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["IOS_QA_RECENTS_LIMIT"] == "1",
+                          "Stage recent-1 through recent-12, newest first, with 12 through 2 shortlisted.")
+        let app = launch(language: "zh-CN")
+        let picker = app.segmentedControls["library.shortlist"]
+        waitEnabled(picker)
+        XCTAssertFalse(app.staticTexts["修图"].exists)
+        XCTAssertTrue(app.buttons["library.latest"].exists)
+        let eleventh = app.buttons["library.recent.recent-11.photoproj"]
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["library.recent.recent-10.photoproj"].isHittable)
+        XCTAssertFalse(eleventh.exists)
+        captureAccessibilityState(app, name: "Continue editing ends at project 10")
+
+        app.swipeDown()
+        app.swipeDown()
+        picker.buttons.element(boundBy: 1).tap()
+        XCTAssertTrue(app.buttons["library.recent.recent-2.photoproj"].exists)
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(eleventh.isHittable)
+        XCTAssertFalse(app.buttons["library.recent.recent-12.photoproj"].exists)
+
+        app.swipeDown()
+        app.swipeDown()
+        app.buttons["library.review"].tap()
+        XCTAssertTrue(app.buttons["全部 12"].waitForExistence(timeout: 20))
     }
 
     func testRecentProjectCardsKeepThumbnailsAndMenusInsideTheirColumns() throws {
@@ -1812,8 +1888,7 @@ import XCTest
         waitEnabled(app.buttons["library.photos"])
         try audit(app, screen: "\(language) library")
 
-        app.buttons["library.more-import"].tap()
-        let camera = app.buttons["library.camera-import"]
+        let camera = app.buttons["library.wireless-import"]
         waitEnabled(camera)
         camera.tap()
         waitEnabled(app.buttons["camera.start"])

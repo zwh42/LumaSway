@@ -15,6 +15,8 @@ In the [Mac App Store edition](../../distribution/mac-app-store/README.md), open
 | Ask a model directly from LumaSway | A separate platform API key, OpenRouter authorization or a compatible endpoint you can use | The default request includes text, settings and a photo summary. Choose whether to attach a preview for each request. |
 | Stay in an existing agent | Have the host launch restricted MCP or ACP, then paste a proposal on Mac | The host manages its account and decides what context to send to its model. LumaSway supplies local tools. |
 
+**iPhone home screen**　If external models are available and no provider is configured, tap **Connect an AI model** below the import shortcuts. Choose a provider and how to supply your key. Save, open a photo and try “Lift the shadows and keep detail in the sky” in **Agent**. Opening the picker sends no request or photo to a provider. The tip hides after setup. Dismissing it with **×** persists across launches. You can still use **Settings → Agent provider → Provider**. Available services depend on the build and storefront.
+
 ## Personal interactive Agent plans
 
 Of 42 profiles, ten require interaction in the native app. Another 15 entries are advisories for retired connections or external hosts. Review [plan scope, regions and quotas](../research/agent-plans.md). Standard APIs may bill separately. Legacy credentials are never migrated automatically.

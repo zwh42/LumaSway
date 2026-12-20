@@ -83,6 +83,11 @@ extension EnvironmentValues {
 }
 
 struct LibraryView: View {
+    private enum SettingsDestination: Identifiable {
+        case general, providers
+        var id: Self { self }
+    }
+
     @State private var agentRegion = ProviderConfiguration.region
     private var externalProvidersAllowed: Bool { agentRegion != .unavailable }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -116,7 +121,8 @@ struct LibraryView: View {
 
     @State private var chooseFolder = false
     @State private var showCamera = false
-    @State private var showSettings = false
+    @State private var settings: SettingsDestination?
+    @AppStorage("ios.library.modelTipDismissed") private var modelTipDismissed = false
     @State private var refreshing = false
     @State private var openRequest: ProjectOpenRequest?
     @State private var openingPreview: OpeningPhotoPreview?
@@ -131,16 +137,15 @@ struct LibraryView: View {
     @State private var opener = ProjectOpener(library: .application)
 
     private var shortlisted: [MobileProject] {
-        guard let ids = try? JSONDecoder().decode([String].self, from: shortlistData) else { return [] }
-        let lookup = Dictionary(uniqueKeysWithValues: projects.map { ($0.reviewID, $0) })
-        return ids.compactMap { lookup[$0] }
+        guard let ids = try? JSONDecoder().decode(Set<String>.self, from: shortlistData) else { return [] }
+        return projects.filter { ids.contains($0.reviewID) }
     }
 
     private var loading: Bool { refreshing || openRequest != nil || projectTransfer != nil }
 
     private var canRestoreIncomingProject: Bool {
         !incomingProjectCopies.isEmpty && scenePhase == .active && schema != nil && editor == nil && !loading &&
-        review == nil && !chooseFolder && !showSettings && !showCamera && !showingProjectCopy && !showFiles && !showRawPicker && !showLimitedPhotoAccess &&
+        review == nil && !chooseFolder && settings == nil && !showCamera && !showingProjectCopy && !showFiles && !showRawPicker && !showLimitedPhotoAccess &&
         projectConfirmation == nil && errorMessage == nil
     }
 
@@ -156,7 +161,7 @@ struct LibraryView: View {
         ZStack {
             if let editor {
                 EditorView(model: editor, language: language, configuration: configuration,
-                           onSettings: { showSettings = true }, onClose: closeEditor)
+                           onSettings: { settings = configuration.isUnconfigured ? .providers : .general }, onClose: closeEditor)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if !incomingProjectCopies.isEmpty {
                             Text(language.text("Return to Projects to open the copy from Files.",
@@ -187,7 +192,7 @@ struct LibraryView: View {
                 AgentAccess.lock()
                 if agentRegion != .unavailable { AgentSendPermission.reset() }
                 AgentActivity.shared.clear()
-                showSettings = false
+                settings = nil
                 editor?.sendPhoto = false
                 editor?.cancelRequest()
                 editor?.providerIssue = nil
@@ -274,10 +279,10 @@ struct LibraryView: View {
                 startOpening(.recent(project))
             }
         }
-        .sheet(isPresented: $showSettings, onDismiss: { editor?.settingsRevision &+= 1 }) {
+        .sheet(item: $settings, onDismiss: { editor?.settingsRevision &+= 1 }) { destination in
             AgentSettingsView(
                 language: language, preferredLanguage: $preferredLanguage, configuration: configuration,
-                presets: externalProvidersAllowed ? providers : [], startWithAPI: editor != nil && configuration.isUnconfigured && externalProvidersAllowed
+                presets: externalProvidersAllowed ? providers : [], startWithAPI: destination == .providers && externalProvidersAllowed
             ) { value in
                 guard agentRegion == ProviderConfiguration.region, externalProvidersAllowed,
                       value.isUnconfigured || (try? value.validate()) != nil else { return }
@@ -429,10 +434,23 @@ struct LibraryView: View {
                 }
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    libraryHeader
+                VStack(alignment: .leading, spacing: 12) {
                     importControls
-                    if !projects.isEmpty {
+                    #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+                    if externalProvidersAllowed && !modelTipDismissed && configuration.isUnconfigured && !providers.isEmpty {
+                        modelSetupTip
+                    }
+                    #endif
+                    if projects.isEmpty && !loading {
+                        ContentUnavailableView {
+                            Label(language.text("Start with a photo", "从一张照片开始"),
+                                  systemImage: "photo.on.rectangle.angled")
+                        } description: {
+                            Text(language.text("Your edits will appear here. Your originals stay unchanged.",
+                                               "编辑记录会保存在这里，原片不受影响。"))
+                        }
+                        .frame(minHeight: 360)
+                    } else if !projects.isEmpty {
                         recentHeader {
                             Text(language.text("Continue editing", "继续编辑"))
                                 .font(.title3.bold()).accessibilityAddTraits(.isHeader)
@@ -445,6 +463,7 @@ struct LibraryView: View {
                             .disabled(loading || schema == nil)
                             .accessibilityIdentifier("library.review")
                         }
+                        .padding(.top, 4)
                         let picks = shortlisted
                         if !picks.isEmpty {
                             Picker(language.text("Show projects", "显示项目"), selection: $onlyShortlist) {
@@ -454,8 +473,9 @@ struct LibraryView: View {
                             .pickerStyle(.segmented)
                             .accessibilityIdentifier("library.shortlist")
                         }
+                        let recent = onlyShortlist && !picks.isEmpty ? picks : projects
                         LazyVGrid(columns: columns, spacing: 18) {
-                            ForEach(onlyShortlist && !picks.isEmpty ? picks : projects) { project in
+                            ForEach(recent.prefix(10)) { project in
                                 recentTile(project, latest: project.id == projects.first?.id)
                             }
                         }
@@ -491,96 +511,106 @@ struct LibraryView: View {
         }
     }
 
-    private var libraryHeader: some View {
-        HStack {
-            Text(language.text("Photo editor", "修图"))
-                .font(.largeTitle.bold())
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            if !dynamicTypeSize.isAccessibilitySize { moreImports }
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
+    #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+    private var modelSetupTip: some View {
+        HStack(spacing: 0) {
+            Button { settings = .providers } label: {
+                HStack(spacing: 12) {
+                    AgentRobotIcon(size: 26)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 5) {
+                            Text(language.text("Connect an AI model", "接入大模型"))
+                                .font(.subheadline.bold())
+                            Image(systemName: "chevron.forward")
+                                .font(.caption.weight(.semibold))
+                                .accessibilityHidden(true)
+                        }
+                        Text(language.text("Use your own API key to edit with words.",
+                                           "用自己的 API Key，让 AI 帮你调色。"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .photoGlass(in: Circle(), interactive: true)
-            .accessibilityLabel(language.text("Settings", "设置"))
-            .accessibilityIdentifier("library.settings")
+            .accessibilityIdentifier("library.connect-model")
+            Button { modelTipDismissed = true } label: {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(language.text("Dismiss model setup tip", "关闭模型接入提示"))
+            .accessibilityIdentifier("library.dismiss-model-tip")
         }
+        .buttonStyle(.plain)
+        .background(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(uiColor: .separator), lineWidth: 0.5))
     }
+    #endif
 
     private var importControls: some View {
         let large = dynamicTypeSize.isAccessibilitySize
-        return Group {
-            if large {
-                VStack(spacing: 12) {
-                    photoImport
-                    fileImport
-                    batchImport
-                    wirelessImport
-                    moreImports
+        let shortcuts = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        let unavailable = loading || schema == nil
+        return VStack(spacing: 14) {
+            HStack(spacing: 12) {
+                photoImport.disabled(unavailable)
+                Button { settings = .general } label: {
+                    Image(systemName: "gearshape")
+                        .font(.title2)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(width: 56, height: 56)
+                        .background(Color.studioSurface, in: Circle())
+                        .contentShape(Circle())
                 }
-            } else {
-                VStack(spacing: 0) {
-                    HStack(alignment: .center, spacing: 4) {
-                        fileImport
-                        photoImport
-                        batchImport
-                    }
-                    .padding(.vertical, projects.isEmpty ? 30 : 16)
-                    Divider().padding(.horizontal, 18)
-                    wirelessImport
-                }
-                .background(Color.studioSurface, in: .rect(cornerRadius: 28))
+                .accessibilityLabel(language.text("Settings", "设置"))
+                .accessibilityIdentifier("library.settings")
             }
+            shortcuts {
+                batchImport
+                fileImport
+                wirelessImport
+                moreImports
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, large ? 16 : 4)
+            .background(Color.studioSurface, in: .rect(cornerRadius: 24))
+            .disabled(unavailable)
         }
         .buttonStyle(.plain)
-        .disabled(loading || schema == nil)
+    }
+
+    private var photoImport: some View {
+        PhotosPicker(selection: $singlePhoto, matching: .images, preferredItemEncoding: .current) {
+            Label(language.text("Open photo", "导入照片"), systemImage: "plus")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .foregroundStyle(.white)
+                .background(Color.studioInk, in: .rect(cornerRadius: 28))
+                .contentShape(Rectangle())
+        }
+        .accessibilityHint(language.text("Choose one photo to start editing.", "从相册选一张，直接开始修图。"))
+        .accessibilityIdentifier("library.photos")
     }
 
     private var wirelessImport: some View {
         Button { showCamera = true } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "camera")
-                    .font(.system(size: 25, weight: .medium))
-                    .overlay(alignment: .topTrailing) {
-                        Image(systemName: "wifi").font(.system(size: 12, weight: .bold))
-                            .padding(2).background(Color.studioSurface, in: Circle())
-                            .offset(x: 7, y: -7)
-                    }
-                    .frame(width: 40, height: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(language.text("Wireless import", "无线导入")).font(.headline)
-                    Text(language.text("Camera or FTP device on this Wi-Fi", "同一 Wi-Fi 下的相机或其他 FTP 设备"))
-                        .font(.footnote).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.subheadline.bold()).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .contentShape(Rectangle())
+            LibraryShortcut(title: language.text("Wi-Fi", "无线导入"), symbol: "wifi")
         }
+        .accessibilityLabel(language.text("Wi-Fi import", "无线导入"))
+        .accessibilityHint(language.text("Receive photos from a camera or FTP device on this Wi-Fi.",
+                                         "接收同一 Wi-Fi 下相机或其他 FTP 设备发送的照片。"))
         .accessibilityIdentifier("library.wireless-import")
-    }
-
-    private var photoImport: some View {
-        let empty = projects.isEmpty
-        let language = self.language
-        return PhotosPicker(selection: $singlePhoto, matching: .images, preferredItemEncoding: .current) {
-            VStack(spacing: 10) {
-                Image(systemName: "plus")
-                    .font(.system(size: empty ? 42 : 34, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: empty ? 88 : 70, height: empty ? 88 : 70)
-                    .background(Color.studioInk, in: Circle())
-                Text(language.text("Open photo", "导入照片")).font(.headline)
-            }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .accessibilityHint(language.text("Choose one photo to start editing.", "从相册选一张，直接开始修图。"))
-        .accessibilityIdentifier("library.photos")
     }
 
     private var fileImport: some View {
@@ -597,8 +627,9 @@ struct LibraryView: View {
         let language = self.language
         return PhotosPicker(selection: $pickerItems, selectionBehavior: .ordered, matching: .images,
                      preferredItemEncoding: .current) {
-            LibraryShortcut(title: language.text("Batch import", "批量导入"), symbol: "square.stack")
+            LibraryShortcut(title: language.text("Batch", "批量导入"), symbol: "photo.stack")
         }
+        .accessibilityLabel(language.text("Batch import", "批量导入"))
         .accessibilityIdentifier("library.batch")
     }
 
@@ -618,19 +649,9 @@ struct LibraryView: View {
                 Label(language.text("Restore Project…", "恢复项目…"), systemImage: "folder.badge.plus")
             }
             .accessibilityIdentifier("library.restore-project")
-            Button { showCamera = true } label: {
-                Label(language.text("From camera", "从相机导入"), systemImage: "camera")
-            }
-            .accessibilityIdentifier("library.camera-import")
         } label: {
-            if dynamicTypeSize.isAccessibilitySize {
-                LibraryShortcut(title: language.text("More", "更多"), symbol: "ellipsis")
-            } else {
-                Image(systemName: "ellipsis").font(.title3).frame(width: 44, height: 44)
-                    .photoGlass(in: Circle(), interactive: true)
-            }
+            LibraryShortcut(title: language.text("More", "更多"), symbol: "ellipsis.circle")
         }
-        .disabled(loading || schema == nil)
         .accessibilityLabel(language.text("More import options", "更多导入方式"))
         .accessibilityIdentifier("library.more-import")
     }
@@ -642,7 +663,7 @@ struct LibraryView: View {
         case .other: nil
         }
         return RecentProjectButton(project: project, title: project.name, sourceLabel: sourceLabel,
-                                   editTitle: language.text("Edit", "编辑"), featured: projects.count == 1) { thumbnail in
+                                   editTitle: language.text("Open to edit", "打开编辑"), featured: projects.count == 1) { thumbnail in
             startOpening(.recent(project), projectThumbnail: thumbnail)
         }
         .accessibilityIdentifier(latest ? "library.latest" : "library.recent.\(project.id.lastPathComponent)")
@@ -1040,10 +1061,13 @@ private struct LibraryShortcut: View {
         let large = dynamicTypeSize.isAccessibilitySize
         let layout = large ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 7))
         return layout {
-            Image(systemName: symbol).font(.title).frame(minHeight: 32)
-            Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+            Image(systemName: symbol).font(.title2).frame(minWidth: 32, minHeight: 30)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(large ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: large ? 44 : 64, alignment: large ? .leading : .center)
+        .frame(maxWidth: .infinity, minHeight: large ? 44 : 60, alignment: large ? .leading : .center)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)
@@ -1079,11 +1103,8 @@ private struct RecentProjectButton: View {
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Label(editTitle, systemImage: "slider.horizontal.3")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.studioSurface, in: Capsule())
-                    .padding(.trailing, 48)
+                .frame(minHeight: 44, alignment: .leading)
+                .padding(.trailing, 44)
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -1124,7 +1145,7 @@ private struct RecentProjectButton: View {
                         .padding(6)
                 }
             }
-            .clipShape(.rect(cornerRadius: 9))
+            .clipShape(.rect(cornerRadius: 14))
             .accessibilityHidden(true)
     }
 }

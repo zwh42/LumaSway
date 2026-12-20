@@ -2,7 +2,13 @@
 
 [简体中文](README.zh-CN.md) · [Interaction design](../../docs/planning/ios-app-design.md) · [Film and spot repair controls](../../docs/guides/studio-probes.md)
 
-Tap **＋ Open photo** in the center to edit a photo. Use **Files** on the left or **Batch import** on the right. Choose **Exposure** below the photo, adjust the brightness, tap **Done**, then tap **Export** at the top right. Under **Continue editing**, tap a thumbnail or **Edit** to reopen a project.
+Tap **＋ Open photo** at the top and choose a photo to edit. Choose **Exposure** below the photo, adjust the brightness, tap **Done**, then tap **Export** at the top right.
+
+Below the main button are **Batch**, **Files**, **Wi-Fi** and **More**. Use **More** to review a folder, import a RAW original from Photos or restore a project.
+
+If **Connect an AI model** appears on the home screen, tap it to choose your provider. Set up your own API key and save. Open a photo and try “Lift the shadows and keep detail in the sky” in **Agent**. Tap **×** to dismiss the tip. You can still use **Settings → Agent provider → Provider**. Manual editing needs no connection.
+
+**Continue editing** shows up to 10 projects, most recently edited first. Switch to **Shortlist** to see the 10 most recent edits from your saved picks. Tap a thumbnail or filename to resume. Tap **…** beside the filename to save a project copy or delete a project. Older projects keep their edit history and remain available under **Review**.
 
 **Refine the light. Keep the moment.** AI suggests photo edits only. LumaSway renders previews and exports locally from your original and the recipe. It does not generate images with AI.
 
@@ -12,7 +18,7 @@ The library opens on white. After you open a photo, the glass controls reflect t
 
 Use **Cancel** while a photo is opening to return to the library. If opening fails, **Retry** repeats the original selection.
 
-Choose **Batch import** to create one project per photo from Photos. Even a single selection stays in the library. Under **Continue editing**, open a photo or choose **Review** to compare the group. **Files** opens a single selection directly and imports multiple files as a batch. **Cancel** keeps completed imports. If some items fail, the result names the affected files when their names are available. Close the alert to return to the library, where **Retry failed photos** will try only the items that failed.
+Choose **Batch** to create one project per photo from Photos. Even a single selection stays in the library. Under **Continue editing**, open a photo or choose **Review** to compare the group. **Files** opens a single selection directly and imports multiple files as a batch. **Cancel** keeps completed imports. If some items fail, the result names the affected files when their names are available. Close the alert to return to the library, where **Retry failed photos** will try only the items that failed.
 
 When a RAW selected from Photos or Files contains a readable camera JPEG, LumaSway can show that preview while the full RAW decodes. The opening screen labels the embedded preview and offers **Cancel**. Editing becomes available after the full session opens, with the decoder result shown in the editor.
 
@@ -42,7 +48,7 @@ Use **More → Review a folder** to select a folder containing photos directly. 
 
 ## Import from a Wi‑Fi camera
 
-1. Connect the iPhone and a camera or other FTP sender to the same trusted Wi‑Fi network. On the home screen, tap **Wireless import → Start Wi-Fi receiver**.
+1. Connect the iPhone and a camera or other FTP sender to the same trusted Wi‑Fi network. On the home screen, tap **Wi-Fi → Start Wi-Fi receiver**.
 2. On Sony α7C II, go to **Network → FTP Transfer → FTP Transfer Func. → Server Setting**. Enter the host, port, user, and password shown in LumaSway. Use passive mode, the root folder, and Secure Protocol Off. The session uses unencrypted FTP. Keep the LumaSway screen open while sending. [Sony α7C II FTP setup](https://helpguide.sony.net/di/ftp_2360/v1/en/contents/FTP_server_registration.html)
 3. Turn on **FTP Function** and set the RAW+JPEG transfer target. In **FTP Transfer**, press **Fn** at the selection step to pick individual photos. In LumaSway, select received files and import them into **Continue editing**. A RAW+JPEG pair appears as two files. Closing the camera sheet discards unimported receipts. [Sony batch selection](https://helpguide.sony.net/di/ftp_2360/v1/en/contents/batch_transfer.html) · [Sony file-type settings](https://helpguide.sony.net/di/ftp_2360/v1/en/contents/target_file_setting.html)
 
@@ -86,7 +92,7 @@ The `AppStore` configuration has no AI connection and camera-only local-network 
 - The editor opens with the current recipe and the previous revision. **History** loads the latest edits first. Use **Load earlier edits** at the end of the list to see older revisions.
 - On a slower reopen, the app shows the saved project thumbnail while the photo decodes. Use **Cancel** to return to the library. Full RAW editing requires an iOS version that supports the project’s RAW format.
 - Reopening a recent small photo can reuse its decoded image and saved preview. Returning from the editor updates that project's card. A completed camera batch adds its new cards directly to the library.
-- At accessibility text sizes, the library stacks the Open photo, Files, Batch import and More buttons and gives each recent project its own row. Names and dates can wrap to show the full text. VoiceOver reads the name, source format and date, and each card has its own action menu.
+- At accessibility text sizes, the library stacks the Batch, Files, Wi-Fi and More buttons and gives each recent project its own row. Names and dates can wrap to show the full text. VoiceOver reads the name, source format and date, and each card has its own action menu.
 - Import from **Open photo** or **Files** at the top of the library. In the editor, tap the expand arrows to view the photo with the editing controls hidden. Tap again to return to the same draft.
 - Tap **Capture details** in the upper-right corner of the canvas to inspect the camera, lens, exposure, metering, and other available metadata. Enable **Show camera AF point** when the original provides a readable focus position. The box follows zoom, rotation, and crop, hides outside the crop, and stays out of exports.
 - Tap **Looks → Import look** for a Lightroom or Camera Raw XMP, Photoshop ACV curve, RawTherapee PP3, DCP tone curve or RapidRAW .rrpreset. Select several files to save them without changing the current photo. Review converted and skipped settings in the recipe. Only supported global adjustments transfer. Local adjustments and AI masks are skipped. Check the preview and strength before tapping **Apply look**. Converted presets are stored on this device for use with other photos. Press and hold a thumbnail to remove one.

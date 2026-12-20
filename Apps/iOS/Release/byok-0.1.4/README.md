@@ -1,13 +1,13 @@
-# 弄影 · LumaSway for iPhone 0.1.4 (21)
+# 弄影 · LumaSway for iPhone 0.1.4 (22)
 
-[中文更新与测试说明](zh-Hans.json) · [English release and test notes](en-US.json) · [Review draft / 审核备注草稿](notes.txt) · [Verification / 验收](../../../../docs/planning/photography-skills-verification.md)
+[中文更新与测试说明](zh-Hans.json) · [English release and test notes](en-US.json) · [Review notes / 审核备注](notes.txt) · [Verification / 验收](../../../../docs/planning/ios-verification.md)
 
 2026-12-20（北京时间）· AppStoreBYOK · iPhone · iOS 27.0+ · com.lumasway.ios
 
-Apple 已处理构建 21。TestFlight 已回读中英文测试说明，未邀请测试人员。尝试建立 0.1.4 商店版本时，Apple 返回 0.1.3（20）仍在等待审核。原送审未撤回。0.1.3 当前为审核通过后自动发布。0.1.4 的商店文案仍是草稿。
+2026-12-20 14:55（北京时间）提交 0.1.4（22）。Apple 回读为 `WAITING_FOR_REVIEW`，设置为审核通过后自动发布。当时在售版本为 0.1.3（20）。构建 21 只上传至 TestFlight，构建 22 加入首页更新。中英文商店更新说明和 TestFlight 测试说明均已回读，未邀请新测试人员。
 
-Apple processed build 21 as VALID. The localized TestFlight notes were verified. Apple blocked creating a store version while 0.1.3 (20) was waiting for review with automatic release after approval. No reviewer contact information, test credentials, private attachments or signing material is stored here.
+Submitted build 22 for App Review on December 20, 2026 at 06:55 UTC. Apple returned `WAITING_FOR_REVIEW` with automatic release after approval. Build 20 was live at submission. Build 21 was the earlier TestFlight build. Build 22 includes the home screen changes. Both locales were verified in the store listing and TestFlight.
 
-送审前回读 0.1.3 的审核意见与地区状态，并在[地区核对表](../china.zh-CN.md)复核仍适用的说明和材料。核对本次版本号、关联构建与双语更新。0.1.3 的附件只对应旧构建。
+[地区核对表 / Storefront checklist](../china.zh-CN.md) · 审核附件使用本次模拟器截图，已向 Apple 说明大陆模型授权及备案覆盖材料缺口。销售地区和合规声明未改动。
 
-Before submission, check the prior review outcome, the current storefront declarations and any outstanding documentation requests. Use the actual version and build in the review materials. The previous submission's attachments refer to the earlier build.
+The review guide contains simulator screenshots. The notes disclose the outstanding mainland provider authorization and filing questions. Storefront availability and declarations were unchanged. Reviewer contacts, private attachments and signing material are excluded from this directory.

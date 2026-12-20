@@ -2,6 +2,37 @@
 
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
+## 2026-12-20 · iPhone 0.1.4 (22) 送审 / App Review submission
+
+- **发布包 / Distribution** · `Apps/iOS/project.yml` 将 AppStoreBYOK 构建号由 21 改为 22。macOS 26.7.3 arm64, Xcode 27.3, iPhoneOS 27.3 SDK, minimum 27.0. Ran XcodeGen, `xcodebuild archive`, `xcodebuild -exportArchive` and `Apps/iOS/Release/verify-ipa.py`. Checked the signing certificate against build 21, filing number, production URLs and both policy hashes. IPA SHA-256 `7b8e6196a30425d4f628829d4c64d7ad63e42226cb3e07b67b956c45bd16cf22`.
+- **模拟器 / Simulator** · iPhone 17, iOS 27.2. AppStoreBYOK with `ENABLE_TESTABILITY=YES`, serial `xcodebuild test`. Four passes covering the rainy-street sample and reopening, model tip and dismissal, mainland provider selection and preview confirmation, and disabled external services for an unknown storefront. No live model or physical device test. CLI and MCP do not expose the iPhone home screen.
+- **预检 / Preflight** · `asc validate` reported 0 errors, 0 blockers, four URL warnings and one unverifiable App Privacy status. Direct HTTPS GET returned 200 for both support and both privacy pages. The online policies include a version note distinguishing 0.1.2 from 0.1.3 and later. Verified both locales for store and TestFlight notes, 16 existing store screenshots and one new review PDF. No new tester invitations.
+- **Apple 回读 / Readback** · 2026-12-20 14:55 CST (UTC+8), `asc review submit` and `asc versions view --include build` confirmed 0.1.4 (22), `VALID`, `WAITING_FOR_REVIEW`, `AFTER_APPROVAL`. 0.1.3 (20) was available at submission. 175 territories checked, CHN available. Mainland documentation gaps were disclosed in the [review materials](../../Apps/iOS/Release/byok-0.1.4/README.md). No availability or legal declarations changed. Release records updated in both Release READMEs, china.zh-CN.md, byok-0.1.4 and this log.
+
+## 2026-12-20 · 首页接入大模型 / Home model setup
+
+**模拟器 / Simulator** · macOS 26.7.3 arm64, Xcode 27.3, iPhone 17 on iOS 27.2, deployment target 27.0. Ran `xcodebuild test` with the LumaSway scheme, serial tests and the local Rust wrapper described below. Five UI checks passed. Storefronts are simulator fixtures. No live credentials, external inference, physical device or store upload.
+
+- Debug · `testLibraryModelTipOpensProviderPickerAndCanBeDismissed` 用模拟美国店面和中文界面从首页直达服务商，选择 DeepSeek 后关闭设置，关闭提示并重启，确认提示不再出现，齿轮仍打开普通设置。`testAgentRequiresSetupAndOffersExamplesWithoutConnecting` 复测编辑器接入。另用内置 rainy-street.jpg 的重复导入查看中英文布局及英文最大辅助字号。
+- Debug · `testMainlandStorefrontFixedServicesAndExplicitPreview` entered from the home tip with CHN, checked five fixed providers and confirmed the tip disappeared after saving the one-time-key configuration. Both send previews were cancelled. `testUnknownStorefrontHidesBYOKAndIgnoresSavedService` and AppStore with `ENABLE_TESTABILITY=YES` running `testAppStoreBuildHasNoAgentTransport` verified that the tip stays hidden when external providers are unavailable.
+- 文件 / Files · Apps/iOS/Sources/LumaSwayApp.swift, Apps/iOS/UITests/EditorUITests.swift, both iOS READMEs, both ios-app-design and ai-providers-and-subscriptions guides and this record. This iOS shortcut reuses the existing provider picker. No provider, credential, CLI or MCP behavior changed. Ran `python3 scripts/verify_provider_catalog.py` and `python3 scripts/verify_repo.py`.
+
+## 2026-12-20 · 首页导入与项目菜单 / Home layout
+
+**模拟器 / Simulator** · macOS 26.7.3 arm64, Xcode 27.3, iPhone 17 on iOS 27.2, minimum 27.0. Used the Debug command below with destination `LumaSway Home QA` and selected `LumaSwayUITests/EditorUITests` cases. Eight UI runs passed across seven cases. No physical device or camera transfer was tested.
+
+- 常规字号使用下节 12 个 rainy-street.jpg 测试项目。复测最近 10 项、主按钮与设置的位置、四个快捷入口、文件名点击和曝光工具。另跑 `testMoreImportsGroupsAdvancedOptionsWithoutDuplicatingWireless` 和 `testWirelessImportIsVisibleBesidePhotoImport`，确认「更多」只有文件夹预选、相册 RAW 原片和恢复项目，「无线导入」直接打开接收页。在空模拟器核对首次打开时的原片提示。
+- With `xcrun simctl ui <UDID> content_size accessibility-extra-extra-extra-large` and `TEST_RUNNER_IOS_ACCESSIBILITY_WORKFLOW=1`, both Chinese and English camera entry checks passed. The first English run tapped a menu item while trying to dismiss the menu. The revised test checks the receiver before opening More. `testRecentProjectCardsKeepThumbnailsAndMenusInsideTheirColumns` passed with `TEST_RUNNER_IOS_QA_RECENTS_LAYOUT=standard` and `accessibility` using two copies of the JPEG with long English and Chinese filenames. Both menus opened the correct confirmation and Cancel preserved the projects.
+- 文件 / Files · Apps/iOS/Sources/LumaSwayApp.swift, UITests/{EditorUITests, CameraTransferUITests, StoreScreenshots}.swift, bilingual iOS README, Release/review-notes.md, ios-app-design, ios-editor-interaction and this record. The layout and picker shortcuts are iOS-only. CLI/MCP project, review and rendering behavior is unchanged.
+
+## 2026-12-20 · 首页最近项目 / Continue editing
+
+**模拟器 / Simulator** · macOS 26.7.3 arm64, Xcode 27.3, iPhone 17 on iOS 27.2, deployment target 27.0. Ran selected tests with `xcodebuild test -project Apps/iOS/LumaSway.xcodeproj -scheme LumaSway -configuration Debug -destination 'platform=iOS Simulator,name=LumaSway Recents QA' -parallel-testing-enabled NO LUMASWAY_RUST_BIN="$PWD/target/ios-look-tools" CODE_SIGN_IDENTITY=-`. Six tests passed, including the final reopen check with `test-without-building`. No physical device tested.
+
+- 在独立模拟器中复制内置 rainy-street.jpg 项目及缩略图，建立 recent-1.photoproj 至 recent-12.photoproj，manifest.json 修改时间逐项递减一小时。将 12 至 2 的项目目录名按此顺序编码为 JSON 数组，以 Data 写入 ios.review.shortlist.v1。设置 `TEST_RUNNER_IOS_QA_RECENTS_LIMIT=1` 运行 `EditorUITests/testContinueEditingLimitsEachFilterWithoutLimitingReview`。左上角无「修图」，全部显示 1–10，候选显示 2–11，选片仍有 12 项。候选标签显示已保存的总数。另测从首页导入、重新编辑及打开曝光滑块，设置按钮可点。
+- `EditorUITests/testEditEntryOpensToolsFromSampleAndRecentProject`, `ReviewUITests/testLockAndSaveShortlist`, both `ReviewTests` cases and `EditorPerformanceTests/testClosingOneProjectUpdatesLargeLibraryWithoutRescanning` covered reopening, saved picks, read-only review, import retries and a 1,501-project refresh. The cap applies only to the iOS home grid. Review uses the full library. CLI and MCP have no home grid and retain their existing project operations.
+- 改动文件 / Files · Apps/iOS/Sources/LumaSwayApp.swift, Apps/iOS/UITests/EditorUITests.swift, both iOS READMEs, both ios-app-design guides and this record.
+
 ## 2026-12-19 · 国区 Agent 候选版 / Mainland BYOK candidate
 
 **开发验证 / Development evidence** · macOS 26.7.3, Xcode 27.3, iPhone 17 simulator on iOS 27.2, minimum iOS 27.0. This is a source change after submission of 0.1.2 (18). No upload, store change, live key, paid request or physical device. [上架复核](../../Apps/iOS/Release/china.zh-CN.md) · [使用步骤](../research/ios-byok.zh-CN.md) · [Workflow](../research/ios-byok.md)

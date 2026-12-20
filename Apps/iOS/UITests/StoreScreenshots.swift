@@ -75,12 +75,11 @@ import XCTest
 
     private func captureCamera(in app: XCUIApplication, raw: URL, locale: String, language: String) throws {
         let jpeg = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "rainy-street", withExtension: "jpg"))
-        let more = app.buttons["library.more-import"]
+        let wireless = app.buttons["library.wireless-import"]
         let libraryReady = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND enabled == YES"),
-                                                    object: more)
+                                                    object: wireless)
         XCTAssertEqual(XCTWaiter.wait(for: [libraryReady], timeout: 12), .completed)
-        more.tap()
-        app.buttons["library.camera-import"].tap()
+        wireless.tap()
 
         let start = app.buttons["camera.start"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND enabled == YES"),

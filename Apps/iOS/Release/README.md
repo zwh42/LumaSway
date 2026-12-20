@@ -1,6 +1,6 @@
 # LumaSway iOS release preparation
 
-**2026-12-20 · iOS 0.1.4 (21)** · AppStoreBYOK candidate with storefront restrictions. The 0.1.3 (20) submission uses automatic release after approval. [Photography skill checks](../../../docs/planning/photography-skills-verification.md) · [Storefront checklist](china.zh-CN.md) · [Review package](byok-0.1.4/README.md)
+**2026-12-20 · iOS 0.1.4 (22)** · Submitted AppStoreBYOK for review with automatic release after approval. 0.1.3 (20) was live at submission. [Submission checks](../../../docs/planning/ios-verification.md) · [Photography skill checks](../../../docs/planning/photography-skills-verification.md) · [Storefront checklist](china.zh-CN.md) · [Review package](byok-0.1.4/README.md)
 
 **2026-12-19 · iOS 0.1.2 (18)** · [App Store submission and verification](byok-0.1.2/README.md).
 
