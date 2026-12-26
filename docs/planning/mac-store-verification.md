@@ -2,6 +2,15 @@
 
 2026-12-12 · [发行配置与操作 / Release workflow](../../distribution/mac-app-store/README.md) · [Mac 支持](https://beyondthisday.cc/lumasway/support/) · [Mac privacy](https://beyondthisday.cc/en/lumasway/privacy/)
 
+## 2026-12-26 · Mac 0.6.0 (7) 送审 / App Review submission
+
+- **发布包 / Archive** · [64f87f2](https://github.com/zwh42/LumaSway/commit/64f87f20e37325128a785ba859ae52718922d366) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1. SHA-256 `954d7aa779c26c7f6c765337609b050f1276cc5417c5717099cfdbce5ab78569`.
+- **商店包 / Store package** · `scripts/build_mac_store.sh archive` and `export`, followed by `distribution/mac-app-store/verify.py`. Apple silicon, macOS 15+, sandbox, user-selected files, local advisor only. 商店版无外部模型网络权限。命令行与 MCP 仅随直接下载版提供。
+- **回归 / Regression** · `cargo test --locked --workspace` passed 283 with two ignored. Local-advisor FFI passed 8. `swift test --package-path Apps/Mac --no-parallel` ran 9 XCTest and 175 Swift Testing cases with 1 and 5 skipped respectively, no failures. [风格对比](style-review-verification.md)与[候选复测](proposal-review-verification.md)均使用《雨后街角》复查 CLI、MCP 和 C ABI。
+- **本机 / Local** · `scripts/build_macos_app.sh` and `scripts/package_macos_release.sh`. SHA-256, DMG and ZIP checks passed. Installed 0.6.0 at `/Applications/LumaSway.app`, verified with `codesign --verify --deep --strict`, launched via `open` and checked the process and CLI version. 本次未从商店安装。
+- **预检 / Preflight** · `asc validate` and `asc review doctor` reported no blockers. Validation returned 0 warnings and 2 informational checks. Both support and privacy pages returned HTTP 200 in both languages. 网页会话不可用，未单独复核网页端隐私发布状态及许可声明。No changes to App Privacy answers.
+- **Apple 回读 / Readback** · 18:44 UTC+8, `WAITING_FOR_REVIEW`, `AFTER_APPROVAL`, build 7 `VALID`. 中英文商店更新说明和 TestFlight 测试说明均已回读，未新增测试人员。Submission does not establish availability.
+
 ## 发行候选 / Candidate
 
 - Apple silicon, macOS 26.7.3 (25G342), Xcode 27.2 (27B52), Swift 6.4.2, Rust 1.100.1, asc 7.3.0. Deployment target macOS 15.0. App Store Connect 6844073233, MAC_OS 0.2.3 (2). The native Mac target uses the existing app record and bundle ID com.lumasway.ios. The direct-download Mac bundle remains com.lumasway.mac.

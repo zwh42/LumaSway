@@ -2,6 +2,15 @@
 
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
+## 2026-12-26 · iPhone 0.1.5 (23) 送审 / App Review submission
+
+- **发布包 / Archive** · [64f87f2](https://github.com/zwh42/LumaSway/commit/64f87f20e37325128a785ba859ae52718922d366) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1. SHA-256 `097661001be1ebd6b979bc4e2151b09d559de6999bf152b8de1154ef94c9acf5`.
+- **构建 / Build** · [AppStoreBYOK](../../Apps/iOS/project.yml), iPhone only, iOS 27.0+, SDK 27.3. XcodeGen, `xcodebuild archive`, `-exportArchive`, `verify-ipa.py --production-site`. 签名证书与构建 22 一致，备案号、支持网址及中英文隐私文本与本地生产站点配置匹配。
+- **模拟器 / Simulator** · iPhone 18 Pro, iOS 27.2, AppStoreBYOK, `ENABLE_TESTABILITY=YES`, serial `xcodebuild test`. [Six EditorTests and two UI tests](style-review-verification.md) passed on a fresh simulator. 未做真机或 TestFlight 安装测试。
+- **审核说明 / Review notes** · [0.1.5](../../Apps/iOS/Release/byok-0.1.5/README.md). 保留大陆模型授权与备案覆盖材料缺口说明。Storefront availability and provider declarations were unchanged.
+- **预检 / Preflight** · `asc validate` and `asc review doctor` reported no blockers. Validation returned 0 warnings and 3 informational checks. Both support and privacy pages returned HTTP 200 in both languages. 网页会话不可用，未单独复核网页端隐私发布状态及许可声明。No changes to App Privacy answers.
+- **Apple 回读 / Readback** · 18:37 UTC+8, `WAITING_FOR_REVIEW`, `AFTER_APPROVAL`, build 23 `VALID`. 中英文商店更新说明和 TestFlight 测试说明均已回读，未新增测试人员。Submission does not establish availability.
+
 ## 2026-12-20 · iPhone 0.1.4 (22) 送审 / App Review submission
 
 - **发布包 / Distribution** · `Apps/iOS/project.yml` 将 AppStoreBYOK 构建号由 21 改为 22。macOS 26.7.3 arm64, Xcode 27.3, iPhoneOS 27.3 SDK, minimum 27.0. Ran XcodeGen, `xcodebuild archive`, `xcodebuild -exportArchive` and `Apps/iOS/Release/verify-ipa.py`. Checked the signing certificate against build 21, filing number, production URLs and both policy hashes. IPA SHA-256 `7b8e6196a30425d4f628829d4c64d7ad63e42226cb3e07b67b956c45bd16cf22`.
