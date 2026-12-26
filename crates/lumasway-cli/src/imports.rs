@@ -140,3 +140,27 @@ pub(crate) fn import_preset(args: ImportPreset) -> Result<Value, CliErr> {
         "receipt": receipt
     }))
 }
+
+#[derive(Args, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportCube {
+    #[arg(long)]
+    project: PathBuf,
+    #[arg(long)]
+    out: PathBuf,
+    #[arg(long)]
+    size: Option<usize>,
+    #[arg(long)]
+    strength: Option<f32>,
+}
+
+pub fn export_cube(args: ExportCube) -> Result<Value, CliErr> {
+    let store = ProjectStore::open(&args.project).map_err(store_error)?;
+    store
+        .export_cube(
+            &args.out,
+            args.size.unwrap_or(33),
+            args.strength.unwrap_or(1.),
+        )
+        .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
+}

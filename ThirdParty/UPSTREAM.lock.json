@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-12-20",
+  "verifiedOn": "2026-12-24",
   "importedSourceFiles": [
     {
       "project": "lightcraft",
@@ -239,6 +239,24 @@
       ]
     },
     {
+      "project": "Sift v0.16.0",
+      "repository": "https://github.com/kinyokun/sift",
+      "revision": "dde2fa78c9bc31ad8079de7b6e51158a3c96a5bb",
+      "use": "Nonuniform 3DL compatibility goal from release notes only. Independent implementation, no upstream code or LUT data.",
+      "licenseAtRoot": "GPL-3.0-or-later",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "imaging maintainer",
+      "files": [
+        {
+          "upstreamPath": "README.en.md",
+          "gitBlob": "0f20dd1fc62f942d19307b565a42e207850678e4",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ],
+      "releaseNotes": "https://github.com/kinyokun/sift/releases/tag/v0.16.0"
+    },
+    {
       "project": "Flipic Lens",
       "repository": "https://github.com/xmasdong/flipic",
       "revision": "4ee1dd4b6a09412926860afcb22e73f73d6d4522",
@@ -348,6 +366,66 @@
           "localPath": null
         }
       ]
+    },
+    {
+      "project": "RawLab v0.18.0",
+      "repository": "https://github.com/dancancer/RawLab",
+      "revision": "c52806ca937a6a0fcb3b193493b3695830e8ac27",
+      "use": "Darkroom Assistant, sample measurements, proposal review and desktop session controls. Design reference only. No code, prompts or assets imported.",
+      "licenseAtRoot": "GPL-3.0-only",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging and Agent maintainers",
+      "files": [
+        {
+          "upstreamPath": "RawLabMac/Sources/Agent/DarkroomAgentOrchestrator.swift",
+          "gitBlob": "0c20cfce1c3a82121492c3491c1f87d698b8b22f",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "RawLabMac/Sources/Agent/DarkroomSkillGuide.swift",
+          "gitBlob": "54b5d618870963cb777c79f6b212eb0fa5ca29ab",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "RawLabMac/Sources/Agent/EditorModel+Agent.swift",
+          "gitBlob": "29d7e4a18d5496eac7bc3e795bab264b35a75a0b",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "Shared/specs/agent-policy-v1.json",
+          "gitBlob": "3643106dcb8596fd15871a50a53b1058c3a5eaed",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "docs/design/agent-ipc-v1.md",
+          "gitBlob": "d5e640b1cd33002be2c067132023049179139fe3",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "docs/guides/user-manual.zh-CN.md",
+          "gitBlob": "1078db5bd5fc63b9862b8907d589fdb8dc326f37",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "docs/reference/licensing.md",
+          "gitBlob": "43634133cf321c6b54df170b0af81265cf16b2c4",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "tools/mcp/README.md",
+          "gitBlob": "aafc00e7e89eb82c5dda9c89a1a89f2f78a2c5f7",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ],
+      "releaseNotes": "https://github.com/dancancer/RawLab/releases/tag/v0.18.0"
     },
     {
       "project": "Phos",
@@ -834,6 +912,124 @@
         {
           "upstreamPath": "SKILL.md",
           "gitBlob": "d7822340954f7a1f56da002d5a85d72576f7424c",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "darktable-guangyan",
+      "repository": "https://github.com/TurboRadiator/darktable-guangyan",
+      "revision": "f33c53d69c52cbb70f32afb6e51b4760cb2da188",
+      "use": "LUT exchange, selection boundaries and export verification. Design reference only, no redistribution.",
+      "licenseAtRoot": "GPL-3.0-or-later",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging maintainers",
+      "files": [
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "ddaeb35d55cdd92eb209a4b33a111ad6337dbc23",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "TESTING.md",
+          "gitBlob": "1b7fd1a23db2320bfdc2cb7173fc43fad2df1930",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "export_copy.py",
+          "gitBlob": "c41975b1d0befce26f783f921ba526e466268898",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "lut3d.py",
+          "gitBlob": "45b591c468626ee14d9379e1c09b5618bbaad47b",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "main.py",
+          "gitBlob": "50098e26dd1fe331083e3b5d5ac21913788efcd7",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "profiles.py",
+          "gitBlob": "03b6e6d267c5a48157e9e6bb1c5f060de91a794f",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "skin.py",
+          "gitBlob": "051de0121415c9c462f161756898932afd5b37db",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "studio.py",
+          "gitBlob": "339748aa5d66087deed2a1d504b83c969942d9e5",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "ai-photography-post-processing",
+      "repository": "https://github.com/Wenjun6326/ai-photography-post-processing",
+      "revision": "8b27f6b38f64c4c918e6808970bf3dd367b6d329",
+      "use": "Reference statistics, scene suitability, adaptive strength, local detail, mask checks and preference ranking. Design only, no redistribution.",
+      "licenseAtRoot": "MIT",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging maintainers",
+      "files": [
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "bf3b076e3c0d6e9053b18066d04e49380a57fa72",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "4973f0e4a020f0180ff7296f044eece438758edb",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "ai_photography/auto/planner.py",
+          "gitBlob": "46ec0c87d4cdf05710158b345f9c8c1165805616",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "ai_photography/studio/state.py",
+          "gitBlob": "7508507139e2193b44813c660d70d8e5a307c7fb",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "ai_photography/substyles/calibration.py",
+          "gitBlob": "5ba458bc607df49db70a4687721217533b3c3488",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "ai_photography/substyles/catalog.py",
+          "gitBlob": "8e6aada6fed0ac7b5b9703ba51e668c4f55d7b34",
+          "role": "design-reference",
+          "localPath": null
+        },
+        {
+          "upstreamPath": "ai_photography/substyles/profile.py",
+          "gitBlob": "106dd0f53d3247e0f2de10091dc278b28c3f38f0",
           "role": "design-reference",
           "localPath": null
         }

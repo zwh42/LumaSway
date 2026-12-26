@@ -6,8 +6,8 @@
       "en": "Tonal balance"
     },
     "prompt": {
-      "zhCn": "先看直方图与剪切比例，校正曝光和白平衡。保留有意的低调或逆光，再微调高光和阴影，说明哪处细节最需要复核。",
-      "en": "Check the histogram and clipping. Correct exposure and white balance while preserving intentional low key or backlighting. Refine highlights and shadows and identify the detail to check."
+      "zhCn": "先看直方图与剪切比例，校正曝光和白平衡。保留有意的低调或逆光，再微调高光和阴影，说明哪处细节最需要复核。复测近白与近黑面积，若新增剪切则减弱曝光调整。",
+      "en": "Check the histogram and clipping. Correct exposure and white balance while preserving intentional low key or backlighting. Refine highlights and shadows and identify the detail to check. Compare near-white and near-black areas. Reduce the exposure change if clipping grows."
     },
     "reference": "https://github.com/aipiratesMunich/photo-editing-craft/blob/448f34fc8e53f406e8c002cf061c0471fe6030c2/SKILL.md"
   },
@@ -18,8 +18,8 @@
       "en": "Cinematic palette"
     },
     "prompt": {
-      "zhCn": "根据当前照片的主色、点睛色和辅助色设计电影调色。用克制的冷暖分级和局部色带分离主体，保护中性色，列出最可能偏色的区域。",
-      "en": "Build a cinematic grade from the dominant, accent and supporting colors. Use subtle split toning and selective HSL to separate the subject. Protect neutrals and flag likely color shifts."
+      "zhCn": "根据当前照片的主色、点睛色和辅助色设计电影调色。用克制的冷暖分级和局部色带分离主体，保护中性色，列出最可能偏色的区域。复测高饱和区域与中性取样点，若偏色加重则减弱分级。",
+      "en": "Build a cinematic grade from the dominant, accent and supporting colors. Use subtle split toning and selective HSL to separate the subject. Protect neutrals and flag likely color shifts. Check saturated areas and neutral samples. Ease the grade if the cast grows."
     },
     "reference": "https://github.com/konanok/photo-skills/blob/85c58e83baa2405bbf90ed4d01fb865870bb4684/photo-grader/SKILL.md"
   },
@@ -30,8 +30,8 @@
       "en": "Match a reference"
     },
     "prompt": {
-      "zhCn": "按参考图对色。先比较两张照片的明暗层次和中性色，再匹配主色关系，保留原图光源差异。缺少参考图时只做基础校色并说明限制。",
-      "en": "Match the reference photo. Compare tonal separation and neutrals before adapting the palette. Preserve lighting differences. Without a reference, limit edits to basic color correction and flag the limitation."
+      "zhCn": "按参考图对色。先比较两张照片的明暗层次和中性色，再匹配主色关系，保留原图光源差异。缺少参考图时只做基础校色并说明限制。对照相同区域的明度和色度，若主体偏离则减弱仿色。",
+      "en": "Match the reference photo. Compare tonal separation and neutrals before adapting the palette. Preserve lighting differences. Without a reference, limit edits to basic color correction and flag the limitation. Compare lightness and chroma in corresponding areas. Ease the match if the subject drifts."
     },
     "reference": "https://github.com/Wyyyyuu/lightroom-style/blob/0dfe6649c439f28a4a9a037ee80016beb292f97c/lightroom-style/SKILL.md"
   },
@@ -42,8 +42,8 @@
       "en": "Natural skin tones"
     },
     "prompt": {
-      "zhCn": "为这张人像做自然调色。先纠正明显偏色，核对红橙色带和面部高光，保留肤色深浅与真实纹理。避免把同色背景一起提亮。",
-      "en": "Grade this portrait for natural skin. Correct visible casts, check red and orange bands and facial highlights, preserve complexion and skin texture. Avoid brightening a similarly colored background."
+      "zhCn": "为这张人像做自然调色。先纠正明显偏色，核对红橙色带和面部高光，保留肤色深浅与真实纹理。避免把同色背景一起提亮。只比较明确标记的肤色点，若色差过大则减弱调色。",
+      "en": "Grade this portrait for natural skin. Correct visible casts, check red and orange bands and facial highlights, preserve complexion and skin texture. Avoid brightening a similarly colored background. Compare explicitly marked skin samples. Ease the grade for large color shifts."
     },
     "reference": "https://github.com/adobe/skills/blob/365c512b2b85fc60599944bb64bc56c7d454703d/plugins/creative-cloud/adobe-for-creativity/skills/adobe-retouch-portraits/SKILL.md"
   },
@@ -54,8 +54,8 @@
       "en": "Series starting point"
     },
     "prompt": {
-      "zhCn": "为这一张照片做可复用的组照基准调色。先建立柔和的反差和一致的色彩关系。区分可同步的风格参数与逐张复核的曝光和白平衡，本次为当前照片提出调整。",
-      "en": "Grade this frame as a starting point for a series. Establish gentle contrast and a coherent palette. Distinguish reusable style edits from per-frame exposure and white balance. Make the proposal for the current photo."
+      "zhCn": "为这一张照片做可复用的组照基准调色。先建立柔和的反差和一致的色彩关系。区分可同步的风格参数与逐张复核的曝光和白平衡，本次为当前照片提出调整。核对各张的高光和主体亮度，若不一致则单独修正曝光。",
+      "en": "Grade this frame as a starting point for a series. Establish gentle contrast and a coherent palette. Distinguish reusable style edits from per-frame exposure and white balance. Make the proposal for the current photo. Check each frame for highlight loss and subject brightness. Correct exposure individually when needed."
     },
     "reference": "https://github.com/adobe/skills/blob/365c512b2b85fc60599944bb64bc56c7d454703d/plugins/creative-cloud/adobe-for-creativity/skills/adobe-batch-edit-photos/SKILL.md"
   },
@@ -66,8 +66,8 @@
       "en": "Detail and noise"
     },
     "prompt": {
-      "zhCn": "优化照片的细节和降噪。结合暗部占比与现有锐度，分别考虑平滑区域和边缘。控制清晰度、纹理与锐化，说明放大后应检查哪些光晕或涂抹。",
-      "en": "Refine detail and denoise this photo. Consider shadow coverage and existing sharpness. Balance smooth areas against edges with texture, clarity and sharpening. Identify where to inspect halos and smearing at full size."
+      "zhCn": "优化照片的细节和降噪。结合暗部占比与现有锐度，分别考虑平滑区域和边缘。控制清晰度、纹理与锐化，说明放大后应检查哪些光晕或涂抹。复查暗部与高光，若丢失细节则降低强度。",
+      "en": "Refine detail and denoise this photo. Consider shadow coverage and existing sharpness. Balance smooth areas against edges with texture, clarity and sharpening. Identify where to inspect halos and smearing at full size. Recheck shadows and highlights. Reduce strength if detail is lost."
     },
     "reference": "https://github.com/aipiratesMunich/photo-editing-craft/blob/448f34fc8e53f406e8c002cf061c0471fe6030c2/SKILL.md"
   }

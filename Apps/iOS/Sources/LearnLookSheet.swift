@@ -352,7 +352,7 @@ struct LearnLookSheet: View {
                 .accessibilityIdentifier("learn.example")
             }
         } header: {
-            Text(language.text("Paste the settings from a tutorial", "粘贴教程中的调色参数"))
+            Text(language.text("Paste tutorial settings or agent operations JSON", "粘贴教程参数或外部方案的 operations JSON"))
         } footer: {
             if trimmed.utf8.count > textLimit {
                 Label(language.text("Shorten the text to 16 KB or less.", "请将文字缩短到 16 KB 以内。"),

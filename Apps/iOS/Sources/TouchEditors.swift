@@ -187,7 +187,7 @@ struct PaintMaskButton: View {
     @State private var kind: VisionMask?
     var body: some View {
         Menu(language.text("Create a mask", "创建蒙版"), systemImage: "paintbrush") {
-            ForEach(VisionMask.allCases) { option in Button(option.title(language == .zhCN)) { kind = option } }
+            ForEach(VisionMask.allCases.filter { $0 != .current || model.info.recipe.lookMask != nil }) { option in Button(option.title(language == .zhCN)) { kind = option } }
         }.sheet(item: $kind) { option in PaintSheet(model: model, language: language, kind: option) }
     }
 }
@@ -199,8 +199,10 @@ private struct PaintSheet: View {
     @State private var image: CGImage?
     @State private var brush: MaskBrush?
     @State private var points = [CGPoint]()
-    @State private var diameter = 26.0
-    @State private var erase = false
+    @State private var diameter: CGFloat = 26
+    @State private var tool = PaintTool.brush
+    @State private var feather = 0.35
+    @State private var tolerance = 0.28
     @State private var maskOnly = false
     @State private var failure: String?
     @State private var saving = false
@@ -216,10 +218,10 @@ private struct PaintSheet: View {
                             Image(decorative: brush.image, scale: 1).resizable().scaledToFit().opacity(maskOnly ? 1 : 0.48)
                             Canvas { context, _ in
                                 context.clip(to: Path(brush.fitted(in: proxy.size)))
-                                if let first = points.first {
+                                if !tool.sampling, let first = points.first {
                                     var line = Path()
                                     line.addLines(points)
-                                    let paint = GraphicsContext.Shading.color(erase ? .black : .white)
+                                    let paint = GraphicsContext.Shading.color(tool == .erase ? .black : .white)
                                     context.fill(Path(ellipseIn: MaskBrush.dot(at: first, diameter: diameter)), with: paint)
                                     context.stroke(line, with: paint, style: StrokeStyle(lineWidth: diameter, lineCap: .round, lineJoin: .round))
                                 }
@@ -227,16 +229,11 @@ private struct PaintSheet: View {
                         }.contentShape(Rectangle()).gesture(paint(in: proxy.size))
                     }
                     Toggle(zh ? "仅看蒙版" : "Mask only", isOn: $maskOnly)
-                    Picker(zh ? "工具" : "Tool", selection: $erase) {
-                        Text(zh ? "画笔" : "Brush").tag(false)
-                        Text(zh ? "橡皮擦" : "Erase").tag(true)
-                    }.pickerStyle(.segmented)
-                    Slider(value: $diameter, in: 2...120, step: 1).accessibilityLabel(zh ? "直径" : "Diameter")
+                    PaintControls(zh: zh, tool: $tool, diameter: $diameter, feather: $feather, tolerance: $tolerance)
                     HStack {
                         Button(zh ? "撤销" : "Undo") { self.brush?.undo() }.disabled(!brush.canUndo)
                         Spacer()
-                        Text("\(Int(diameter)) pt").monospacedDigit()
-                        Spacer()
+
                         Button(zh ? "复原" : "Reset") { self.brush?.reset() }
                     }
                 } else if failure == nil { ProgressView() }
@@ -255,10 +252,15 @@ private struct PaintSheet: View {
             do {
                 let (source, mask) = try await Task.detached {
                     let source = try session.renderOriginal()
-                    return (source, try kind.generate(from: source))
+                    if kind == .current {
+                        return (source, try session.currentMask(width: source.width, height: source.height))
+                    }
+                    return (source, try kind.checkedSelection(from: source))
                 }.value
                 image = source
                 brush = MaskBrush(mask)
+            } catch let error as VisionMask.Skipped {
+                failure = error.message(zh)
             } catch { failure = zh ? "无法生成选区，请尝试手绘。" : "Selection unavailable. Try painting a mask." }
         }
     }
@@ -269,7 +271,7 @@ private struct PaintSheet: View {
             points.append(value.location)
         }.onEnded { _ in
             defer { points = [] }
-            do { try brush?.draw(points, diameter: diameter, erase: erase, in: size) }
+            do { try brush?.apply(points, in: size, tool: tool, diameter: diameter, feather: feather, tolerance: tolerance, source: image); failure = nil }
             catch { failure = zh ? "无法绘制。" : "Drawing failed." }
         }
     }

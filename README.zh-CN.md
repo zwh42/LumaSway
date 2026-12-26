@@ -165,6 +165,9 @@ macOS 的 CLI 和 MCP 默认关闭题材识别。启用时加 `--classify`，或
 
 | 文档入口 | 面向受众与内容 |
 | :--- | :--- |
+| [风格对比](docs/guides/style-review.zh-CN.md) | 比较预设建议强度和局部细节，保存偏好，用本机参考组检查组照。 |
+| [候选复测与定向微调](docs/guides/proposal-review.zh-CN.md) | 在 Mac 和 iPhone 标记保护点，比较强度与前后读数，按需起草一次微调。 |
+| [LUT 导出、蒙版与细节](docs/guides/look-tools.zh-CN.md) | 羽化画笔、取色保护、面部选区、多尺度降噪、色表往返误差和 16 位 PNG 校验。 |
 | [原生界面设计规范](DESIGN.md) | macOS 和 iPhone 的布局与交互。[Mac 黑白配色、图标与数据用色](docs/planning/macos-studio-plan.zh-CN.md#mac-ui-rules) · [界面验收](docs/planning/macos-ui-verification.md#mac-style-checks) · [设计参考来源](ThirdParty/README.md) |
 | [调色第一性原理指南（中文）](docs/guides/color-grading-first-principles.zh-CN.md) / [English](docs/guides/color-grading-first-principles.md) | **人类学习与 AI Agent 决策核心教材**：光学与人眼感知、亚当斯分区、主/聚焦/辅助三色理论、主观风格到精确参数拆解与护栏。 |
 | [Agent 套餐](docs/research/agent-plans.zh-CN.md) | Mac 与 iPhone 上支持的个人套餐、图片输入及使用限制。 |
@@ -174,6 +177,7 @@ macOS 的 CLI 和 MCP 默认关闭题材识别。启用时加 `--classify`，或
 | [调色知识库与预设来源](knowledge/grading-styles.json) | 100 套预设的参数、使用场景、注意事项、参考资料与方法论。 |
 | [储卫民色彩课逐节核验](docs/guides/thomas-color-course-audit.md) | 45 节正课和先导片的原课定位及双语练习。 |
 | [SD 卡批量导入与零大模型分组选片（中文）](docs/planning/batch-import-culling-design.zh-CN.md) / [English](docs/planning/batch-import-culling-design.md) | Capture One 选片交互调研、弄影的轻量选片设计、本地分组与 CLI/MCP 契约。 |
+| [多端验收记录](docs/planning/platform-verification.md) | 平台能力、分层检查、跨端编译与运行验证范围。 |
 | [软件架构设计（中文）](docs/architecture/architecture.zh-CN.md) / [English](docs/architecture/architecture.md) | 深度模块 Rust 架构、Linear Rec.2020 + 显示域管线、混合 RAW 策略、`.photoproj` 协议与 CLI/MCP 契约。 |
 | [Agent 技能说明](skills/lumasway/SKILL.md) | 供外部 Agent 通过 CLI 或 MCP 按第一性原理驱动 `lumasway` 的即用型 Skill。 |
 | [完整项目计划 v2.0](docs/planning/project-plan.zh-CN.md) | 产品受众和范围、LightCraft 复用、BYOK 与外部 Agent、里程碑与验收门槛。 |
@@ -188,6 +192,7 @@ macOS 的 CLI 和 MCP 默认关闭题材识别。启用时加 `--classify`，或
 
 ### 参考项目
 
+- 感谢 dancancer 与 [RawLab](https://github.com/dancancer/RawLab) 社区贡献者。固定取样、[v0.18.0 暗房助手](https://github.com/dancancer/RawLab/releases/tag/v0.18.0)的候选复测和桌面窗口协作为弄影提供了设计参考。详见[独立实现与验收记录](docs/planning/proposal-review-verification.md)。
 - [Phos](https://zenodeng.com/)（Zeno，[5.0.2 固定源码](https://github.com/Zenodeng/Phos/tree/fe4c247cd8590e5e3888d677f7a58e2cbeb17d04)，MIT）为弄影的选片调度、XMP 合并、参考图对色、点颜色、复合蒙版和 ICC 软打样提供了设计参考。实现范围和差异见[联合验收记录](docs/planning/studio-parity-verification.md)。
 - macOS 选片工作台参考了 Anicrop Studio 的眼部特写和相机对焦框，以及 Sift 的多窗格对比和快速切换预览，并借鉴了 Flipic Lens 从单张照片开始浏览的流程。 [Anicrop Studio（R4ksh4）](https://github.com/R4ksh4/AnicropStudio) · [Sift（kinyokun）](https://github.com/kinyokun/sift) · [Flipic Lens（xmasdong）](https://github.com/xmasdong/flipic)
 - 第三方致谢、许可文件与上游溯源记录详见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)、[ThirdParty/README.md](ThirdParty/README.md) 与 [knowledge/grading-styles.json](knowledge/grading-styles.json)。

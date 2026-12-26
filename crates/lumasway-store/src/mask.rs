@@ -169,6 +169,24 @@ impl ProjectStore {
         Ok(mask)
     }
 
+    /// Effective coverage at working resolution, including any existing inversion.
+    pub fn working_mask(&self, recipe: &EditRecipe, w: u32, h: u32) -> Result<Vec<u8>, StoreError> {
+        if w.min(h) == 0 || w.max(h) > 4096 {
+            return Err(StoreError::InvalidMask("Invalid working size".into()));
+        }
+        let reference = recipe
+            .look_mask
+            .as_ref()
+            .ok_or_else(|| StoreError::InvalidMask("No active mask".into()))?;
+        let mask = self.load_shared_mask(&reference.sha256)?;
+        Ok((0..(w * h) as usize)
+            .map(|i| {
+                let v = (mask.sample_pixel(i, w, h) * 255.).round() as u8;
+                if reference.inverted { 255 - v } else { v }
+            })
+            .collect())
+    }
+
     pub fn render_assets(&self, recipe: &EditRecipe) -> Result<RenderAssets, StoreError> {
         let lut = recipe
             .look_lut

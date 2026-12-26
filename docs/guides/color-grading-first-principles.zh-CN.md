@@ -1,5 +1,7 @@
 # 弄影调色第一性原理指南：从光学感知、主观风格到精确参数的完整拆解
 
+[候选复测与定向微调](proposal-review.zh-CN.md) · 在 Mac 和 iPhone 标记保护点，比较强度与前后读数，按需起草一次微调。
+
 [English](color-grading-first-principles.md) · [调色案例练习](grading-examples.zh-CN.md) · [返回中文主页](../../README.zh-CN.md) · [调色知识库 JSON](../../knowledge/grading-styles.json) · [Agent 技能说明](../../skills/lumasway/SKILL.md)
 
 > **文档定位（双受众核心文档）**
@@ -426,6 +428,8 @@ lumasway preset apply --project study.photoproj --preset blue-hour --strength 0.
 新增 32 套配方由弄影独立设计。公开资料用于研究色彩和光线，例如 [Kodak 的日光反转片说明](https://www.kodak.com/en/still-film/product/professional/ektachrome-e100-film/)、[Adobe 的窗光静物练习](https://lightroom.adobe.com/academy/genres/food/window-light)、[Tom Bol 的秋色摄影](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/autumn-impressions-tips-for-photographing-fall-color)和[美国国家美术馆收藏的蓝晒作品](https://www.nga.gov/artworks/136408-untitled)。这些配方提供相近的视觉方向，未引入第三方预设文件或 LUT。
 
 <a id="preset-study"></a>
+
+在[风格对比](style-review.zh-CN.md)中查看原有光色与建议强度的实测差异。刻意保留的剪影可以超出参考范围。
 
 ### 8.8 从社区照片与摄影教程学会手调
 

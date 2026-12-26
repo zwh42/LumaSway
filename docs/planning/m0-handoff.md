@@ -1,5 +1,7 @@
 # M0/M1 交接 · Architecture, provenance and Rust core kickoff
 
+> 2026-12-21 更新。下文保留立项时的决策。当前代码使用 C ABI、独立的 Rust 应用层和 Apple 公共源码目录。后续工作以[分层约束](../../AGENTS.md)、[架构设计](../architecture/architecture.zh-CN.md)和[验证范围](platform-verification.md)为准。
+
 **2026-12-06 · 规划 v2.0 升级并启动核心实现。** 项目由 `zwh42` 在独立仓库 [zwh42/LumaSway](https://github.com/zwh42/LumaSway) 维护，工作分支为 `main`。本轮已根据跨平台路线（macOS、iOS、Windows、Android）将核心引擎确定为纯 Rust 深度模块架构，选定自有代码许可为 **Apache-2.0**，并正式启动 T01b 到 T05 的 Rust Workspace 与 CLI/MCP 实现。
 
 ## 核心架构决策（v2.0 已锁定）

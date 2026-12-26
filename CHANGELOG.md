@@ -1,5 +1,19 @@
 # Changelog · 更新记录
 
+## v0.6.0
+
+### Compare looks and check a series · 风格对比与组照检查
+
+- [Compare looks](https://github.com/zwh42/LumaSway/blob/v0.6.0/docs/guides/style-review.md) on Mac and iPhone, preview adaptive strengths, check local detail, rank candidates and compare a series against a private reference set. CLI and MCP share the same measurements. Automatic selections now flag unsuitable masks.
+- Mac 和 iPhone 新增[风格对比](https://github.com/zwh42/LumaSway/blob/v0.6.0/docs/guides/style-review.zh-CN.md)，支持建议强度、局部细节、偏好排序和参考组检查。CLI 与 MCP 使用相同测量。自动选区会提示不适合使用的蒙版。
+- [Export an sRGB LUT](https://github.com/zwh42/LumaSway/blob/v0.6.0/docs/guides/look-tools.md) with an interpolation report, save 16-bit PNG and choose an export verification level. Paint feathered masks, sample connected colors and refine face selections. Two new controls adjust mid-scale texture and luminance noise.
+- [导出 sRGB 色表](https://github.com/zwh42/LumaSway/blob/v0.6.0/docs/guides/look-tools.zh-CN.md)并查看插值误差，支持 16 位 PNG 和三档导出校验。用羽化画笔、相连颜色取样和面部选区调整蒙版。新增中频纹理和多尺度亮度降噪。
+
+- [Review proposals](https://github.com/zwh42/LumaSway/blob/v0.6.0/docs/guides/proposal-review.md) with protection points and save personal photo skills. Improve interpolation for nonuniform 3DL tables. The Mac App Store advisor runs offline. GitHub downloads include the CLI and MCP server.
+- 通过[保护点复测候选](https://github.com/zwh42/LumaSway/blob/v0.6.0/docs/guides/proposal-review.zh-CN.md)，保存个人摄影技能。改进非等距 3DL 色表插值。Mac 商店版使用离线照片顾问，GitHub 下载版提供 CLI 和 MCP 服务。
+- **Compatibility** · Saving a nonzero value for either new detail control upgrades the project to format 3. Older versions may open it read-only and cannot render the new effects.
+- **兼容性** · 保存非零的多尺度降噪或中频纹理会把项目升级到格式 3。旧版可能只能读取项目，无法还原这两项效果。
+
 ## v0.5.0
 
 ### Photography skills and 100 editable looks · 摄影技能与 100 套可调风格

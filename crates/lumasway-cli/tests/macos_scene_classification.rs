@@ -38,7 +38,7 @@ fn packaged_cli_and_mcp_classify_only_selected_photos() {
             "-parse-as-library",
             "-swift-version",
             "6",
-            "Sources/LumaSwayCore/State/LibrarySceneAnalyzer.swift",
+            "../Apple/Shared/Vision/LibrarySceneAnalyzer.swift",
             "Tools/LumaSwayScenes.swift",
             "-o",
         ])

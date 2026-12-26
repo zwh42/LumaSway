@@ -22,6 +22,8 @@ def verify_production_site(app, info, site):
     support_url = urlsplit(support_setting if isinstance(support_setting, str) else "")
     base_path = site_info.get("basePath", "")
     support_pages = {f"{base_path}/support-{locale}.html" for locale in POLICY_LOCALES}
+    if site_info["host"] == "beyondthisday.cc" and base_path == "/lumasway":
+        support_pages.update({"/lumasway/support/", "/en/lumasway/support/"})
     if (support_url.scheme != "https" or support_url.hostname != site_info["host"] or
             support_url.port not in (None, 443) or support_url.username is not None or
             support_url.password is not None or support_url.query or support_url.fragment or

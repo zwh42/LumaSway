@@ -30,14 +30,24 @@ public struct AgentStudioView: View {
             AgentConnectionNotice(vm: vm)
             #endif
             HStack(spacing: 8) {
+                if let session = vm.probeSession, let project = vm.inspect {
+                    ProtectionButton(checks: vm.checks, session: session, project: project,
+                        pins: vm.probePins.compactMap { project.recipe.projectedFocusPoint($0, sourceSize: project.previewSourceSize(scrub: true)) },
+                        zh: vm.language == .zhCN, prompt: $vm.aiPrompt)
+                }
+                #if !LUMASWAY_MAC_APP_STORE
+                WindowAgentButton(vm: vm)
+                #endif
+                Group {
                 lessonButton(.match)
                 lessonButton(.pair)
                 Button(LessonMode.tutorial.title(vm.language == .zhCN), systemImage: LessonMode.tutorial.symbol) {
                     lesson = .tutorial
                 }.labelStyle(.iconOnly).help(LessonMode.tutorial.title(vm.language == .zhCN))
+                }.disabled(!vm.canAdjust)
             }
             .controlSize(.regular)
-            .disabled(!vm.canAdjust || vm.isGeneratingAI || vm.readingLook)
+            .disabled(vm.isGeneratingAI || vm.readingLook)
             .padding(.horizontal, 14).padding(.bottom, 12)
             .sheet(item: $lesson) { mode in
                 LearnLookSheet(vm: vm, mode: mode, instruction: mode == .match && vm.isMatchDraft ? vm.aiPrompt : "")
@@ -299,7 +309,7 @@ struct AgentPromptEditor: View {
                     }
                     .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(StudioActionStyle())
-                    .disabled(vm.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.isGeneratingAI || !vm.canAdjust)
+                    .disabled(vm.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.isGeneratingAI || !vm.hasProject || vm.windowAgent.locked)
                 }
             }
         }
@@ -427,6 +437,17 @@ private struct AgentTurnCard: View {
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+
+                if turn.status == .staged, let input = vm.reviewInput {
+                    ReviewSummary(checks: vm.checks, input: input, zh: vm.language == .zhCN,
+                        useStrength: { vm.updateTurnStrength(turnId: turn.id, strength: $0) },
+                        refine: { vm.draftReview(turn, focus: $0) })
+                        .disabled(vm.isGeneratingAI)
+                } else if turn.status == .discarded, turn.plan.baseRevision == vm.inspect?.currentRevision {
+                    Button(vm.language == .zhCN ? "重新预览此版" : "Revisit this version") {
+                        vm.restoreProposal(turn)
+                    }.disabled(vm.isGeneratingAI)
+                }
 
                 // 2. Style Knowledge Base Citations
                 if turn.citations.contains(where: { !$0.sources.isEmpty }) {

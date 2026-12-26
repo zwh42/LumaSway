@@ -15,7 +15,7 @@ fn read_mesh(line: &str) -> Result<(usize, u16), String> {
     }
 }
 
-fn grid_size(line: &str) -> Result<usize, String> {
+fn read_grid(line: &str) -> Result<Vec<u16>, String> {
     let grid = line
         .split_whitespace()
         .take(MAX_LUT_3D_SIZE + 1)
@@ -27,15 +27,24 @@ fn grid_size(line: &str) -> Result<usize, String> {
     {
         return Err("expected an increasing 3DL input mesh of 2–65 codes starting at zero".into());
     }
-    let step = grid[n - 1] as f32 / (n - 1) as f32;
+    Ok(grid)
+}
+
+// Preserve old projects exactly. The established tolerance treats a one-code
+// difference as rounding of a mathematically uniform Flame or Lustre grid.
+fn irregular_mesh(grid: &[u16]) -> Option<Box<[f32]>> {
+    let n = grid.len();
+    let end = f32::from(grid[n - 1]);
+    let step = end / (n - 1) as f32;
     if grid
         .iter()
         .enumerate()
         .any(|(i, &v)| (v as f32 - i as f32 * step).abs() > 1.0)
     {
-        return Err("non-uniform 3DL input meshes are unsupported".into());
+        Some(grid.iter().map(|&v| f32::from(v) / end).collect())
+    } else {
+        None
     }
-    Ok(n)
 }
 
 pub(crate) fn parse_3dl(text: &str) -> Result<Lut3d, String> {
@@ -52,7 +61,8 @@ pub(crate) fn parse_3dl(text: &str) -> Result<Lut3d, String> {
     if lustre && mesh.is_none() {
         return Err("3DMESH requires a Mesh declaration".into());
     }
-    let size = grid_size(lines.next().ok_or("missing 3DL input mesh")?)?;
+    let grid = read_grid(lines.next().ok_or("missing 3DL input mesh")?)?;
+    let size = grid.len();
     if mesh.is_some_and(|(expected, _)| expected != size) {
         return Err("3DL grid size does not match Mesh".into());
     }
@@ -112,6 +122,7 @@ pub(crate) fn parse_3dl(text: &str) -> Result<Lut3d, String> {
         }
     }
     Ok(Lut3d {
+        input_mesh: irregular_mesh(&grid),
         size,
         data,
         domain_min: [0.0; 3],
@@ -153,6 +164,26 @@ mod tests {
     }
 
     #[test]
+    fn nonuniform_knots_use_local_intervals_before_strength_blending() {
+        let text = mesh(511).replace("0 512 1023", "0 64 1024");
+        let mid = 511.0 / 1023.0;
+        for body in [text.clone(), format!("3DMESH\nMesh 1 10\n{text}")] {
+            let lut = parse_3dl(&body).unwrap();
+            let input = [0.03125, 0.0625, 0.53125];
+            let expected = [1.5 * mid, mid, 0.5 * mid];
+            for strength in [0.0, 0.5, 1.0] {
+                let output = lut.apply_with_strength(input, strength);
+                for k in 0..3 {
+                    let want = input[k] + (expected[k] - input[k]) * strength;
+                    assert!((output[k] - want).abs() < 1e-6);
+                }
+            }
+            assert_eq!(lut.apply([-1.0, 0.0625, 2.0]), [2.0 * mid, mid, 0.0]);
+        }
+        assert!(parse_3dl(&mesh(511)).unwrap().input_mesh.is_none());
+    }
+
+    #[test]
     fn rejects_mesh_and_data_errors() {
         let data = mesh(511);
         for wrong in [
@@ -160,7 +191,7 @@ mod tests {
             format!("3DMESH\nMesh 1 8\n{data}"),
             format!("{data}0 0 0\n"),
             format!("{data}LUT8\ngamma 2.2\n"),
-            data.replace("0 512 1023", "0 32 1023"),
+            data.replace("0 512 1023", "0 513 512"),
             data.replace("0 512 1023", "0 512 512"),
             data.replace("0 0 0", "-1 0 0"),
             data.replace("0 0 0", "0.1 0 0"),

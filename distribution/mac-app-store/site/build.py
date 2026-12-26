@@ -7,7 +7,8 @@ import runpy
 
 RELEASE = Path(__file__).resolve().parent.parent
 IOS = RELEASE.parents[1] / "Apps/iOS/Release/site/build.py"
-EMAIL = "zhaowh1987@gmail.com"
+SUPPORT_EMAIL = "support@beyondthisday.cc"
+PRIVACY_EMAIL = "privacy@beyondthisday.cc"
 SUPPORT = {
     "en": [
         ("Start with a photo",
@@ -62,14 +63,15 @@ def build(site, check=False):
     for lang, support in SUPPORT.items():
         zh = lang == "zh-Hans"
         text = (RELEASE / f"PrivacyPolicy-{lang}.txt").read_text(encoding="utf-8")
-        if EMAIL not in text:
+        if PRIVACY_EMAIL not in text:
             raise ValueError(f"Confirm the public contact in PrivacyPolicy-{lang}.txt.")
         policy = sections_html(block.split("\n", 1) for block in text.strip().split("\n\n"))
-        for section, body in [("support", sections_html(support) + f"<p>{EMAIL}</p>"), ("privacy", policy)]:
+        for section, body in [("support", sections_html(support) + f"<p>{SUPPORT_EMAIL}</p>"), ("privacy", policy)]:
+            email = PRIVACY_EMAIL if section == "privacy" else SUPPORT_EMAIL
             filename = f"{section}-{lang}.html"
             root = site / filename
             original = root.read_text(encoding="utf-8")
-            if (original.count("<main>") != 1 or f'mailto:{EMAIL}' not in original
+            if (original.count("<main>") != 1 or f'mailto:{email}' not in original
                     or "data-draft" in original or f'<html lang="{lang}">' not in original):
                 raise ValueError(f"Check the published iPhone page, language and public email at {root}.")
             label = ("支持" if zh else "Support") if section == "support" else ("隐私政策" if zh else "Privacy Policy")
@@ -82,7 +84,7 @@ def build(site, check=False):
             output[root] = original if switch in original else original.replace("<main>", "<main>" + switch)
             title = f"弄影 {mac_label}" if zh else f"LumaSway for Mac · {label}"
             intro = f'<p data-platform="mac">Mac App Store · <a href="../{filename}">{ios_label}</a></p>'
-            body = body.replace(EMAIL, f'<a href="mailto:{EMAIL}">{EMAIL}</a>')
+            body = body.replace(email, f'<a href="mailto:{email}">{email}</a>')
             description = support[0][1] if section == "support" else text.splitlines()[1]
             mac = page(lang, title, description, body, contact, False, section)
             output[site / "mac" / filename] = (

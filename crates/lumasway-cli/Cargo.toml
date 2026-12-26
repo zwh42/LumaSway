@@ -15,6 +15,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+lumasway-app = { workspace = true }
 clap = { workspace = true }
 kamadak-exif = "0.6.2"
 lumasway-ai = { workspace = true }

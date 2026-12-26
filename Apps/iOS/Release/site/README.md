@@ -24,7 +24,14 @@ python3 smoke.py http://127.0.0.1:8086 --draft
 
 Use `--local-advisor-only` when building the site for the first `AppStore` binary. The site then uses the exact localized policy bundled in that configuration. / 首发 `AppStore` 构建的正式站点加上 `--local-advisor-only`，使用与签名包一致的双语隐私政策。
 
-The GitHub Pages project site is built with `--base-path /LumaSway --email-contact-only`. Set the contact configuration host to `zwh42.github.io`. Publish the generated files and `.nojekyll` from the root of `codex/lumasway-support-pages`, then run `python3 Apps/iOS/Release/site/smoke.py https://zwh42.github.io/LumaSway/ --email-contact-only`. / GitHub Pages 项目站使用上述路径和公开支持邮箱。从发布分支根目录部署，分别验证公共 HTTPS 和中国大陆访问后，再更新商店链接。
+The studio publishes [iPhone and Mac support](https://beyondthisday.cc/en/lumasway/support/) and [privacy](https://beyondthisday.cc/en/lumasway/privacy/). Use the localized paths from the release metadata with the origin https://beyondthisday.cc. Keep the legacy HTML filenames in the compatibility build so older installs can still open them.
+
+工作室官网的[技术支持](https://beyondthisday.cc/lumasway/support/)和[隐私政策](https://beyondthisday.cc/lumasway/privacy/)分别使用 support@beyondthisday.cc 和 privacy@beyondthisday.cc。打包使用项目配置中的工作室网址。以下命令生成兼容旧路径的页面和 IPA 校验所需的策略摘要。历史版本的手机与地址不得写入公开配置。
+
+~~~sh
+python3 Apps/iOS/Release/site/build.py --config Apps/iOS/Release/site/contact.studio.json --email-contact-only --base-path /lumasway --out target/studio-contact
+python3 distribution/mac-app-store/site/build.py --site target/studio-contact
+~~~
 
 ### Alibaba Cloud hosting · 阿里云托管
 

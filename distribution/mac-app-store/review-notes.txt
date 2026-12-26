@@ -1,9 +1,9 @@
 This is the native Apple silicon Mac version of LumaSway. No account, subscription, camera or network connection is needed. Try the bundled sample without granting access to personal files.
 
-1. Choose File → Open Sample Photo. Adjust exposure, try a preset, and compare the result with the original. Undo a change with Command-Z.
+1. Choose File → Open Sample Photo. Adjust exposure, try a preset, and compare the result with the original. Press Command-3 and choose Compare looks. Check the suggested strengths, save a ranking, preview a look and apply it. Undo a change with Command-Z. Rankings and reference statistics stay on this Mac.
 2. In the editor press Command-L. Try “lift the shadows” or “black and white”. The photo advisor uses on-device rules and image statistics. Preview the proposal, then apply or discard it. This edition has no external model services, downloads, or provider sign-in.
 3. Press Command-E. Choose JPEG or PNG and select a new export location in the system save dialog.
 4. Optionally choose File → Import Photos and select a folder of test photos. Click a heart to mark a pick. Import Photos leaves originals in place. Card & Folder Import is the separate copy workflow. Review may flag focus or closed eyes using on-device Vision analysis. It does not identify people.
-5. Open LumaSway → Privacy Policy for the bundled policy. The shared privacy URL links to the Mac policy at the top. The app uses sandbox bookmarks for files and folders selected by the user.
+5. Open LumaSway → Privacy Policy for the bundled policy. The app uses sandbox bookmarks for files and folders selected by the user.
 
 这是适用于 Apple 芯片 Mac 的原生版本。无需账号、订阅、相机或网络。选择「文件 → 打开示例照片」即可试用。按 Command-L 打开本机照片顾问，输入「提亮阴影」，预览后应用或舍弃。按 Command-E 可导出照片。应用菜单中可离线查看隐私政策和第三方声明。

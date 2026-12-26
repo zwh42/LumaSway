@@ -16,7 +16,7 @@
 
 ## T10a　建立可信基线
 
-[Rust 导入内核](../../crates/lumasway-imaging/src/ingest.rs)已有 RAW+JPEG 配对、硬件连拍序号、时间间隔突变与漂移限制、pHash/dHash、OKLab 空间格、中心加权 Tenengrad 与拉普拉斯、经典显著区及曝光读数。用于包围检测的 `structural_similarity` 是两种哈希相似度的加权和，不能当成配准后的 SSIM。[Mac 精筛](../../Apps/Mac/Sources/LumaSwayCore/State/MacVisionCullingAnalyzer.swift)和[题材分类](../../Apps/Mac/Sources/LumaSwayCore/State/LibrarySceneAnalyzer.swift)另用 Vision。关闭联网仍会留下这些路径。
+[Rust 导入内核](../../crates/lumasway-imaging/src/ingest.rs)已有 RAW+JPEG 配对、硬件连拍序号、时间间隔突变与漂移限制、pHash/dHash、OKLab 空间格、中心加权 Tenengrad 与拉普拉斯、经典显著区及曝光读数。用于包围检测的 `structural_similarity` 是两种哈希相似度的加权和，不能当成配准后的 SSIM。[Mac 精筛](../../Apps/Apple/Shared/Vision/MacVisionCullingAnalyzer.swift)和[题材分类](../../Apps/Apple/Shared/Vision/LibrarySceneAnalyzer.swift)另用 Vision。关闭联网仍会留下这些路径。
 
 **最小复现，实测。** macOS 26.7.3 arm64，现有 release CLI 0.3.2。在仓库根目录运行，输入为仓库示例的临时副本。保证按 01、02、03 顺序写入并核对目录顺序。
 

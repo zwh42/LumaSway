@@ -165,6 +165,9 @@ Add `lumasway mcp` to any MCP-compatible client:
 
 | Document | Audience & Contents |
 | :--- | :--- |
+| [Compare looks](docs/guides/style-review.md) | Compare adaptive previews, rank looks and check series against local references. |
+| [Proposal checks and targeted refinement](docs/guides/proposal-review.md) | Mark protection points, compare measured strengths and draft a refinement on Mac and iPhone. |
+| [LUT export, masks and detail](docs/guides/look-tools.md) | Create a feathered selection, protect a sampled color, compare baked LUTs and verify a 16-bit PNG. |
 | [Native UI design system](DESIGN.md) | Layout and interaction on macOS and iPhone. [Mac palette, symbols and image data](docs/planning/macos-studio-plan.md#mac-ui-rules) · [UI checks](docs/planning/macos-ui-verification.md#mac-style-checks) · [Design references](ThirdParty/README.md) |
 | [First-Principles Grading Guide (EN)](docs/guides/color-grading-first-principles.md) / [简体中文](docs/guides/color-grading-first-principles.zh-CN.md) | **Flagship handbook for humans and AI Agents:** light physics, perceptual psychology, Ansel Adams zones, Dominant/Focal/Subordinate color roles, style-to-parameter decomposition, and Agent guardrails. |
 | [Agent plans](docs/research/agent-plans.md) | Personal plans, image support and restrictions on Mac and iPhone. |
@@ -174,6 +177,7 @@ Add `lumasway mcp` to any MCP-compatible client:
 | [Grading Knowledge Base](knowledge/grading-styles.json) | Settings, use cases, pitfalls, references and methodology for all 100 presets. |
 | [Thomas Chu course review](docs/guides/thomas-color-course-audit.md) | Source moments and exercises for all 45 paid lessons and the trailer, in Chinese and English. |
 | [Batch SD Card Import & Non-LLM Culling (EN)](docs/planning/batch-import-culling-design.md) / [简体中文](docs/planning/batch-import-culling-design.zh-CN.md) | Capture One culling research, LumaSway’s enthusiast workflow, local grouping, and CLI/MCP contracts. |
+| [Platform verification](docs/planning/platform-verification.md) | Layer checks, supported entry points, cross-compilation and runtime evidence. |
 | [Software Architecture (EN)](docs/architecture/architecture.md) / [简体中文](docs/architecture/architecture.zh-CN.md) | Deep-module Rust workspace design, Linear Rec.2020 + display pipeline, hybrid RAW strategy, `.photoproj` protocol, and CLI/MCP contracts. |
 | [Agent Skill](skills/lumasway/SKILL.md) | Ready-to-use skill with the First-Principles Decision Protocol for external AI agents driving `lumasway`. |
 | [Project Plan v2.0 (Chinese)](docs/planning/project-plan.zh-CN.md) | Product audience and scope, LightCraft reuse, BYOK and Agent workflows, milestones, and acceptance gates. |
@@ -188,6 +192,7 @@ Add `lumasway mcp` to any MCP-compatible client:
 
 ### Reference projects
 
+- Thanks to dancancer and the [RawLab](https://github.com/dancancer/RawLab) contributors. Pinned samples and the [v0.18.0 Darkroom Assistant](https://github.com/dancancer/RawLab/releases/tag/v0.18.0) informed our proposal checks and desktop sessions. See [independent implementation and verification](docs/planning/proposal-review-verification.md).
 - [Phos](https://zenodeng.com/) by Zeno ([pinned 5.0.2 source](https://github.com/Zenodeng/Phos/tree/fe4c247cd8590e5e3888d677f7a58e2cbeb17d04), MIT) informed thumbnail scheduling, XMP merging, reference matching, point color, composite masks and ICC soft proofing. See [implementation coverage and verification](docs/planning/studio-parity-verification.md).
 - The macOS culling workflow draws on Anicrop Studio for eye close-ups and camera AF overlays, and on Sift for multi-pane comparison and fast preview navigation. The single-photo entry and keyboard browsing draw on Flipic Lens. [Anicrop Studio by R4ksh4](https://github.com/R4ksh4/AnicropStudio) · [Sift by kinyokun](https://github.com/kinyokun/sift) · [Flipic Lens by xmasdong](https://github.com/xmasdong/flipic)
 - Third-party attributions, license notices, and upstream provenance records live in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES), [ThirdParty/README.md](ThirdParty/README.md), and [knowledge/grading-styles.json](knowledge/grading-styles.json).

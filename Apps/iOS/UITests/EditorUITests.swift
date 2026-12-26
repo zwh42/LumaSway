@@ -236,6 +236,22 @@ import XCTest
     }
     #endif
 
+    func testProtectionPointsAreLocal() {
+        let app = launch(language: "zh-CN", clearAgentSettings: true)
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        let points = app.buttons["review.points"]
+        waitEnabled(points)
+        points.tap()
+        let photo = app.descendants(matching: .any)["review.photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["移除"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["chat.consent.send"].exists)
+        XCTAssertFalse(app.buttons["chat.apply"].exists)
+    }
+
     func testSkillDraftDoesNotSend() {
         let app = launch(language: "zh-CN", clearAgentSettings: true)
         openSample(app)
@@ -2090,6 +2106,18 @@ import XCTest
         app.buttons["control.light.exposure"].tap()
         XCTAssertTrue(app.staticTexts["adjust.value"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["adjust.value"].label.contains("+0.30 EV"))
+    }
+
+    func testCompareLocalLooks() {
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        app.buttons["look.compare"].tap()
+        let preview = app.buttons["look.preview.atlas-night-ferry"]
+        waitEnabled(preview, timeout: 30)
+        preview.tap()
+        waitEnabled(app.buttons["look.apply"])
+        XCTAssertTrue(app.sliders["look.strength"].exists)
     }
 
     func testContinuousLookStripUsesCodesAndKeepsTheRecipeName() {

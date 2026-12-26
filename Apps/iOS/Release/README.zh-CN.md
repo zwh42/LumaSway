@@ -1,5 +1,9 @@
 # 弄影 iOS 上架准备
 
+正式支持页面使用 https://beyondthisday.cc/lumasway/support/ ，隐私政策使用 https://beyondthisday.cc/lumasway/privacy/ 。以项目设置为准，归档时不要再传入旧的支持网址。
+
+**2026-12-26 · iOS 0.1.5（23）** · [风格对比、蒙版细调和色表导出](byok-0.1.5/README.md) · [验收记录](../../../docs/planning/ios-verification.md)
+
 **2026-12-20 · iOS 0.1.4（22）** · AppStoreBYOK 已送审，审核通过后自动发布。提交时 0.1.3（20）在售。[送审验收](../../../docs/planning/ios-verification.md) · [摄影技能验收](../../../docs/planning/photography-skills-verification.md) · [地区核对](china.zh-CN.md) · [送审材料](byok-0.1.4/README.md)
 
 **2026-12-19 · iOS 0.1.2（18）** · [送审资料与验收](byok-0.1.2/README.md)。
@@ -58,7 +62,7 @@ python3 Apps/iOS/Release/prepare-screenshots.py target/ios-release/store-raw-lar
   --archive target/ios-release/LumaSway-App-Store-Screenshots.zip
 ```
 
-若主机上的 Rust 位于独立工具链，使用 `LUMASWAY_RUST_BIN` 指向其 `bin`。正式签名并导出后使用实际证书提取发布 SHA-1、公钥及有效期。首次提交前，在 TestFlight 验证归档版本、隐私政策、发行分区和支持链接。正式构建可以通过 `LUMASWAY_APP_FILING_NUMBER` 与 `LUMASWAY_SUPPORT_URL` 注入已验证的展示值，默认均为空。
+若主机上的 Rust 位于独立工具链，使用 `LUMASWAY_RUST_BIN` 指向其 `bin`。正式签名并导出后使用实际证书提取发布 SHA-1、公钥及有效期。首次提交前，在 TestFlight 验证归档版本、隐私政策、发行分区和支持链接。正式构建可以通过 `LUMASWAY_APP_FILING_NUMBER` 与 `LUMASWAY_SUPPORT_URL` 注入已验证的展示值，备案号默认留空，支持网址默认指向[工作室的弄影支持页](https://beyondthisday.cc/lumasway/support/)。
 
 使用 `python3 Apps/iOS/Release/verify-ipa.py target/ios-release/app-store-project-library-performance/LumaSway.ipa target/ios-release/signing-proof-project-library-performance` 核验 App Store 签名和内置材料。输出目录的 `china-app-features.json` 将阿里云特征字段、公钥和有效期关联到实际 IPA。2026-12-06 的实际签名证书与后台列表中先查到的团队证书不同，备案材料使用从 IPA 中提取的公钥与指纹。
 

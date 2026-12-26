@@ -20,7 +20,7 @@ The target always comes first. A pair describes the change from image 2 to image
 
 仅知道调节方向时，模型可以将参数 ID、方向和画面依据放入 `directions`，保留空的 `operations`。Rust 检查参数是否可用、是否锁定、是否已经到达边界。对有数值的操作，以校验后的目标和当前已应用值计算方向。相同控件的方向冲突时以数值为准。只读建议独立展示，不能直接提交。
 
-When a slider value is uncertain, Agent can return advice only. An increase is relative to the applied recipe. A setting of −20 is an increase from −40. The shared engine filters unsupported, duplicate, locked and impossible hints. Only validated operations can enter a recipe. [Shared UI](../../Apps/Mac/Sources/LumaSwayCore/Views/ReferenceAdviceList.swift)
+When a slider value is uncertain, Agent can return advice only. An increase is relative to the applied recipe. A setting of −20 is an increase from −40. The shared engine filters unsupported, duplicate, locked and impossible hints. Only validated operations can enter a recipe. [Shared UI](../../Apps/Apple/Shared/Views/ReferenceAdviceList.swift)
 
 ## 验收 / Verification
 

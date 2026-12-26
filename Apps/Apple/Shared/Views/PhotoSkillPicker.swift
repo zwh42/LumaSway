@@ -42,10 +42,26 @@ struct PhotoSkillPicker: View {
     @State private var showing = false
     @State private var choice = ""
 
+    @AppStorage("photography.personal.v1") private var saved = Data()
+    @State private var editing = false
+    @State private var title = ""
+    @State private var instructions = ""
+    @State private var editingID: String?
+    private var personal: [PhotoSkill] {
+        (try? JSONDecoder().decode([PhotoSkill].self, from: saved)) ?? []
+    }
+    private var allSkills: [PhotoSkill] { skills + personal }
+    private var sensitive: Bool {
+        #if os(iOS)
+        AgentAccess.looksLikeSecret(title + "\n" + instructions)
+        #else
+        AgentInput.looksSensitive(title + "\n" + instructions)
+        #endif
+    }
     private var zh: Bool { language == .zhCN }
-    private var current: PhotoSkill? { skills.first { $0.remainder(in: prompt) != nil } }
+    private var current: PhotoSkill? { allSkills.first { $0.remainder(in: prompt) != nil } }
     private var notes: String { current?.remainder(in: prompt) ?? prompt }
-    private var selection: PhotoSkill? { skills.first { $0.id == choice } }
+    private var selection: PhotoSkill? { allSkills.first { $0.id == choice } }
 
     var body: some View {
         Button {
@@ -81,7 +97,7 @@ struct PhotoSkillPicker: View {
                         Text(zh ? "选择一项查看步骤。加入草稿后可编辑，确认发送前不会调用模型。" :
                             "Choose a task to review its steps. Edit the draft before sending. This does not contact a model.")
                             .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 4)
-                        ForEach(skills) { skill in
+                        ForEach(allSkills) { skill in
                             Button {
                                 choice = skill.id
                             } label: {
@@ -98,6 +114,22 @@ struct PhotoSkillPicker: View {
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(choice == skill.id ? .isSelected : [])
                             .accessibilityIdentifier("agent.skill." + skill.id)
+                        }
+                        Button(zh ? "新建个人技能" : "New personal skill", systemImage: "plus") {
+                            title = ""; instructions = ""; editingID = nil; editing = true
+                        }
+                        .accessibilityIdentifier("agent.skill.new")
+                        if let selection, personal.contains(where: { $0.id == selection.id }) {
+                            HStack {
+                                Button(zh ? "编辑" : "Edit") {
+                                    editingID = selection.id; title = selection.title.en
+                                    instructions = selection.prompt.en; editing = true
+                                }
+                                Button(zh ? "移除个人技能" : "Remove personal skill") {
+                                    saved = (try? JSONEncoder().encode(personal.filter { $0.id != selection.id })) ?? saved
+                                    choice = skills.first?.id ?? ""
+                                }
+                            }
                         }
                         Divider().padding(.vertical, 6)
                         if let selection {
@@ -143,6 +175,7 @@ struct PhotoSkillPicker: View {
                     }
                 }
             }
+            .sheet(isPresented: $editing) { personalEditor }
             .padding(20)
             #if os(macOS)
             .frame(width: 440, height: 590)
@@ -150,5 +183,41 @@ struct PhotoSkillPicker: View {
             .presentationDetents([.large])
             #endif
         }
+    }
+
+    private var personalEditor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(zh ? "个人摄影技能" : "Personal photo skill").font(.headline)
+            TextField(zh ? "名称" : "Name", text: $title).textFieldStyle(.roundedBorder)
+            Text(zh ? "输入或粘贴文字，写明想要的效果、保护对象与复核方法。仅存本机，不会自动执行。" :
+                 "Enter or paste the look, what to protect and how to check it. Stored locally as text. Never runs automatically.")
+                .font(.callout)
+            TextEditor(text: $instructions).frame(minHeight: 125)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.4)))
+            if sensitive { Text(zh ? "请移除密钥或令牌。" : "Remove credentials before saving.") }
+            HStack {
+                Text("\(instructions.count)/1500").font(.caption)
+                Spacer()
+                Button(zh ? "取消" : "Cancel") { editing = false }
+                Button(zh ? "保存" : "Save") {
+                    let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let body = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let item = PhotoSkill(id: editingID ?? UUID().uuidString, title: .init(en: name, zhCn: name),
+                                          prompt: .init(en: body, zhCn: body), reference: "")
+                    var items = personal.filter { $0.id != item.id }
+                    items.append(item)
+                    guard let encoded = try? JSONEncoder().encode(items) else { return }
+                    saved = encoded; choice = item.id; editing = false
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.count > 60 ||
+                          instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          instructions.count > 1500 || sensitive || instructions.utf8.contains(0))
+            }
+        }
+        .padding()
+        #if os(macOS)
+        .frame(width: 420, height: 340)
+        #endif
     }
 }

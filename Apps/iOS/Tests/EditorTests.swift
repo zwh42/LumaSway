@@ -31,6 +31,127 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         return (root, ProjectLibrary(root: root))
     }
 
+    func testMeasuredProposalApprovalIsBoundToEffectiveEdits() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        model.mode = .chat
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: model.info.assetId, baseRevision: 0,
+                                   requestId: "review", summary: nil, intentUnderstanding: nil,
+                                   operations: [.init(op: "set", id: "light.exposure", value: .number(3))])
+        model.turns = [AgentCandidate(prompt: "Grade", explanation: "", provider: "local", generatedByAI: false,
+                                      plan: plan, enabled: ["light.exposure"])]
+        model.checks.revision = 0
+        model.checks.points = [.init(x: 0.5, y: 0.5, goal: .color)]
+        await model.render(model.previewRequest)
+        let input = try XCTUnwrap(model.reviewInput)
+        await model.checks.refresh(input, session: model.session)
+        let report = try XCTUnwrap(model.checks.result)
+        XCTAssertEqual(report.checks.count, 1)
+        XCTAssertTrue(report.confirm.contains("exposure"))
+        XCTAssertGreaterThan(report.after.nearWhite, report.before.nearWhite)
+        XCTAssertEqual(report.targets["light.exposure"], 3)
+        model.sendPhoto = true
+        model.draftReview(try XCTUnwrap(model.currentCandidate), language: .zhCN, focus: "light.exposure")
+        XCTAssertTrue(model.prompt.contains("仅微调 light.exposure"))
+        XCTAssertTrue(model.prompt.contains("复测"))
+        XCTAssertFalse(model.sendPhoto)
+        XCTAssertNil(model.pendingPrompt)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.currentRevision, 0)
+        XCTAssertEqual(model.checks.pending, input)
+        model.checks.pending = nil
+        model.updateStrength(0.5)
+        await model.commitPreview(approved: input)
+        XCTAssertEqual(model.info.currentRevision, 0)
+        model.updateStrength(1)
+        await model.commitPreview()
+        let approved = try XCTUnwrap(model.checks.pending)
+        await model.commitPreview(approved: approved)
+        XCTAssertEqual(model.info.currentRevision, 1)
+        XCTAssertThrowsError(try model.session.review(input))
+    }
+
+    func testExternalOperationsAreLocalAndCanBeRevisited() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let json = #"{"assetId":"foreign","operations":[{"id":"light.exposure","op":"set","value":0.5}]}"#
+        try await model.learnTutorial(json, language: .en)
+        let first = try XCTUnwrap(model.currentCandidate)
+        XCTAssertEqual(first.plan.assetId, model.info.assetId)
+        XCTAssertEqual(first.plan.operations.first?.value, .number(0.5))
+        try await model.learnTutorial("Exposure +0.2 EV", language: .en)
+        model.revisit(try XCTUnwrap(model.turns.first))
+        XCTAssertEqual(model.currentCandidate?.id, first.id)
+        XCTAssertEqual(model.info.currentRevision, 0)
+        XCTAssertNil(model.pendingPrompt)
+    }
+
+    func testStyleReviewPreviewCommitAndUndo() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let model = EditorModel(try library.create(from: photo), schema: try RustSession.loadSchema(), library: library)
+        let ids = ["fuji-classic-chrome", "atlas-night-ferry"]
+        let original = model.info.recipe
+        let report = try model.session.styleReview(StyleRequest(presets: ids))
+        XCTAssertTrue(report.matches(model.info))
+        XCTAssertEqual(report.fits.count, 100)
+        XCTAssertEqual(report.candidates.map(\.id), ids)
+        let choice = try XCTUnwrap(report.candidates.last)
+        let look = try XCTUnwrap(model.galleryPresets.first { $0.id == choice.id })
+        let expected = try model.session.previewPlan(choice.plan, strength: choice.strength)
+        model.mode = .looks
+        model.selectPreset(look, name: look.name.en)
+        model.presetStrength = choice.strength
+        await model.render(model.previewRequest)
+        XCTAssertEqual(model.info.currentRevision, 0)
+        XCTAssertEqual(model.presetDraft?.operations, choice.plan.operations)
+        print("Style parity", choice.strength, choice.after.median, choice.after.chroma)
+        await model.commitPreview()
+        XCTAssertEqual(model.info.recipe, expected.recipe)
+        XCTAssertFalse(report.matches(model.info))
+        await model.undo()
+        XCTAssertEqual(model.info.recipe, original)
+        XCTAssertEqual(model.info.currentRevision, 2)
+        await model.finishThumbnailUpdate()
+    }
+
+    func testNewLookTools() throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let tools = StudioTool.available(in: model, language: .en)
+        let values = ["detail.waveletDenoise": 42.0, "detail.bandTexture": -20.0, "effects.fade": 14.0]
+        model.stageScalars(values, label: "Detail")
+        for (id, expected) in values {
+            XCTAssertTrue(tools.contains { $0.id == id })
+            XCTAssertEqual(model.scalar(id), expected)
+        }
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: model.info.assetId, baseRevision: 0,
+                                   requestId: UUID().uuidString, summary: "Detail", intentUnderstanding: nil,
+                                   operations: try XCTUnwrap(model.manualDraft?.operations))
+        let recipe = try project.session.applyPlan(plan).recipe
+        XCTAssertEqual(recipe.detailBandTexture, -20)
+        let report = try project.session.exportCube(to: root.appending(path: "look.cube"), size: 17, strength: 1)
+        XCTAssertEqual(report.included, ["effects.fade"])
+        XCTAssertEqual(report.skipped.count, 2)
+        let image = try project.session.renderOriginal()
+        var brush = MaskBrush(try VisionMask.manual.generate(from: image))
+        try brush.apply([CGPoint(x: 0.5, y: 0.5)], in: CGSize(width: 1, height: 1), tool: .protect,
+                        diameter: 20, feather: 0.5, tolerance: 0.2, source: image)
+        XCTAssertTrue(brush.canUndo)
+        _ = try project.session.export(to: root.appending(path: "strict.png"), format: "png16",
+                                       colorSpace: "srgb", quality: 92, maxEdge: 256, verification: .strict)
+    }
+
     func testFilmControlsRoundTripThroughDraft() throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -363,7 +484,11 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let schema = try RustSession.loadSchema()
         let editor = EditorModel(try library.create(from: source), schema: schema, library: library)
         XCTAssertEqual(schema.photoSkills.count, 6)
-        XCTAssertTrue(try RustSession.loadLicenses().notices.contains("RapidRAW-Presets"))
+        let notices = try RustSession.loadLicenses().notices
+        XCTAssertTrue(notices.contains("RapidRAW-Presets"))
+        XCTAssertTrue(notices.contains("dancancer/RawLab/releases/tag/v0.18.0"))
+        XCTAssertTrue(notices.contains("感谢 dancancer"))
+        XCTAssertTrue(notices.contains("Thank you to dancancer"))
         let rapid = root.appending(path: "Street.rrpreset")
         let pp3 = root.appending(path: "Light.pp3")
         try #"{"creator":"Test artist","presets":[{"preset":{"adjustments":{"exposure":0.6,"contrast":12}}}]}"#
@@ -633,6 +758,35 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(item.tags, ["PAIR"])
         let savedOriginal = project.project.directory.appending(path: editor.info.originalPath)
         XCTAssertEqual(try Data(contentsOf: savedOriginal), try Data(contentsOf: source))
+    }
+
+    func testNonuniform3DLMatchesCLIExport() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try await ProjectOpener(library: library).importFile(source, scoped: false)
+        let editor = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let file = root.appending(path: "Knots.3dl")
+        var table = "0 64 1024\n"
+        for r in 0..<3 {
+            for g in 0..<3 {
+                for b in 0..<3 { table += "\(b * 511) \(g * 511) \(r * 511)\n" }
+            }
+        }
+        try table.write(to: file, atomically: true, encoding: .utf8)
+        await editor.importLUT(file)
+        let lut = try XCTUnwrap(editor.info.luts.first)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(editor.info.currentRevision, 0)
+        editor.chooseLUT(lut, strength: 0.5, language: .en)
+        await editor.render(editor.previewRequest)
+        XCTAssertEqual(editor.displayFrame.recipe.lookLut?.strength, 0.5)
+        await editor.commitPreview()
+        XCTAssertEqual(editor.info.recipe.lookLut?.sha256, lut.sha256)
+        let output = root.appending(path: "mesh.png")
+        _ = try project.session.export(to: output, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 320)
+        let digest = SHA256.hash(data: try Data(contentsOf: output)).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(digest, "97f27e1c16b2b0448aac6d761160156d6a82517453b20fb3735c2c370fb694ba")
     }
 
     func testImportedPresetMaskAndCSPRoundTrip() async throws {
@@ -1394,7 +1548,7 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
             let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(encoded, 0, nil) as? [CFString: Any])
             XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, Int(result.width))
             if format == .tiff32 { XCTAssertEqual(properties[kCGImagePropertyDepth] as? Int, 32) }
-            if format == .tiff16 { XCTAssertEqual(properties[kCGImagePropertyDepth] as? Int, 16) }
+            if format == .tiff16 || format == .png16 { XCTAssertEqual(properties[kCGImagePropertyDepth] as? Int, 16) }
         }
     }
 

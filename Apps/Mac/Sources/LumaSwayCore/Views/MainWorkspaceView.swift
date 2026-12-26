@@ -56,6 +56,19 @@ public struct MainWorkspaceView: View {
                     .padding(.top, 14)
             }
         }
+        .task(id: vm.reviewInput) {
+            if let session = vm.probeSession {
+                await vm.checks.refresh(vm.reviewInput, session: session)
+            }
+        }
+        .alert(zh ? "确认应用这组调整？" : "Apply these changes?",
+               isPresented: Binding(get: { vm.checks.pending != nil }, set: { if !$0 { vm.checks.pending = nil } }),
+               presenting: vm.checks.pending) { input in
+            Button(zh ? "返回预览" : "Back to preview", role: .cancel) {}
+            Button(zh ? "确认应用" : "Apply anyway") {
+                if let id = vm.activeTurnId { vm.applyReviewedTurn(id: id, approved: input) }
+            }
+        } message: { _ in Text(vm.checks.result?.reasons(zh) ?? "") }
         .onChange(of: appearance, initial: true) { _, choice in
             NSApp.appearance = choice.nativeAppearance
         }
@@ -126,8 +139,10 @@ public struct MainWorkspaceView: View {
                    vm.library.visible.contains(where: { $0.id == current }) {
                     LibraryFilmstrip(vm: vm, current: current)
                         .frame(width: 64)
+                        .disabled(vm.windowAgent.locked)
                 }
                 VStack(spacing: 0) {
+                    WindowAgentBanner(vm: vm)
                     GeometryReader { size in
                         let horizontal = size.size.width >= 700
                         let layout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
@@ -143,13 +158,14 @@ public struct MainWorkspaceView: View {
                     }
                     if let turn = vm.activeTurn {
                         Divider()
-                        ProposalBar(vm: vm, turn: turn)
+                        ProposalBar(vm: vm, turn: turn).disabled(vm.windowAgent.locked)
                     }
                 }
                 .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
                 .layoutPriority(1)
                 if vm.inspectorVisible {
                     InspectorSidebarView(vm: vm)
+                        .disabled(vm.windowAgent.locked)
                         .frame(minWidth: geometry.size.width < 1100 ? 326 : 354, idealWidth: 360, maxWidth: 412, maxHeight: .infinity)
                 }
             }
@@ -160,7 +176,7 @@ public struct MainWorkspaceView: View {
                 AgentPromptEditor(vm: vm)
             }
         }
-        .onDisappear { vm.editingAgentPrompt = false }
+        .onDisappear { vm.editingAgentPrompt = false; vm.windowAgent.stop(vm) }
         .modifier(StudioShortcutScope())
     }
 

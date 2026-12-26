@@ -4,6 +4,6 @@
   "description": "从一天的拍摄中选出喜欢的几张，再慢慢调出想要的光影。弄影把每次调整单独保存，编辑不会覆盖原片，也可以随时回到之前的版本。使用搭载 Apple 芯片的 Mac，无需登录，离线就能完成选片和修图。\n\n挑出值得细修的照片\n可以直接导入照片，把原片留在原处，也可以从存储卡或文件夹中挑选后复制。把相近的画面放在一起，检查焦点和曝光，点一下爱心就能加入「已选照片」。\n\n从预设开始，再细调颜色\n挑一个风格，调整强度，分屏对照原片。想再细调，可以拉曲线、转动色轮，或导入自己的 LUT。结合直方图，看看亮部和暗部还保留了多少细节。\n\n说说想怎么改\n试着输入「提亮阴影」或「试试黑白」。内置照片顾问根据画面统计和本机规则给出调整建议。先预览，再决定保留哪些操作。照片和文字指令都在 Mac 上处理。\n\n支持导出 sRGB 或 Display P3 的 JPEG、PNG、WebP 和 16 位 TIFF。RAW 支持因机型和文件格式而异，使用内嵌预览时会有标识。",
   "keywords": "选片,摄影后期,胶片,滤镜,直方图,曲线,曝光,白平衡,预设,裁剪,RAW,LUT,TIFF",
   "promotionalText": "把同一场景的几张照片放在一起，挑出最喜欢的瞬间。试试分屏对比，一边看原片，一边调整色调和光线。",
-  "supportUrl": "https://zwh42.github.io/LumaSway/mac/support-zh-Hans.html",
-  "privacyPolicyUrl": "https://zwh42.github.io/LumaSway/privacy-zh-Hans.html"
+  "supportUrl": "https://beyondthisday.cc/lumasway/support/",
+  "privacyPolicyUrl": "https://beyondthisday.cc/lumasway/privacy/"
 }

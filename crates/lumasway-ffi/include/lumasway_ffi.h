@@ -253,6 +253,21 @@ char *lumasway_session_apply_plan_json(
 );
 
 /* Compute a blended preview EditRecipe JSON from a staged EditPlan + strength without writing. */
+/* Both checks are synchronous, read-only, and not cancellable. Inputs borrowed
+ * until return. Free non-null UTF-8 JSON result or error with lumasway_string_free.
+ * Style uses the current revision, a UTF-8 request, 512 px sRGB previews and
+ * normalized strengths/ratios. Mask input is len contiguous coverage bytes
+ * (0 excluded .. 255 included), no row padding, at most 64 million samples. */
+char *lumasway_session_style_review_json(
+    const LumaSwaySession *session, const char *request_json, char **err_out
+);
+char *lumasway_mask_quality_json(const uint8_t *coverage, size_t len, char **err_out);
+
+/* Read-only, revision-bound effective proposal measurements. */
+char *lumasway_session_review_plan_json(
+    const LumaSwaySession *session, const char *request_json, char **err_out
+);
+
 char *lumasway_session_preview_plan_recipe_json(
     const LumaSwaySession *session,
     const char *plan_json,
@@ -308,7 +323,7 @@ char *lumasway_session_ai_plan_streaming_with_credential_json(
     LumaSwayCredential credential
 );
 
-/* Full-resolution export (format: "jpeg"|"png"|"tiff16"|"tiff32"|"webp", color_space: "srgb"|"display-p3"). */
+/* Full-resolution export (format: "jpeg"|"png"|"png16"|"tiff16"|"tiff32"|"webp", color_space: "srgb"|"display-p3"). */
 char *lumasway_session_export_json(
     const LumaSwaySession *session,
     const char *out_path,
@@ -332,6 +347,12 @@ char *lumasway_session_export_json_cancellable(
     LumaSwayExportCancelled cancelled,
     char **err_out
 );
+
+/* verification: 0 quick, 1 standard, 2 strict */
+char *lumasway_session_export_checked(const LumaSwaySession *, const char *, const char *, const char *, uint8_t, uint32_t, uint8_t, void *, LumaSwayExportCancelled, char **);
+char *lumasway_session_current_mask(const LumaSwaySession *, uint32_t, uint32_t, uint8_t *, char **);
+char *lumasway_paint_mask(uint32_t, uint32_t, const uint8_t *, uint8_t *, const char *, char **);
+char *lumasway_session_export_cube(const LumaSwaySession *, const char *, uint32_t, float, char **);
 
 /* Batch SD card / folder ingest, deterministic non-LLM visual grouping, and batch copy. */
 /* Progress counts processed photos, including skips and failures. Each RAW+JPEG pair

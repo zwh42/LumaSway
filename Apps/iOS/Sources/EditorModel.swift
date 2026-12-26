@@ -225,24 +225,27 @@ struct AgentCandidate: Identifiable, Sendable {
 
 struct ExportOptions: Equatable, Sendable {
     enum Format: String, CaseIterable, Identifiable {
-        case jpeg, png, webp, tiff16, tiff32
+        case jpeg, png, png16, webp, tiff16, tiff32
         case jpegHDR = "jpeg-hdr", heicHDR = "heic-hdr"
         var gainMap: Bool { self == .jpegHDR || self == .heicHDR }
         var id: Self { self }
         var suffix: String { switch self {
             case .tiff16, .tiff32: "tiff"
+            case .png16: "png"
             case .jpeg, .jpegHDR: "jpg"
             case .heicHDR: "heic"
             default: rawValue
             } }
         var label: String { switch self {
             case .tiff16: "TIFF 16-bit"
+            case .png16: "PNG 16-bit"
             case .tiff32: "TIFF 32-bit Float"
             case .webp: "WebP"
             default: rawValue.uppercased()
             } }
     }
     var format = Format.jpeg
+    var verification = ExportVerification.standard
     var wideGamut = false
     var quality = 92.0
     var longestEdge: UInt32 = 0
@@ -254,7 +257,7 @@ struct ExportOptions: Equatable, Sendable {
             _ = try session.exportGainMap(to: file, format: format.rawValue, colorSpace: color, quality: q, maxEdge: longestEdge)
         } else {
             _ = try session.export(to: file, format: embedded ? "jpeg" : format.rawValue, colorSpace: color,
-                                   quality: q, maxEdge: embedded ? 1600 : longestEdge, checkingCancellation: true)
+                                   quality: q, maxEdge: embedded ? 1600 : longestEdge, verification: verification, checkingCancellation: true)
         }
     }
 }
@@ -441,6 +444,28 @@ private struct ProposalHistory {
     var prompt = ""
     private(set) var lastAgentSteps: AgentStepRecord?
     var turns: [AgentCandidate] = []
+    let checks = ProposalChecks()
+    var reviewInput: ReviewInput? {
+        guard let candidate = currentCandidate, candidate.state == .staged else { return nil }
+        return checks.input(candidate.filteredPlan, candidate.strength)
+    }
+
+    func revisit(_ candidate: AgentCandidate) {
+        guard !busy, pendingRequest == nil, candidate.state == .discarded,
+              candidate.plan.assetId == info.assetId, candidate.plan.baseRevision == info.currentRevision,
+              let index = turns.firstIndex(where: { $0.id == candidate.id }) else { return }
+        if candidateIsStaged { discardCandidate() }
+        var restored = turns.remove(at: index)
+        restored.state = .staged
+        turns.append(restored)
+        comparison = .result
+    }
+    func draftReview(_ candidate: AgentCandidate, language: AppLanguage, focus: String? = nil) {
+        guard let text = checks.refinement(reviewInput, zh: language == .zhCN, intent: candidate.prompt, focus: focus) else { return }
+        followUp = false
+        sendPhoto = false
+        prompt = text
+    }
 
     private func recordSteps(_ changes: [RecipeChangePayload], applied: Bool) {
         let record = AgentStepRecord(changes: changes, applied: applied)
@@ -972,7 +997,7 @@ private struct ProposalHistory {
         }
     }
 
-    func commitPreview() async {
+    func commitPreview(approved: ReviewInput? = nil) async {
         guard canApplyPreview else { return }
         if mode != .adjust {
             guard await prepareCurrentPreview(), canApplyPreview else { return }
@@ -988,6 +1013,13 @@ private struct ProposalHistory {
         case .looks: plan = presetDraft; strength = presetStrength
         }
         guard let plan, strength > 0 else { return }
+        if let approved {
+            guard currentMode == .chat, approved == reviewInput else { return }
+        } else if currentMode == .chat, let input = reviewInput {
+            do {
+                if try checks.needsConfirmation(input, session: session) { return }
+            } catch { errorMessage = error.localizedDescription; return }
+        }
         let id = plan.requestId
         if currentMode == .adjust { interactive = false }
         await mutate({ session in
@@ -1277,8 +1309,12 @@ private struct ProposalHistory {
     }
 
     func learnTutorial(_ text: String, language: AppLanguage) async throws {
+        let controls = schema.controls
         try await learn(.tutorial, language: language) { session in
-            try session.parseTutorial(text, language: language)
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") {
+                return try ExternalAgentBridge.readProposal(text, controls: controls, language: language)
+            }
+            return try session.parseTutorial(text, language: language)
         }
     }
 
@@ -1443,6 +1479,7 @@ private struct ProposalHistory {
         let session = self.session
         let grant = AgentAccess.generation
         let output = AgentOutputTail()
+        let requestedPreview = reviewInput
         liveOutput = output
         pendingRequest = approved
         connectingTasks += 1
@@ -1461,6 +1498,11 @@ private struct ProposalHistory {
                 AgentSendPermission.remember(approved.configuration)
                 pendingRequest = nil
                 followUp = false
+                guard requestedPreview == reviewInput else {
+                    if prompt.isEmpty { prompt = approved.input }
+                    errorMessage = language.text("Preview changed. Your current edits were kept.", "预览已更改，已保留当前调整。")
+                    return
+                }
                 let plan = response.plan
                 let adviceOnly = approved.references != nil && plan.operations.isEmpty
                 if !adviceOnly, let index = candidateIndex, turns[index].state == .staged { turns[index].state = .discarded }

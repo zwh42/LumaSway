@@ -982,6 +982,10 @@ struct ExportView: View {
                             ForEach(ExportOptions.Format.allCases) { Text($0.label).tag($0) }
                         }
                         .accessibilityIdentifier("export.format")
+                        if !options.format.gainMap {
+                            VerificationPicker(mode: $options.verification, zh: language == .zhCN)
+                        }
+                        CubeExportButton(session: model.session, zh: language == .zhCN)
                         Picker(language.text("Color space", "色域"), selection: $options.wideGamut) {
                             Text("sRGB").tag(false)
                             Text("Display P3").tag(true)

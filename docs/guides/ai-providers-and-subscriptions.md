@@ -1,5 +1,7 @@
 # Models, subscriptions and external agents in LumaSway
 
+[Proposal checks and targeted refinement](proposal-review.md) · Mark protection points, compare measured strengths and draft a refinement on Mac and iPhone.
+
 [简体中文](ai-providers-and-subscriptions.zh-CN.md) · [Back to README](../../README.md) · [Provider catalog](../../knowledge/provider-catalog.json) · [Integration and authorization research](../research/agent-integrations.md)
 
 **Catalog `2026.12.19`** covers Mac, iOS, the `lumasway` CLI and the shared Rust engine. Choose which app should hold the account, then decide whether to share a photo with a model.
@@ -251,6 +253,8 @@ lumasway preview --project scene.photoproj --plan pair.json --strength 0.5 --out
 Rust embeds the [catalog](../../knowledge/provider-catalog.json) at build time. Provider settings, authentication and request protocols have separate implementations. The interface supports endpoint previews, named connections, key checks, model capability inference and usage information. Token usage reported by models is indicative only.
 
 Every 30 days and whenever provider policies change, review official documentation, model IDs, authorization methods, endpoints and allowed uses. Update `catalogVersion`, `lastReviewed` and each verified entry’s `lastVerified` date. Keep services with unconfirmed authorization as advisories. Update both language versions of this guide and the verification records.
+
+The Apple targets share a [Keychain adapter](../../Apps/Apple/Shared/Security/KeychainVault.swift). The iOS target retains device authorization and regional policy. The [Rust provider bridge](../../crates/lumasway-ffi/src/providers.rs) enforces build restrictions. Each new host must supply its own credential storage and keep secrets out of recipes and portable projects. [Layering and verification](../planning/platform-verification.md)
 
 ```sh
 python3 scripts/verify_provider_catalog.py

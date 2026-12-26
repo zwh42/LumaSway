@@ -14,10 +14,11 @@
 | Polarr Pro Photo Editor | 本机 5.11.11，从打开样本进入 1466 × 2000 竖图，观察中性画布、右侧按色彩/光效/质感折叠的数值条、两翼工具、底部缩略图。切到左侧胶片分类后看到滤镜网格。[官方说明](https://support.polarr.com/hc/en-us/articles/10464583915917-What-is-Polarr-Pro-Photo-Editor)用于区分 Pro 产品。 | 借鉴分组和直接调值。冷暖、色偏采用单色细轨道和方向明确的图标，文字放在稳定背景上。预设用当前照片与真实参数出图。避免让大块彩色背景影响判断。 |
 | Luminar | [中国区 Mac 商店](https://apps.apple.com/cn/app/id1584373150?mt=12)、[桌面编辑手册](https://support.skylum.com/editing-tools/start-editing-with-edit-view)、[预设](https://support.skylum.com/presets/browsing-and-applying-presets)、[Mac 键盘](https://support.skylum.com/something-useful/keyboard-shortcut-keys)说明工具收藏、回访调整、预设分类与收藏、按住比较和顶部导出。 | 预设支持搜索和单独收藏，已改工具有标记。保留预览、调强度、确认提交三步。保留弄影已有反斜杠分割比较，避免快捷键迁移成本。 |
 | Nitro Photo | [Mac 商店](https://apps.apple.com/cn/app/nitro-photo/id1591292532?platform=mac)、[开发者手册](https://www.gentlemencoders.com/nitro/user-manual/index.html)提供大图复核、直方图显隐、滑块复位与数字输入、双图比较等路径。[新版说明](https://support.gentlemencoders.com/2026/11/)记录了为纵向空间调整底栏的决定。后二款以官方资料为据。 | 直方图高度设上限并可折叠，优先让首屏容纳基础调节。区分同一张图的前后对比和选片时两张照片的对比。不引入专业目录或笔刷系统。 |
+| [RawLab v0.18.0](https://github.com/dancancer/RawLab/releases/tag/v0.18.0) | 观察暗房助手如何复测候选、决定何时纠偏，以及桌面端如何交还窗口控制权。 | Mac 和 iPhone 在本机对照保护点，用户决定是否再次请求模型。Mac 窗口协作需由用户确认应用。见[验收记录](proposal-review-verification.md)。 |
 | [Phos 5.0.2](https://github.com/Zenodeng/Phos/tree/fe4c247cd8590e5e3888d677f7a58e2cbeb17d04) | 核对了缩略图调度、XMP 写回、参考图匹配、点颜色、蒙版和 ICC 软打样的源码。 | 调色与配方由 Rust 统一执行，Mac 负责交互与系统色彩管理。见[联合验收](studio-parity-verification.md)。 |
 | Apple | [工具栏](https://developer.apple.com/design/human-interface-guidelines/toolbars)、[无障碍](https://developer.apple.com/design/human-interface-guidelines/accessibility)、[色彩](https://developer.apple.com/design/human-interface-guidelines/color)、[布局](https://developer.apple.com/design/human-interface-guidelines/layout)。 | 原生窗口和菜单保留系统层级。图标有名称、提示与选中反馈，数值用等宽数字，目标至少 24 pt。兼顾明暗外观、减少透明度与动态效果，警告要有文字。 |
 
-调研覆盖公开行为、已安装应用的界面层级和 Phos 的公开源码，不导入竞品代码、图标、样片或配方。样片沿用仓库授权的《雨后街角》。风格名、归属和参数由现有知识库与契约提供。
+调研覆盖公开行为、已安装应用的界面层级和 Phos、RawLab 的公开源码，不导入竞品代码、图标、样片或配方。样片沿用仓库授权的《雨后街角》。风格名、归属和参数由现有知识库与契约提供。
 
 <a id="import-model"></a>
 
@@ -35,7 +36,7 @@
 
 **选片判断。** 大图默认显示预览直方图、清晰度、对焦信息和拍摄参数。当前范围的已导入照片按目录分别分组。同组至少有两张可实测的照片才显示推荐和理由。用户可按确切星级筛选，爱心和待删除互斥。待删除仅本次运行有效。「完成选片」列出原片和配对文件供核对。永久删除需再次确认，无法撤销。
 
-**题材来自弄影的本机分析。** [Vision 图像分类](https://developer.apple.com/documentation/vision/classifying-images-for-categorization-and-search)和[人脸检测](https://developer.apple.com/documentation/vision/vndetectfacerectanglesrequest)只处理已导入照片的缩略图。缓存只存文件标识与题材，不记录人脸框或身份。题材允许重叠，不会生成选片标记或编辑版本。界面和 macOS 发行包的 CLI/MCP 复用[分析器](../../Apps/Mac/Sources/LumaSwayCore/State/LibrarySceneAnalyzer.swift)。[机器接口](batch-import-culling-design.zh-CN.md)
+**题材来自弄影的本机分析。** [Vision 图像分类](https://developer.apple.com/documentation/vision/classifying-images-for-categorization-and-search)和[人脸检测](https://developer.apple.com/documentation/vision/vndetectfacerectanglesrequest)只处理已导入照片的缩略图。缓存只存文件标识与题材，不记录人脸框或身份。题材允许重叠，不会生成选片标记或编辑版本。界面和 macOS 发行包的 CLI/MCP 复用[分析器](../../Apps/Apple/Shared/Vision/LibrarySceneAnalyzer.swift)。[机器接口](batch-import-culling-design.zh-CN.md)
 
 ## 现状走查
 

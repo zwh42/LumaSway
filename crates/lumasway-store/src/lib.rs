@@ -13,6 +13,7 @@ mod asset;
 pub mod series;
 pub mod delivery;
 pub mod probe;
+pub mod review;
 pub mod snapshot;
 mod lut_asset;
 mod mask;
@@ -34,10 +35,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
-// Keep portable projects readable by v1 until the first asset requiring v2 is registered.
+// Upgrade only on first use. v2 stores extended assets, v3 adds multiscale detail.
 const BASE_FORMAT_VERSION: u32 = 1;
 const EXTENDED_ASSET_FORMAT_VERSION: u32 = 2;
-pub const SUPPORTED_FORMAT_VERSION: u32 = EXTENDED_ASSET_FORMAT_VERSION;
+pub const SUPPORTED_FORMAT_VERSION: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -892,6 +893,9 @@ impl ProjectStore {
         manifest.undo_stack.push(manifest.current_revision);
         manifest.redo_stack.clear();
         manifest.current_revision = next_rev;
+        if next_recipe.detail_wavelet_denoise != 0. || next_recipe.detail_band_texture != 0. {
+            manifest.format_version = manifest.format_version.max(3);
+        }
         manifest.recipe = next_recipe.clone();
         self.commit_revision(&directory, &manifest, record, &mut history)?;
 

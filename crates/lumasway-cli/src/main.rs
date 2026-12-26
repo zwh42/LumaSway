@@ -1,5 +1,5 @@
 //! LumaSway cross-platform CLI (`lumasway`) and stdio MCP server (L3).
-
+#![recursion_limit = "256"]
 mod acp;
 mod compare;
 mod hdr;
@@ -10,6 +10,7 @@ mod mask_preview;
 mod mcp;
 mod photo_metadata;
 mod scene_classifier;
+mod window;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use lumasway_ai::{
@@ -28,7 +29,7 @@ use lumasway_imaging::{
     BatchCopyRequest, CullDecision, ExportFormat, ExportOptions, GroupingOptions, GroupingPreset,
     ImportLayout, ImportScope, IngestCatalog, RenderOptions, ScanOptions, analyze_image,
     decode_file, encode_scrubbed_preview_jpeg, execute_batch_copy, export_image,
-    refresh_catalog_review, regroup_catalog, render_cpu, render_grading_scope, render_photo_analysis,
+    refresh_catalog_review, regroup_catalog, render_cpu,
     scan_and_group_directory, scan_and_group_directory_with_progress,
 };
 use lumasway_store::ProjectStore;
@@ -94,6 +95,22 @@ enum Commands {
         /// Required except for status.
         #[arg(long)]
         confirm: bool,
+    },
+    /// Contact an explicitly authorized Mac window. Pass JSON on stdin with --request -.
+    Window {
+        #[arg(long)] request: String,
+    },
+    /// Compare built-in presets and optionally calibrate local reference statistics.
+    StyleReview {
+        #[arg(long)] request: String,
+    },
+    /// Evaluate an unapplied plan and up to four optional protection points.
+    ReviewPlan {
+        #[arg(long)] project: PathBuf,
+        #[arg(long)] plan: String,
+        #[arg(long, default_value_t=1.0)] strength: f64,
+        /// JSON array of normalized points in the current rendered photo.
+        #[arg(long)] points: Option<String>,
     },
     /// Read-only patch measurements, targeted HSL or neutral-point operations.
     Probe {
@@ -195,6 +212,8 @@ enum Commands {
         out: PathBuf,
         #[arg(long, value_enum, default_value_t = CliFormat::Jpeg)]
         format: CliFormat,
+        #[arg(long, default_value="standard", value_parser=["quick","standard","strict"])]
+        verification: String,
         #[arg(long, value_enum, default_value_t = CliColorSpace::Srgb)]
         color_space: CliColorSpace,
         #[arg(long, default_value_t = 92)]
@@ -491,6 +510,8 @@ enum ProjectCmd {
 
 #[derive(Subcommand)]
 enum LutCmd {
+    /// Bake the saved display look to a new sRGB .cube file (17, 33 or 65).
+    Export(imports::ExportCube),
     /// Register a LUT in the project. Set look.lut with its SHA-256 and a strength of 0 to 1.
     Import(imports::ImportLut),
     List(imports::Project),
@@ -498,6 +519,11 @@ enum LutCmd {
 
 #[derive(Subcommand)]
 enum MaskCmd {
+    /// Paint or sample an upright mask and save it as a new PNG.
+    Create {
+        #[arg(long)]
+        request: String,
+    },
     /// Save a local layer's combined coverage as a new 16-bit grayscale PNG.
     Preview {
         #[arg(long)]
@@ -696,6 +722,13 @@ enum AiCmd {
         /// Original version of the finished reference, with the same framing.
         #[arg(long, requires = "reference")]
         reference_before: Option<PathBuf>,
+        /// Append a personal UTF-8 photography skill as visible user text (up to 1500 characters).
+        #[arg(long)] skill_file: Option<PathBuf>,
+        /// Request one replacement plan with measured feedback from this plan JSON.
+        #[arg(long)] refine: Option<String>,
+        #[arg(long, requires="refine")] strength: Option<f64>,
+        /// Review points locally. With --refine, point positions and measurements enter the prompt.
+        #[arg(long)] points: Option<String>,
         /// Describe edits to the current photo. AI image generation is unavailable.
         #[arg(long)]
         prompt: String,
@@ -714,6 +747,7 @@ enum CliFormat {
     #[value(alias = "jpg")]
     Jpeg,
     Png,
+    Png16,
     #[value(alias = "tiff")]
     Tiff16,
     /// Extended-range 32-bit float TIFF with linear ICC.
@@ -736,6 +770,7 @@ impl CliFormat {
             Self::JpegHdr => return ExportTarget::GainMap("jpeg-hdr"),
             Self::HeicHdr => return ExportTarget::GainMap("heic-hdr"),
             CliFormat::Jpeg => ExportFormat::Jpeg,
+            CliFormat::Png16 => ExportFormat::Png16,
             CliFormat::Png => ExportFormat::Png,
             CliFormat::Tiff16 => ExportFormat::Tiff16,
             CliFormat::Tiff32 => ExportFormat::Tiff32,
@@ -1105,6 +1140,14 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             let job: lumasway_store::delivery::Request = read_request(&request, "batch-export")?;
             job.run(confirm).map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
         }
+        Commands::Window { request } => window::call(read_request(&request, "window")?),
+        Commands::StyleReview { request } => compare::style_review(read_request(&request, "style-review")?),
+        Commands::ReviewPlan { project, plan, strength, points } => {
+            compare::review_plan(compare::ReviewCall {
+                project, plan: read_plan_input(&plan)?, strength,
+                points: points.map(|p| read_request(&p, "points")).transpose()?.unwrap_or_default(),
+            })
+        }
         Commands::Probe { request } => {
             let probe: lumasway_store::probe::Request = read_request(&request, "probe")?;
             probe.run().map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
@@ -1240,10 +1283,14 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             samples: samples.as_deref().map(compare::read_samples).transpose()?.unwrap_or_default(),
         }),
         Commands::Lut { action } => match action {
+            LutCmd::Export(args) => imports::export_cube(args),
             LutCmd::Import(args) => imports::import_lut(args),
             LutCmd::List(args) => imports::list_luts(args),
         },
         Commands::Mask { action } => match action {
+            MaskCmd::Create { request } => {
+                mask_preview::create(read_request(&request, "mask create")?)
+            }
             MaskCmd::Import(args) => imports::import_mask(args),
             MaskCmd::List(args) => imports::list_masks(args),
             MaskCmd::Preview { project, slot, out, max_edge, plan, strength } => {
@@ -1366,6 +1413,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
             project,
             out,
             format,
+            verification,
             color_space,
             quality,
             max_edge,
@@ -1383,16 +1431,33 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
 
             let format = match format.target() {
                 ExportTarget::Standard(fmt) => fmt,
-                ExportTarget::GainMap(native) => return hdr::export(&store, &out, native, RenderOptions {
-                    target_color_space: color_space.into(), max_edge,
-                }, quality, overwrite).map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string())),
+                ExportTarget::GainMap(_) if verification != "standard" => {
+                    return Err(CliErr::new(
+                        ErrorCode::ErrInvalidInput,
+                        "HDR gain maps use their own verification",
+                    ));
+                }
+                ExportTarget::GainMap(native) => {
+                    return hdr::export(
+                        &store,
+                        &out,
+                        native,
+                        RenderOptions {
+                            target_color_space: color_space.into(),
+                            max_edge,
+                        },
+                        quality,
+                        overwrite,
+                    )
+                    .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()));
+                }
             };
             let decoded = store.decode_source(&orig)
                 .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
             let assets = store
                 .render_assets(&info.recipe)
                 .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
-            let report = lumasway_imaging::render_and_export(
+            let report = lumasway_imaging::render_and_export_checked(
                 &decoded,
                 &info.recipe,
                 Some(&assets),
@@ -1405,6 +1470,8 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     format,
                     jpeg_quality: quality,
                 },
+                serde_json::from_value(json!(verification))
+                    .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e.to_string()))?,
                 &|| false,
             )
             .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
@@ -1602,11 +1669,24 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 allow_media_to,
                 reference,
                 reference_before,
-                prompt,
+                mut prompt,
+                skill_file,
+                refine,
+                strength,
+                points,
                 out,
                 request_id,
                 stream,
             } => {
+                if let Some(path) = skill_file {
+                    let text = fs::read_to_string(path).map_err(|_| CliErr::new(ErrorCode::ErrInvalidInput, "Cannot read UTF-8 skill"))?;
+                    if text.trim().is_empty() || text.chars().count() > 1500 || text.contains('\0') {
+                        return Err(CliErr::new(ErrorCode::ErrInvalidInput, "Expected 1 to 1500 characters of plain skill text"));
+                    }
+                    prompt = format!("{}\n{}",text.trim(),prompt);
+                }
+                let points: Vec<lumasway_store::review::Point> = points.map(|p| read_request(&p, "points")).transpose()?.unwrap_or_default();
+                lumasway_store::review::validate_points(&points).map_err(|e|CliErr::new(ErrorCode::ErrInvalidInput,e))?;
                 lumasway_ai::check_photo_edit(&prompt, model.as_deref().unwrap_or_default())
                     .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
                 let known_profile = find_provider(&profile).is_some()
@@ -1641,12 +1721,27 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     .render_assets(&info.recipe)
                     .map_err(|e| CliErr::new(e.error_code(), e.to_string()))?;
 
-                let stats = if reference.is_some() {
-                    let frame = render_cpu(&decoded, &info.recipe, Some(&assets), RenderOptions {
-                        target_color_space: TargetColorSpace::Srgb, max_edge: Some(512),
-                    }).map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
-                    lumasway_imaging::analyze_srgb_render(&frame, info.classification)
-                } else { analyze_image(&decoded) };
+                if let Some(path) = refine {
+                    if out.as_ref().is_some_and(|dest| dest.exists()) {
+                        return Err(CliErr::new(ErrorCode::ErrInvalidInput, "Choose a new file for the refinement"));
+                    }
+                    let plan = read_plan_input(&path)?;
+                    let level = strength.unwrap_or(1.0);
+                    compare::candidate_recipe(&info, &plan, level)?;
+                    let review = lumasway_store::review::Request { plan, strength: level, points: points.clone() }
+                        .run(&store, &decoded, &info).map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
+                    let feedback = json!({"before":review["before"], "after":review["after"], "targets":review["targets"],
+                        "risks":review["risks"], "checks":review["checks"], "comparable":review["comparable"]});
+                    let instruction = if prompt.chars().any(|c| ('一'..='鿿').contains(&c)) {
+                        "根据本机复测微调一次。保留原意，基于已应用版本返回完整替代方案，数值为绝对目标。"
+                    } else {
+                        "Refine once from these measurements. Return a complete replacement from the committed recipe with absolute targets."
+                    };
+                    prompt.push_str(&format!("\n{instruction}\n{feedback}"));
+                }
+                let (stats, grading_scope, photo_analysis) =
+                    lumasway_ai::review::evidence(&decoded, &info.recipe, &assets)
+                        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e))?;
                 let preview_jpeg = if mode == AiInputMode::Preview {
                     let (bytes, _, _) =
                         encode_scrubbed_preview_jpeg(&decoded, &info.recipe, Some(&assets), 1024)
@@ -1661,11 +1756,6 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     prompt.chars().any(|c| ('一'..='鿿').contains(&c)),
                 ).map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))?;
 
-                let grading_scope = render_grading_scope(&decoded, &info.recipe, Some(&assets)).ok();
-                let photo_analysis =
-                    render_photo_analysis(&decoded, &info.recipe, Some(&assets), false)
-                        .ok()
-                        .map(|(analysis, _)| analysis);
                 let req = AiPlanRequest {
                     profile,
                     model_override: model,
@@ -1700,13 +1790,21 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     let _ = writeln!(stderr);
                 }
                 let resp = proposal.map_err(|error| CliErr::new(error.error_code(), error.to_string()))?;
+                let mut result = serde_json::to_value(&resp).unwrap_or(Value::Null);
+                if !resp.plan.operations.is_empty() {
+                    let review = lumasway_store::review::Request {plan: resp.plan.clone(), strength: 1.0, points};
+                    let current=store.inspect().map_err(|e|CliErr::new(e.error_code(), e.to_string()))?;
+                    compare::candidate_recipe(&current, &review.plan, 1.0)?;
+                    result["review"] = review.run(&store,&decoded,&current)
+                        .map_err(|e|CliErr::new(ErrorCode::ErrIoOrRender,e))?;
+                }
                 if let Some(out_path) = out {
                     let plan_bytes = serde_json::to_vec_pretty(&resp.plan)
                         .map_err(|e| CliErr::new(ErrorCode::ErrInternal, e.to_string()))?;
                     fs::write(&out_path, plan_bytes)
                         .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
                 }
-                Ok(serde_json::to_value(resp).unwrap_or(Value::Null))
+                Ok(result)
             }
         },
         Commands::Ingest { action } => match action {

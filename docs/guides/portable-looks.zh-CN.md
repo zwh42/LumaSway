@@ -72,8 +72,10 @@ MCP 工具 `match_reference` 接受 `project`、`reference`、`mode`（`color`�
 | [RawTherapee PP3](https://github.com/RawTherapee/RawTherapee/tree/ed85e6628fdc7a7ef305cb8c32c7075f70111abf/rtdata/profiles) | 曝光、对比度、饱和度、黑白开关和 RGB 点曲线。主曲线优先取曝光区第一条 Standard、FilmLike 或 SatAndValueBlending 点曲线，缺失时尝试 LCurve。 | 不复现 Lab 运算、胶片混色、黑白通道混合、直方图自动匹配、像素位移或底片反相。 |
 | [RapidRAW 社区预设](https://github.com/CyberTimon/RapidRAW-Presets) | 单个 UTF-8 .rrpreset 文件中一套全局调整。读取明暗、HSL、三段分级、四条点曲线、细节、暗角和颗粒，保留有效作者署名。 | 相对冷暖与色调只用于普通图像。跳过嵌入 LUT、外部路径、局部蒙版和裁切。不同软件的参数并非等效。 |
 | DCP [ProfileToneCurve](https://exiftool.org/TagNames.pdf#page=18) | 将独立相机配置中的影调曲线近似转换为主曲线，超过 32 个节点会简化。 | 跳过相机矩阵、色相饱和度映射和颜色查找表。无曲线时拒绝导入，线性曲线会复原现有主曲线。 |
-| [CUBE、3DL、CSP](https://helpx.adobe.com/photoshop/desktop/save-and-export/export-files-to-different-formats/export-color-lookup-tables.html) 或 [Hald CLUT PNG](https://usage.imagemagick.org/color_mods/#hald-clut) | 独立 1D 表 2–65,536 点，3D 表每边 2–65 点。3DL 用等距整数网格，[CSP](https://aswf-openrv.readthedocs.io/en/latest/rv-manuals/rv-user-manual/rv-user-manual-chapter-g.html) 用线性预映射，Hald 用不透明的 2–8 级方图。 | 每个文件最多 32 MiB。应匹配显示域色彩空间。无自动 Log 转换，不支持复合 1D + 3D 表。未声明位深的 3DL 按最大值推断，极暗的表可能偏差较大。 |
+| [CUBE、3DL、CSP](https://helpx.adobe.com/photoshop/desktop/save-and-export/export-files-to-different-formats/export-color-lookup-tables.html) 或 [Hald CLUT PNG](https://usage.imagemagick.org/color_mods/#hald-clut) | 独立 1D 表 2–65,536 点，3D 表每边 2–65 点。3DL 支持从零开始的严格递增整数网格，可非等距，[CSP](https://aswf-openrv.readthedocs.io/en/latest/rv-manuals/rv-user-manual/rv-user-manual-chapter-g.html) 用线性预映射，Hald 用不透明的 2–8 级方图。 | 每个文件最多 32 MiB。应匹配显示域色彩空间。无自动 Log 转换，不支持复合 1D + 3D 表。未声明位深的 3DL 按最大值推断，极暗的表可能偏差较大。 |
 | 灰度 PNG / TIFF | 单张不透明 8 或 16 位覆盖图。白色应用整套调色，黑色保留原片，灰色混合。可反相。 | 对齐按方向转正、尚未裁切的原片，宽高比允许约 1% 误差。最大 6400 万像素、128 MiB。几何调整作用于混合后的整幅画面。 |
+
+例如，.3dl 文件的输入网格为 `0 64 1024` 时，第一段只覆盖输入范围的 6.25%，第二段覆盖其余部分。各节点偏离均匀位置不超过一个码值时沿用原来的取样方式。含非等距色表的项目请用更新后的版本打开。[验收记录](../planning/3dl-verification.md)
 
 XMP、ACV、PP3、RRPreset 和 DCP 文件各限 2 MiB，XMP 与 PP3 需 UTF-8。请检查转换详情和跳过项，跨软件渲染会有差异。若无兼容全局参数，导入会失败。可从原软件单独导出一张灰度蒙版。每张照片可同时启用一张 LUT 和一张蒙版，蒙版也会影响此前已应用的调色。
 

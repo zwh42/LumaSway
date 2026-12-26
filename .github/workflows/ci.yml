@@ -1,4 +1,4 @@
-name: macOS CI
+name: Platform CI
 
 on:
   push:
@@ -11,6 +11,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  portable-engine:
+    name: Check ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: ubuntu-latest
+            target: aarch64-linux-android
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Select Android NDK compiler (API 34)
+        if: runner.os == 'Linux'
+        run: |
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC_aarch64_linux_android=$bin/aarch64-linux-android34-clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$bin/llvm-ar" >> "$GITHUB_ENV"
+      - run: cargo check --locked --workspace --target ${{ matrix.target }}
+      - if: runner.os == 'Windows'
+        run: cargo test --locked -p lumasway-app
+
   macos-build-and-test:
     name: Build & Test (Xcode 27.2 Apple Silicon)
     runs-on: xcode-27
@@ -20,13 +46,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify repository provenance and docs links
-        run: python3 scripts/verify_repo.py
-
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: aarch64-apple-ios-sim
+
+      - name: Verify architecture, repository provenance and docs links
+        run: |
+          python3 scripts/verify_repo.py
+          python3 -m unittest discover -s scripts -p 'test_verify_architecture.py'
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -37,11 +66,17 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --locked --workspace
 
+      - name: Check iOS simulator engine
+        run: IPHONEOS_DEPLOYMENT_TARGET=27.0 cargo check --locked -p lumasway-ffi --target aarch64-apple-ios-sim
+
       - name: Verify iOS local-advisor bridge configuration
         run: cargo test --locked -p lumasway-ffi --features local-advisor-only
 
       - name: Build macOS SwiftUI app bundle
         run: ./scripts/build_macos_app.sh
+
+      - name: Compare style reports across CLI, MCP and C ABI
+        run: python3 scripts/verify_style_review.py
 
       - name: Run Swift bridge tests and scrub latency benchmark
         # Avoid competing for the hosted macOS session during AppKit and ColorSync tests.

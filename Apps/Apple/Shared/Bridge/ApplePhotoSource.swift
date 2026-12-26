@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Identical native source and working space for Mac sessions and the CLI helper.
+/// Common RAW processing and working space for both Apple apps and the CLI helper.
 enum ApplePhotoSource {
     static func decodeRaw(_ url: URL) -> CIImage? {
         // CIRAWFilter alone accepts a JPEG with an ARW suffix on some systems.
@@ -11,6 +11,10 @@ enum ApplePhotoSource {
               let type = CGImageSourceGetType(source),
               UTType(type as String)?.conforms(to: .rawImage) == true,
               let filter = CIRAWFilter(imageURL: url) else { return nil }
+        return configuredRaw(filter)
+    }
+
+    static func configuredRaw(_ filter: CIRAWFilter) -> CIImage? {
         filter.isDraftModeEnabled = false
         filter.boostAmount = 0
         filter.boostShadowAmount = 0

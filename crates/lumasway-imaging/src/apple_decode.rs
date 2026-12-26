@@ -1,6 +1,6 @@
 //! Local macOS helper shipped alongside the CLI or inside the direct-download
 //! application. Stream extended-linear Rec.2020 RGBAf, keeping only RGB in Rust.
-use super::{DecodedImage, ImagingError, InputClassification};
+use super::{DecodedImage, ImagingError, PlatformFrameSource};
 use std::{
     io::{self, Read},
     path::{Path, PathBuf},
@@ -27,15 +27,7 @@ fn read_frame(mut input: impl Read) -> io::Result<DecodedImage> {
     if magic != 0x3141534c || width == 0 || height == 0 || width > 150_000_000 / height {
         return Err(io::Error::other("invalid native image dimensions"));
     }
-    let (classification, decoder) = match kind {
-        0 => (InputClassification::Raster, "apple-imageio"),
-        1 => (InputClassification::LinearRaw, "apple-raw"),
-        2 => (
-            InputClassification::EmbeddedPreview,
-            "apple-embedded-preview",
-        ),
-        _ => return Err(io::Error::other("invalid native source")),
-    };
+    let source = PlatformFrameSource::from_kind(kind).map_err(io::Error::other)?;
     let count = (width * height) as usize;
     let mut pixels = Vec::new();
     pixels.try_reserve_exact(count).map_err(io::Error::other)?;
@@ -49,15 +41,7 @@ fn read_frame(mut input: impl Read) -> io::Result<DecodedImage> {
                 .map(|&[r, g, b, _]| [r, g, b].map(|v| if v.is_finite() { v } else { 0. })),
         );
     }
-    Ok(DecodedImage {
-        width,
-        height,
-        pixels,
-        classification,
-        decoder: decoder.into(),
-        scene_referred: kind == 1,
-        source_icc_bytes: None,
-    })
+    Ok(source.into_image(width, height, pixels))
 }
 
 pub(super) fn decode(path: &Path, mode: &str, edge: u32) -> Result<DecodedImage, ImagingError> {

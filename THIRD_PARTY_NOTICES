@@ -30,14 +30,18 @@ License elected for eligible code: Apache License, Version 2.0
 (upstream offers MIT OR Apache-2.0; see LICENSES/craft-libs/).
 Ported/derived components:
 - 3D .cube LUT parser and trilinear reference sampler derived from
-  crates/develop/src/lut.rs.
+  crates/develop/src/lut.rs. LumaSway added irregular 3DL input sampling on 2026-12-21.
 
 RawLab (design reference only / 仅作为设计参考)
 Source: https://github.com/dancancer/RawLab
 Revision: 15f9e4bf3684531a18612bb2983edc7777e4d1cf
 Upstream licensing: https://github.com/dancancer/RawLab/blob/15f9e4bf3684531a18612bb2983edc7777e4d1cf/docs/reference/licensing.md
-LumaSway implements these workflows independently. No RawLab source code,
-LUTs, images or models are included. 未引入 RawLab 代码、查找表、图像或模型。
+Darkroom Assistant v0.18.0: c52806ca937a6a0fcb3b193493b3695830e8ac27
+Release: https://github.com/dancancer/RawLab/releases/tag/v0.18.0
+Upstream licensing: https://github.com/dancancer/RawLab/blob/c52806ca937a6a0fcb3b193493b3695830e8ac27/docs/reference/licensing.md
+LumaSway implemented these workflows independently. No RawLab source code,
+prompts, LUTs, images or models are included.
+弄影独立实现这些工作流，未引入 RawLab 代码、提示词、查找表、图像或模型。
 
 Phos (design reference only / 仅作为设计参考)
 Source: https://github.com/Zenodeng/Phos
@@ -66,6 +70,10 @@ Revision: b9c8477b68aebd5bf312f867c5140e6701c1851f
 Upstream license: GPL-3.0-or-later.
 Culling workflow design reference for multi-pane comparison and fast preview navigation.
 选片交互设计参考：多窗格对比与快速切换预览。
+Additional reference: https://github.com/kinyokun/sift/releases/tag/v0.16.0
+Revision: dde2fa78c9bc31ad8079de7b6e51158a3c96a5bb
+The 3DL compatibility goal comes from the release notes. No Sift code or LUTs are included.
+另参考该版本的非等距 3DL 更新说明。弄影独立实现，未引入 Sift 代码或色表。
 
 Flipic Lens (xmasdong and contributors)
 Source: https://github.com/xmasdong/flipic
@@ -153,6 +161,11 @@ craft-libs，CLI 设计参考了 CLI-Anything。感谢 ArtCraft Team、LightCraf
 craft-libs 以及 HKUDS/CLI-Anything 社区贡献者。
 所有上游文件与修订标识均记录于 ThirdParty/UPSTREAM.lock.json。
 
+感谢 dancancer 和 RawLab 社区贡献者公开分享固定取样、暗房助手的候选复测
+与桌面窗口协作设计。
+Thank you to dancancer and the RawLab contributors for sharing their designs
+for pinned samples, Darkroom Assistant proposal checks and desktop sessions.
+
 Photography formats and Agent workflows / 摄影格式与智能助手工作流
 Design and interoperability references only. LumaSway wrote its converters,
 32 outdoor and city looks and bilingual task prompts independently. No upstream
@@ -210,3 +223,17 @@ Source: https://github.com/aipiratesMunich/photo-editing-craft
 Revision: 448f34fc8e53f406e8c002cf061c0471fe6030c2
 Root license: MIT
 Reference: Photo editing and finishing workflow
+
+Guangyan for darktable — TurboRadiator and contributors
+Source: https://github.com/TurboRadiator/darktable-guangyan
+Revision: f33c53d69c52cbb70f32afb6e51b4760cb2da188
+License as declared by the project: GPL-3.0-or-later
+Design reference for LUT exchange, selection boundaries and export verification.
+LumaSway distributes no Guangyan code, presets, models or images.
+
+AI Photography Post-Processing — Wenjun6326
+Source: https://github.com/Wenjun6326/ai-photography-post-processing
+Revision: 8b27f6b38f64c4c918e6808970bf3dd367b6d329
+Root license: MIT. Copyright (c) 2026 Wenjun6326.
+Design reference for profile calibration, adaptive previews, mask checks and
+ranked comparisons. No source, reference photos or recipes are redistributed.

@@ -10,7 +10,12 @@
 
 #[cfg(target_os = "macos")]
 mod apple_decode;
+mod platform_frame;
+pub use platform_frame::PlatformFrameSource;
 mod detail;
+pub mod look;
+mod verify;
+pub use verify::Verification;
 mod exif;
 mod grading_scope;
 mod film;
@@ -24,13 +29,15 @@ pub mod maker_note;
 pub mod mask;
 pub mod learn_look;
 pub mod match_look;
+pub mod painting;
+pub mod style;
 pub mod photo_analysis;
 mod photo_metadata;
 mod point_color;
 
 pub use photo_metadata::read_photo_metadata;
 
-pub use grading_scope::{GradingScope, render_grading_scope, render_grading_scope_with_samples};
+pub use grading_scope::{scope_for_render, GradingScope, render_grading_scope, render_grading_scope_with_samples};
 pub use ingest::{
     BatchCopyReport, BatchCopyRequest, ColorLabel, CopiedItemRecord, CullDecision, CullFlag,
     GroupKind, GroupingOptions, GroupingPreset, ImportLayout, ImportScope, IngestCatalog,
@@ -66,7 +73,7 @@ use lumasway_color::{
 use lumasway_contract::{EditRecipe, ExifFields, InputClassification, LocalizedText, is_curve_identity_pts};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::fs::File;
+
 use std::io::{BufWriter, Cursor, Seek, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -102,7 +109,11 @@ pub enum ImagingError {
 }
 
 fn check_cancelled(is_cancelled: &dyn Fn() -> bool) -> Result<(), ImagingError> {
-    if is_cancelled() { Err(ImagingError::Cancelled) } else { Ok(()) }
+    if is_cancelled() {
+        Err(ImagingError::Cancelled)
+    } else {
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -179,9 +190,12 @@ pub fn decode_saved_source(path: &Path, decoder: &str, classification: InputClas
             image.decoder = decoder.into();
             image
         }
+        name if platform_frame::requires_native_frame(name) => {
+            return Err(ImagingError::Decode("this project requires its original decoder and dimensions".into()));
+        }
         _ => decode_file(path,None)?,
     };
-    if image.classification != classification || (decoder.starts_with("apple-") &&
+    if image.classification != classification || (platform_frame::requires_native_frame(decoder) &&
         (image.decoder != decoder || (image.width,image.height) != size)) {
         return Err(ImagingError::Decode("this project requires its original decoder and dimensions".into()));
     }
@@ -749,7 +763,8 @@ fn render_pixels(
     // Only neighborhood operations need a materialized linear frame.
     let diffusion = recipe.film.bloom > 0.0 || recipe.film.halation > 0.0;
     let repairing = recipe.repairs.iter().any(|spot| spot.opacity > 0.);
-    let mut spatial_pixels = (has_spatial || diffusion || repairing).then(|| {
+    let multiscale = recipe.detail_band_texture != 0. || recipe.detail_wavelet_denoise != 0.;
+    let mut spatial_pixels = (multiscale || has_spatial || diffusion || repairing).then(|| {
         if has_linear_adjustment {
             decoded
                 .pixels
@@ -770,6 +785,15 @@ fn render_pixels(
                 check_cancelled(is_cancelled)?;
             }
         }
+        if multiscale {
+            detail::multiscale(
+                decoded.width as usize,
+                linear_buf,
+                recipe.detail_band_texture as f32 / 100.,
+                recipe.detail_wavelet_denoise as f32 / 100.,
+                is_cancelled,
+            )?;
+        }
         if has_spatial {
             let detail = detail::Detail::new(sharpness, texture, denoise, clarity);
             detail.apply(decoded.width as usize, linear_buf, is_cancelled)?;
@@ -787,60 +811,14 @@ fn render_pixels(
         }));
     }
 
-    // Prepare display-domain stages.
-    let point_colors = point_color::compile(&recipe.point_colors);
-    let hsl_active = !recipe.hsl.is_neutral();
-    let hsl_bands: [[f32; 3]; 8] = if hsl_active {
-        let arr = recipe.hsl.bands_array();
-        let mut out = [[0.0f32; 3]; 8];
-        for i in 0..8 {
-            out[i] = [
-                (arr[i].hue as f32) / 100.0,
-                (arr[i].sat as f32) / 100.0,
-                (arr[i].lum as f32) / 100.0,
-            ];
-        }
-        out
-    } else {
-        [[0.0; 3]; 8]
-    };
-
-    let grading_active = !recipe.grading.is_neutral();
-    let gr_sh = [
-        recipe.grading.shadows.hue as f32,
-        (recipe.grading.shadows.sat as f32) / 100.0,
-    ];
-    let gr_mid = [
-        recipe.grading.midtones.hue as f32,
-        (recipe.grading.midtones.sat as f32) / 100.0,
-    ];
-    let gr_hi = [
-        recipe.grading.highlights.hue as f32,
-        (recipe.grading.highlights.sat as f32) / 100.0,
-    ];
-    let gr_bal = (recipe.grading.balance as f32) / 100.0;
-
-    let curve_master = compile_curve(&recipe.curve_master);
-    let curve_r = compile_curve(&recipe.curve_red);
-    let curve_g = compile_curve(&recipe.curve_green);
-    let curve_b = compile_curve(&recipe.curve_blue);
-
     let mask = recipe.look_mask.as_ref().map(|reference| {
         assets.and_then(|a| a.mask.as_deref()).map(|m| (m, reference.inverted))
             .ok_or(ImagingError::MissingRenderAsset("look.mask"))
     }).transpose()?;
-    let lut_active = match (&recipe.look_lut, assets.and_then(|a| a.lut.as_deref())) {
-        (Some(r), None) if r.strength > 0.0 => return Err(ImagingError::MissingRenderAsset("look.lut")),
-        (Some(lut_ref), Some(table)) if lut_ref.strength > 0.0 => {
-            Some((table, lut_ref.strength as f32))
-        }
-        _ => None,
-    };
-
+    let apply_look = look::compile(recipe, assets, options.target_color_space)?;
     let vignette = (recipe.effects_vignette as f32) / 100.0;
     let grain = (recipe.effects_grain as f32) / 100.0;
-    let fade = (recipe.effects_fade as f32) / 100.0;
-    let has_effects = vignette.abs() > 1e-5 || grain > 1e-5 || fade > 1e-5;
+    let has_effects = vignette.abs() > 1e-5 || grain > 1e-5;
 
     let w_usize = decoded.width as usize;
     let inv_w = 2.0 / decoded.width.max(1) as f32;
@@ -865,41 +843,8 @@ fn render_pixels(
         };
         let (mut c, gain) = display.prepare(pixel);
 
-        if hsl_active {
-            c = apply_hsl_mixer(c, &hsl_bands);
-        }
-        if !point_colors.is_empty() {
-            c = point_color::apply(c, options.target_color_space, &point_colors);
-        }
-        if grading_active {
-            c = apply_color_grading(c, gr_sh, gr_mid, gr_hi, gr_bal);
-        }
-        if let Some(ref cm) = curve_master {
-            c = [cm.eval(c[0]), cm.eval(c[1]), cm.eval(c[2])];
-        }
-        if let Some(ref cr) = curve_r {
-            c[0] = cr.eval(c[0]);
-        }
-        if let Some(ref cg) = curve_g {
-            c[1] = cg.eval(c[1]);
-        }
-        if let Some(ref cb) = curve_b {
-            c[2] = cb.eval(c[2]);
-        }
-        if let Some((table, strength)) = lut_active {
-            c = table.apply_with_strength(c, strength);
-        }
-        c = film::monochrome(c, &recipe.film);
+        c = apply_look(c);
         if has_effects {
-            if fade > 1e-5 {
-                let lift = fade * 0.14;
-                let compress = 1.0 - lift;
-                c = [
-                    c[0] * compress + lift,
-                    c[1] * compress + lift,
-                    c[2] * compress + lift,
-                ];
-            }
             if vignette.abs() > 1e-5 {
                 let x = (idx % w_usize) as f32 * inv_w - 1.0;
                 let y = (idx / w_usize) as f32 * inv_h - 1.0;
@@ -1213,6 +1158,7 @@ fn resize_buffer(w: u32, h: u32, pixels: &[[f32; 3]], nw: u32, nh: u32) -> Vec<[
 pub enum ExportFormat {
     Jpeg,
     Png,
+    Png16,
     Tiff16,
     Tiff32,
     Webp,
@@ -1242,6 +1188,8 @@ pub struct ExportReport {
     pub height: u32,
     pub color_space: TargetColorSpace,
     pub bytes_written: u64,
+    pub verification: Verification,
+    pub mean_absolute_error: Option<f64>,
 }
 
 fn to_rgb8(rendered: &RenderedImage) -> RgbImage {
@@ -1336,9 +1284,47 @@ pub fn render_and_export(
     options: ExportOptions,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<ExportReport, ImagingError> {
+    render_and_export_checked(
+        decoded,
+        recipe,
+        assets,
+        render,
+        out_path,
+        options,
+        Verification::Standard,
+        is_cancelled,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_and_export_checked(
+    decoded: &DecodedImage,
+    recipe: &EditRecipe,
+    assets: Option<&RenderAssets>,
+    render: RenderOptions,
+    out_path: &Path,
+    options: ExportOptions,
+    verification: Verification,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<ExportReport, ImagingError> {
     let extended = options.format == ExportFormat::Tiff32;
-    let frame = render_pixels(decoded, recipe, assets, render, extended, None, is_cancelled)?;
-    write_rendered(&frame, out_path, options, recipe.metadata_exif.as_ref(), is_cancelled)
+    let frame = render_pixels(
+        decoded,
+        recipe,
+        assets,
+        render,
+        extended,
+        None,
+        is_cancelled,
+    )?;
+    write_rendered(
+        &frame,
+        out_path,
+        options,
+        recipe.metadata_exif.as_ref(),
+        verification,
+        is_cancelled,
+    )
 }
 
 pub fn export_image_with_metadata(
@@ -1352,10 +1338,27 @@ pub fn export_image_with_metadata(
         // Existing callers supply display-encoded samples without headroom.
         check_cancelled(is_cancelled)?;
         let mut linear = rendered.clone();
-        linear.pixels.par_iter_mut().for_each(|p| *p = p.map(lumasway_color::srgb_to_linear));
-        return write_rendered(&linear, out_path, options, metadata, is_cancelled);
+        linear
+            .pixels
+            .par_iter_mut()
+            .for_each(|p| *p = p.map(lumasway_color::srgb_to_linear));
+        return write_rendered(
+            &linear,
+            out_path,
+            options,
+            metadata,
+            Verification::Quick,
+            is_cancelled,
+        );
     }
-    write_rendered(rendered, out_path, options, metadata, is_cancelled)
+    write_rendered(
+        rendered,
+        out_path,
+        options,
+        metadata,
+        Verification::Quick,
+        is_cancelled,
+    )
 }
 
 fn write_rendered(
@@ -1363,13 +1366,19 @@ fn write_rendered(
     out_path: &Path,
     options: ExportOptions,
     metadata: Option<&ExifFields>,
+    verification: Verification,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<ExportReport, ImagingError> {
     if let Some(fields) = metadata {
-        fields.validate().map_err(|e| ImagingError::Encode(e.to_string()))?;
+        fields
+            .validate()
+            .map_err(|e| ImagingError::Encode(e.to_string()))?;
     }
     check_cancelled(is_cancelled)?;
-    let profile = icc::output_profile(rendered.target_color_space, options.format == ExportFormat::Tiff32)?;
+    let profile = icc::output_profile(
+        rendered.target_color_space,
+        options.format == ExportFormat::Tiff32,
+    )?;
     if let Some(parent) = out_path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -1379,31 +1388,70 @@ fn write_rendered(
         })?;
     }
 
-    let file = File::create(out_path).map_err(|e| ImagingError::Io {
-        path: out_path.display().to_string(),
-        source: e,
-    })?;
-    let mut writer = BufWriter::new(ExportWriter { inner: file, is_cancelled });
+    let directory = out_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let staged = tempfile::NamedTempFile::new_in(directory)
+        .map_err(|e| ImagingError::Encode(e.to_string()))?;
+    let file = staged.as_file();
+    let expected_profile = profile.clone();
+    let mut writer = BufWriter::new(ExportWriter {
+        inner: file,
+        is_cancelled,
+    });
 
     let encoded = match options.format {
         ExportFormat::Jpeg => {
-            let encoder = JpegEncoder::new_with_quality(&mut writer, options.jpeg_quality.clamp(1, 100));
+            let encoder =
+                JpegEncoder::new_with_quality(&mut writer, options.jpeg_quality.clamp(1, 100));
             write_profiled_rgb8(encoder, rendered, profile, metadata, is_cancelled)
         }
-        ExportFormat::Png => {
-            write_profiled_rgb8(PngEncoder::new(&mut writer), rendered, profile, metadata, is_cancelled)
-        }
-        ExportFormat::Tiff16 => {
-            icc::write_tiff16(&mut writer, rendered, &profile, metadata)
+        ExportFormat::Png => write_profiled_rgb8(
+            PngEncoder::new(&mut writer),
+            rendered,
+            profile,
+            metadata,
+            is_cancelled,
+        ),
+        ExportFormat::Png16 => {
+            let mut encoder = PngEncoder::new(&mut writer);
+            encoder
+                .set_icc_profile(profile)
+                .map_err(|e| ImagingError::Encode(e.to_string()))?;
+            if let Some(fields) = metadata {
+                encoder
+                    .set_exif_metadata(
+                        exif::encode(fields).map_err(|e| ImagingError::Encode(e.to_string()))?,
+                    )
+                    .map_err(|e| ImagingError::Encode(e.to_string()))?;
+            }
+            let bytes: Vec<u8> = rendered
+                .pixels
+                .iter()
+                .flatten()
+                .flat_map(|v| ((v.clamp(0., 1.) * 65535.).round() as u16).to_ne_bytes())
+                .collect();
+            encoder
+                .write_image(
+                    &bytes,
+                    rendered.width,
+                    rendered.height,
+                    ExtendedColorType::Rgb16,
+                )
                 .map_err(|e| ImagingError::Encode(e.to_string()))
         }
-        ExportFormat::Tiff32 => {
-            icc::write_tiff32(&mut writer, rendered, &profile, metadata)
-                .map_err(|e| ImagingError::Encode(e.to_string()))
-        }
-        ExportFormat::Webp => {
-            write_profiled_rgb8(WebPEncoder::new_lossless(&mut writer), rendered, profile, metadata, is_cancelled)
-        }
+        ExportFormat::Tiff16 => icc::write_tiff16(&mut writer, rendered, &profile, metadata)
+            .map_err(|e| ImagingError::Encode(e.to_string())),
+        ExportFormat::Tiff32 => icc::write_tiff32(&mut writer, rendered, &profile, metadata)
+            .map_err(|e| ImagingError::Encode(e.to_string())),
+        ExportFormat::Webp => write_profiled_rgb8(
+            WebPEncoder::new_lossless(&mut writer),
+            rendered,
+            profile,
+            metadata,
+            is_cancelled,
+        ),
     };
 
     check_cancelled(is_cancelled)?;
@@ -1412,9 +1460,27 @@ fn write_rendered(
     check_cancelled(is_cancelled)?;
     flushed.map_err(|e| ImagingError::Encode(e.to_string()))?;
     drop(writer);
-    let bytes_written = std::fs::metadata(out_path)
-        .map(|m| m.len())
-        .unwrap_or(0);
+    let bytes_written = file
+        .metadata()
+        .map_err(|e| ImagingError::Encode(e.to_string()))?
+        .len();
+    if bytes_written == 0 {
+        return Err(ImagingError::Encode("Empty export".into()));
+    }
+    let mean_absolute_error = verify::check(
+        staged.path(),
+        rendered,
+        options.format,
+        verification,
+        &expected_profile,
+        metadata,
+    )
+    .map_err(|e| ImagingError::Encode(format!("Export verification failed: {e}")))?;
+    check_cancelled(is_cancelled)?;
+    staged.persist(out_path).map_err(|e| ImagingError::Io {
+        path: out_path.display().to_string(),
+        source: e.error,
+    })?;
 
     Ok(ExportReport {
         out_path: out_path.display().to_string(),
@@ -1423,6 +1489,8 @@ fn write_rendered(
         height: rendered.height,
         color_space: rendered.target_color_space,
         bytes_written,
+        verification,
+        mean_absolute_error,
     })
 }
 
@@ -1547,9 +1615,14 @@ mod tests {
         let directory = tempdir().unwrap();
         let output = directory.path().join("export.tiff");
         let options = ExportOptions { format: ExportFormat::Tiff16, ..Default::default() };
-        let stopped_export = export_image_with_cancel(&rendered, &output, options, &|| output.exists());
+        checks.set(0);
+        std::fs::write(&output, b"prior file").unwrap();
+        let stopped_export = export_image_with_cancel(&rendered, &output, options, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() >= 3
+        });
         assert!(matches!(stopped_export, Err(ImagingError::Cancelled)));
-        assert_eq!(std::fs::metadata(&output).unwrap().len(), 0);
+        assert_eq!(std::fs::read(&output).unwrap(), b"prior file");
         assert!(export_image(&rendered, &output, options).unwrap().bytes_written > 0);
     }
 

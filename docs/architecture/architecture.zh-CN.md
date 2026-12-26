@@ -2,7 +2,7 @@
 
 [English](architecture.md) · [返回中文主页](../../README.zh-CN.md) · [调色第一性原理指南](../guides/color-grading-first-principles.zh-CN.md) · [AI 订阅与 Coding Plan 接入指南](../guides/ai-providers-and-subscriptions.zh-CN.md)
 
-**更新日期** 2026-12-12 · **许可协议** Apache-2.0
+**更新日期** 2026-12-21 · **许可协议** Apache-2.0
 
 本文档定义 **弄影（LumaSway）** 的跨平台软件架构。整体设计遵循 John Ousterhout《软件设计的哲学》核心原则（深度模块、信息隐藏、将复杂性下沉、把错误从接口中消除），并在严格核验开源许可的前提下，有选择地复用纯 Rust 开源影像项目 [LightCraft](https://github.com/storytold/lightcraft)（`MIT OR Apache-2.0`）与 [craft-libs](https://github.com/storytold/craft-libs)（`MIT OR Apache-2.0`）的成熟算法模块。
 
@@ -23,30 +23,46 @@
 ## 2. 分层深度模块拓扑
 
 ```text
-+---------------------------------------------------------------------------+
-| 表现层与自动化入口（薄原生壳，零影像与存储业务逻辑）                          |
-|  macOS SwiftUI   iOS SwiftUI   Windows UI   Android UI   lumasway CLI/MCP |
-+---------------------------+-----------------------------------------------+
-                            | C ABI / UniFFI（零拷贝 RGBA 移交）或直接 Rust 调用
-+---------------------------v-----------------------------------------------+
-| L3: lumasway-ffi (panic 安全 FFI + 三级金字塔) | lumasway-cli (clap + MCP) |
-+--------------------+---------------------------+------------+-------------+
-| L2: lumasway-store | L2: lumasway-ai                        |             |
-|  .photoproj 工程包  |  单源目录 + 开放 API + 本机模型 + PKCE  |             |
-|  CAS + requestId   |  0600 凭据存储、自动刷新、隐私脱敏、离线顾问 |             |
-+--------------------+----------------------------------------+             |
-| L1: lumasway-imaging                                                      |
-|  多格式解码（纯 Rust 栅格/RAW + 可选系统 RAW/HEIC 适配接口）                  |
-|  Linear Rec.2020 线性域 + 显示域 CPU 参考管线 + 32 格 RGB 直方图           |
-+--------------------+------------------------------------------------------+
-| L0: lumasway-color | L0: lumasway-contract                                |
-|  MonotoneCurve     |  63 项控件（含几何和 EXIF，中英双语）                 |
-|  1D/3D LUTs        |  EditRecipe / EditPlan / 强度混合 / 规范哈希            |
-|  4096 项 sRGB LUT  |  100 套附参考来源的摄影风格知识库                        |
-|  8色HSL & 三段分级  |  ErrorCode 与 JSON Schema                             |
-|  CIEDE2000 / SSIM  |                                                      |
-+--------------------+------------------------------------------------------+
+ macOS + iOS          Android / Windows (planned)     CLI / MCP
+      |                         |                        |
+ Apple/Shared/Bridge      native bindings                 |
+      +----------- C ABI -------+                        |
+                   |                                     |
+              lumasway-ffi                         lumasway-cli
+                   |                                     |
+                   +----------- lumasway-app ------------+
+                                  Session
+                            preview_plan / analyze_project
+                                     |
+           lumasway-ai --------> lumasway-store
+                |                    |
+                +----------> lumasway-imaging
+                              /            \
+                     lumasway-color    lumasway-contract
 ```
+
+### 代码归属与端口
+
+图中展示编辑主路径。两个入口还可调用独立的底层能力和可选的 `ai`。离线 [应用层](../../crates/lumasway-app/src/lib.rs) 只依赖契约、色彩、影像和存储，单独构建无需模型连接。CLI 和 MCP 可用项目快照预览，无需为一次操作创建常驻会话。Swift 经 [C ABI](../../crates/lumasway-ffi/include/lumasway_ffi.h) 持有不透明的 [Session](../../crates/lumasway-app/src/session.rs)，共享原图、工作图、交互图与诊断缓存。候选先核对照片和版本，按强度混合。写入时存储层在锁内重新检查并处理幂等重放。
+
+| 位置 | 放在这里的代码 | 不能放在这里的代码 |
+| --- | --- | --- |
+| L0 `contract`、`color` | 参数、单位、版本、配方校验与色彩数学 | 文件选择器、系统 SDK、服务商策略 |
+| L1 `imaging` | 解码、分析、渲染、导出和隔离的平台后端 | 项目历史、入口参数解析 |
+| L2 `store`、`ai` | 工程事务、资源与历史，或可选的模型和协议适配 | GUI 状态、跨语言指针 |
+| L3 `app` | 多模块编辑流程、会话与缓存 | 外部连接、平台分支、命令行或 C 类型 |
+| 入口 `ffi`、`cli` | ABI 所有权和错误转换，或命令、MCP 与 JSON 信封 | 重写配方、预览算法或项目事务 |
+| [Apple 共用源码](../../Apps/Apple/Shared) | Bridge、Models、State、Views、Vision、Security | 依赖另一端的应用入口、导航或生命周期 |
+
+SwiftPM 从 `Apps/Mac/Sources/LumaSwayCore/Shared` 目录链接读取公共文件，iOS 和 Mac 商店项目由 XcodeGen 直接收录公共目录。共用源码随各自目标编译，继续使用各端的编译条件。不要把商店构建的能力限制放到界面可见性上。钥匙串、授权界面和相册许可留在平台侧。Swift 视图不得导入 CLumaSway 或管理原始缓冲区。
+
+### 接入新平台
+
+1. 先用 [Rust 接口测试](../../crates/lumasway-app/tests/workflows.rs) 验证项目、候选和原片保护。Android 和 Windows 分别在 `Apps/Android` 与 `Apps/Windows` 接入本机文件访问及 C 绑定。当前只提供 Rust 库，JNI、Windows 打包和图形端仍待实现。
+2. 光栅优先走共享解码。原生补充解码器传入已转正的 Linear Rec.2020 RGBA32F 帧，按 [来源映射](../../crates/lumasway-imaging/src/platform_frame.rs) 区分光栅、线性 RAW 与内嵌预览。保存的标识和尺寸必须匹配。平台间移交建议用带原片的便携项目，目标端缺少对应解码器时应保留项目并提示用户在原平台导出。
+3. 绑定分别释放普通字符串、私密字符串、RGBA 缓冲区和会话。回调上下文在同步调用返回前保持有效。核对 C 结构布局、空指针、取消、错误和跨端同图输出。现有自动检查只比较导出名称，需另做编译、链接与运行验证。
+
+[项目约束](../../AGENTS.md) · [依赖检查](../../scripts/verify_architecture.py) · [多端验证记录](../planning/platform-verification.md)
 
 ### 拍摄信息与 RAW 解码
 
@@ -65,6 +81,8 @@
 Apple 应用将本机预设库与照片项目分开保存。`EditRecipe::preset_operations` 取勾选项在当前强度下的调色数值与曲线，排除参考图、教程原文、几何、EXIF 和项目资源。CLI `preset learn` 与 MCP `learn_preset` 返回绑定目标照片及版本的操作计划。[实操示例](../guides/portable-looks.zh-CN.md)
 
 ---
+
+[风格对比](../guides/style-review.zh-CN.md)由安全应用层基于当前配方和会话预览分级执行，测量与蒙版检查在影像层。同步 C 入口 `lumasway_session_style_review_json` 与 `lumasway_mask_quality_json` 返回调用方负责释放的 JSON。Apple 壳保留本机统计与偏好，CLI 和完整 MCP 把数据返回给调用方。配方格式不变。
 
 ## 3. CPU 渲染顺序
 

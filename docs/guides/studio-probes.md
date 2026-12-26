@@ -44,6 +44,6 @@ echo '{"action":"run","job":"delivery"}' | lumasway batch-export --request - --c
 echo '{"action":"status","job":"delivery"}' | lumasway batch-export --request - --json
 ```
 
-Snapshots support list, name, unname and restore. Restore needs the target revision, current baseRevision and a unique requestId. Jobs support jpeg, png, webp, tiff16 and tiff32 with srgb or display-p3. JPEG quality defaults to 92. Omit maxEdge for full size. Create freezes saved revisions. Run processes pending and publishing rows. Retry processes only failures. Supply a zero-based index to select one row. Check each row's status and error. Jobs never overwrite existing files or regenerate rows already marked done.
+Snapshots support list, name, unname and restore. Restore needs the target revision, current baseRevision and a unique requestId. Jobs support jpeg, png, [png16 and export verification](look-tools.md), webp, tiff16 and tiff32 with srgb or display-p3. JPEG quality defaults to 92. Omit maxEdge for full size. Create freezes saved revisions. Run processes pending and publishing rows. Retry processes only failures. Supply a zero-based index to select one row. Check each row's status and error. Jobs never overwrite existing files or regenerate rows already marked done.
 
 MCP probe_photo takes the project and probe object directly. For edit_snapshot and batch_export put the JSON under request and set confirm to true at the outer level except for list and status. Use the bundled Mac CLI when Apple decoding is required.

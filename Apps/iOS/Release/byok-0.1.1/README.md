@@ -9,7 +9,7 @@ Apple received build 17 on 2026-12-17 at 16:43 UTC, replacing build 10. At submi
 ## 已上传 / Uploaded
 
 - [简中](zh-Hans.json) · [English](en-US.json) · [审核说明 / Review notes](notes.txt) · [三页 PDF 源文件 / Review attachment source](LumaSway-0.1.1-Agent.tex). Run `xelatex -no-shell-escape LumaSway-0.1.1-Agent.tex` on macOS. The references identify API documentation. They confer no commercial rights.
-- [隐私政策](https://zwh42.github.io/LumaSway/privacy-zh-Hans.html) · [Privacy](https://zwh42.github.io/LumaSway/privacy-en.html) · [支持](https://zwh42.github.io/LumaSway/support-zh-Hans.html) · [Support](https://zwh42.github.io/LumaSway/support-en.html). Both languages distinguish private local editing from user-directed requests. No personal photo, key or reviewer credential is included.
+- [隐私政策](https://beyondthisday.cc/lumasway/privacy/) · [Privacy](https://beyondthisday.cc/en/lumasway/privacy/) · [支持](https://beyondthisday.cc/lumasway/support/) · [Support](https://beyondthisday.cc/en/lumasway/support/). Both languages distinguish private local editing from user-directed requests. No personal photo, key or reviewer credential is included.
 - [Apple 加密说明 / Encryption](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/). Build 17 uses the iOS system TLS implementation. The release IPA passed distribution signature and provisioning checks.
 
 ## 核对清单 / Review checks

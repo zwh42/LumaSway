@@ -1,5 +1,7 @@
 # LumaSway First-Principles Photo Editing & Color Grading Guide
 
+[Proposal checks and targeted refinement](proposal-review.md) · Mark protection points, compare measured strengths and draft a refinement on Mac and iPhone.
+
 [简体中文](color-grading-first-principles.zh-CN.md) · [Grading examples](grading-examples.md) · [Back to README](../../README.md) · [Grading Knowledge Base JSON](../../knowledge/grading-styles.json) · [Agent Skill](../../skills/lumasway/SKILL.md)
 
 > **Dual-Audience Design**
@@ -309,6 +311,8 @@ lumasway preset apply --project study.photoproj --preset blue-hour --strength 0.
 LumaSway designed the 32 additional recipes independently. Visual references include [Kodak’s daylight reversal film](https://www.kodak.com/en/still-film/product/professional/ektachrome-e100-film/), [Adobe’s window light exercise](https://lightroom.adobe.com/academy/genres/food/window-light), [Tom Bol’s autumn photography](https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/autumn-impressions-tips-for-photographing-fall-color) and [a cyanotype in the National Gallery of Art](https://www.nga.gov/artworks/136408-untitled). The recipes approximate visual qualities without bundling third-party presets or LUTs.
 
 <a id="preset-study"></a>
+
+Try [Compare looks](style-review.md) to check the scene and measure a suggested strength. Keep a deliberate silhouette even when it falls outside a reference range.
 
 ### 8.8 Practice with community photographs and tutorials
 

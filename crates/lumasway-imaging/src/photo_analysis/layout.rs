@@ -160,7 +160,7 @@ fn near_edge(x: usize, n: usize) -> bool {
 
 impl ColorLayout {
     // Only propose absolute settings when the rendered recipe is known.
-    pub(super) fn advise(&mut self, recipe: &EditRecipe) {
+    pub fn advise(&mut self, recipe: &EditRecipe) {
         let bright = self.border_bright_ratio >= 0.06
             && self.border_bright_ratio - self.interior_bright_ratio >= 0.04;
         let accent = self.accents.iter().any(|a| a.touches_border);

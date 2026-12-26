@@ -9,6 +9,7 @@
 
 pub mod auth_store;
 pub mod catalog;
+pub use lumasway_store::review;
 pub mod first_principles;
 pub mod tutorial;
 pub mod oauth;
@@ -1642,6 +1643,21 @@ mod tests {
             "expected multi-axis first-principles style match"
         );
         assert_eq!(matched[0].id, "black-gold-night");
+    }
+
+    #[test]
+    fn highlight_limit_caps_the_change_not_the_absolute_target() {
+        let mut req = base_req("自然调色，保持画面层次", AiInputMode::Summary);
+        req.stats.highlight_clip_ratio = 0.18;
+        let intent = first_principles::parse_subjective_intent(&req.prompt);
+        for (start, target, expected) in [(1.,1.2,1.2), (1.,1.8,1.25), (-1.,0.,-0.75), (2.,1.,1.)] {
+            req.current_recipe.light_exposure = start;
+            let mut plan = EditPlan {schema_version:SCHEMA_VERSION, asset_id:req.asset_id.clone(), base_revision:0,
+                request_id:"review".into(), summary:None, intent_understanding:None,
+                operations:vec![EditOperation::Set{id:"light.exposure".into(),value:serde_json::json!(target),reason:None}]};
+            first_principles::sanitize_and_enforce_guardrails(&mut plan,&req,&intent);
+            assert_eq!(serde_json::to_value(&plan.operations[0]).unwrap()["value"], expected);
+        }
     }
 
     #[test]

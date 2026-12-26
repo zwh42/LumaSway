@@ -96,6 +96,7 @@ struct LooksPanel: View {
     let maximumHeight: CGFloat
     @ScaledMetric(relativeTo: .footnote) private var stripHeight: CGFloat = 118
     @ScaledMetric(relativeTo: .footnote) private var previewControlsHeight: CGFloat = 98
+    @State private var comparing = false
     @State private var recipe: InspectedLook?
 
     private struct InspectedLook: Identifiable {
@@ -128,6 +129,22 @@ struct LooksPanel: View {
                 LazyHStack(alignment: .top, spacing: 9) {
                     LookImportButton(model: model, language: language, kind: .preset)
                         .buttonStyle(.bordered)
+                    Button { comparing = true } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "rectangle.split.2x1").font(.title3)
+                            Text(language.text("Compare", "风格对比")).font(.caption.weight(.medium))
+                        }.frame(minHeight: 62)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("look.compare")
+                    .disabled(model.busy || model.info.readOnly)
+                    .sheet(isPresented: $comparing) {
+                        StyleReviewSheet(session: model.session, project: model.info, presets: model.schema.presets,
+                                         language: language, initial: model.selectedPresetID) { preset, strength in
+                            model.selectPreset(preset, name: preset.name.text(for: language))
+                            model.presetStrength = strength
+                        }
+                    }
                     ForEach(FilmstripLook.ordered(model.galleryPresets)) { look in
                         LookTile(model: model, look: look, language: language)
                             .contextMenu {

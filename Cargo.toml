@@ -6,12 +6,13 @@ members = [
     "crates/lumasway-imaging",
     "crates/lumasway-store",
     "crates/lumasway-ai",
+    "crates/lumasway-app",
     "crates/lumasway-cli",
     "crates/lumasway-ffi",
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.89"
@@ -35,6 +36,7 @@ lumasway-color = { path = "crates/lumasway-color" }
 lumasway-imaging = { path = "crates/lumasway-imaging" }
 lumasway-store = { path = "crates/lumasway-store" }
 lumasway-ai = { path = "crates/lumasway-ai" }
+lumasway-app = { path = "crates/lumasway-app" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

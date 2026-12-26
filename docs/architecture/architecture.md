@@ -2,7 +2,7 @@
 
 [绠�浣撲腑鏂嘳(architecture.zh-CN.md) 路 [Back to README](../../README.md) 路 [First-Principles Grading Guide](../guides/color-grading-first-principles.md) 路 [AI Subscriptions & Coding Plans](../guides/ai-providers-and-subscriptions.md)
 
-**Updated** 2026-12-12 路 **License** Apache-2.0
+**Updated** 2026-12-21 路 **License** Apache-2.0
 
 This document defines the cross-platform software architecture of **LumaSway (寮勫奖)**. It applies the principles of John Ousterhout's *A Philosophy of Software Design* (deep modules, information hiding, pulling complexity downward, defining errors out of existence, strategic design) alongside selective, license-audited reuse of pure-Rust imaging components from [LightCraft](https://github.com/storytold/lightcraft) (`MIT OR Apache-2.0`) and [craft-libs](https://github.com/storytold/craft-libs) (`MIT OR Apache-2.0`).
 
@@ -23,31 +23,37 @@ This document defines the cross-platform software architecture of **LumaSway (寮
 ## 2. Layered deep-module topology
 
 ```text
-+---------------------------------------------------------------------------+
-| Presentation & Automation Hosts (thin shells, zero imaging/store logic)   |
-|  macOS SwiftUI   iOS SwiftUI   Windows UI   Android UI   lumasway CLI/MCP |
-+---------------------------+-----------------------------------------------+
-                            | UniFFI (Swift / Kotlin / C#) or direct Rust
-+---------------------------v-----------------------------------------------+
-| L3: lumasway-app (Session facade)          | lumasway-cli (clap + MCP)    |
-+--------------------+-----------------------+----------------+-------------+
-| L2: lumasway-store | L2: lumasway-ai                        |             |
-|  .photoproj bundle |  OpenAI-compat client, privacy scrub,  |             |
-|  CAS + requestId   |  prompt builder, JSON repair, mock AI  |             |
-+--------------------+----------------------------------------+             |
-| L1: lumasway-imaging                                                      |
-|  Hybrid Decoder seam (pure-Rust RAW/raster + optional OS RAW/HEIC hook)   |
-|  Scene-referred Linear Rec.2020 CPU reference + future wgpu GPU twin      |
-|  Histogram, percentiles, clipping & plain-language photo diagnosis        |
-+--------------------+------------------------------------------------------+
-| L0: lumasway-color | L0: lumasway-contract                                |
-|  MonotoneCurve     |  ControlCatalog (Basic + Pro, EN + zh-CN)            |
-|  1D/3D LUTs        |  EditRecipe, EditPlan (Set/Reset), Strength blending |
-|  Rec.2020/sRGB/P3  |  SmartPreset catalog, ErrorCode, JSON Schema         |
-|  WB gains          |                                                      |
-|  CIEDE2000/SSIM    |                                                      |
-+--------------------+------------------------------------------------------+
+ macOS + iOS          Android / Windows (planned)     CLI / MCP
+      |                         |                        |
+ Apple/Shared/Bridge      native bindings                 |
+      +----------- C ABI -------+                        |
+                   |                                     |
+              lumasway-ffi                         lumasway-cli
+                   |                                     |
+                   +----------- lumasway-app ------------+
+                                  Session
+                            preview_plan / analyze_project
+                                     |
+           lumasway-ai --------> lumasway-store
+                |                    |
+                +----------> lumasway-imaging
+                              /            \
+                     lumasway-color    lumasway-contract
 ```
+
+### Ownership and integration
+
+The diagram traces the editing path. Both adapters can also call standalone operations and the optional AI module. The offline [application layer](../../crates/lumasway-app/src/lib.rs) has no provider dependency. CLI and MCP can preview a snapshot without creating a persistent session. Swift owns an opaque [Session](../../crates/lumasway-app/src/session.rs) through the [C ABI](../../crates/lumasway-ffi/include/lumasway_ffi.h). A session keeps the original, working copy, scrub preview and statistics. Preview checks asset identity and revision before blending. The store repeats its checks under lock and handles request replay on commit.
+
+[Shared Apple sources](../../Apps/Apple/Shared) compile in both app targets. SwiftPM follows the `Shared` directory link under LumaSwayCore. The iOS and Mac App Store XcodeGen projects include the shared directory directly. Only Bridge files call C. Views own presentation, Security owns Keychain access, and app targets own navigation, system permissions and distribution policy. Enforce provider restrictions at the engine boundary as well as in the interface.
+
+### Adding a native host
+
+1. Start with the [safe Rust tests](../../crates/lumasway-app/tests/workflows.rs). Add bindings and OS access under `Apps/Android` or `Apps/Windows`. JNI, Windows packaging and both native UIs remain future work.
+2. Prefer shared raster decoding. Supply oriented Linear Rec.2020 RGBA32F for native inputs. Preserve the [decoder identity](../../crates/lumasway-imaging/src/platform_frame.rs), classification and dimensions across reopen. Transfer a portable project including its original. When the decoder is unavailable, preserve the project and offer export on the original host.
+3. Release ordinary strings, secrets, RGBA buffers and sessions with their respective ABI functions. Retain callback contexts through synchronous return. Verify layout, null handling, cancellation, errors and matching results on the same photo. The automated symbol inventory checks names only. Compilation, linking and runtime tests provide separate evidence.
+
+[Project rules](../../AGENTS.md) 路 [Dependency checks](../../scripts/verify_architecture.py) 路 [Platform verification](../planning/platform-verification.md)
 
 ### Deep-module contract table
 
@@ -58,10 +64,13 @@ This document defines the cross-platform software architecture of **LumaSway (寮
 | `lumasway-imaging` | L1 | `decode_file()`, `read_photo_metadata()`, `learn_look()`, `analyze_image()`, `render_cpu()`, `export_image()` | Capture data and AF coordinates, oriented raster decoding and optional RAW adapter, paired photo fitting, CPU pipeline, mask blending, geometry and ICC tagging |
 | `lumasway-store` | L2 | `create()`, `open()`, `inspect()`, `import_lut()`, `import_mask()`, `render_assets()`, `apply_plan()`, `undo()`, `redo()` | Content-addressed LUTs and masks, immutable revisions, atomic manifest update, cross-process locks, request replay, revision checks and newer-format protection |
 | `lumasway-ai` | L2 | `provider_catalog()`, `propose_plan()`, `test_provider_connection()`, `AuthStore`, OpenRouter PKCE and local discovery | Single-source `provider-catalog.json`, 3 wire protocols (`OpenAiChatCompletions`, `OpenAiCodexResponses` SSE, `AnthropicMessages`), `0600` atomic `auth.json` store with automatic token refresh and Copilot session exchange, 1024px sRGB EXIF-stripped preview scrubbing, consent enforcement, structured JSON parsing with first-principles guardrails, offline diagnostic advisor |
-| `lumasway-ffi` | L3 | `LumaSwaySession` (UniFFI object) | Cross-language async/sync marshaling for Swift (macOS/iOS), Kotlin (Android), and C#/C++ (Windows), panic boundary isolation |
-| `lumasway-cli` | L3 | Subcommands + `--json` envelope + `lumasway mcp` stdio | `clap` CLI, stable exit codes `0..8` (`1` internal error), stdin `--plan -`, shell completions, MCP JSON-RPC 2.0 server |
+| `lumasway-app` | L3 | `Session`, `preview_plan()`, `analyze_project()` | Cached previews, verified project copies and snapshot-based workflows |
+| `lumasway-ffi` | Adapter | Opaque `LumaSwaySession *` | C buffers, synchronous callbacks, error and panic boundaries |
+| `lumasway-cli` | Adapter | Subcommands + `--json` envelope + `lumasway mcp` stdio | `clap` CLI, stable exit codes `0..8` (`1` internal error), stdin `--plan -`, shell completions, MCP JSON-RPC 2.0 server |
 
 ---
+
+[Style comparisons](../guides/style-review.md) run through the safe application layer using the saved recipe and session preview pyramid. Imaging owns measurements and mask checks. The two synchronous C calls `lumasway_session_style_review_json` and `lumasway_mask_quality_json` return owned JSON. Apple apps retain local statistics and rankings. The CLI and full MCP return those values to the caller. Neither operation changes the recipe format.
 
 ## 3. Hybrid RAW and multi-format decoding strategy
 

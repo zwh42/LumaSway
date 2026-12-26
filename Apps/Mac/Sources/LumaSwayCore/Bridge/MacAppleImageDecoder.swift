@@ -1,5 +1,4 @@
 import AppKit
-import CLumaSway
 import CoreGraphics
 import CoreImage
 import Foundation
@@ -8,7 +7,6 @@ import ImageIO
 /// macOS native ImageIO + CIRAWFilter bridge for opening camera RAW / HEIC files in the darkroom
 /// and loading ultra-fast embedded thumbnails during SD card batch culling.
 enum MacAppleImageDecoder {
-    private typealias LinearRenderJob = ApplePhotoSource.LinearRenderJob
     private static let rawExtensions: Set<String> = [
         "raw", "dng", "arw", "cr2", "cr3", "crw", "nef", "nrw", "raf", "rw2", "pef", "orf", "srw", "rwl", "3fr", "fff"
     ]
@@ -60,7 +58,7 @@ enum MacAppleImageDecoder {
             return try RustSession.open(projectDir: projectDir)
         }
         guard let image else { throw CocoaError(.fileReadCorruptFile) }
-        return try platformSession(image: image, sourceKind: sourceKind, projectDir: projectDir, originalToImport: nil)
+        return try RustSession.openAppleImage(image, sourceKind: sourceKind, projectDir: projectDir, originalToImport: nil)
     }
 
     // Match the portable layout written by ProjectStore. Check each component
@@ -102,24 +100,7 @@ enum MacAppleImageDecoder {
             decoded = CIImage(contentsOf: inputURL, options: [.applyOrientationProperty: true]).map { ($0, 0) }
         }
         guard let (ciImage, sourceKind) = decoded else { return nil }
-        return try platformSession(image: ciImage, sourceKind: sourceKind, projectDir: projectDir, originalToImport: inputURL)
-    }
-
-    private static func platformSession(
-        image: CIImage, sourceKind: UInt32, projectDir: URL, originalToImport: URL?
-    ) throws -> RustSession {
-        let job = try LinearRenderJob(image: image)
-        return try withExtendedLifetime(job) {
-            try RustSession.openPlatformRendered(
-                projectDir: projectDir,
-                originalToImport: originalToImport,
-                width: UInt32(job.bounds.width),
-                height: UInt32(job.bounds.height),
-                sourceKind: sourceKind,
-                context: Unmanaged.passUnretained(job).toOpaque(),
-                render: renderFrame
-            )
-        }
+        return try RustSession.openAppleImage(ciImage, sourceKind: sourceKind, projectDir: projectDir, originalToImport: inputURL)
     }
 
     /// Crisp ImageIO thumbnail / full-resolution preview loader.
@@ -180,12 +161,5 @@ enum MacAppleImageDecoder {
             return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         }
         return nil
-    }
-
-    private static let renderFrame: LumaSwayRenderLinearFrame = { context, pixels, _ in
-        guard let context, let pixels else { return false }
-        let job = Unmanaged<LinearRenderJob>.fromOpaque(context).takeUnretainedValue()
-        job.render(into: pixels)
-        return true
     }
 }

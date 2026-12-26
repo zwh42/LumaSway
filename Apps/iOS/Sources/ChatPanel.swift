@@ -60,6 +60,13 @@ struct ChatPanel: View {
         .padding(.horizontal, 13)
         .padding(.vertical, 5)
         .frame(maxHeight: maximumHeight.map { $0 + (starterHeight == nil ? 110 : 160) })
+        .task(id: model.reviewInput) { await model.checks.refresh(model.reviewInput, session: model.session) }
+        .alert(language.text("Apply these changes?", "确认应用这组调整？"),
+               isPresented: Binding(get: { model.checks.pending != nil }, set: { if !$0 { model.checks.pending = nil } }),
+               presenting: model.checks.pending) { input in
+            Button(language.text("Back to preview", "返回预览"), role: .cancel) {}
+            Button(language.text("Apply anyway", "确认应用")) { Task { await model.commitPreview(approved: input) } }
+        } message: { _ in Text(model.checks.result?.reasons(language == .zhCN) ?? "") }
         .sheet(isPresented: $showSteps) { stepsSheet }
         .task(id: SetupCheck(configuration: configuration, revision: model.settingsRevision)) {
             setup = nil
@@ -155,6 +162,9 @@ struct ChatPanel: View {
                         else {
                             VStack(alignment: .leading, spacing: 4) {
                                 if turn.generatedByAI { generatedLabel }
+                                if turn.state == .discarded && turn.plan.baseRevision == model.info.currentRevision {
+                                    Button(language.text("Revisit this version", "重新预览此版")) { model.revisit(turn) }
+                                }
                                 Text(turn.explanation).font(.footnote).foregroundStyle(.secondary)
                                 ReferenceAdviceList(directions: turn.directions, controls: model.schema.controls, language: language)
                             }
@@ -282,6 +292,14 @@ struct ChatPanel: View {
             case .staged:
                 if configuration.isMainland && candidate.generatedByAI && candidate.id == model.currentCandidate?.id {
                     parameterReadings
+                }
+                if let input = model.reviewInput {
+                    ReviewSummary(checks: model.checks, input: input, zh: language == .zhCN,
+                        useStrength: model.updateStrength, refine: connected ? {
+                            model.draftReview(candidate, language: language, focus: $0)
+                            typing.wrappedValue = true
+                        } : nil)
+                        .disabled(model.pendingPrompt != nil)
                 }
                 strength(candidate)
                 ViewThatFits(in: .horizontal) {
@@ -453,6 +471,8 @@ struct ChatPanel: View {
                                  hasReference: model.references != nil && model.sendPhoto && configuration.canAttachPhoto,
                                  connected: connected)
             }
+            ProtectionButton(checks: model.checks, session: model.session, project: model.info,
+                             zh: language == .zhCN, prompt: $model.prompt)
             referenceButton(pair: false)
             referenceButton(pair: true)
             Button {

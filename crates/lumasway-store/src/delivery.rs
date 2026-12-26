@@ -3,7 +3,7 @@
 use super::{ProjectStore, sha256_file};
 use lumasway_color::TargetColorSpace;
 use lumasway_contract::InputClassification;
-use lumasway_imaging::{ExportFormat, ExportOptions, RenderOptions, render_and_export};
+use lumasway_imaging::{ExportFormat, ExportOptions, RenderOptions, render_and_export_checked};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -31,6 +31,8 @@ pub enum Request {
         projects: Vec<PathBuf>,
         format: ExportFormat,
         color_space: TargetColorSpace,
+        #[serde(default)]
+        verification: lumasway_imaging::Verification,
         quality: Option<u8>,
         max_edge: Option<u32>,
     },
@@ -53,6 +55,8 @@ struct Job {
     engine: String,
     format: ExportFormat,
     color_space: TargetColorSpace,
+    #[serde(default)]
+    verification: lumasway_imaging::Verification,
     quality: u8,
     max_edge: Option<u32>,
     rows: Vec<Row>,
@@ -120,7 +124,7 @@ impl Job {
     fn output(&self, dir: &Path, i: usize) -> PathBuf {
         let ext = match self.format {
             ExportFormat::Jpeg => "jpg",
-            ExportFormat::Png => "png",
+            ExportFormat::Png | ExportFormat::Png16 => "png",
             ExportFormat::Webp => "webp",
             ExportFormat::Tiff16 | ExportFormat::Tiff32 => "tif",
         };
@@ -166,7 +170,7 @@ impl Job {
             return Err("Decoder mismatch".into());
         }
         let tmp = NamedTempFile::new_in(dir)?;
-        render_and_export(
+        render_and_export_checked(
             &decoded,
             &saved.recipe,
             Some(&assets),
@@ -179,9 +183,11 @@ impl Job {
                 format: self.format,
                 jpeg_quality: self.quality,
             },
+            self.verification,
             &|| false,
         )?;
-        tmp.as_file().sync_all()?;
+        // Encoding replaced the staging inode. Sync the verified file by name.
+        File::open(tmp.path())?.sync_all()?;
         // A crash after publication but before 'done' can be reconciled by digest.
         self.rows[i].output_sha256 = Some(sha256_file(tmp.path())?);
         self.rows[i].status = Status::Publishing;
@@ -201,7 +207,7 @@ impl Job {
                 v
             })
             .collect();
-        json!({"job":dir,"format":self.format,"quality":self.quality,"colorSpace":self.color_space,"maxEdge":self.max_edge,"engine":self.engine,"rows":rows})
+        json!({"job":dir,"format":self.format,"verification":self.verification,"quality":self.quality,"colorSpace":self.color_space,"maxEdge":self.max_edge,"engine":self.engine,"rows":rows})
     }
 }
 impl Request {
@@ -219,6 +225,7 @@ impl Request {
                 projects,
                 format,
                 color_space,
+                verification,
                 quality,
                 max_edge,
             } => {
@@ -262,6 +269,7 @@ impl Request {
                     engine: ENGINE.into(),
                     format,
                     color_space,
+                    verification,
                     quality: quality.unwrap_or(92),
                     max_edge,
                     rows,

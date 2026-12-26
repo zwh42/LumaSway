@@ -428,6 +428,10 @@ pub struct EditRecipe {
     pub detail_sharpness: f64,
     #[serde(default)]
     pub detail_denoise: f64,
+    #[serde(default, skip_serializing_if = "zero_rolloff")]
+    pub detail_wavelet_denoise: f64,
+    #[serde(default, skip_serializing_if = "zero_rolloff")]
+    pub detail_band_texture: f64,
     #[serde(default)]
     pub effects_vignette: f64,
     #[serde(default)]
@@ -494,6 +498,8 @@ impl Default for EditRecipe {
             detail_texture: 0.0,
             detail_sharpness: 0.0,
             detail_denoise: 0.0,
+            detail_wavelet_denoise: 0.0,
+            detail_band_texture: 0.0,
             effects_vignette: 0.0,
             effects_grain: 0.0,
             effects_fade: 0.0,
@@ -564,6 +570,8 @@ impl EditRecipe {
             "detail.texture" => Some(ControlValue::Number(self.detail_texture)),
             "detail.sharpness" => Some(ControlValue::Number(self.detail_sharpness)),
             "detail.denoise" => Some(ControlValue::Number(self.detail_denoise)),
+            "detail.waveletDenoise" => Some(ControlValue::Number(self.detail_wavelet_denoise)),
+            "detail.bandTexture" => Some(ControlValue::Number(self.detail_band_texture)),
             "effects.vignette" => Some(ControlValue::Number(self.effects_vignette)),
             "effects.grain" => Some(ControlValue::Number(self.effects_grain)),
             _ if id.starts_with("repair.") => repair::get(self.repairs, id).map(ControlValue::Number),
@@ -1061,6 +1069,20 @@ fn control_specs() -> &'static [ControlSpec] {
                     "Edge-aware luminance noise smoothing for high-ISO shots.", "针对高感夜景的保边降噪平滑。",
                     Some(("Off", "关闭")), Some(("Smooth", "强降噪")),
                     "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 47,
+                ),
+                num_spec(
+                    "detail.bandTexture", ControlGroup::Detail, AudienceLevel::Pro,
+                    "Mid-scale texture", "中频纹理", "Surface texture", "表面质感",
+                    "Adjust medium details while retaining fine grain.", "调整中等尺度的纹理，保留细颗粒。",
+                    Some(("Softer", "柔和")), Some(("Defined", "清晰")),
+                    "percent", InputApplicability::All, -100.0, 100.0, 1.0, 0.0, 48,
+                ),
+                num_spec(
+                    "detail.waveletDenoise", ControlGroup::Detail, AudienceLevel::Pro,
+                    "Multiscale denoise", "多尺度降噪", "Reduce fine noise", "减轻细碎噪点",
+                    "Suppress low-amplitude luminance noise at two scales.", "在两个尺度上抑制微弱亮度噪声。",
+                    Some(("Off", "关闭")), Some(("Strong", "强")),
+                    "percent", InputApplicability::All, 0.0, 100.0, 1.0, 0.0, 49,
                 ),
                 // 3-Way Color Grading
                 num_spec(
@@ -1689,6 +1711,8 @@ fn apply_default(recipe: &mut EditRecipe, id: &str) {
         "detail.texture" => recipe.detail_texture = 0.0,
         "detail.sharpness" => recipe.detail_sharpness = 0.0,
         "detail.denoise" => recipe.detail_denoise = 0.0,
+        "detail.waveletDenoise" => recipe.detail_wavelet_denoise = 0.0,
+        "detail.bandTexture" => recipe.detail_band_texture = 0.0,
         "effects.vignette" => recipe.effects_vignette = 0.0,
         "effects.grain" => recipe.effects_grain = 0.0,
         _ if id.starts_with("repair.") => repair::set(&mut recipe.repairs, id, None),
@@ -1746,6 +1770,8 @@ fn apply_value(recipe: &mut EditRecipe, id: &str, value: ControlValue) {
         ("detail.texture", ControlValue::Number(v)) => recipe.detail_texture = v,
         ("detail.sharpness", ControlValue::Number(v)) => recipe.detail_sharpness = v,
         ("detail.denoise", ControlValue::Number(v)) => recipe.detail_denoise = v,
+        ("detail.waveletDenoise", ControlValue::Number(v)) => recipe.detail_wavelet_denoise = v,
+        ("detail.bandTexture", ControlValue::Number(v)) => recipe.detail_band_texture = v,
         ("effects.vignette", ControlValue::Number(v)) => recipe.effects_vignette = v,
         ("effects.grain", ControlValue::Number(v)) => recipe.effects_grain = v,
         (key, ControlValue::Number(v)) if key.starts_with("repair.") => repair::set(&mut recipe.repairs, key, Some(v)),
@@ -1920,6 +1946,12 @@ pub fn blend_recipes(base: &EditRecipe, target: &EditRecipe, t: f64) -> EditReci
         detail_texture: lerp(base.detail_texture, target.detail_texture, t),
         detail_sharpness: lerp(base.detail_sharpness, target.detail_sharpness, t),
         detail_denoise: lerp(base.detail_denoise, target.detail_denoise, t),
+        detail_wavelet_denoise: lerp(
+            base.detail_wavelet_denoise,
+            target.detail_wavelet_denoise,
+            t,
+        ),
+        detail_band_texture: lerp(base.detail_band_texture, target.detail_band_texture, t),
         effects_vignette: lerp(base.effects_vignette, target.effects_vignette, t),
         effects_grain: lerp(base.effects_grain, target.effects_grain, t),
         repairs: repair::blend(base.repairs, target.repairs, t),

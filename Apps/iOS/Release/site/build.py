@@ -14,7 +14,7 @@ RELEASE = SITE.parent
 RESOURCES = RELEASE.parent / "Resources"
 LOCALES = {"en-US": "en", "zh-Hans": "zh-Hans"}
 FIELDS = {"host", "operatorName", "supportEmail", "websiteFilingNumber", "appFilingNumber", "privacyEffectiveDate"}
-SUPPORT_FIELDS = {"supportAddress", "supportPhone"}
+SUPPORT_FIELDS = {"supportAddress", "supportPhone", "privacyEmail"}
 HOST = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}")
 EMAIL = re.compile(r"[A-Za-z0-9.!_+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 PHONE = re.compile(r"\+?[0-9]+")
@@ -53,6 +53,13 @@ def read_contact(path, draft, email_contact_only):
             raise ValueError("Provide the confirmed public DNS hostname.")
         if not data["operatorName"] or not EMAIL.fullmatch(data["supportEmail"]):
             raise ValueError("Provide the confirmed operator name and contact email.")
+        if data["privacyEmail"] and not EMAIL.fullmatch(data["privacyEmail"]):
+            raise ValueError("Provide a valid privacy contact.")
+        if data["host"] == "beyondthisday.cc" and (
+            data["supportEmail"] != "support@beyondthisday.cc" or
+            data["privacyEmail"] != "privacy@beyondthisday.cc"
+        ):
+            raise ValueError("Use the studio support and privacy addresses.")
         domain = data["supportEmail"].rsplit("@", 1)[1].lower()
         if domain in {"example.com", "example.net", "example.org"}:
             raise ValueError("Provide an active support mailbox.")
@@ -100,7 +107,7 @@ def build(out, config, draft, local_advisor_only=False, email_contact_only=False
     privacy_digests = {}
     for locale, lang in LOCALES.items():
         zh = lang == "zh-Hans"
-        metadata = json.loads((RELEASE / "metadata" / f"{locale}.json").read_text(encoding="utf-8"))
+        # These HTML filenames are retained for clients using the previous Pages site.
         policy_source = RELEASE / "LocalAdvisorResources" if local_advisor_only else RESOURCES
         policy_bytes = (policy_source / f"PrivacyPolicy-{lang}.txt").read_bytes()
         privacy_digests[lang] = sha256(policy_bytes).hexdigest()
@@ -115,6 +122,9 @@ def build(out, config, draft, local_advisor_only=False, email_contact_only=False
         email = contact["supportEmail"]
         contact_line = (f'<p><a href="mailto:{esc(email)}">{esc(email)}</a></p>' if email else
                         "<p>支持邮箱待确认。</p>" if zh else "<p>Support email pending.</p>")
+        private_contact = esc(contact["privacyEmail"] or email)
+        privacy_line = (f'<p><a href="mailto:{private_contact}">{private_contact}</a></p>'
+                        if private_contact else contact_line)
         address = contact["supportAddress"]
         phone = contact["supportPhone"]
         dial = dial_number(phone)
@@ -186,9 +196,9 @@ def build(out, config, draft, local_advisor_only=False, email_contact_only=False
             )
         for section, title, description, body in [
             ("support", support_title, support_description, support_body + support_details),
-            ("privacy", privacy_title, privacy_description, "".join(sections) + contact_line),
+            ("privacy", privacy_title, privacy_description, "".join(sections) + privacy_line),
         ]:
-            (out / Path(metadata[f"{section}Path"]).name).write_text(
+            (out / f"{section}-{lang}.html").write_text(
                 page(lang, title, description, body, contact, draft, section), encoding="utf-8"
             )
     description = "照片调色、滑动对比与版本管理。"

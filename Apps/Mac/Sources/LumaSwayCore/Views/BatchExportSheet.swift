@@ -7,6 +7,7 @@ struct ExportJobRequest: Encodable, Sendable {
     var projects: [String]?
     var format: String?
     var colorSpace: String?
+    var verification: String?
     var quality: Int?
     var maxEdge: UInt32?
     var index: Int?
@@ -73,6 +74,7 @@ struct BatchExportSheet: View {
     @State var paths: [String]
     @State var format = "jpeg"
     @State var colorSpace = "srgb"
+    @State var verification = ExportVerification.standard
     @State var quality = 92
     @State var maxEdge: UInt32?
     @State private var queue = ExportQueue.shared
@@ -96,7 +98,7 @@ struct BatchExportSheet: View {
                         "Each photo uses its saved revision at queue time. Originals and projects stay in place.")
                 HStack {
                     Picker(zh ? "格式" : "Format", selection: $format) {
-                        ForEach(["jpeg", "png", "webp", "tiff16", "tiff32"], id: \.self) { Text($0.uppercased()) }
+                        ForEach(["jpeg", "png", "png16", "webp", "tiff16", "tiff32"], id: \.self) { Text($0.uppercased()) }
                     }
                     Picker(zh ? "色域" : "Space", selection: $colorSpace) {
                         Text("sRGB").tag("srgb")
@@ -109,6 +111,7 @@ struct BatchExportSheet: View {
                         }
                     }
                 }
+                VerificationPicker(mode: $verification, zh: zh)
                 if format == "jpeg" {
                     Stepper((zh ? "JPEG 质量 " : "JPEG quality ") + String(quality), value: $quality, in: 1...100)
                 }
@@ -188,7 +191,7 @@ struct BatchExportSheet: View {
         panel.nameFieldStringValue = zh ? "弄影成片" : "LumaSway exports"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         queue.start(.init(action: "create", job: url.path, projects: paths, format: format,
-                          colorSpace: colorSpace, quality: quality, maxEdge: maxEdge))
+                          colorSpace: colorSpace, verification: verification.rawValue, quality: quality, maxEdge: maxEdge))
     }
 
     private func openJob() {

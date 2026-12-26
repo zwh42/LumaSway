@@ -10,3 +10,6 @@
 **/__pycache__/
 
 /distribution/mac-app-store/LumaSwayStore.xcodeproj/
+
+# Private App Store deployment contacts
+/Apps/iOS/Release/site/contact.studio.json

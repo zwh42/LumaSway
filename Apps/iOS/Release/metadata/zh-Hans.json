@@ -3,6 +3,6 @@
   "subtitle": "照片调色与修图",
   "description": "从「照片」或「文件」选取一张或多张照片。项目库还可以从同一 Wi‑Fi 下支持 FTP 的兼容相机接收 JPEG 和 RAW 原片。用直方图查看明暗分布，再用曲线、色温、裁剪、风格和 LUT 调整画面。\n\n左右滑动分界线，对比原片与修改后的照片。每次手动调整都能撤销或重做，点「完成」保存本轮修改。随时返回之前的版本，保留原片。\n\n支持导出 JPEG、PNG、WebP 或 16 位 TIFF。RAW 支持取决于相机格式和解码器。手动编辑和渲染都在本机完成。",
   "keywords": "照片编辑,摄影后期,风格滤镜,直方图,RAW,LUT,调色曲线,曝光补偿,白平衡",
-  "supportPath": "/support-zh-Hans.html",
-  "privacyPath": "/privacy-zh-Hans.html"
+  "supportPath": "/lumasway/support/",
+  "privacyPath": "/lumasway/privacy/"
 }

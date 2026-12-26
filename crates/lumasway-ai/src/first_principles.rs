@@ -830,25 +830,26 @@ pub fn synthesize_first_principles_plan(
 
         // Adapt style exposure to THIS photo's actual luminance rather than pasting blindly.
         if let Some(exp) = find_scalar(&ops, "light.exposure") {
-            if exp > 0.25 && (req.stats.luma_p50 > 0.55 || req.stats.highlight_clip_ratio > 0.04) {
-                let adapted = (exp * 0.4).min(0.15);
+            let delta = exp - req.current_recipe.light_exposure;
+            if delta > 0.25 && (req.stats.luma_p50 > 0.55 || req.stats.highlight_clip_ratio > 0.04) {
+                let adapted = req.current_recipe.light_exposure + (delta * 0.4).min(0.15);
                 upsert_op(
                     &mut ops,
                     "light.exposure",
                     json!(adapted),
                     if is_zh {
                         format!(
-                            "原图已偏亮或高光接近上限，将风格曝光收敛至 +{:.2} EV 以保护亮部",
+                            "原图已偏亮或高光接近上限，将风格曝光收敛至 {:+.2} EV 以保护亮部",
                             adapted
                         )
                     } else {
                         format!(
-                            "Trimmed style exposure to +{:.2} EV because the input is already bright or near highlight clipping",
+                            "Trimmed style exposure to {:+.2} EV because the input is already bright or near highlight clipping",
                             adapted
                         )
                     },
                 );
-            } else if exp < -0.10 && req.stats.luma_p50 < 0.28 && !intent.explicit_darken {
+            } else if delta < -0.10 && req.stats.luma_p50 < 0.28 && !intent.explicit_darken {
                 ops.retain(|o| o.control_id() != "light.exposure");
                 protected_notes.push(if is_zh {
                     "底片本身偏暗，跳过风格负曝光并保留暗部结构".into()
@@ -913,7 +914,7 @@ pub fn synthesize_first_principles_plan(
         upsert_op(
             &mut ops,
             "light.exposure",
-            json!(0.35),
+            json!((req.current_recipe.light_exposure + 0.35).min(5.0)),
             if is_zh {
                 "当前画面整体偏暗（p50 < 0.28），轻提曝光 +0.35 EV 建立正常中间调骨架"
             } else {
@@ -1545,12 +1546,12 @@ pub fn sanitize_and_enforce_guardrails(
     } else if req.stats.highlight_clip_ratio > 0.04
         && !intent.explicit_brighten
         && let Some(exp) = find_scalar(&plan.operations, "light.exposure")
-        && exp > 0.35
+        && exp - req.current_recipe.light_exposure > 0.35 + 1e-9
     {
         upsert_op(
             &mut plan.operations,
             "light.exposure",
-            json!(0.25),
+            json!(modest_exposure_target(req)),
             if is_zh {
                 "护栏修正：高光接近上限，将曝光增幅限制在 +0.25 EV 防止天空死白"
             } else {

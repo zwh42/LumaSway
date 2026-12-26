@@ -1,6 +1,6 @@
 # 弄影 Mac 商店版验收 · Mac App Store verification
 
-2026-12-12 · [发行配置与操作 / Release workflow](../../distribution/mac-app-store/README.md) · [Mac 支持](https://zwh42.github.io/LumaSway/mac/support-zh-Hans.html) · [Mac privacy](https://zwh42.github.io/LumaSway/mac/privacy-en.html)
+2026-12-12 · [发行配置与操作 / Release workflow](../../distribution/mac-app-store/README.md) · [Mac 支持](https://beyondthisday.cc/lumasway/support/) · [Mac privacy](https://beyondthisday.cc/en/lumasway/privacy/)
 
 ## 发行候选 / Candidate
 

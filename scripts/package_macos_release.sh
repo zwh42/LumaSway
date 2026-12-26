@@ -7,7 +7,7 @@ APP_BUNDLE="${ROOT}/build/LumaSway.app"
 OUT_DIR="${ROOT}/build/release"
 STAGE_DIR="${ROOT}/build/dmg-stage"
 
-if [[ ! -x "${APP_BUNDLE}/Contents/Helpers/lumasway-scenes" || ! -x "${APP_BUNDLE}/Contents/Helpers/lumasway-hdr" || ! -x "${APP_BUNDLE}/Contents/Helpers/lumasway-decode" ]]; then
+if [[ ! -x "${APP_BUNDLE}/Contents/Helpers/lumasway-portrait" || ! -x "${APP_BUNDLE}/Contents/Helpers/lumasway-scenes" || ! -x "${APP_BUNDLE}/Contents/Helpers/lumasway-hdr" || ! -x "${APP_BUNDLE}/Contents/Helpers/lumasway-decode" ]]; then
   echo "App bundle or scene helper missing at ${APP_BUNDLE}; building first..."
   "${ROOT}/scripts/build_macos_app.sh"
 fi
@@ -42,7 +42,7 @@ rm -rf "${STAGE_DIR}"
 
 echo "[3/4] Creating standalone CLI archive ${CLI_NAME}..."
 tar -czf "${OUT_DIR}/${CLI_NAME}" \
-  -C "${APP_BUNDLE}/Contents/Helpers" lumasway lumasway-scenes lumasway-hdr lumasway-decode \
+  -C "${APP_BUNDLE}/Contents/Helpers" lumasway lumasway-scenes lumasway-portrait lumasway-hdr lumasway-decode \
   -C "${ROOT}" LICENSE THIRD_PARTY_NOTICES
 
 echo "[4/4] Writing SHA256SUMS.txt..."

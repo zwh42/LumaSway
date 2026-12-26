@@ -679,6 +679,16 @@ public struct EditRecipe: Codable, Equatable, Sendable {
     public var detailTexture: Double
     public var detailSharpness: Double
     public var detailDenoise: Double
+    public var detailWaveletDenoise: Double? = nil
+    public var detailBandTexture: Double? = nil
+    var waveletAmount: Double {
+        get { detailWaveletDenoise ?? 0 }
+        set { detailWaveletDenoise = newValue == 0 ? nil : newValue }
+    }
+    var bandAmount: Double {
+        get { detailBandTexture ?? 0 }
+        set { detailBandTexture = newValue == 0 ? nil : newValue }
+    }
     public var effectsVignette: Double
     public var effectsGrain: Double
     public var effectsFade: Double

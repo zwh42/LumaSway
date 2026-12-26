@@ -58,7 +58,7 @@ iOS 设计对应 [T08](project-plan.zh-CN.md#work)。本轮定义 iPhone 编辑�
 | B · 内核闭环 | 跨编译并验证当前 C ABI 的 iOS 真机和模拟器构建，再接照片导入、项目持久化、预览缓冲、配方提交、撤销与导出。 | JPEG 与真 RAW 样片均正确标注，内嵌预览显示限制。原片 SHA-256 一致，同图同配方同导出选项与 CLI 比对。用同一 JPEG 验证原片、手动和候选画面切换时，32 桶直方图及近黑近白比例与对应的本地渲染一致。真机记录首帧、拖动 p50/p95、峰值内存和热态。先用桌面计划的 33 ms p95 作参考，真机数据后再定 iOS 预算。 |
 | C · Agent 闭环 | 接入设备 Keychain、BYOK 与脱敏预览，完成强度、逐项开关、显式追问和过期恢复。 | 本地替身复现取消、超时、换片、基础版本变化和重复提交。真实服务验证发送对象和载荷，检验未授权时零图片外发。单独记录替身、模拟器与真机结论。 |
 
-目前 macOS 使用 [C ABI 头文件](../../crates/lumasway-ffi/include/lumasway_ffi.h) 和 [Swift 桥接](../../Apps/Mac/Sources/LumaSwayCore/Bridge/RustEngineBridge.swift)，原架构仍规划 UniFFI。iOS 先验证现有 C ABI 链路，绑定迁移单独评估。`preview_plan_recipe_json` 当前按最新配方计算预览，macOS `filteredPlan` 会替换候选的 `baseRevision`。iOS 保留响应原始 `assetId` 与 `baseRevision`，在同一次存储快照内检查并计算预览，提交使用现有 CAS。请求与渲染回调也核对项目、修订与请求标识，避免过期结果覆盖画布。当前 AI FFI 使用缓存统计，C 阶段核对它与发送的配方及预览所对应的版本，并标清统计来自原始输入还是当前成片。 [Rust FFI](../../crates/lumasway-ffi/src/lib.rs) · [macOS EditorViewModel](../../Apps/Mac/Sources/LumaSwayCore/State/EditorViewModel.swift) · [项目存储](../../crates/lumasway-store/src/lib.rs)
+iOS 与 macOS 共用 [C ABI 头文件](../../crates/lumasway-ffi/include/lumasway_ffi.h) 和 [Swift 桥接](../../Apps/Apple/Shared/Bridge/RustEngineBridge.swift)。[共享应用层](../../crates/lumasway-app/src/lib.rs) 对同一存储快照核对 `assetId` 与 `baseRevision`，再计算预览。提交时仍由存储层执行 CAS。每端还要按项目、版本和请求标识丢弃迟到的响应与画面。 [Rust FFI](../../crates/lumasway-ffi/src/lib.rs) · [macOS EditorViewModel](../../Apps/Mac/Sources/LumaSwayCore/State/EditorViewModel.swift) · [项目存储](../../crates/lumasway-store/src/lib.rs)
 
 ## 原型与记录
 

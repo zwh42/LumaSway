@@ -5,6 +5,8 @@
 //! `apply_with_strength` with strict strength-0 bypass.
 //! Modified by LumaSway Contributors, 2026-12-12: moved Cube parsing into a
 //! bounded reader, added per-channel 1D sampling and format-specific readers.
+//! Modified by LumaSway Contributors, 2026-12-21: locate irregular 3DL input
+//! intervals before the existing trilinear interpolation.
 //! Upstream: craft-libs@b2d2a1e948c43d95aa769d4f0a06fe6b869edc39/crates/develop/src/lut.rs.
 //!
 //! 3D LUT profiles: `.cube` files (the plain-text Cube LUT format: `LUT_3D_SIZE`, optional
@@ -33,6 +35,9 @@ pub struct Lut3d {
     pub domain_min: [f32; 3],
     pub domain_max: [f32; 3],
     pub title: Option<String>,
+    /// Strictly increasing normalized 3DL knots, shared by all three axes.
+    /// None retains the original uniform sampling path.
+    pub input_mesh: Option<Box<[f32]>>,
 }
 
 impl Lut3d {
@@ -73,10 +78,17 @@ impl Lut3d {
         let mut frac = [0.0f32; 3];
         for k in 0..3 {
             let span = self.domain_max[k] - self.domain_min[k];
-            let x = (((c[k] - self.domain_min[k]) / span).clamp(0.0, 1.0)) * s;
-            let i = (x.floor() as usize).min(n - 2);
-            idx[k] = i;
-            frac[k] = x - i as f32;
+            let u = ((c[k] - self.domain_min[k]) / span).clamp(0.0, 1.0);
+            if let Some(mesh) = &self.input_mesh {
+                let hi = mesh.partition_point(|&knot| knot <= u).clamp(1, n - 1);
+                idx[k] = hi - 1;
+                frac[k] = (u - mesh[hi - 1]) / (mesh[hi] - mesh[hi - 1]);
+            } else {
+                let x = u * s;
+                let i = (x.floor() as usize).min(n - 2);
+                idx[k] = i;
+                frac[k] = x - i as f32;
+            }
         }
         if self.is_1d() {
             return std::array::from_fn(|k| {

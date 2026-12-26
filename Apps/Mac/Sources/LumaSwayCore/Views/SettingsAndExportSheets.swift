@@ -739,6 +739,7 @@ enum ExportSizeChoice: Hashable {
 public struct ExportSheet: View {
     @Bindable var vm: EditorViewModel
     @State private var format = "jpeg"
+    @State private var verification = ExportVerification.standard
     @State private var colorSpace = "srgb"
     @State private var showQueue = false
     @State private var quality = 92.0
@@ -763,12 +764,15 @@ public struct ExportSheet: View {
                         .accessibilityAddTraits(.isHeader)
                         .fixedSize()
                     Spacer(minLength: 0)
+                    if let session = vm.lookToolsSession {
+                        CubeExportButton(session: session, zh: zh).disabled(vm.isExporting)
+                    }
                     Button(zh ? "批量导出…" : "Batch export…") { showQueue = true }
                         .disabled(vm.isExporting)
                         .sheet(isPresented: $showQueue) {
                             BatchExportSheet(zh: zh, paths: [project.projectPath],
                                              format: format.hasSuffix("-hdr") ? "jpeg" : format,
-                                             colorSpace: colorSpace, quality: Int(quality),
+                                             colorSpace: colorSpace, verification: verification, quality: Int(quality),
                                              maxEdge: maxEdge == 0 ? nil : maxEdge).studioSheet()
                         }
                     Text(verbatim: URL(fileURLWithPath: project.originalPath).lastPathComponent)
@@ -854,7 +858,8 @@ public struct ExportSheet: View {
             Label(vm.strings.exportFormat, systemImage: "doc").font(.headline)
             Picker(vm.strings.exportFormat, selection: $format) {
                 Text("JPEG").tag("jpeg")
-                Text("PNG").tag("png")
+                Text("PNG 8").tag("png")
+                Text("PNG 16").tag("png16")
                 Text("TIFF 16").tag("tiff16")
                 Text("TIFF 32").tag("tiff32")
                 Text("WebP").tag("webp")
@@ -878,7 +883,7 @@ public struct ExportSheet: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else {
-                    let depth = format == "tiff16" ? 16 : 8
+                    let depth = ["png16", "tiff16"].contains(format) ? 16 : 8
                     Text(zh ? "\(depth) 位无损" : "\(depth)-bit lossless")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -887,6 +892,7 @@ public struct ExportSheet: View {
             .frame(height: 24)
 
             Divider().padding(.vertical, 2)
+            if !format.hasSuffix("-hdr") { VerificationPicker(mode: $verification, zh: zh) }
             Label(vm.strings.exportColorSpace, systemImage: "paintpalette").font(.headline)
             Picker(vm.strings.exportColorSpace, selection: $colorSpace) {
                 Text("sRGB").tag("srgb")
@@ -945,7 +951,7 @@ public struct ExportSheet: View {
 
             Button(vm.strings.saveAs, systemImage: "square.and.arrow.up") {
                 guard let maxEdge else { return }
-                vm.exportPhoto(format: format, colorSpace: colorSpace, quality: UInt8(quality), maxEdge: maxEdge)
+                vm.exportPhoto(format: format, colorSpace: colorSpace, quality: UInt8(quality), maxEdge: maxEdge, verification: verification)
             }
             .liquidGlassProminentButton(tint: StudioStyle.tint)
             .keyboardShortcut(.defaultAction)

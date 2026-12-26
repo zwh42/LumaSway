@@ -2584,3 +2584,145 @@ fn image_generation_never_writes_a_proposal() {
     }
     assert_eq!(cli_result(&["inspect", "--project", p])["project"]["currentRevision"], 0);
 }
+
+#[test]
+fn saved_look_and_selection_match_across_cli_and_mcp() {
+    let dir = tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let src = at("source.png");
+    write_test_png(&src);
+    let original = fs::read(&src).unwrap();
+    let project = at("test.photoproj");
+    let p = project.to_str().unwrap();
+    let start = cli_result(&[
+        "project",
+        "create",
+        "--project",
+        p,
+        "--input",
+        src.to_str().unwrap(),
+    ]);
+    let request = at("request.json");
+    let file = request.to_str().unwrap();
+    let mut paint = json!({"project": p,"out":at("paint.png"),"marks":[
+        {"tool":"sample","point":[0.3,0.3],"blend":"protect","tolerance":0.25},
+        {"tool":"brush","points":[[0.1,0.1],[0.3,0.2]],"blend":"add","radius":0.05,"feather":0.8}
+    ]});
+    fs::write(file, paint.to_string()).unwrap();
+    let mask = cli_result(&["mask", "create", "--request", file]);
+    assert_eq!(mask["revision"], 0);
+    paint["out"] = json!(at("paint-mcp.png"));
+    assert_eq!(mcp_call("create_mask", paint)["isError"], false);
+    assert_eq!(
+        fs::read(at("paint.png")).unwrap(),
+        fs::read(at("paint-mcp.png")).unwrap()
+    );
+    let plan = json!({"schemaVersion":1,"requestId":"look","assetId":start["assetId"],"baseRevision":0,
+        "operations":[{"op":"set","id":"detail.waveletDenoise","value":42},
+            {"op":"set","id":"detail.bandTexture","value":-20},
+            {"op":"set","id":"effects.fade","value":14}]});
+    fs::write(file, plan.to_string()).unwrap();
+    cli_result(&["recipe", "apply", "--project", p, "--plan", file]);
+    let manifest = fs::read(project.join("manifest.json")).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&manifest).unwrap()["formatVersion"],
+        3
+    );
+    let cube = at("baked.cube");
+    let report = cli_result(&[
+        "lut",
+        "export",
+        "--project",
+        p,
+        "--out",
+        cube.to_str().unwrap(),
+    ]);
+    assert_eq!(report["included"], json!(["effects.fade"]));
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        mcp_call("export_lut", json!({"project":p,"out":at("mcp.cube")}))["isError"],
+        false
+    );
+    assert_eq!(
+        mcp_call("export_lut", json!({"project":p,"out":cube}))["isError"],
+        true
+    );
+    assert_eq!(fs::read(&cube).unwrap(), fs::read(at("mcp.cube")).unwrap());
+    let png = at("strict.png");
+    let report = cli_result(&[
+        "export",
+        "--project",
+        p,
+        "--out",
+        png.to_str().unwrap(),
+        "--format",
+        "png16",
+        "--verification",
+        "strict",
+    ]);
+    assert_eq!(report["meanAbsoluteError"], 0.0);
+    let other = mcp_call(
+        "export_image",
+        json!({"project":p,"out":at("other.png"),"format":"png16","verification":"strict"}),
+    );
+    assert_eq!(other["isError"], false, "{other}");
+    let bytes = fs::read(&png).unwrap();
+    assert_eq!(&bytes[24..26], &[16, 2]);
+    assert_eq!(bytes, fs::read(at("other.png")).unwrap());
+    assert_eq!(manifest, fs::read(project.join("manifest.json")).unwrap());
+    assert_eq!(original, fs::read(&src).unwrap());
+}
+
+#[test]
+fn proposal_review_checks_effective_targets_and_never_commits() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let photo = root.join("sample.png");
+    write_test_png(&photo);
+    let project = root.join("sample.photoproj");
+    let path = project.to_str().unwrap();
+    let info = cli_result(&["project","create","--input",photo.to_str().unwrap(),"--project",path]);
+    let plan = json!({"schemaVersion":1,"assetId":info["assetId"],"baseRevision":0,
+        "requestId":"review","operations":[{"op":"set","id":"light.exposure","value":3}]});
+    let points = json!([{"x":0.5,"y":0.5,"goal":"color"}]);
+    let plan_path = root.join("plan.json");
+    let points_path = root.join("points.json");
+    fs::write(&plan_path,plan.to_string()).unwrap();
+    fs::write(&points_path,points.to_string()).unwrap();
+    let mut args = json!({"project":path,"points":points,"plan":plan});
+    for strength in [0.,0.5,1.] {
+        args["strength"]=json!(strength);
+        let cli=cli_result(&["review-plan","--project",path,"--plan",plan_path.to_str().unwrap(),
+            "--points",points_path.to_str().unwrap(),"--strength",&strength.to_string()]);
+        assert_eq!(mcp_call("review_plan",args.clone())["structuredContent"],cli);
+        let risks=cli["confirm"].as_array().unwrap();
+        assert_eq!(risks.contains(&json!("exposure")),strength>0.7);
+        if strength == 0. {assert_eq!(cli["before"],cli["after"]);}
+        else {assert_eq!(cli["targets"]["light.exposure"],3.*strength);}
+    }
+    let skill = root.join("personal.md");
+    let replacement = root.join("second.json");
+    fs::write(&skill, "Lift shadows gently.").unwrap();
+    let mut refine = vec!["ai","plan","--project",path,"--profile","mock","--prompt","Lift shadows",
+        "--skill-file",skill.to_str().unwrap(),"--refine",plan_path.to_str().unwrap(),"--points",
+        points_path.to_str().unwrap(),"--strength","0.5","--out",replacement.to_str().unwrap()];
+    let result = cli_result(&refine);
+    assert_eq!(result["review"]["checks"][0]["point"], points[0]);
+    assert!(replacement.is_file());
+    refine.pop();
+    refine.extend([plan_path.to_str().unwrap(),"--json"]);
+    assert_ne!(run_json(&refine).0,0);
+    assert_eq!(fs::read_to_string(&plan_path).unwrap(), plan.to_string());
+    args["points"][0]["x"]=json!(1.1);
+    assert_eq!(mcp_call("review_plan",args.clone())["isError"],true);
+    args["points"]=json!(vec![points[0].clone();5]);
+    assert_eq!(mcp_call("review_plan",args.clone())["isError"],true);
+    args["points"]=points;
+    args["plan"]["operations"]=json!([{"op":"set","id":"geometry.crop","value":{"x":0,"y":0,"width":0.5,"height":0.5}}]);
+    let response=mcp_call("review_plan",args);
+    assert_eq!(response["structuredContent"]["comparable"],false,"{response}");
+    assert!(response["structuredContent"]["checks"][0]["after"].is_null());
+    assert_eq!(cli_result(&["inspect","--project",path])["project"]["currentRevision"],0);
+    cli_result(&["recipe","apply","--project",path,"--plan",plan_path.to_str().unwrap()]);
+    assert_eq!(run_json(&["review-plan","--project",path,"--plan",plan_path.to_str().unwrap(),"--json"]).0,6);
+}

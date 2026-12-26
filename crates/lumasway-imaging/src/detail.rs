@@ -190,3 +190,71 @@ mod tests {
         }
     }
 }
+
+/// Undecimated B-spline wavelet bands. Separate luminance from chromaticity,
+/// keep large coefficients (edges), and never clamp scene highlights to SDR.
+pub(super) fn multiscale(
+    w: usize,
+    pixels: &mut [[f32; 3]],
+    texture: f32,
+    noise: f32,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), ImagingError> {
+    let h = pixels.len() / w;
+    let mut low: Vec<f32> = pixels.par_iter().map(|&p| rec2020_luma(p)).collect();
+    let mut temp = vec![0.; low.len()];
+    let mut next = vec![0.; low.len()];
+    for step in [1usize, 2] {
+        check_cancelled(cancelled)?;
+        for horizontal in [true, false] {
+            let (input, out) = if horizontal {
+                (&low, &mut temp)
+            } else {
+                (&temp, &mut next)
+            };
+            out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+                for (x, s) in row.iter_mut().enumerate() {
+                    let i = y * w + x;
+                    let (n, limit, stride) = if horizontal { (x, w, 1) } else { (y, h, w) };
+                    let pair = |d: usize| {
+                        input[i - stride * d.min(n)] + input[i + stride * d.min(limit - 1 - n)]
+                    };
+                    *s = (6. * input[i] + 4. * pair(step) + pair(2 * step)) / 16.;
+                }
+            });
+            check_cancelled(cancelled)?;
+        }
+        pixels.par_iter_mut().enumerate().for_each(|(i, p)| {
+            let l = rec2020_luma(*p);
+            if l <= 1e-6 {
+                return;
+            }
+            let band = low[i] - next[i];
+            let sigma = (0.004 + 0.032 * next[i].max(0.).sqrt()) / step as f32;
+            let attenuation = noise / (1. + (band / sigma).powi(4));
+            let boost = if step == 2 {
+                texture * 0.85 / (1. + (band / (8. * sigma)).powi(2))
+            } else {
+                0.
+            };
+            let scale = (1. + (boost - attenuation) * band / l).clamp(0.25, 4.);
+            for channel in p {
+                *channel *= scale;
+            }
+        });
+        std::mem::swap(&mut low, &mut next);
+    }
+    Ok(())
+}
+
+#[test]
+fn multiscale_reduces_noise_without_blurring_step() {
+    let mut pixels: Vec<_> = (0..1024)
+        .map(|i| {
+            [if i % 32 >= 16 { 0.85 } else { 0.2 } + if i % 2 == 0 { 0.004 } else { -0.004 }; 3]
+        })
+        .collect();
+    multiscale(32, &mut pixels, 0., 1., &|| false).unwrap();
+    assert!((pixels[8][0] - pixels[9][0]).abs() < 0.002);
+    assert!(pixels[16][0] - pixels[15][0] > 0.63);
+}

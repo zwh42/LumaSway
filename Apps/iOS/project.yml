@@ -11,6 +11,7 @@ options:
   developmentLanguage: en
 settings:
   base:
+    LUMASWAY_SUPPORT_URL: "https://beyondthisday.cc/lumasway/support/"
     SWIFT_VERSION: '6.0'
     'ARCHS[sdk=iphonesimulator*]': arm64
     SWIFT_INCLUDE_PATHS: '$(SRCROOT)/../../crates/lumasway-ffi/include'
@@ -21,39 +22,14 @@ settings:
   configs:
     AppStoreBYOK:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_REVIEWED_BYOK"
-      MARKETING_VERSION: '0.1.4'
+      MARKETING_VERSION: '0.1.5'
 targets:
   LumaSway:
     type: application
     platform: iOS
     sources:
       - Sources
-      - ../Mac/Sources/LumaSwayCore/Bridge/RustEngineBridge.swift
-      - ../Mac/Sources/LumaSwayCore/Models/EditorModels.swift
-      - ../Mac/Sources/LumaSwayCore/Models/AppStrings.swift
-      - ../Mac/Sources/LumaSwayCore/Models/BatchIngestModels.swift
-      - ../Mac/Sources/LumaSwayCore/Models/CaptureInfo.swift
-      - ../Mac/Sources/LumaSwayCore/Models/LocalAdjustmentLayer.swift
-      - ../Mac/Sources/LumaSwayCore/Models/PhotoFrame.swift
-      - ../Mac/Sources/LumaSwayCore/Models/SeriesGrade.swift
-      - ../Mac/Sources/LumaSwayCore/Models/ShootReport.swift
-      - ../Mac/Sources/LumaSwayCore/Models/CropEditSession.swift
-      - ../Mac/Sources/LumaSwayCore/Models/CropGeometry.swift
-      - ../Mac/Sources/LumaSwayCore/State/LookImports.swift
-      - ../Mac/Sources/LumaSwayCore/State/LibrarySceneAnalyzer.swift
-      - ../Mac/Sources/LumaSwayCore/State/MacVisionCullingAnalyzer.swift
-      - ../Mac/Sources/LumaSwayCore/State/StoreFileAccess.swift
-      - ../Mac/Sources/LumaSwayCore/Bridge/GainMapExport.swift
-      - ../Mac/Sources/LumaSwayCore/Bridge/HDRGainMap.swift
-      - ../Mac/Sources/LumaSwayCore/Bridge/EDRInspection.swift
-      - ../Mac/Sources/LumaSwayCore/Views/ScopeImages.swift
-      - ../Mac/Sources/LumaSwayCore/Views/ToneCurveEditing.swift
-      - ../Mac/Sources/LumaSwayCore/Views/MaskBrush.swift
-      - ../Mac/Sources/LumaSwayCore/Views/VisionMaskView.swift
-      - ../Mac/Sources/LumaSwayCore/Views/PointColorPanel.swift
-      - ../Mac/Sources/LumaSwayCore/Views/AgentRobotIcon.swift
-      - ../Mac/Sources/LumaSwayCore/Views/ReferenceAdviceList.swift
-      - ../Mac/Sources/LumaSwayCore/Views/PhotoSkillPicker.swift
+      - ../Apple/Shared
       - path: Resources
         buildPhase: resources
       - path: ../../docs/planning/ios-prototype/rainy-street.jpg
@@ -80,7 +56,7 @@ targets:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
         AppStoreBYOK:
-          CURRENT_PROJECT_VERSION: 22
+          CURRENT_PROJECT_VERSION: 23
         AppStore:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY"
           INFOPLIST_KEY_NSFaceIDUsageDescription: ""

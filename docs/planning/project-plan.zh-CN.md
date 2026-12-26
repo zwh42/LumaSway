@@ -83,23 +83,25 @@
 按照 John Ousterhout《软件设计的哲学》的**深度模块（Deep Modules）**、**向下拉复杂度（Pull Complexity Downwards）**、**信息隐藏**和**把错误定义到不存在**原则，将全部核心逻辑收敛进单一跨平台 Rust Workspace，Mac/iOS/Windows/Android 仅保留薄原生界面壳：
 
 ```text
-Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
-      \              |              |              /                 |
-       +-------------+--------------+-------------+                  |
-                     |  lumasway-ffi (UniFFI)                        | 直接链接 Rust
-                     v                                               v
-               lumasway-app (Session 统一门面)                 lumasway-cli (clap + MCP)
-               /             |              \
-     lumasway-store    lumasway-imaging    lumasway-ai
-     .photoproj包      解码/分析/渲染       BYOK开放平台API
-     锁/CAS/幂等       CPU参考+未来wgpu     脱敏/解析/修复
-                             |
-             +---------------+---------------+
-             |                               |
-       lumasway-color                lumasway-contract
-       单调曲线/3D LUT/色空间         参数目录/预设/双语解释
-       CIEDE2000/PSNR/SSIM           配方/计划/强度插值/Schema
+ macOS + iOS          Android / Windows (planned)     CLI / MCP
+      |                         |                        |
+ Apple/Shared/Bridge      native bindings                 |
+      +----------- C ABI -------+                        |
+                   |                                     |
+              lumasway-ffi                         lumasway-cli
+                   |                                     |
+                   +----------- lumasway-app ------------+
+                                  Session
+                            preview_plan / analyze_project
+                                     |
+           lumasway-ai --------> lumasway-store
+                |                    |
+                +----------> lumasway-imaging
+                              /            \
+                     lumasway-color    lumasway-contract
 ```
+
+当前以 [C ABI 与安全 Rust 应用层](../architecture/architecture.zh-CN.md) 为准。CLI/MCP 和原生桥接也可直接使用单一模块及可选的 AI 接口。UniFFI 仍是后续可评估的绑定方案。见[多端验收](platform-verification.md)。
 
 | 模块（Crate / 目录） | 层级 | 窄接口职责 | 内部隐藏的复杂度 |
 | :--- | :--- | :--- | :--- |
@@ -108,8 +110,9 @@ Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
 | `crates/lumasway-imaging` | L1 | `decode()`、`analyze()`、`render()`、`export()` | 多格式光栅解码（JPEG/PNG/TIFF/WebP/BMP）与 RAW 缝隙、EXIF 方向、完整浮点管线、直方图/分位数/过曝诊断、多格式导出与 ICC 写入 |
 | `crates/lumasway-store` | L2 | `create()`、`open()`、`inspect()`、`import_lut()`、`apply_plan()`、`undo()`、`redo()`、`relink()` | `.photoproj` 目录包、内容寻址 LUT 与历史快照、跨进程排他锁、先查 `requestId` 幂等再做 `baseRevision` CAS、先写 blob 再原子替换 `manifest.json`、遇到未知高版本只读打开 |
 | `crates/lumasway-ai` | L2 | `provider_catalog()`、`propose_plan()`、`test_provider_connection()`、`AuthStore` 与 OAuth 登录流 | 单源 `knowledge/provider-catalog.json`、三协议传输（OpenAI Chat Completions / Codex Responses SSE / Anthropic Messages）、浏览器 PKCE 与 RFC 8628 设备码登录、Copilot 会话令牌换取与自动刷新、`0600` 原子 `auth.json`、1024px 去 EXIF/GPS 缩略图脱敏与离线诊断顾问 |
-| `crates/lumasway-cli` | L3 | `lumasway` 子命令与 `lumasway mcp` stdio 服务 | `clap` 命令行、统一 JSON 信封、稳定退出码 `0..8`、stdin `--plan -`、无外部运行时依赖的 JSON-RPC 2.0 MCP 服务器 |
-| `crates/lumasway-ffi`（后续 M2） | L3 | UniFFI 导出 `LumaSwaySession` | 自动生成 Swift（macOS/iOS）、Kotlin（Android）与 C#/C++（Windows）绑定，隔离 panic |
+| `crates/lumasway-app` | L3 | `Session`、`preview_plan`、`analyze_project` | 交互预览、缓存复用、版本校验及项目分析 |
+| `crates/lumasway-cli` | 入口 | `lumasway` 子命令与 `lumasway mcp` stdio 服务 | `clap` 命令行、统一 JSON 信封、稳定退出码 `0..8`、stdin `--plan -`、无外部运行时依赖的 JSON-RPC 2.0 MCP 服务器 |
+| `crates/lumasway-ffi` | 入口 | C ABI 导出不透明 `LumaSwaySession` | 隔离指针、回调、所有权与 panic。Apple 已接入，Android 和 Windows 绑定待实现 |
 | `skills/lumasway/SKILL.md` | Agent | 外部 Agent 技能说明 | 教导 Claude Code、Codex、Antigravity 等 Agent 零配置发现、诊断、预览、应用与恢复项目 |
 | `Apps/Mac/`、`Apps/iOS/` 等 | UI 壳 | 平台文件选择、画布呈现、系统 Keychain、双语 UI | 不重复实现参数范围、曲线算法、渲染逻辑或文件锁 |
 
@@ -215,7 +218,7 @@ Mac SwiftUI     iOS SwiftUI     Windows UI     Android UI     lumasway CLI / MCP
 | T04 · 影像引擎与项目存储 | M1 · T02、T03 | `lumasway-imaging`（多格式解码/分析/CPU 渲染/导出）与 `lumasway-store`（锁/幂等/原子提交） | 本轮实现并通过端到端回归 |
 | T05 · AI 顾问、CLI、MCP 与 Skill | M1 · T04 | `lumasway-ai`、`lumasway-cli`（含 `lumasway mcp`）与 `skills/lumasway/SKILL.md` | 本轮实现并实跑全链路 |
 | T06 · RAW 引擎深化与 `wgpu` 加速 | M2 · T04 | 接入 `lightcraft-raw`（含 Apple `CIRAWFilter` 可选回退）与 `wgpu` GPU 管线，跑齐 10 厂商 CC0 矩阵 | CPU/GPU 显示域误差 ≤0.002 |
-| T07 · UniFFI 与 macOS 双语 App | M2 · T05、T06 | `lumasway-ffi` 与 `Apps/Mac/` 原生 SwiftUI 双层界面（中英双语、滑块 ≤33ms、内置 CLI） | 干净 Mac 离线/BYOK/VoiceOver 全通 |
+| T07 · 跨语言桥接与 macOS 双语 App | M2 · T05、T06 | `lumasway-ffi` 与 `Apps/Mac/` 原生 SwiftUI 双层界面（中英双语、滑块 ≤33ms、内置 CLI） | 干净 Mac 离线/BYOK/VoiceOver 全通 |
 | T08 · 跨平台扩展与发布候选 | M3 · T07 | iOS/Windows/Android 探针、多厂商真 Key 与订阅 20 条评测、双语手册、公证打包与回滚流程 | 通过第 10 节全部发布门槛 |
 | T09 · 订阅/Coding Plan/网页登录持续维护（重点） | 长期滚动 · T05 | 维护 `knowledge/provider-catalog.json`、三协议传输、PKCE/设备码登录、macOS/iOS 界面与 `verify_provider_catalog.py` 30 天例行复核 | 每次变更过 `cargo test`、`swift test` 与 `verify_repo.py`；受限消费级订阅均明确分流至 MCP |
 | T10a–d · 无模型选片与分类 | T04、现有导入目录，T05 仅复用 CLI/MCP | 来源隔离 → 跨组查重与序列保护 → 局部质量比较与组合筛选 → 配额候选 | [§11 任务与实验](#photography-roadmap)，已接通只读清单，真实拍摄评测待补 |
@@ -310,6 +313,8 @@ T11 可独立从「已选照片」启动。先用用户指定的分组和代表�
 | v0.8 | 个人规则与多参考图统计 | 用户手选参考组，查看参数中位数与分位范围，自行保存筛选规则。档案仅存本地，可查看、修正、停用和清除，可绕过偏好探索新风格。 |
 | v0.9 | 组照策展与摄影叙事 | 先支持联系表、排序和九宫格，核对重复画面、开场与收尾、色彩节奏和输出顺序，再评估摄影小册子与 PDF。 |
 | v1.0 | 完整流程与发布复核 | 用同一批原片复跑从导入到导出的全流程，核对画质、性能、跨入口一致性、失败恢复和双语交付。 |
+
+**2026-12-24 · 多参考图首轮。** [风格对比](../guides/style-review.zh-CN.md)已支持内置风格场景检查、建议强度、局部细节复测、单组参考统计、组照成片检查和本机排序。统计的是成片读数，未反推参考作者的参数。个人筛选规则与自动学习不在本轮范围。[验收与限制](style-review-verification.md)
 
 **计算摄影的后续依赖。** 先用 T10b–c 的配准与变化区验证同曝光降噪，再试包围融合。T11 复用对应样区，T12 复用布局和长线方向。序列识别可先独立交付，合成须另验多输入溯源和失败回退。 持续推进 RAW 解码、色彩准确性和 GPU 性能。优先评估高 ISO 降噪、自动地平线与透视校正、局部蒙版和包围曝光合成。多帧堆栈、焦点合成、全景拼接、延时去闪烁与超分辨率按样片和资源预算逐项立项。用细节损失、重影、边缘伪影、耗时和峰值内存决定是否进入产品。
 

@@ -44,6 +44,6 @@ echo '{"action":"run","job":"delivery"}' | lumasway batch-export --request - --c
 echo '{"action":"status","job":"delivery"}' | lumasway batch-export --request - --json
 ```
 
-快照支持 list、name、unname 与 restore。恢复要给出目标 revision、当前 baseRevision 和唯一 requestId。任务支持 jpeg、png、webp、tiff16、tiff32，色域 srgb 或 display-p3，JPEG 质量默认 92，省略 maxEdge 保留原尺寸。create 固定已保存版本，run 处理待执行和待核对项，retry 只重试失败项，可用从 0 开始的 index 限定单项。检查 rows 中每项的 status 和 error。任务不覆盖同名文件，也不会重建已标记完成的输出。
+快照支持 list、name、unname 与 restore。恢复要给出目标 revision、当前 baseRevision 和唯一 requestId。任务支持 jpeg、png、[png16 和导出校验](look-tools.zh-CN.md)、webp、tiff16、tiff32，色域 srgb 或 display-p3，JPEG 质量默认 92，省略 maxEdge 保留原尺寸。create 固定已保存版本，run 处理待执行和待核对项，retry 只重试失败项，可用从 0 开始的 index 限定单项。检查 rows 中每项的 status 和 error。任务不覆盖同名文件，也不会重建已标记完成的输出。
 
 MCP 的 probe_photo 直接接收取样对象（含 project 和 probe）。edit_snapshot 和 batch_export 将以上 JSON 放在 request 中，除 list 和 status 外还要在外层设置 confirm 为 true。需要 Apple 解码器时使用 Mac App 内的配套 CLI。

@@ -61,9 +61,13 @@ Always pass `--json` when invoking `lumasway` from an agent. Check the JSON enve
    lumasway mask list --project scene.photoproj --json
    lumasway preset import --project scene.photoproj --file light.xmp --strength 0.7 --dry-run --json
    ```
+   - Use `mask create --request - --json` or `create_mask` with normalized marks on the upright, uncropped image. Default to local brush or sample marks. Only request Apple Vision bases when asked. Review selection coverage before applying. See [examples](../../docs/guides/look-tools.md).
+   - `export_lut` includes only the display look. Report `skipped` and `roundTrip` and reimport at strength 1. Avoid applying the same adjustments twice. For detail control use `detail.bandTexture` (−100…100) and `detail.waveletDenoise` (0…100).
    - LUT and mask imports register project assets. Set `look.lut` to `{"sha256":"<LUT digest>","strength":0.7}` and `look.mask` to `{"sha256":"<mask digest>","inverted":false}` using the respective returned digests. Use `reset` to remove either from the recipe.
    - The LUT reader accepts separate 1D or 3D Cube, integer 3DL, linear-preLUT CSP and Hald CLUT PNG. A grayscale PNG or TIFF mask should match the uncropped, oriented photo. White applies the grade, black preserves the original and gray blends. Geometry affects the entire result.
    - XMP, ACV, PP3, DCP and single-look RapidRAW (.rrpreset) imports approximate supported global settings. Inspect `result.skipped`, `warnings`, `plan` and `receipt.changes` before applying. An embedded mask cannot be treated as a global adjustment. The CLI commits unless `--dry-run` is present. To apply the reviewed conversion, save `result.plan` and use `recipe apply` at the same strength. Alternatively, rerun `preset import` with `--base-revision` from the reviewed plan and a stable `--request-id`.
+
+   - [Compare built-in looks](../../docs/guides/style-review.md) / [风格对比](../../docs/guides/style-review.zh-CN.md) with `style-review --request - --json` or full MCP `style_review`. Inspect scene cautions, measured risks and suggested strength separately. Use only user-selected references. A ranking or range never authorizes a commit.
 
 5. **Apply a curated preset or a custom `EditPlan`:**
    ```sh
@@ -85,6 +89,8 @@ Always pass `--json` when invoking `lumasway` from an agent. Check the JSON enve
    ```
 7. **Export final image (never overwrites original or project):**
    ```sh
+   lumasway lut export --project scene.photoproj --size 33 --strength 1 --out saved.cube --json
+   lumasway export --project scene.photoproj --out checked.png --format png16 --verification strict --json
    lumasway export --project scene.photoproj --out final.tif --format tiff16 --json
    lumasway export --project scene.photoproj --out web.jpg --format jpeg --quality 92 --max-edge 2048 --json
    ```
@@ -147,6 +153,8 @@ Run the full `lumasway mcp` server only in a trusted environment with authorized
 | Review a shoot | `ingest_scan_and_group`, `ingest_filter_catalog`, `ingest_regroup_catalog`, `ingest_copy_batch` |
 
 `photo_info` takes `file`. Use `project` and `file` for `import_lut`, `import_mask` and `import_preset`. MCP `import_preset` defaults to `dryRun:true`. To commit with that tool, pass `dryRun:false`, a stable `requestId`, the reviewed `baseRevision` and the same `strength`.
+
+Before applying a candidate, run `review_plan` or `lumasway review-plan` at the actual strength. Check the current revision, warnings and any explicitly marked goals. Obtain approval for changes listed in `confirm`. Treat unavailable samples as unknown. Never send point positions or initiate a paid refinement without consent. The standalone Mac editor accepts a one-shot preview or an explicitly approved local control session through `window_agent`. Keep session codes out of model context. See [proposal checks](../../docs/guides/proposal-review.md).
 
 For all image edits, use `list_controls` and the actual input classification. Keep the asset ID and revision from `inspect_project`. Call `preview_plan` with `project`, `plan`, `strength` and a new `out` PNG or JPEG path outside the project. Check the rendered candidate and dry-run diff before committing. For example, enable `local.1.enabled` with 1, set `local.1.a.kind` to 1 for radial and `local.1.exposure` to 0.3 EV. Use source-oriented coordinates for local masks and repairs. Use project digests in EditPlans, even though the built-in advisor resolves imported mask numbers internally.
 

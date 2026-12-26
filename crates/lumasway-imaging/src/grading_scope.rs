@@ -108,6 +108,11 @@ pub fn render_grading_scope_with_samples(
             max_edge: Some(MAX_EDGE),
         },
     )?;
+    scope_for_render(decoded, &rendered, regions)
+}
+
+pub fn scope_for_render(decoded: &DecodedImage, rendered: &RenderedImage,
+                        regions: &[(&str, CropRect)]) -> Result<GradingScope, ImagingError> {
     let mut lumas = Vec::with_capacity(rendered.pixels.len());
     let (mut shadows, mut midtones, mut highlights) = (
         BandCounts::default(),
@@ -150,7 +155,7 @@ pub fn render_grading_scope_with_samples(
         highlights: highlights.summarize(total),
         samples: regions
             .iter()
-            .map(|&(label, region)| region_color(&rendered, label, region))
+            .map(|&(label, region)| region_color(rendered, label, region))
             .collect::<Result<_, _>>()?,
     })
 }

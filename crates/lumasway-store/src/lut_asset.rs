@@ -125,12 +125,66 @@ fn hald_png(bytes: &[u8]) -> Result<Lut3d, String> {
         data.push([r, g, b].map(|v| f32::from(v) / 65535.0));
     }
     Ok(Lut3d {
+        input_mesh: None,
         size: level.pow(2) as usize,
         data,
         domain_min: [0.0; 3],
         domain_max: [1.0; 3],
         title: None,
     })
+}
+
+impl crate::ProjectStore {
+    /// Only publish new files. Include a manifest of active, non-default controls.
+    pub fn export_cube(
+        &self,
+        out: &Path,
+        size: usize,
+        strength: f32,
+    ) -> Result<serde_json::Value, String> {
+        use std::io::Write;
+        let dir = out
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        if !out
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("cube"))
+            || dir.starts_with(self.root().canonicalize().map_err(|e| e.to_string())?)
+        {
+            return Err("Choose a new .cube file outside the project".into());
+        }
+        let info = self.inspect().map_err(|e| e.to_string())?;
+        let mut recipe = info.recipe;
+        let neutral = lumasway_contract::EditRecipe::default();
+        let (included, skipped): (Vec<_>, Vec<_>) = lumasway_contract::control_catalog()
+            .into_iter()
+            .map(|spec| spec.id)
+            .filter(|id| recipe.get(id) != neutral.get(id))
+            .partition(|id| {
+                ["hsl.", "grading.", "point.", "curve."]
+                    .iter()
+                    .any(|prefix| id.starts_with(prefix))
+                    || matches!(id.as_str(), "look.lut" | "effects.fade")
+                    || (id.starts_with("film.")
+                        && !matches!(id.as_str(), "film.bloom" | "film.halation"))
+            });
+        recipe.look_mask = None;
+        let assets = self.render_assets(&recipe).map_err(|e| e.to_string())?;
+        let (data, report) = lumasway_imaging::look::bake(&recipe, &assets, size, strength)
+            .map_err(|e| e.to_string())?;
+        let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+        temp.write_all(data.as_bytes())
+            .and_then(|()| temp.as_file().sync_all())
+            .map_err(|e| e.to_string())?;
+        temp.persist_noclobber(out).map_err(|e| e.to_string())?;
+        Ok(
+            serde_json::json!({"out":out,"revision":info.current_revision,"included":included,
+            "skipped":skipped,"roundTrip":report,"bytesWritten":data.len()}),
+        )
+    }
 }
 
 #[cfg(test)]

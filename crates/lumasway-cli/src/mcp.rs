@@ -192,7 +192,7 @@ fn delivery_definition() -> Value {
         "request":{"type":"object","required":["action","job"],"additionalProperties":false,"properties":{
           "action":{"enum":["create","status","run","retry"]},"job":{"type":"string"},
           "projects":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":10000},
-          "format":{"enum":["jpeg","png","webp","tiff16","tiff32"]},"colorSpace":{"enum":["srgb","display-p3"]},
+          "verification":{"enum":["quick","standard","strict"]},"format":{"enum":["jpeg","png","png16","webp","tiff16","tiff32"]},"colorSpace":{"enum":["srgb","display-p3"]},
           "index":{"type":"integer","minimum":0},"quality":{"type":"integer","minimum":1,"maximum":100},
           "maxEdge":{"type":"integer","minimum":16,"maximum":65535}
         }}}}
@@ -290,6 +290,13 @@ fn project_tool_definitions() -> Value {
             }
         },
         {
+            "name":"export_lut","description":"Save the display look to a new sRGB .cube file. Reports omitted edits and round-trip errors.",
+            "annotations":{"readOnlyHint":false,"destructiveHint":false},
+            "inputSchema":{"type":"object","required":["project","out"],"additionalProperties":false,
+                "properties":{"project":{"type":"string"},"out":{"type":"string"},"size":{"enum":[17,33,65],"default":33},
+                "strength":{"type":"number","minimum":0,"maximum":1,"default":1}}}
+        },
+        {
             "name": "import_lut",
             "description": "Register a .cube, .3dl, .csp or Hald CLUT .png in the project. Set look.lut with the returned sha256 and strength (0 to 1) via apply_plan.",
             "annotations": {"readOnlyHint": false},
@@ -325,6 +332,20 @@ fn project_tool_definitions() -> Value {
                 "properties": {"project": {"type": "string"}, "file": {"type": "string"}},
                 "additionalProperties": false
             }
+        },
+        {
+            "name":"create_mask","description":"Write a new grayscale PNG from normalized brush or connected color samples. Base people, face and subject use local Apple Vision on macOS. Protect replaces with the inverse selection. Import separately.",
+            "annotations":{"readOnlyHint":false,"destructiveHint":false},
+            "inputSchema":{"type":"object","required":["project","out"],"additionalProperties":false,
+              "properties":{"project":{"type":"string"},"out":{"type":"string"},"base":{"enum":["blank","current","people","face","subject"]},
+                "marks":{"type":"array","maxItems":128,"items":{"type":"object","required":["tool","blend"],"properties":{
+                  "tool":{"enum":["sample","brush"]},"blend":{"enum":["add","subtract","intersect","protect"]},
+                  "point":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":0,"maximum":1}},
+                  "tolerance":{"type":"number","minimum":0,"maximum":1},
+                  "points":{"type":"array","minItems":1,"maxItems":8192,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}},
+                  "radius":{"type":"number","minimum":0.0001,"maximum":2,"description":"Fraction of short edge"},
+                  "feather":{"type":"number","minimum":0,"maximum":1}
+                }}}}}
         },
         {
             "name": "preview_local_mask",
@@ -567,7 +588,7 @@ fn project_tool_definitions() -> Value {
         },
         {
             "name": "export_image",
-            "description": "Render and export a .photoproj bundle to jpeg, png, tiff16, tiff32 (linear float), webp, or verified macOS jpeg-hdr / heic-hdr without modifying the original.",
+            "description": "Render and export a .photoproj bundle to jpeg, png, png16, tiff16, tiff32 (linear float), webp, or verified macOS jpeg-hdr / heic-hdr without modifying the original.",
             "annotations": {"readOnlyHint": false},
             "inputSchema": {
                 "type": "object",
@@ -575,7 +596,8 @@ fn project_tool_definitions() -> Value {
                 "properties": {
                     "project": {"type": "string"},
                     "out": {"type": "string"},
-                    "format": {"type": "string", "enum": ["jpeg", "png", "tiff16", "tiff32", "webp", "jpeg-hdr", "heic-hdr"], "default": "jpeg"},
+                    "verification":{"enum":["quick","standard","strict"],"default":"standard"},
+                    "format": {"type": "string", "enum": ["jpeg", "png", "png16", "tiff16", "tiff32", "webp", "jpeg-hdr", "heic-hdr"], "default": "jpeg"},
                     "quality": {"type": "integer", "minimum": 1, "maximum": 100, "default": 92},
                     "maxEdge": {"type": "integer", "minimum": 16, "maximum": 4294967295_u64},
                     "colorSpace": {"type": "string", "enum": ["srgb", "display-p3"], "default": "srgb"}
@@ -620,6 +642,40 @@ fn project_tool_definitions() -> Value {
         snapshot_definition(),
         delivery_definition(),
         probe_definition(),
+        {
+          "name":"window_agent",
+          "description":"Use a short-lived session explicitly opened in the Mac editor. State returns the asset and revision, stage previews absolute operations, apply asks the user to approve on the Mac. No automatic writes.",
+          "inputSchema":{"type":"object","additionalProperties":false,"required":["session","action"],
+          "properties":{"session":{"type":"string","pattern":"^[a-f0-9]{32}$"},
+            "action":{"type":"string","enum":["state","stage","review","strength","apply","discard","stop"]},
+            "assetId":{"type":"string"},"baseRevision":{"type":"integer"},"operations":{"type":"array","items":{"type":"object"}},
+            "strength":{"type":"number","minimum":0,"maximum":1}}}
+        },
+        {
+            "name":"style_review",
+            "description":"Compare up to four built-in presets on a saved project. Use 8–20 different local reference photos or a prior profile. Review the returned plan and suggested strength before a separate apply. No writes.",
+            "annotations":{"readOnlyHint":true},
+            "inputSchema":{"type":"object","required":["project","review"],"additionalProperties":false,
+            "properties":{"project":{"type":"string"},"review":{"type":"object","required":["presets"],"additionalProperties":false,
+              "properties":{"presets":{"type":"array","items":{"type":"string"},"uniqueItems":true,"maxItems":4},
+                "series":{"type":"array","items":{"type":"string"},"maxItems":20},
+                "references":{"type":"array","items":{"type":"string"},"minItems":8,"maxItems":20},
+                "profile":{"type":"object"},"preference":{"type":"object","required":["order","reason"],
+                "properties":{"order":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":4,"uniqueItems":true},
+                "reason":{"type":"string","maxLength":500}}}}}}}
+        },
+        {
+            "name":"review_plan",
+            "description":"Locally remeasure an unapplied proposal against the current recipe. Point coordinates refer to the current rendered image. Check warnings and confirm large changes with the user.",
+            "annotations":{"readOnlyHint":true},
+            "inputSchema":{"type":"object","required":["project","plan"],"additionalProperties":false,
+            "properties":{"project":{"type":"string"},"plan":{"type":"object"},
+            "strength":{"type":"number","minimum":0,"maximum":1,"default":1},
+            "points":{"type":"array","maxItems":4,"items":{"type":"object","required":["x","y","goal"],
+              "additionalProperties":false,"properties":{"x":{"type":"number","minimum":0,"maximum":1},
+              "y":{"type":"number","minimum":0,"maximum":1},
+              "goal":{"type":"string","enum":["highlights","shadows","brighten","skin","color","neutral"]}}}}}}
+        },
         series_definition(),
         {
             "name": "ingest_filter_catalog",
@@ -727,10 +783,12 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
     }
     let outcome: Result<Value, String> = match name {
         "photo_info" => typed_tool(args, imports::photo_info),
+        "export_lut" => typed_tool(args, imports::export_cube),
         "import_lut" => typed_tool(args, imports::import_lut),
         "list_luts" => typed_tool(args, imports::list_luts),
         "import_mask" => typed_tool(args, imports::import_mask),
         "list_masks" => typed_tool(args, imports::list_masks),
+        "create_mask" => typed_tool(args, crate::mask_preview::create),
         "preview_local_mask" => typed_tool(args, crate::mask_preview::save),
         "match_reference" => typed_tool(args, |input| learn::match_reference(input, None)),
         "learn_preset" => typed_tool(args, learn::via_mcp),
@@ -777,6 +835,9 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             .map_err(|e| CliErr::new(lumasway_contract::ErrorCode::ErrInvalidInput, e))),
         "grade_series" => typed_tool(args, |call: SeriesCall| call.request.run(call.confirm)
             .map_err(|e| CliErr::new(lumasway_contract::ErrorCode::ErrInvalidInput, e))),
+        "window_agent" => crate::window::call(args).map_err(|error|error.message),
+        "style_review" => typed_tool(args, crate::compare::style_review),
+        "review_plan" => typed_tool(args, crate::compare::review_plan),
         "analyze_photo" => typed_tool(args, analyze_photo),
         "compare_grading" => typed_tool(args, compare_grading),
         "preview_plan" => typed_tool(args, preview_plan),
@@ -894,10 +955,25 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             let store = ProjectStore::open(Path::new(proj)).map_err(|e| e.to_string())?;
             let fmt = match target {
                 crate::ExportTarget::Standard(fmt) => fmt,
-                crate::ExportTarget::GainMap(native) => return crate::hdr::export(
-                    &store, Path::new(out_str), native, RenderOptions { target_color_space, max_edge },
-                    quality, false,
-                ).map_err(|e| e.to_string()),
+                crate::ExportTarget::GainMap(_)
+                    if args.get("verification").is_some_and(|v| v != "standard") =>
+                {
+                    return Err("HDR gain maps use their own verification".into());
+                }
+                crate::ExportTarget::GainMap(native) => {
+                    return crate::hdr::export(
+                        &store,
+                        Path::new(out_str),
+                        native,
+                        RenderOptions {
+                            target_color_space,
+                            max_edge,
+                        },
+                        quality,
+                        false,
+                    )
+                    .map_err(|e| e.to_string());
+                }
             };
             let info = store.inspect().map_err(|e| e.to_string())?;
             let orig = store.resolve_original_path().map_err(|e| e.to_string())?;
@@ -907,7 +983,7 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             }
             let decoded = store.decode_source(&orig).map_err(|e| e.to_string())?;
             let assets = store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
-            let report = lumasway_imaging::render_and_export(
+            let report = lumasway_imaging::render_and_export_checked(
                 &decoded,
                 &info.recipe,
                 Some(&assets),
@@ -920,6 +996,11 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
                     format: fmt,
                     jpeg_quality: quality,
                 },
+                args.get("verification")
+                    .map(|v| serde_json::from_value(v.clone()))
+                    .transpose()
+                    .map_err(|e| e.to_string())?
+                    .unwrap_or_default(),
                 &|| false,
             )
             .map_err(|e| e.to_string())?;

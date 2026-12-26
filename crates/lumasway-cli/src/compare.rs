@@ -1,5 +1,5 @@
 use crate::CliErr;
-use lumasway_contract::{CropRect, EditPlan, EditRecipe, ErrorCode, apply_plan_with_strength};
+use lumasway_contract::{CropRect, EditPlan, EditRecipe, ErrorCode};
 use lumasway_imaging::{
     DecodedImage, GradingScope, PhotoAnalysis, decode_file, diff_photo_analyses,
     render_grading_scope_with_samples, render_photo_analysis,
@@ -61,27 +61,9 @@ pub(crate) fn candidate_recipe(
     plan: &EditPlan,
     strength: f64,
 ) -> Result<EditRecipe, CliErr> {
-    if plan.asset_id != snapshot.asset_id {
-        return Err(store_error(StoreError::AssetMismatch {
-            plan: plan.asset_id.clone(),
-            project: snapshot.asset_id.clone(),
-        }));
-    }
-    if plan.base_revision != snapshot.current_revision {
-        return Err(store_error(StoreError::RevisionConflict {
-            plan: plan.base_revision,
-            current: snapshot.current_revision,
-        }));
-    }
-    apply_plan_with_strength(
-        &snapshot.recipe,
-        plan,
-        snapshot.classification,
-        &snapshot.known_assets(),
-        strength,
-    )
-    .map(|(recipe, _)| recipe)
-    .map_err(|err| CliErr::new(err.error_code(), err.to_string()))
+    lumasway_app::preview_plan(snapshot, plan, strength)
+        .map(|(recipe, _)| recipe)
+        .map_err(store_error)
 }
 
 pub(crate) fn analyze_photo(args: AnalyzeArgs) -> Result<Value, CliErr> {
@@ -132,10 +114,9 @@ pub(crate) fn analyze_photo(args: AnalyzeArgs) -> Result<Value, CliErr> {
 
     let original_path = store.resolve_original_path().map_err(store_error)?;
     let decoded = store.decode_source(&original_path).map_err(imaging_error)?;
-    let assets = store.render_assets(&effective_recipe).map_err(store_error)?;
     let (analysis, scopes) =
-        render_photo_analysis(&decoded, &effective_recipe, Some(&assets), args.include_scopes)
-            .map_err(imaging_error)?;
+        lumasway_app::analyze_project(&store, &decoded, &effective_recipe, args.include_scopes)
+            .map_err(app_error)?;
 
     Ok(json!({
         "assetId": snapshot.asset_id,
@@ -264,10 +245,16 @@ fn project_analysis(
     decoded: &DecodedImage,
     recipe: &EditRecipe,
 ) -> Result<PhotoAnalysis, CliErr> {
-    let assets = store.render_assets(recipe).map_err(store_error)?;
-    render_photo_analysis(decoded, recipe, Some(&assets), false)
+    lumasway_app::analyze_project(store, decoded, recipe, false)
         .map(|(analysis, _)| analysis)
-        .map_err(imaging_error)
+        .map_err(app_error)
+}
+
+fn app_error(error: lumasway_app::AppError) -> CliErr {
+    match error {
+        lumasway_app::AppError::Store(error) => store_error(error),
+        other => CliErr::new(ErrorCode::ErrIoOrRender, other.to_string()),
+    }
 }
 
 fn store_error(error: StoreError) -> CliErr {
@@ -276,4 +263,46 @@ fn store_error(error: StoreError) -> CliErr {
 
 fn imaging_error(error: lumasway_imaging::ImagingError) -> CliErr {
     CliErr::new(ErrorCode::ErrIoOrRender, error.to_string())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReviewCall {
+    pub project: PathBuf,
+    pub plan: EditPlan,
+    #[serde(default = "full_strength")]
+    pub strength: f64,
+    #[serde(default)]
+    pub points: Vec<lumasway_store::review::Point>,
+}
+
+fn full_strength() -> f64 { 1.0 }
+
+pub(crate) fn review_plan(call: ReviewCall) -> Result<Value, CliErr> {
+    let store = ProjectStore::open(&call.project).map_err(store_error)?;
+    let snapshot = store.inspect().map_err(store_error)?;
+    candidate_recipe(&snapshot, &call.plan, call.strength)?;
+    let path = store.resolve_original_path().map_err(store_error)?;
+    let decoded = store.decode_source(&path).map_err(imaging_error)?;
+    let request = lumasway_store::review::Request {
+        plan: call.plan, strength: call.strength, points: call.points,
+    };
+    request.run(&store, &decoded, &snapshot)
+        .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StyleCall {
+    project: PathBuf,
+    review: lumasway_app::style::Request,
+}
+
+pub(crate) fn style_review(call: StyleCall) -> Result<Value, CliErr> {
+    let store = ProjectStore::open(&call.project).map_err(store_error)?;
+    let session = lumasway_app::Session::open(store)
+        .map_err(|e| CliErr::new(ErrorCode::ErrIoOrRender, e.to_string()))?;
+    let report = call.review.run(&session)
+        .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))?;
+    Ok(json!(report))
 }

@@ -4,6 +4,6 @@
   "description": "Pick a few favorites from a day of shooting, then give each one its own look. LumaSway keeps your edits separate from the original and lets you revisit earlier versions. Work offline on a Mac with Apple silicon, without signing in.\n\nFind your keepers\nImport photos in place, or copy selected files from a memory card or folder. Compare similar frames, check focus and exposure, and click the heart to put your favorites in Picks.\n\nShape light and color\nStart with a preset, adjust its strength, and compare the result with the original. Fine-tune a tone curve, balance colors with the grading wheels or bring your own LUT. The histogram helps you spot lost detail in shadows and highlights.\n\nTry an edit in words\nAsk the built-in photo advisor to lift the shadows or try black and white. It uses local rules and image statistics to suggest adjustments. Preview the changes and decide which to keep. Your photos and instructions stay on your Mac.\n\nExport a JPEG, PNG, WebP or 16-bit TIFF in sRGB or Display P3. RAW support varies by camera and file format. LumaSway tells you when it uses an embedded preview.",
   "keywords": "raw,photography,culling,presets,curves,lut,histogram,exposure,white balance,tiff,film,contrast",
   "promotionalText": "Compare shots from the same scene, mark your favorites and try a new look. Preview each adjustment before you apply it, even when you’re offline.",
-  "supportUrl": "https://zwh42.github.io/LumaSway/mac/support-en.html",
-  "privacyPolicyUrl": "https://zwh42.github.io/LumaSway/privacy-en.html"
+  "supportUrl": "https://beyondthisday.cc/en/lumasway/support/",
+  "privacyPolicyUrl": "https://beyondthisday.cc/en/lumasway/privacy/"
 }

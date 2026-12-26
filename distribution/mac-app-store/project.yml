@@ -16,7 +16,9 @@ targets:
     type: library.static
     platform: macOS
     sources:
-      - ../../Apps/Mac/Sources/LumaSwayCore
+      - path: ../../Apps/Mac/Sources/LumaSwayCore
+        excludes: [Shared]
+      - ../../Apps/Apple/Shared
     settings:
       base:
         SKIP_INSTALL: YES

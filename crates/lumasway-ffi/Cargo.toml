@@ -14,6 +14,7 @@ crate-type = ["staticlib", "rlib"]
 local-advisor-only = []
 
 [dependencies]
+lumasway-app = { workspace = true }
 lumasway-ai = { workspace = true }
 lumasway-color = { workspace = true }
 lumasway-contract = { workspace = true }

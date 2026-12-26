@@ -32,7 +32,7 @@ enum ProjectTransferError: Error {
 }
 
 enum PortableProject {
-    static let supportedVersions: ClosedRange<UInt32> = 1...2
+    static let supportedVersions: ClosedRange<UInt32> = 1...3
     static let contentType = UTType(exportedAs: "com.lumasway.photoproj", conformingTo: .package)
     static let stagingRoot: URL = {
         let root = URL.temporaryDirectory.appending(path: "LumaSway Project Copies", directoryHint: .isDirectory)

@@ -193,6 +193,8 @@ public struct ProPanelView: View {
         VStack(alignment: .leading, spacing: 11) {
             ManualSlider(vm: vm, id: "detail.sharpness")
             ManualSlider(vm: vm, id: "detail.denoise")
+            ManualSlider(vm: vm, id: "detail.waveletDenoise")
+            ManualSlider(vm: vm, id: "detail.bandTexture")
 
             Divider().overlay(Color.white.opacity(0.06))
 

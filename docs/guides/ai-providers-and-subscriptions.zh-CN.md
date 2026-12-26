@@ -1,5 +1,7 @@
 # 弄影的模型、订阅与外部 Agent 接入指南
 
+[候选复测与定向微调](proposal-review.zh-CN.md) · 在 Mac 和 iPhone 标记保护点，比较强度与前后读数，按需起草一次微调。
+
 [English](ai-providers-and-subscriptions.md) · [返回首页](../../README.zh-CN.md) · [服务商目录](../../knowledge/provider-catalog.json) · [协议和授权调研](../research/agent-integrations.zh-CN.md)
 
 **目录版本 `2026.12.19`**。适用于 Mac、iOS、`lumasway` CLI 和共享 Rust 内核。先决定由哪个应用持有账号，再决定是否向模型发送照片。
@@ -251,6 +253,8 @@ lumasway preview --project scene.photoproj --plan pair.json --strength 0.5 --out
 [目录](../../knowledge/provider-catalog.json)由 Rust 编译时嵌入。服务商配置、鉴权和请求协议分别维护。端点预览、连接命名、密钥检查、模型能力推断和用量显示保留在各自的接口中。模型报告的 Token 用量仅供参考。
 
 每 30 天及厂商政策变更时复核官方文档、模型 ID、授权方式、端点和使用范围。更新 `catalogVersion`、`lastReviewed` 和已核查条目的 `lastVerified`。无法确认适用权限的服务保留为参考提示。同步更新两种语言的指南及验收记录。
+
+Apple 两端共用[钥匙串适配](../../Apps/Apple/Shared/Security/KeychainVault.swift)，iOS 的设备授权和地区判定仍由应用目标负责。[Rust 服务商桥接](../../crates/lumasway-ffi/src/providers.rs)在入口执行构建限制。新增平台需接入自己的凭据保管机制，禁止将凭据写入配方或便携项目。[分层与验证范围](../planning/platform-verification.md)
 
 ```sh
 python3 scripts/verify_provider_catalog.py

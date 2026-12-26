@@ -9,7 +9,7 @@ enum ManualAdjustment {
     static let film = ["film.mono"] + HslBandKey.allCases.map { "film." + $0.rawValue }
     static let effects = ["film.bloom", "film.halation", "detail.clarity", "detail.texture", "effects.vignette", "effects.grain", "effects.fade"]
     static let repairFields = ["radius", "opacity", "x", "y", "sourceX", "sourceY"]
-    static let detail = ["detail.sharpness", "detail.denoise"]
+    static let detail = ["detail.sharpness", "detail.denoise", "detail.waveletDenoise", "detail.bandTexture"]
     static func color(raw: Bool) -> [String] {
         (raw ? ["wb.kelvin", "wb.tint"] : ["color.warmth", "color.tint"]) + ["color.vibrance", "color.saturation"]
     }
@@ -31,6 +31,8 @@ enum ManualAdjustment {
             "detail.clarity": \.detailClarity,
             "detail.texture": \.detailTexture,
             "detail.sharpness": \.detailSharpness,
+            "detail.waveletDenoise": \.waveletAmount,
+            "detail.bandTexture": \.bandAmount,
             "detail.denoise": \.detailDenoise,
             "effects.vignette": \.effectsVignette,
             "film.bloom": \.filmSettings.bloom,

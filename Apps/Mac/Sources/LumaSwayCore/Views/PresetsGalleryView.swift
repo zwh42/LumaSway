@@ -60,6 +60,7 @@ struct PresetGalleryFilter {
 /// The gallery stores only favorite IDs on disk. Thumbnails belong to one saved revision.
 public struct PresetsGalleryView: View {
     @Bindable var vm: EditorViewModel
+    @State private var comparing = false
     @State private var filter = PresetGalleryFilter()
     @AppStorage("studioFavoritePresetIDs") private var savedIDs = Data()
 
@@ -115,6 +116,19 @@ public struct PresetsGalleryView: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(filter.favoritesOnly ? StudioStyle.tint : .secondary)
                 .help(favoriteFilter)
+            }
+
+            if let session = vm.lookToolsSession, let project = vm.inspect {
+                Button(zh ? "风格对比" : "Compare looks", systemImage: "rectangle.split.2x1") { comparing = true }
+                    .accessibilityIdentifier("look.compare")
+                    .disabled(project.readOnly || vm.isGeneratingAI || vm.windowAgent.locked)
+                    .sheet(isPresented: $comparing) {
+                        StyleReviewSheet(session: session, project: project, presets: vm.presets,
+                                         language: vm.language, initial: vm.activeTurn?.citations.first?.styleId) { preset, strength in
+                            guard project.assetId == vm.inspect?.assetId, project.currentRevision == vm.inspect?.currentRevision else { return }
+                            vm.stageComparedPreset(preset, strength: strength)
+                        }
+                    }
             }
 
             if matches.isEmpty {

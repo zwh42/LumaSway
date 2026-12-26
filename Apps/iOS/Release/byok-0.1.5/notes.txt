@@ -1,0 +1,13 @@
+LumaSway for iPhone 0.1.5 (23)
+
+No account, purchase or model key is required for photo editing. Open a photo and choose Looks → Compare looks. Compare the suggested treatments, preview one and apply it. Undo to restore the previous recipe. Export a copy. The optional ranking and reference statistics stay on this device. To check a series, select 8 to 20 different reference images in Files.
+
+The new mask, detail and LUT tools work locally. Open Agent to mark protection points and review an edit. Saving a personal skill or preparing a refinement does not send a request. External services remain optional.
+
+On supported storefronts, unconfigured users can choose Connect an AI model on the home screen to open the existing provider picker. Dismiss the tip with ×. Settings still offers the same configuration. Opening the list sends no photo or prompt. An unknown storefront disables external connections.
+
+Mainland China review: The optional third-party API workflow is unchanged from 0.1.4 (22). Eligible adults can use their own keys for five fixed mainland services. Each send or retry requires confirmation. The request includes instructions and photo statistics. Images are off by default. Only the supported GLM and Kimi models accept previews after permission and explicit attachment. Other supported storefronts retain their existing API and interactive plan options. The app renders edits on device and does not generate images.
+
+Please review the mainland AI disclosure raised in the 0.1.3 submission. The older declaration predates the mainland API feature. We have no new provider-issued authorization or evidence of filing coverage for the exact API versions to submit with this update. Please advise if additional documentation is needed.
+
+中国大陆店面沿用五项固定服务和逐次确认流程。无需密钥即可在「风格」中对比预设、查看建议强度、保存排序或导出副本。

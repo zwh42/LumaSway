@@ -14,4 +14,4 @@ Managing your data
 Remove from Imports and Keep Original removes the library entry. Clear Recents clears the recent list. Both leave projects and files in place. If you confirm Move to Trash or permanent deletion during review, the listed originals and paired files can be removed from disk. A linked project may then lose access to its source. Manage saved copies and exports separately in Finder. Local app data remains on your Mac until cleared or removed.
 
 Privacy questions
-Contact Wenhao Zhao at zhaowh1987@gmail.com for help managing local data or to request deletion of a support message. If you email support, the operator uses the address and details you provide to respond. Please leave private photos and file paths out of your message.
+Email privacy@beyondthisday.cc for help managing local data or to request deletion of a support message. If you email support, the operator uses the address and details you provide to respond. Please leave private photos and file paths out of your message.

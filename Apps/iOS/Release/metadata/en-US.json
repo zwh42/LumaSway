@@ -3,6 +3,6 @@
   "subtitle": "Photo editing and color tools",
   "description": "Fine-tune light, color and tone. Drag a divider across the photo to compare your edits with the original. Undo or redo individual adjustments, then save them together as a revision.\n\nChoose one or more photos from Photos or Files. The library can also receive original JPEG and RAW files from compatible FTP cameras on the same Wi-Fi network. Work with a histogram, curves, crop, looks and LUTs. Compare with the original and revisit earlier revisions without overwriting the source.\n\nExport to JPEG, PNG, WebP or 16-bit TIFF when you are ready. RAW support depends on camera format and decoder availability. Manual edits and rendering run on your device.",
   "keywords": "photography,raw,curves,lut,histogram,exposure,contrast,crop,white balance",
-  "supportPath": "/support-en.html",
-  "privacyPath": "/privacy-en.html"
+  "supportPath": "/en/lumasway/support/",
+  "privacyPath": "/en/lumasway/privacy/"
 }

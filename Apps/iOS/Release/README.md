@@ -1,5 +1,9 @@
 # LumaSway iOS release preparation
 
+Use https://beyondthisday.cc/en/lumasway/support/ for support and https://beyondthisday.cc/en/lumasway/privacy/ for privacy. Keep the project default when archiving.
+
+**2026-12-26 · iOS 0.1.5 (23)** · [Compare looks, refine masks and export LUTs](byok-0.1.5/README.md) · [Verification](../../../docs/planning/ios-verification.md)
+
 **2026-12-20 · iOS 0.1.4 (22)** · Submitted AppStoreBYOK for review with automatic release after approval. 0.1.3 (20) was live at submission. [Submission checks](../../../docs/planning/ios-verification.md) · [Photography skill checks](../../../docs/planning/photography-skills-verification.md) · [Storefront checklist](china.zh-CN.md) · [Review package](byok-0.1.4/README.md)
 
 **2026-12-19 · iOS 0.1.2 (18)** · [App Store submission and verification](byok-0.1.2/README.md).
@@ -21,6 +25,6 @@ The earlier development candidate at `target/ios-release/app-store-project-libra
 - The App Store build and support site share the bundled privacy text. Agent connections are disabled in this configuration. In development configurations, external requests require approval and photo previews have a separate attach step.
 - For Mainland China, establish the operator, approved domain and hosting endpoint. Submit LumaSway’s own App ICP filing and confirm AI filing, labeling, provider permission and any applicable security assessment before distribution. Keep store declarations consistent with the binary and current provider selection. [Apple Mainland China compliance fields](https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-compliance-information)
 - Run `python3 Apps/iOS/Release/verify-ipa.py <ipa> <output>` against the intended release package to generate `china-app-features.json`. The report links the bundle ID and signing certificate to the exact IPA hash. The output includes the certificate SHA-1 fingerprint, public key and validity dates. [Alibaba Cloud’s iOS filing fields](https://help.aliyun.com/zh/icp-filing/basic-icp-service/user-guide/fill-in-app-feature-information)
-- Build and stage the [support site](site/README.md), verify HTTPS and localized URLs, then read back verified store and filing records. The signed production build accepts `LUMASWAY_APP_FILING_NUMBER` and `LUMASWAY_SUPPORT_URL` once the actual values have been verified.
+- Build and stage the [support site](site/README.md), verify HTTPS and localized URLs, then read back verified store and filing records. The signed production build accepts `LUMASWAY_APP_FILING_NUMBER` and `LUMASWAY_SUPPORT_URL` once the actual values have been verified. The filing number defaults to an empty string. The support URL defaults to the [studio support page](https://beyondthisday.cc/lumasway/support/), which includes a link to the English version.
 
 [Detailed release plan in Chinese](README.zh-CN.md) · [Mainland China worksheet](china.zh-CN.md) · [iOS verification](../../../docs/planning/ios-verification.md)

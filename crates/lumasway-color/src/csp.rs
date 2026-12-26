@@ -113,6 +113,7 @@ pub(crate) fn parse_csp(text: &str) -> Result<Lut3d, String> {
         return Err("Additional data after CSP table".into());
     }
     Ok(Lut3d {
+        input_mesh: None,
         size,
         data,
         domain_min,

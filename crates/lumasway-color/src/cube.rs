@@ -106,6 +106,7 @@ pub(crate) fn parse_cube(text: &str, max_3d: usize) -> Result<Lut3d, String> {
         return Err("Cube input domain must increase for every channel".into());
     }
     Ok(Lut3d {
+        input_mesh: None,
         size,
         data,
         domain_min,

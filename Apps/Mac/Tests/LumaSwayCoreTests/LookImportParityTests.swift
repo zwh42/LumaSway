@@ -151,6 +151,43 @@ private func exerciseLookImport(compareCLI: Bool) throws {
     #expect(try digest(original) == before)
 }
 
+@Test func nonuniform3DLReopensWithCLIReferencePixels() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: root) }
+    let file = root.appending(path: "Knots.3dl")
+    var table = "0 64 1024\n"
+    for r in 0..<3 {
+        for g in 0..<3 {
+            for b in 0..<3 { table += "\(b * 511) \(g * 511) \(r * 511)\n" }
+        }
+    }
+    try table.write(to: file, atomically: true, encoding: .utf8)
+    let source = repoRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg")
+    let project = root.appending(path: "test.photoproj")
+    let session = try RustSession.create(inputURL: source, projectDir: project)
+    let lut = try session.importLut(cubeURL: file)
+    try files.removeItem(at: file)
+    let info = try session.inspect(includeStats: false).project
+    let plan = EditPlanPayload(
+        schemaVersion: 1, assetId: info.assetId, baseRevision: 0, requestId: "knots",
+        summary: "Knots", intentUnderstanding: nil, operations: [
+            EditOperationPayload(op: "set", id: "look.lut", value: .object([
+                "sha256": .string(lut.sha256), "strength": .number(0.5)
+            ]))
+        ])
+    let preview = try session.previewPlan(plan, strength: 1).recipe
+    _ = try session.renderPreview(recipe: preview)
+    #expect(try session.applyPlan(plan, strength: 1).recipe == preview)
+    #expect(try session.undo().recipe.lookLut == nil)
+    #expect(try session.redo().recipe == preview)
+    let reopened = try RustSession.open(projectDir: project)
+    let png = root.appending(path: "mesh.png")
+    _ = try reopened.export(to: png, format: "png", colorSpace: "srgb", quality: 92, maxEdge: 320)
+    #expect(try digest(png) == "97f27e1c16b2b0448aac6d761160156d6a82517453b20fb3735c2c370fb694ba")
+}
+
 @Test func lookImportBridgeValidatesPreviewsAndRestoresAssets() throws {
     try exerciseLookImport(compareCLI: false)
 }

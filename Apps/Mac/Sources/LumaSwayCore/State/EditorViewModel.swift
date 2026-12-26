@@ -113,7 +113,7 @@ public final class EditorViewModel {
     public private(set) var isOpening = false
     public let recentProjects = RecentProjectStore()
     public var isEditing: Bool { hasProject && !showHome && !showBatchImport && !isOpening }
-    public var canAdjust: Bool { isEditing && activeTurnId == nil && inspect?.readOnly == false && !isExporting }
+    public var canAdjust: Bool { isEditing && !windowAgent.locked && activeTurnId == nil && inspect?.readOnly == false && !isExporting }
     var analysisVisible: Bool { inspectorVisible && !agentSelected && inspectorTab == .analysis }
     public var activeTurn: AgentTurn? {
         guard let activeTurnId else { return nil }
@@ -131,7 +131,7 @@ public final class EditorViewModel {
     }
 
     public func requestExport() {
-        guard isEditing, !isExporting, !isGeneratingAI else { return }
+        guard !windowAgent.locked, isEditing, !isExporting, !isGeneratingAI else { return }
         exportError = nil
         if activeTurnId != nil { showExportDecision = true }
         else { showExportSheet = true }
@@ -216,6 +216,40 @@ public final class EditorViewModel {
     #endif
 
     // Dedicated Agent Studio state
+    let windowAgent = WindowAgent()
+    func stageWindowPlan(_ plan: EditPlanPayload, strength: Double) {
+        let title = language == .zhCN ? "外部 Agent 方案" : "External agent proposal"
+        showAgentStudio = true
+        appendAndPreviewTurn(AgentTurn(id: plan.requestId, userPrompt: title, providerLabel: title,
+            intentUnderstanding: plan.summary ?? title, summary: title, citations: [], plan: plan,
+            enabledOperationIds: Set(plan.operations.map(\.controlId)), strength: strength, status: .staged))
+    }
+
+    let checks = ProposalChecks()
+    var reviewInput: ReviewInput? {
+        guard let turn = activeTurn else { return nil }
+        return checks.input(filteredPlan(for: turn), turn.strength)
+    }
+
+    func restoreProposal(_ turn: AgentTurn) {
+        guard !isGeneratingAI, turn.status == .discarded,
+              turn.plan.assetId == inspect?.assetId, turn.plan.baseRevision == inspect?.currentRevision,
+              let index = agentTurns.firstIndex(where: { $0.id == turn.id }) else { return }
+        if let active = activeTurnId { discardTurn(id: active) }
+        agentTurns[index].status = .staged
+        activeTurnId = turn.id
+        previewTurn(id: turn.id, interactive: false)
+    }
+
+    func draftReview(_ turn: AgentTurn, focus: String? = nil) {
+        guard let text = checks.refinement(reviewInput, zh: language == .zhCN, intent: turn.userPrompt, focus: focus) else { return }
+        #if !LUMASWAY_LOCAL_ADVISOR_ONLY
+        aiSendPreview = false
+        #endif
+        aiPrompt = text
+        editingAgentPrompt = true
+    }
+
     public var agentTurns: [AgentTurn] = []
     var editingAgentPrompt = false
     private(set) var lastAgentSteps: AgentStepRecord?
@@ -751,6 +785,8 @@ public final class EditorViewModel {
         probePins = []
         probeBaseline = nil
         probeHint = nil
+        windowAgent.stop(self)
+        checks.reset()
         self.session = newSession
         self.inspect = env.project
         self.stats = env.stats
@@ -1343,6 +1379,10 @@ public final class EditorViewModel {
     }
 
     public func stagePresetIntoAgent(_ preset: SmartPreset) {
+        stageComparedPreset(preset, strength: 1)
+    }
+
+    func stageComparedPreset(_ preset: SmartPreset, strength: Double) {
         guard let project = inspect, !isGeneratingAI, !project.readOnly else { return }
         let plan = presetPlan(preset, project: project)
         guard !plan.operations.isEmpty else { return }
@@ -1361,7 +1401,7 @@ public final class EditorViewModel {
             citations: [citation],
             plan: plan,
             enabledOperationIds: Set(plan.operations.map(\.controlId)),
-            strength: 1.0,
+            strength: strength,
             status: .staged
         )
         appendAndPreviewTurn(turn)
@@ -1399,7 +1439,7 @@ public final class EditorViewModel {
     #endif
 
     private func requestProposal(prompt input: String, forceOfflineMock: Bool, after: URL? = nil, before: URL? = nil) {
-        guard !isGeneratingAI, inspect?.readOnly == false, let session else { return }
+        guard !windowAgent.locked, !isGeneratingAI, inspect?.readOnly == false, let session else { return }
         let prompt = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
 
@@ -1437,6 +1477,7 @@ public final class EditorViewModel {
 
         let requestedRevision = inspect?.currentRevision
         let requestedAsset = inspect?.assetId
+        let requestedPreview = reviewInput
         proposalRequest = reqId
         isGeneratingAI = true
         streamingOutputText = ""
@@ -1481,6 +1522,10 @@ public final class EditorViewModel {
                     guard self.proposalRequest == reqId, session === self.session else { return }
                     self.proposalRequest = nil
                     self.isGeneratingAI = false
+                    guard requestedPreview == self.reviewInput else {
+                        self.errorMessage = self.language == .zhCN ? "预览已更改，已保留当前调整。" : "Preview changed. Your current edits were kept."
+                        return
+                    }
                     guard requestedRevision == self.inspect?.currentRevision,
                           response.plan.baseRevision == requestedRevision,
                           response.plan.assetId == self.inspect?.assetId else {
@@ -1625,7 +1670,9 @@ public final class EditorViewModel {
         }
     }
 
-    public func applyTurn(id: String) {
+    public func applyTurn(id: String) { applyReviewedTurn(id: id, approved: nil) }
+
+    func applyReviewedTurn(id: String, approved: ReviewInput?) {
         guard let session, activeTurnId == id, inspect?.readOnly == false,
               let idx = agentTurns.firstIndex(where: { $0.id == id }),
               agentTurns[idx].status == .staged else { return }
@@ -1635,6 +1682,10 @@ public final class EditorViewModel {
             return
         }
         do {
+            guard let input = reviewInput else { return }
+            if let approved {
+                guard approved == input else { return }
+            } else if try checks.needsConfirmation(input, session: session) { return }
             let result = try session.applyPlan(plan, strength: agentTurns[idx].strength, dryRun: false)
             agentTurns[idx].status = .applied(revision: result.committedRevision)
             agentTurns[idx].appliedRecipe = result.recipe
@@ -1667,6 +1718,7 @@ public final class EditorViewModel {
         if let active = activeTurnId {
             discardTurn(id: active)
         }
+        checks.reset()
         agentTurns.removeAll()
         recordAgentSteps([], applied: false)
         clearStreamingOutput()
@@ -1717,11 +1769,13 @@ public final class EditorViewModel {
         return frame
     }
 
+    var lookToolsSession: RustSession? { session }
+
     public func exportPhoto(
         format: String,
         colorSpace: String,
         quality: UInt8,
-        maxEdge: UInt32
+        maxEdge: UInt32, verification: ExportVerification = .standard
     ) {
         guard let session, let project = inspect, isEditing, activeTurnId == nil, !isExporting else { return }
         exportError = nil
@@ -1729,6 +1783,7 @@ public final class EditorViewModel {
         let gainMap = format == "jpeg-hdr" || format == "heic-hdr"
         let ext = switch format {
         case "tiff16", "tiff32": "tif"
+        case "png16": "png"
         case "jpeg", "jpeg-hdr": "jpg"
         case "heic-hdr": "heic"
         default: format
@@ -1758,7 +1813,7 @@ public final class EditorViewModel {
                                                                  quality: quality, maxEdge: maxEdge)
                             }
                             return try session.export(to: destination, format: format, colorSpace: colorSpace,
-                                               quality: quality, maxEdge: maxEdge)
+                                               quality: quality, maxEdge: maxEdge, verification: verification)
                         }
                         #if LUMASWAY_MAC_APP_STORE
                         defer { url.stopAccessingSecurityScopedResource() }
