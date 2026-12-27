@@ -45,6 +45,8 @@ struct StoreCapture: App {
         }
         window.setFrame(CGRect(origin: window.frame.origin, size: CGSize(width: 1440, height: 900)), display: true)
         window.center()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         vm.loadBuiltInDemo()
         for _ in 0..<120 {
@@ -54,7 +56,7 @@ struct StoreCapture: App {
         guard vm.isEditing, vm.inspect?.originalPath.hasSuffix("rainy-street.jpg") == true,
               vm.canvas.renderedImage != nil else { throw Problem.missingContent }
         try await Task.sleep(for: .milliseconds(250))
-        if let content = window.contentView { widenInspector(content) }
+        if let content = window.contentView { resizeInspector(content, width: 412) }
 
         vm.selectTool(.basic)
         vm.histogramExpanded = true
@@ -64,6 +66,7 @@ struct StoreCapture: App {
         vm.commitScalarChange(id: "color.vibrance", value: 15)
         try await shot(window, folder, "01-darkroom")
 
+        if let content = window.contentView { resizeInspector(content, width: 370) }
         vm.selectTool(.presets)
         vm.histogramExpanded = false
         guard let preset = vm.presets.first(where: { $0.id == "platinum-print" }) else {
@@ -72,10 +75,15 @@ struct StoreCapture: App {
         vm.stagePresetIntoAgent(preset)
         guard let id = vm.activeTurnId else { throw Problem.missingContent }
         vm.showSplitCompare = true
+        try await Task.sleep(for: .seconds(2))
+        guard let content = window.contentView, scrollInspector(in: content, gallery: true) else {
+            throw Problem.missingContent
+        }
         try await shot(window, folder, "02-presets")
 
         vm.discardTurn(id: id)
         vm.showSplitCompare = false
+        if let content = window.contentView { resizeInspector(content, width: 412) }
         vm.histogramExpanded = true
         UserDefaults.standard.set("light", forKey: "studioAppearance")
         vm.selectTool(.curves)
@@ -85,21 +93,45 @@ struct StoreCapture: App {
         vm.selectTool(.color)
         vm.histogramExpanded = false
         vm.commitColorGradingWheel(zone: .shadows, hue: 210, sat: 20)
+        try await Task.sleep(for: .milliseconds(900))
+        guard let content = window.contentView, scrollInspector(in: content, gallery: false) else {
+            throw Problem.missingContent
+        }
         try await shot(window, folder, "04-color")
     }
 
-    // Use the full 412 pt width available by dragging the native splitter.
-    private func widenInspector(_ view: NSView) {
+    // Use the native splitter to fit more contact-sheet rows in the gallery.
+    private func resizeInspector(_ view: NSView, width: CGFloat) {
         if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count == 2 {
-            split.setPosition(split.bounds.width - split.dividerThickness - 412, ofDividerAt: 0)
+            split.setPosition(split.bounds.width - split.dividerThickness - width, ofDividerAt: 0)
             return
         }
-        view.subviews.forEach { widenInspector($0) }
+        view.subviews.forEach { resizeInspector($0, width: width) }
+    }
+
+    // Scroll the inspector just as a user would, without moving the photo canvas.
+    private func scrollInspector(in view: NSView, gallery: Bool) -> Bool {
+        if let scroll = view as? NSScrollView, let document = scroll.documentView,
+           let width = scroll.window?.contentView?.bounds.width,
+           scroll.convert(scroll.bounds, to: nil).midX > width / 2,
+           scroll.contentView.bounds.height > 200,
+           document.bounds.height > scroll.contentView.bounds.height {
+            // At 370 pt, move the clipped first pair of monochrome looks fully into view.
+            let topRow = scroll.contentView.bounds.minY + (document.isFlipped ? -123 : 123)
+            let bottom = document.isFlipped ? document.bounds.maxY - scroll.contentView.bounds.height : 0
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: gallery ? topRow : bottom))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            return true
+        }
+        return view.subviews.contains { scrollInspector(in: $0, gallery: gallery) }
     }
 
     private func shot(_ window: NSWindow, _ folder: URL, _ name: String) async throws {
-        // Allow the preview, preset thumbnails and transient banners to settle.
-        try await Task.sleep(for: .seconds(3))
+        // The gallery renders visible tiles serially, after the full-size preview.
+        try await Task.sleep(for: .seconds(name == "02-presets" ? 15 : 3))
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(300))
         guard vm.errorMessage == nil, vm.statusMessage == nil, vm.canvas.isHiRes, vm.isEditing else {
             throw Problem.missingContent
         }

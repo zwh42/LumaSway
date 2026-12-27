@@ -4,7 +4,11 @@
 
 [项目约束](../../AGENTS.md) · [中文架构](../architecture/architecture.zh-CN.md) · [Architecture](../architecture/architecture.md) · [CI](../../.github/workflows/ci.yml)
 
-## 本次修改范围 · What changed
+## 2026-12-26 · 工作台回归 / Studio regression
+
+本轮增加只读的 `lumasway_ingest_embedded_jpeg_range`。原生布局与缩略图、C 导出名检查、Android 和 Windows 目标检查、Apple 端运行结果分开记录在[工作台验收](studio-workspace-verification.md)。[现有 CI](../../.github/workflows/ci.yml)通过 `verify_repo.py` 核对声明和实现，并在工作区及仅本机配置下运行测试。The new ABI uses existing crates and CI jobs. The optional camera corpus is local. No deployed CI result is claimed.
+
+## 2026-12-21 · 修改范围 / What changed
 
 - [Rust 应用层](../../crates/lumasway-app) 提供编辑会话、缓存、检查版本后预览和项目分析。[CLI/MCP](../../crates/lumasway-cli/src/compare.rs) 和 [C 适配](../../crates/lumasway-ffi/src) 共用预览与分析。存储层保留独立的写入校验。The safe application crate can run without a provider dependency. The adapters still call individual store, imaging and AI operations directly.
 - [Apple 共用代码](../../Apps/Apple/Shared) 由 [SwiftPM](../../Apps/Mac/Package.swift)、[iOS](../../Apps/iOS/project.yml) 和 [Mac 商店](../../distribution/mac-app-store/project.yml) 共用。Mac 目标通过目录链接引入。公共代码在各自目标内编译，尚非独立 Swift 包。The Apple targets share source files, including the linear frame renderer and Keychain adapter. Each retains its own lifecycle, entitlements and system permission checks.

@@ -417,7 +417,7 @@ public struct BatchImportWorkspaceView: View {
                     get: { batch.detectBrackets },
                     set: { batch.detectBrackets = $0; batch.onGroupingParameterChanged() }
                 )) {
-                    Text(zh ? "自动识别包围曝光（AEB）" : "Detect exposure brackets")
+                    Text(zh ? "按亮度差异识别可能的包围曝光" : "Group possible exposure brackets")
                         .font(.system(size: 11))
                 }
                 .toggleStyle(.checkbox)
@@ -471,8 +471,8 @@ public struct BatchImportWorkspaceView: View {
                 if cat.summary.burstGroupCount > 0 || cat.summary.bracketGroupCount > 0 {
                     Text(
                         zh
-                            ? "连拍 \(cat.summary.burstGroupCount) · 包围 \(cat.summary.bracketGroupCount) · 相似 \(cat.summary.similarGroupCount) · 单张 \(cat.summary.singleGroupCount)"
-                            : "Burst \(cat.summary.burstGroupCount) · Bracket \(cat.summary.bracketGroupCount) · Scene \(cat.summary.similarGroupCount) · Single \(cat.summary.singleGroupCount)"
+                            ? "连拍 \(cat.summary.burstGroupCount) · 亮度差异 \(cat.summary.bracketGroupCount) · 相似 \(cat.summary.similarGroupCount) · 单张 \(cat.summary.singleGroupCount)"
+                            : "Burst \(cat.summary.burstGroupCount) · Luma variation \(cat.summary.bracketGroupCount) · Scene \(cat.summary.similarGroupCount) · Single \(cat.summary.singleGroupCount)"
                     )
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
@@ -681,7 +681,7 @@ public struct BatchImportWorkspaceView: View {
                                 Text(String(format: "#%02d", group.index))
                                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(.secondary)
-                                Text(group.label(lang))
+                                Text(group.reviewLabel(lang, members: entry.items))
                                     .font(.system(size: 11, weight: .medium))
                                     .lineLimit(1)
                             }
@@ -1081,7 +1081,7 @@ public struct BatchImportWorkspaceView: View {
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(.secondary)
 
-                Label(group.label(lang), systemImage: group.kind.symbolName)
+                Label(group.reviewLabel(lang, members: items), systemImage: group.kind.symbolName)
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -1189,7 +1189,7 @@ public struct BatchImportWorkspaceView: View {
                     ForEach(items) { item in
                         photoGridTile(
                             item: item,
-                            isRecommendedCover: items.count >= 2 && group.recommendedCoverId == item.id
+                            isRecommendedCover: group.kind != .bracket && items.count >= 2 && group.recommendedCoverId == item.id
                         )
                     }
                 }
@@ -1211,7 +1211,7 @@ public struct BatchImportWorkspaceView: View {
                         .frame(width: 124, height: 84)
                         .background(Color.black.opacity(0.25))
                         .clipShape(RoundedRectangle(cornerRadius: 7))
-                    if cover.id == group.recommendedCoverId && items.count >= 2 {
+                    if group.kind != .bracket && cover.id == group.recommendedCoverId && items.count >= 2 {
                         Label(zh ? "封面" : "Cover", systemImage: "crown.fill")
                             .font(.system(size: 9, weight: .semibold))
                             .padding(.horizontal, 5)
@@ -1794,8 +1794,10 @@ public struct BatchImportWorkspaceView: View {
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if let group = batch.selectedGroup {
+                    let index = batch.itemIndex
+                    let name = group.reviewLabel(lang, members: group.itemIds.compactMap { index[$0] })
                     Label(
-                        zh ? "第 \(group.index) 组 · \(group.label(lang))" : "Group \(group.index) · \(group.label(lang))",
+                        zh ? "第 \(group.index) 组 · \(name)" : "Group \(group.index) · \(name)",
                         systemImage: group.kind.symbolName
                     )
                     .font(.subheadline.weight(.medium))

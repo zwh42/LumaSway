@@ -112,13 +112,13 @@ public enum HslBandKey: String, CaseIterable, Sendable, Identifiable {
         case (.purple, .zhCN): "紫"
         case (.magenta, .zhCN): "品红"
         case (.red, .en): "Red"
-        case (.orange, .en): "Org"
-        case (.yellow, .en): "Yel"
-        case (.green, .en): "Grn"
+        case (.orange, .en): "Orange"
+        case (.yellow, .en): "Yellow"
+        case (.green, .en): "Green"
         case (.aqua, .en): "Aqua"
-        case (.blue, .en): "Blu"
-        case (.purple, .en): "Pur"
-        case (.magenta, .en): "Mag"
+        case (.blue, .en): "Blue"
+        case (.purple, .en): "Purple"
+        case (.magenta, .en): "Magenta"
         }
     }
 }

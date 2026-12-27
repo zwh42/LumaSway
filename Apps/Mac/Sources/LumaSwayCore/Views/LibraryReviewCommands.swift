@@ -181,6 +181,10 @@ struct LibraryKeyboardRegion: NSViewRepresentable {
                   StudioShortcutScope.acceptsKeys(in: window) else { return event }
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
             let key = event.characters(byApplyingModifiers: [])?.lowercased() ?? ""
+            if flags == .command && key == "z", vm.library.bulkMarkUndo != nil {
+                if !event.isARepeat { vm.undoLibraryMark() }
+                return nil
+            }
             if (flags == .command || flags == .control) && key == "a" && !vm.library.isPreviewing {
                 vm.library.selectAll()
                 return nil

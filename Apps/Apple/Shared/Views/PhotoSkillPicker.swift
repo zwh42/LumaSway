@@ -68,19 +68,21 @@ struct PhotoSkillPicker: View {
             choice = current?.id ?? skills.first?.id ?? ""
             showing = true
         } label: {
-            Label(current?.title.text(for: language) ?? (zh ? "摄影技能" : "Photo skills"),
-                  systemImage: current?.symbol ?? "wand.and.stars")
-                .font(.callout)
-                .lineLimit(1)
-                #if os(iOS)
-                .labelStyle(.titleOnly)
-                .accessibilityHint(zh ? "切换或移除摄影技能" : "Change or remove the photo skill")
-                .font(.subheadline.weight(.medium))
-                .minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(.primary.opacity(0.055), in: .rect(cornerRadius: 13))
-                #endif
-                .contentShape(Rectangle())
+            let name = current?.title.text(for: language) ?? (zh ? "摄影技能" : "Photo skills")
+            let symbol = current?.symbol ?? "wand.and.stars"
+            #if os(iOS)
+            ViewThatFits(in: .horizontal) {
+                Text(name).font(.subheadline.weight(.medium)).fixedSize()
+                Image(systemName: symbol).font(.system(size: 21))
+            }
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+            .background(.primary.opacity(0.055), in: .rect(cornerRadius: 13))
+            .contentShape(Rectangle())
+            .accessibilityLabel(name)
+            .accessibilityHint(zh ? "切换或移除摄影技能" : "Change or remove the photo skill")
+            #else
+            Label(name, systemImage: symbol).font(.callout).lineLimit(1).contentShape(Rectangle())
+            #endif
         }
         .accessibilityIdentifier("agent.skills")
         .help(zh ? "选择摄影任务并预览提示词" : "Choose a photo task and review its prompt")

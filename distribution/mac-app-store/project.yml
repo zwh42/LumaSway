@@ -30,6 +30,8 @@ targets:
       - ../../Apps/Mac/Sources/LumaSwayApp
       - path: ../../Apps/Mac/Resources/AppIcon.icns
         buildPhase: resources
+      - path: ../../Apps/Apple/Resources
+        buildPhase: resources
       - path: ../../docs/planning/ios-prototype/rainy-street.jpg
         buildPhase: resources
       - path: ../../THIRD_PARTY_NOTICES

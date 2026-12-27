@@ -35,7 +35,11 @@ impl Region {
         self.sum += weight * value;
     }
     fn mean(self) -> Option<f64> {
-        (self.weight >= 16.).then(|| self.sum / self.weight)
+        if self.weight >= 16. {
+            Some(self.sum / self.weight)
+        } else {
+            None
+        }
     }
 }
 
@@ -186,6 +190,17 @@ pub fn reference(path: &std::path::Path) -> Result<RenderedImage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn region_mean_requires_sixteen_effective_pixels() {
+        let mut region = Region::default();
+        assert_eq!(region.mean(), None);
+        region.add(15.5, 0.25);
+        assert_eq!(region.mean(), None);
+        region.add(0.5, 0.75);
+        assert_eq!(region.mean(), Some(4.25 / 16.));
+    }
+
     #[test]
     fn masks_and_region_evidence() {
         for (v, s) in [(0, "tooSmall"), (255, "tooLarge"), (128, "uncertain")] {

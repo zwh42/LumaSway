@@ -35,3 +35,17 @@ import Testing
         #expect(PresetGalleryFilter(query: keyword).matches(in: presets, favorites: []).contains(chrome))
     }
 }
+
+@Test func filmstripCodesSurviveFilteringAndFavoritePersistence() throws {
+    let presets = try RustSession.loadSchema().presets
+    let codes = FilmstripLook.codes(in: presets)
+    #expect(codes.count == presets.count)
+    #expect(Set(codes.values).count == presets.count)
+    #expect(codes["ins-oat"] == "A01")
+    #expect(codes["leiter-umbrella"] == "B01")
+    let filter = PresetGalleryFilter(query: "b01 红伞", favoritesOnly: true)
+    let data = LookFavorites.toggling("leiter-umbrella", in: .init())
+    #expect(filter.matches(in: presets, favorites: LookFavorites.ids(data)).map(\.id) == ["leiter-umbrella"])
+    #expect(LookFavorites.ids(LookFavorites.toggling("leiter-umbrella", in: data)).isEmpty)
+    #expect(LookFavorites.ids(.init([1, 2])).isEmpty)
+}

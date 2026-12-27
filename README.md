@@ -16,7 +16,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="Apache-2.0 License" /></a>
 </p>
 
-![LumaSway showing a street scene with the color original on the left, a monochrome preview on the right and alternative presets alongside](distribution/mac-app-store/screenshots/en-US/02-presets.png)
+![LumaSway comparing pinned A01 and L03 Platinum Print on the same composition](docs/guides/assets/studio/presets-en-US.png)
 
 [Photo skills and preset imports](docs/guides/portable-looks.md) · Choose a task in Agent and review its steps before adding it to your draft. Mac and iPhone share 100 built-in looks and support batch imports of RapidRAW and RawTherapee presets.
 
@@ -32,20 +32,19 @@
 
 ## Try an edit with *After the Rain*
 
-1. Choose **Open → Open Sample Photo**. You can start without importing a library.
-2. Press ⌘3 and search the 100 presets for **Classic Chrome**. Click its thumbnail and lower the strength from 100% to 50%. Watch how the colors of the walls and foliage change.
-3. Hold the photo to compare it with the original. Apply the preset when you’re happy with it, then press ⌘E to export a JPEG.
+1. Drag the divider in an empty library, or choose **Open → Open Sample Photo** to edit the sample.
+2. Press ⌘3, search for `A01` and click its thumbnail. When the preview is ready, click the pin below the photo. Search for `L03` and select it. Move the divider across the wall and the cyclist.
+3. Choose **Apply B** for the right side, or **Use A** to restore the left look at its previous strength, then **Apply**. Press ⌘E to export a JPEG. The pinned image lives only in this session.
+
+[Product study and review analysis](docs/research/studio/README.md) · Screens show the current source build. Packaged releases may differ.
 
 For your own photos, find a similar scene in the [grading exercises](docs/guides/grading-examples.md) or explore the [color grading guide](docs/guides/color-grading-first-principles.md).
 
 ## Install & Quick Start (macOS 15+ Apple Silicon)
 
-1. Download `LumaSway-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/zwh42/LumaSway/releases/latest).
-2. Drag `LumaSway.app` into `/Applications`.
-3. For ad-hoc signed open-source builds, clear Gatekeeper quarantine once:
-   ```sh
-   xattr -cr /Applications/LumaSway.app
-   ```
+1. Download the DMG and `SHA256SUMS.txt` from the same [GitHub release](https://github.com/zwh42/LumaSway/releases/latest). Run `shasum -a 256` on the DMG and compare the result with its entry in the file. Stop if they differ.
+2. Open the DMG and drag `LumaSway.app` into `/Applications`.
+3. The GitHub build is ad-hoc signed and has no Apple notarization. If macOS cannot verify the developer, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only open a copy you trust. The [Mac App Store](https://apps.apple.com/app/id6844073233) offers the sandboxed edition.
 
 <details>
 <summary>Build from source and verify release packages</summary>

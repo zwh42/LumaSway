@@ -36,13 +36,19 @@ public struct FavoritePhotoEntry: Codable, Identifiable, Equatable, Sendable {
 @MainActor
 @Observable
 public final class FavoritePhotoLibrary {
-    public private(set) var entries: [FavoritePhotoEntry] = []
-    private struct Marks: Codable, Equatable {
+    public private(set) var entries: [FavoritePhotoEntry] = [] {
+        didSet { reviewGeneration &+= 1 }
+    }
+    // An undo must not overwrite a later pick, a new import or a re-paired source.
+    private(set) var reviewGeneration: UInt64 = 0
+    struct Marks: Codable, Equatable, Sendable {
         var pickedPaths = Set<String>()
         // Missing means inherit the import rating. Zero explicitly clears it.
         var ratings = [String: UInt8]()
     }
-    private var marks = Marks()
+    private(set) var marks = Marks() {
+        didSet { reviewGeneration &+= 1 }
+    }
     var pickedPaths: Set<String> { marks.pickedPaths }
     private let storageURL: URL
     private var marksURL: URL { storageURL.deletingPathExtension().appendingPathExtension("picks.json") }
@@ -119,6 +125,17 @@ public final class FavoritePhotoLibrary {
             return next
         }.value
         marks = next
+    }
+
+    func restoreReviewMarks(_ saved: Marks, after generation: UInt64) async throws {
+        guard !isImporting, reviewGeneration == generation else { throw CocoaError(.fileLocking) }
+        guard marks != saved else { return }
+        isImporting = true
+        defer { isImporting = false }
+        try await Task.detached(priority: .userInitiated) { [marksURL] in
+            try Self.persistMarks(saved, to: marksURL)
+        }.value
+        marks = saved
     }
 
     func referenceProjectPhoto(_ photo: LibraryPhoto) async throws -> FavoritePhotoEntry {

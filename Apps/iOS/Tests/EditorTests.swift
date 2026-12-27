@@ -31,6 +31,70 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         return (root, ProjectLibrary(root: root))
     }
 
+    func testSearchReachesBeyondFirstTenAndKeepsDistinctProjects() {
+        let base = URL(fileURLWithPath: "/test")
+        let items = (0..<14).map { i in
+            MobileProject(directory: base.appending(path: String(i)),
+                          name: i >= 12 ? "Café 雨后 03" : "Main-\(i)",
+                          modified: .distantPast, thumbnail: base, source: .other, canCreateFullRAWProject: false)
+        }
+        XCTAssertEqual(items.matchingProjectNames("   ").map(\.id), items.map(\.id))
+        XCTAssertEqual(items.matchingProjectNames("03 cafe 雨后").map(\.id), items.suffix(2).map(\.id))
+        XCTAssertTrue(items.matchingProjectNames("Main 雨后").isEmpty)
+    }
+
+    func testPreparedFileTracksOptionsAndNeverReusesADeletedOrStaleOutput() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        var settings = ExportOptions()
+        let sized = try await model.export(settings)
+        let delivery = try await model.export(settings, reusing: sized)
+        XCTAssertTrue(delivery === sized)
+        XCTAssertEqual(sized.byteCount, try Data(contentsOf: delivery.file).count)
+        try FileManager.default.removeItem(at: sized.file)
+        let restored = try await model.export(settings, reusing: sized)
+        XCTAssertNotEqual(restored.file, sized.file)
+        XCTAssertNotNil(restored.byteCount)
+        settings.format = .png
+        let png = try await model.export(settings, reusing: restored)
+        XCTAssertNotEqual(png.file, restored.file)
+        XCTAssertEqual(png.file.pathExtension, "png")
+        let other = try RustSession.open(projectDir: project.project.directory)
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: model.info.assetId, baseRevision: 0,
+                                   requestId: "stale-export", summary: nil, intentUnderstanding: nil,
+                                   operations: [.init(op: "set", id: "light.exposure", value: .number(0.3))])
+        _ = try other.applyPlan(plan)
+        do {
+            _ = try await model.export(settings, reusing: png)
+            XCTFail("A prepared file must pass the project check again before delivery.")
+        } catch StoreExport.Conflict.changedRevision {}
+    }
+
+    func testExportRejectsRevisionChangedByAnotherSessionAndPreservesDraft() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        model.rotateClockwise(label: "Rotate")
+        let draft = try XCTUnwrap(model.manualDraft)
+        let other = try RustSession.open(projectDir: project.project.directory)
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: model.info.assetId, baseRevision: 0,
+                                   requestId: "other-session", summary: nil, intentUnderstanding: nil,
+                                   operations: [.init(op: "set", id: "light.exposure", value: .number(0.3))])
+        _ = try other.applyPlan(plan)
+        do {
+            _ = try await model.export(ExportOptions())
+            XCTFail("An export must match the saved version the user saw")
+        } catch StoreExport.Conflict.changedRevision {}
+        XCTAssertEqual(model.manualDraft?.operations, draft.operations)
+        XCTAssertEqual(model.info.currentRevision, 0)
+        XCTAssertEqual(try other.inspect().project.currentRevision, 1)
+    }
+
     func testMeasuredProposalApprovalIsBoundToEffectiveEdits() async throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1594,6 +1658,73 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         XCTAssertEqual(try Data(contentsOf: savedOriginal), try Data(contentsOf: source))
     }
 
+    func testVersionChoicePreservesDraftAndChangesOnlyTheSelectedExport() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: source)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        let initial = model.info
+        var options = ExportOptions()
+        options.format = .png
+        options.longestEdge = 448
+        func exported() async throws -> (data: Data, size: CGSize, color: Double) {
+            let output = try await model.export(options)
+            let data = try Data(contentsOf: output.file)
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let context = try XCTUnwrap(CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 160,
+                                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 40, height: 40))
+            let rgb = try XCTUnwrap(context.data?.assumingMemoryBound(to: UInt8.self))
+            var color = 0
+            for i in stride(from: 0, to: 6400, by: 4) {
+                color += Int(max(rgb[i], rgb[i+1], rgb[i+2]) - min(rgb[i], rgb[i+1], rgb[i+2]))
+            }
+            return (data, CGSize(width: image.width, height: image.height), Double(color) / 1600)
+        }
+
+        let untouched = try await exported()
+        XCTAssertGreaterThan(untouched.color, 10)
+        model.rotateClockwise(label: "Rotate")
+        await model.render(model.previewRequest)
+        let rotation = try XCTUnwrap(model.currentDraftFrame)
+        let rotatedSize = initial.outputSize(for: rotation.recipe, maxEdge: options.longestEdge)
+        XCTAssertNotEqual(untouched.size, rotatedSize)
+        let saved = try await exported()
+        XCTAssertEqual(untouched.data, saved.data)
+        XCTAssertEqual(model.draftMode, .adjust)
+        XCTAssertEqual(model.info.currentRevision, 0)
+        await model.commitPreview()
+        let rotated = try await exported()
+        XCTAssertEqual(rotated.size, rotatedSize)
+        XCTAssertEqual(model.info.currentRevision, 1)
+
+        model.mode = .looks
+        let look = try XCTUnwrap(model.schema.presets.first { $0.id == "platinum-print" })
+        model.selectPreset(look, name: look.name.en)
+        await model.render(model.previewRequest)
+        let printFrame = try XCTUnwrap(model.currentDraftFrame)
+        let pin = ComparisonPin(image: printFrame.image, projectPath: model.info.projectPath,
+                                recipe: printFrame.recipe, look: model.renderedLook)
+        XCTAssertFalse(model.canUndoStep)
+        await model.undo()
+        XCTAssertEqual(model.draftMode, .looks)
+        let color = try await exported()
+        XCTAssertEqual(color.data, rotated.data)
+        XCTAssertEqual(model.info.currentRevision, 1)
+        await model.commitPreview()
+        let printExport = try await exported()
+        XCTAssertEqual(printExport.size, rotatedSize)
+        XCTAssertLessThan(printExport.color, color.color * 0.3)
+        XCTAssertEqual(model.info.currentRevision, 2)
+        XCTAssertFalse(model.restorePinnedLook(pin, language: .en))
+        XCTAssertNil(model.draftMode)
+        let original = project.project.directory.appending(path: initial.originalPath)
+        XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: source))
+        await model.finishThumbnailUpdate()
+    }
+
     func testCancelledExportKeepsTheAppliedRevisionAndCanRetry() async throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1683,6 +1814,13 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let first = try await model.lookThumbnail(look)
         let cachedFirst = try await model.lookThumbnail(look)
         XCTAssertTrue(first === cachedFirst, "Look thumbnail should reuse the cached frame on the same revision.")
+        let gallery = try await model.lookThumbnail(look, gallery: true)
+        let cachedGallery = try await model.lookThumbnail(look, gallery: true)
+        let stillCachedStrip = try await model.lookThumbnail(look)
+        XCTAssertTrue(gallery === cachedGallery)
+        XCTAssertTrue(first === stillCachedStrip)
+        XCTAssertEqual(max(gallery.width, gallery.height), 480)
+        XCTAssertEqual(CGFloat(gallery.width) / CGFloat(gallery.height), model.info.galleryAspect, accuracy: 0.005)
 
         model.specialty = .grading
         model.stageGrade([.init(op: "set", id: "grading.shadows.hue", value: .number(215)),

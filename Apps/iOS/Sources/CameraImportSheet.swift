@@ -181,11 +181,11 @@ struct CameraImportSheet: View {
             } else {
                 transferStatus
                 Button(action: beginReceiving) {
-                    Label {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "wifi").accessibilityHidden(true)
                         Text(language.text("Start Wi-Fi receiver", "开启 Wi‑Fi 接收"))
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "wifi")
+                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -204,6 +204,7 @@ struct CameraImportSheet: View {
             }
         } header: {
             Text(language.text("Wi-Fi transfer", "Wi‑Fi 传输"))
+                .foregroundStyle(Color.studioDetail)
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 Text(language.text(
@@ -215,6 +216,7 @@ struct CameraImportSheet: View {
                                        "密码只保存在这部 iPhone 上。主机地址变化时，请更新相机设置。"))
                 }
             }
+            .foregroundStyle(Color.studioDetail)
         }
     }
 
@@ -470,15 +472,17 @@ struct CameraImportSheet: View {
 
     private func beginReceiving() {
         #if targetEnvironment(simulator)
-        let useLoopback = ProcessInfo.processInfo.arguments.contains("-camera-import-test-loopback")
+        let loopback = ProcessInfo.processInfo.arguments.contains("-camera-import-test-loopback")
+        let host = loopback ? "127.0.0.1" : nil
+        let port = loopback ? .any : CameraTransferAddress.cameraPort
         #else
-        let useLoopback = false
+        let host: String? = nil
+        let port = CameraTransferAddress.cameraPort
         #endif
         message = nil
         signInRejected = false
         let (stream, continuation) = AsyncStream.makeStream(of: CameraPhotoReceiver.Event.self)
-        let receiver = CameraPhotoReceiver(folder: staging, host: useLoopback ? "127.0.0.1" : nil,
-                                           port: useLoopback ? .any : CameraTransferAddress.cameraPort,
+        let receiver = CameraPhotoReceiver(folder: staging, host: host, port: port,
                                            password: password, completed: completed) {
             continuation.yield($0)
         }

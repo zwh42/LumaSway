@@ -6,6 +6,7 @@ struct AdjustPanel: View {
     let maximumHeight: CGFloat
     @AppStorage("ios.starredTools") private var savedTools = ""
     @Binding var showToolbox: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var favorites: Set<String> { Set(savedTools.split(separator: ",").map(String.init)) }
     private var currentID: String { model.activeToolID }
@@ -47,6 +48,7 @@ struct AdjustPanel: View {
                 .accessibilityIdentifier("adjust.toolbox")
                 Spacer(minLength: 2)
                 parameterMenu
+                    .layoutPriority(1)
                 Spacer(minLength: 2)
                 Button {
                     var updated = favorites
@@ -61,11 +63,15 @@ struct AdjustPanel: View {
                 .accessibilityIdentifier("adjust.star")
             }
             .buttonStyle(.plain)
+            .font(.system(size: 21))
             if model.specialty == nil, let control = model.activeControl,
                let channel = CurveChannel.allCases.first(where: { $0.controlId == control.id }) {
                 CurveTool(model: model, channel: channel, language: language)
                     .id(channel)
                     .frame(height: max(150, maximumHeight - 104))
+            } else if model.specialty == nil, let control = model.activeControl {
+                scalarTool(control)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 ScrollView {
                     switch model.specialty {
@@ -75,8 +81,7 @@ struct AdjustPanel: View {
                     case .lut: lutChooser
                     case .mask: maskChooser
                     case .grading: GradingWheels(model: model, language: language)
-                    case nil:
-                        if let control = model.activeControl { scalarTool(control) }
+                    case nil: EmptyView()
                     }
                 }
                 .frame(maxHeight: max(72, maximumHeight - 94))
@@ -106,9 +111,22 @@ struct AdjustPanel: View {
             }
             .buttonStyle(.bordered).buttonBorderShape(.capsule)
             .font(.subheadline.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.large)
+            .labelStyle(AdjustmentActionLabel(large: textSize.isAccessibilitySize))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
+    }
+
+    private struct AdjustmentActionLabel: LabelStyle {
+        let large: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            if large {
+                configuration.title.frame(minHeight: 36)
+            } else {
+                Label(configuration).labelStyle(.titleAndIcon)
+            }
+        }
     }
 
     @ViewBuilder private var parameterMenu: some View {
@@ -122,11 +140,17 @@ struct AdjustPanel: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    if let control = model.activeControl { Image(systemName: control.parameterSymbol) }
+                    if !textSize.isAccessibilitySize, let control = model.activeControl {
+                        Image(systemName: control.parameterSymbol)
+                    }
                     Text(toolName)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .medium))
                 }
-                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                .font(.subheadline.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .frame(minHeight: 44)
             }
             .accessibilityLabel(toolName)
             .accessibilityHint(language.text("Choose a parameter in this draft.", "切换当前草稿中的参数。"))
@@ -146,6 +170,8 @@ struct AdjustPanel: View {
                     nudge(control, scale: scale, direction: -1)
                     Text(readout)
                         .font(.title2.weight(.medium).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                         .frame(minWidth: 94, minHeight: 44)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) {
@@ -166,7 +192,8 @@ struct AdjustPanel: View {
                     Spacer()
                     Text(control.highLabel?.text(for: language) ?? control.formattedNumber(scale.range.upperBound))
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Color.studioDetail)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             }
         }
     }

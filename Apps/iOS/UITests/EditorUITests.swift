@@ -1,4 +1,5 @@
 import CryptoKit
+import ImageIO
 import XCTest
 
 @MainActor final class EditorUITests: XCTestCase {
@@ -682,6 +683,37 @@ import XCTest
         XCTAssertTrue(app.secureTextFields["provider.key"].exists)
     }
 
+    func testSearchOpensAnOlderProjectAndConfirmsTheCorrectName() throws {
+        let app = launch()
+        waitEnabled(app.buttons["library.photos"])
+        let search = app.textFields["library.search"]
+        guard search.waitForExistence(timeout: 3) else {
+            throw XCTSkip("Stage at least 12 projects with CapriStudy-001.photoproj and CapriStudy-002.photoproj as the oldest.")
+        }
+        search.tap()
+        search.typeText("capri 001\n")
+        let match = app.buttons["library.recent.CapriStudy-001.photoproj"]
+        guard match.waitForExistence(timeout: 4) else {
+            throw XCTSkip("Stage the two named CapriStudy search fixtures in the test library.")
+        }
+        XCTAssertFalse(app.buttons["library.recent.CapriStudy-002.photoproj"].exists)
+        captureAccessibilityState(app, name: "Older project search")
+        let menu = app.buttons["library.actions.CapriStudy-001.photoproj"]
+        waitEnabled(menu)
+        menu.tap()
+        app.buttons["Delete Project"].tap()
+        let confirm = app.alerts["Delete Project?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        XCTAssertTrue(confirm.staticTexts.containing(NSPredicate(format: "label CONTAINS 'CapriStudy-001'")).firstMatch.exists)
+        confirm.buttons["Cancel"].tap()
+        match.tap()
+        waitEnabled(app.buttons["editor.back"])
+        app.buttons["editor.back"].tap()
+        waitEnabled(match)
+        app.buttons["library.search.clear"].tap()
+        waitEnabled(app.buttons["library.latest"])
+    }
+
     func testWirelessImportIsVisibleBesidePhotoImport() {
         let app = launch(language: "zh-CN")
         let wireless = app.buttons["library.wireless-import"]
@@ -955,7 +987,8 @@ import XCTest
 
         app.buttons["editor.export"].tap()
         app.buttons["export.render"].tap()
-        XCTAssertTrue(app.buttons["export.share"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["export.fileSize"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["export.share"].isHittable)
         app.buttons["Close"].tap()
         app.buttons["editor.back"].tap()
         let recent = app.buttons["library.latest"]
@@ -991,6 +1024,335 @@ import XCTest
         XCTAssertFalse(app.staticTexts["Revision 2"].exists)
     }
 
+    func testDraftIsProtectedOnBackAndModeSwitch() {
+        let app = launch()
+        openSample(app)
+        app.buttons["quick.light.exposure"].tap()
+        app.buttons["adjust.increase"].tap()
+        let value = app.staticTexts["adjust.value"].label
+        app.buttons["editor.back"].tap()
+        let keep = app.alerts.buttons["Keep editing"]
+        waitEnabled(keep)
+        captureAccessibilityState(app, name: "Draft decision")
+        keep.tap()
+        XCTAssertEqual(app.staticTexts["adjust.value"].label, value)
+        app.buttons["mode.looks"].tap()
+        let save = app.alerts.buttons["Apply and continue"]
+        waitEnabled(save)
+        save.tap()
+        let look = app.buttons["look.ins-oat"]
+        waitEnabled(look)
+        look.tap()
+        waitEnabled(app.buttons["look.apply"])
+        app.buttons["mode.adjust"].tap()
+        waitEnabled(keep)
+        keep.tap()
+        XCTAssertTrue(app.buttons["look.apply"].isEnabled)
+        app.buttons["editor.history"].tap()
+        XCTAssertTrue(app.staticTexts["Revision 1"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["history.undo"].isEnabled)
+        app.buttons["Close"].tap()
+        app.buttons["editor.back"].tap()
+        let discard = app.alerts.buttons["Discard draft"]
+        waitEnabled(discard)
+        discard.tap()
+        let latest = app.buttons["library.latest"]
+        waitEnabled(latest)
+        latest.tap()
+        waitEnabled(app.buttons["editor.history"])
+        app.buttons["editor.history"].tap()
+        XCTAssertTrue(app.staticTexts["Revision 1"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Revision 2"].exists)
+    }
+
+    func testPinRestoresLookAndStrengthWithoutSaving() {
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        let first = app.buttons["look.ins-oat"]
+        waitEnabled(first)
+        first.tap()
+        let amount = app.sliders["look.strength"]
+        waitEnabled(amount)
+        amount.adjust(toNormalizedSliderPosition: 0.37)
+        let old = amount.value as? String
+        let pin = app.buttons["compare.pin"]
+        waitEnabled(pin)
+        pin.tap()
+        amount.adjust(toNormalizedSliderPosition: 0.85)
+        let restore = app.buttons["compare.restore"]
+        waitEnabled(restore)
+        XCTAssertNotEqual(amount.value as? String, old)
+        let canvas = app.descendants(matching: .any)["editor.canvas"].firstMatch
+        XCTAssertTrue(canvas.label.contains(old ?? "missing"))
+        XCTAssertTrue(canvas.label.contains(amount.value as? String ?? "missing"))
+        XCTAssertEqual(app.buttons["look.apply"].label, "应用 B")
+        captureAccessibilityState(app, name: "One look two strengths")
+        restore.tap()
+        XCTAssertEqual(amount.value as? String, old)
+        XCTAssertFalse(app.buttons["compare.split"].isSelected)
+        app.buttons["editor.history"].tap()
+        XCTAssertTrue(app.staticTexts["版本 0"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["版本 1"].exists)
+    }
+
+    func testExportShowsSavedGeometryWhileDraftIsRotated() {
+        checkExportGeometry(language: "en")
+    }
+
+    func testChineseExportShowsSavedGeometryWhileDraftIsRotated() {
+        checkExportGeometry(language: "zh-CN")
+    }
+
+    private func checkExportGeometry(language: String) {
+        let english = language == "en"
+        let app = launch(language: language)
+        openSample(app)
+        app.buttons["adjust.toolbox"].tap()
+        app.buttons["control.geometry"].tap()
+        app.buttons["geometry.rotate"].tap()
+        waitEnabled(app.buttons["adjust.apply"])
+        app.buttons["editor.export"].tap()
+        let size = app.staticTexts["export.dimensions"]
+        waitEnabled(size)
+        XCTAssertEqual(size.label, "1120 × 1400 px")
+        XCTAssertTrue(app.staticTexts["export.draftNotice"].exists)
+        XCTAssertEqual(app.staticTexts["export.revision"].label, english ? "Applied revision 0" : "已应用版本 0")
+        let applyDraft = app.buttons["export.applyDraft"]
+        waitEnabled(applyDraft)
+        XCTAssertEqual(app.staticTexts["export.draftDimensions"].label, "1400 × 1120 px")
+        XCTAssertFalse(app.buttons["export.render"].exists)
+        captureAccessibilityState(app, name: english ? "Choose export version" : "选择导出版本")
+        if !english {
+            let draft = app.buttons["export.inspect.draft"]
+            XCTAssertEqual(draft.label, "放大查看当前草稿")
+            draft.tap()
+            let canvas = app.descendants(matching: .any)["export.inspection.canvas"].firstMatch
+            let size = app.staticTexts["export.inspection.dimensions"]
+            waitForLabel("1400 × 1120 px", on: size)
+            XCTAssertEqual(canvas.label, "草稿")
+            canvas.doubleTap()
+            XCTAssertEqual(canvas.value as? String, "200%")
+            app.buttons["已存 0"].tap()
+            waitForLabel("1120 × 1400 px", on: size)
+            XCTAssertEqual(canvas.value as? String, "100%")
+            captureAccessibilityState(app, name: "大图核对构图")
+            app.navigationBars.buttons.firstMatch.tap()
+            waitEnabled(applyDraft)
+            XCTAssertFalse(app.buttons["export.render"].exists)
+            XCTAssertEqual(app.staticTexts["export.revision"].label, "已应用版本 0")
+        }
+        app.buttons["export.useSaved"].tap()
+        let render = app.buttons["export.render"]
+        waitEnabled(render)
+        XCTAssertTrue(app.staticTexts["export.savedOnly"].exists)
+        render.tap()
+        waitEnabled(app.buttons["export.save-files"])
+        XCTAssertTrue(app.staticTexts["export.fileSize"].waitForExistence(timeout: 15))
+        captureAccessibilityState(app, name: english ? "Saved export preview" : "已存版导出预览")
+        app.buttons[english ? "Close" : "关闭"].tap()
+        waitEnabled(app.buttons["adjust.apply"])
+        app.buttons["editor.export"].tap()
+        waitEnabled(applyDraft)
+        applyDraft.tap()
+        waitEnabled(render, timeout: 18)
+        XCTAssertEqual(size.label, "1400 × 1120 px")
+        XCTAssertFalse(app.staticTexts["export.draftNotice"].exists)
+        XCTAssertEqual(app.staticTexts["export.revision"].label, english ? "Applied revision 1" : "已应用版本 1")
+    }
+
+    func testInspectingTonesKeepsZoomWithoutApplyingTheDraft() {
+        let app = launch()
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        app.buttons["look.ins-oat"].tap()
+        let apply = app.buttons["look.apply"]
+        waitEnabled(apply)
+        app.buttons["editor.export"].tap()
+        let saved = app.buttons["export.inspect.saved"]
+        waitEnabled(saved)
+        saved.tap()
+        let canvas = app.descendants(matching: .any)["export.inspection.canvas"].firstMatch
+        waitForLabel("Saved 0", on: canvas)
+        canvas.doubleTap()
+        XCTAssertEqual(canvas.value as? String, "200%")
+        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
+        start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.05)
+        XCTAssertTrue(canvas.isHittable)
+        app.buttons["Draft"].tap()
+        waitForLabel("Draft", on: canvas)
+        XCTAssertEqual(canvas.value as? String, "200%")
+        // XCTest can enumerate the underlying editor while the system sheet covers it.
+        let captureButton = app.buttons["editor.captureInfo"]
+        XCTAssertFalse(captureButton.exists && captureButton.isHittable)
+        captureAccessibilityState(app, name: "Full preview at the same detail")
+        app.navigationBars.buttons.firstMatch.tap()
+        waitEnabled(saved)
+        app.buttons["Close"].tap()
+        waitEnabled(apply)
+        app.buttons["editor.history"].tap()
+        XCTAssertTrue(app.staticTexts["Revision 0"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Revision 1"].exists)
+    }
+
+    func testLandscapeInspectionPreservesZoomAndLeavesVersionUnchosen() {
+        let app = launch(language: "zh-CN")
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        app.buttons["look.ins-oat"].tap()
+        waitEnabled(app.buttons["look.apply"])
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        waitForLandscapePanel(app, item: app.buttons["look.apply"])
+        app.buttons["editor.export"].tap()
+        let choice = app.buttons["export.applyDraft"]
+        waitEnabled(choice)
+        app.buttons["export.inspect.draft"].tap()
+        let canvas = app.descendants(matching: .any)["export.inspection.canvas"].firstMatch
+        waitForLabel("草稿", on: canvas)
+        XCTAssertGreaterThanOrEqual(canvas.frame.height, 140)
+        canvas.doubleTap()
+        let saved = app.buttons["已存 0"]
+        XCTAssertGreaterThanOrEqual(saved.frame.height, 44)
+        XCTAssertTrue(saved.isHittable)
+        saved.tap()
+        waitForLabel("已存 0", on: canvas)
+        XCTAssertEqual(canvas.value as? String, "200%")
+        captureAccessibilityState(app, name: "横屏核对细节")
+        app.navigationBars.buttons.firstMatch.tap()
+        waitEnabled(choice)
+        XCTAssertFalse(app.buttons["export.render"].exists)
+        app.buttons["关闭"].tap()
+        waitEnabled(app.buttons["look.apply"])
+    }
+
+    func testLookSearchHandlesRapidCodeChanges() {
+        let app = launch()
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        app.buttons["look.browse"].tap()
+        let field = app.searchFields.firstMatch
+        waitEnabled(field)
+        field.tap()
+        let codes = [("L03", "platinum-print"), ("B01", "leiter-umbrella"), ("A01", "ins-oat")]
+        for (index, (code, id)) in (codes + codes).enumerated() {
+            if index > 0 {
+                let clear = field.buttons.firstMatch
+                XCTAssertTrue(clear.waitForExistence(timeout: 4))
+                clear.tap()
+            }
+            field.typeText(code)
+            let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", code), object: field)
+            guard XCTWaiter.wait(for: [complete], timeout: 4) == .completed else {
+                XCTFail("Typed \(code), got \(String(describing: field.value))")
+                return
+            }
+            waitEnabled(app.buttons["look.browse.\(id)"])
+            XCTAssertEqual(field.value as? String, code)
+        }
+    }
+
+    func testLookSearchKeepsCodeAndNameWhileAuditioning() {
+        let app = launch()
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        let browser = app.buttons["look.browse"]
+        browser.tap()
+        let search = app.searchFields.firstMatch
+        waitEnabled(search)
+        search.tap()
+        let query = "l03 platinum"
+        search.typeText(query)
+        let look = app.buttons["look.browse.platinum-print"]
+        waitEnabled(look)
+        XCTAssertEqual(search.value as? String, query)
+        XCTAssertFalse(app.buttons["look.browse.ins-oat"].exists)
+        look.tap()
+        waitEnabled(app.buttons["look.apply"])
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+        browser.tap()
+        waitEnabled(look)
+        XCTAssertEqual(search.value as? String, query)
+        XCTAssertTrue(look.isSelected)
+        XCTAssertFalse(app.buttons["look.browse.ins-oat"].exists)
+        app.buttons["Close"].firstMatch.tap()
+        waitEnabled(app.buttons["look.apply"])
+    }
+
+    func testLandscapeVersionChoiceKeepsFileSettingsThroughApply() {
+        let app = launch()
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        app.buttons["look.browse"].tap()
+        let search = app.searchFields.firstMatch
+        waitEnabled(search)
+        search.tap()
+        search.typeText("L03")
+        let look = app.buttons["look.browse.platinum-print"]
+        waitEnabled(look)
+        XCTAssertEqual(search.value as? String, "L03")
+        look.tap()
+        waitEnabled(app.buttons["look.apply"])
+        app.buttons["editor.export"].tap()
+        let apply = app.buttons["export.applyDraft"]
+        let saved = app.buttons["export.useSaved"]
+        waitEnabled(apply)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        waitForLandscapePanel(app, item: apply)
+        XCTAssertTrue(saved.isHittable)
+        for id in ["export.dimensions", "export.draftDimensions"] {
+            let size = app.staticTexts[id]
+            XCTAssertTrue(size.isHittable)
+            XCTAssertLessThan(size.frame.maxX, apply.frame.minX)
+        }
+        captureAccessibilityState(app, name: "Landscape version choice")
+        saved.tap()
+        let choose = app.buttons["export.chooseVersion"]
+        waitEnabled(choose)
+        let fileAction = app.buttons["export.save-files"]
+        waitEnabled(fileAction)
+        XCTAssertTrue(fileAction.isHittable)
+        XCTAssertLessThanOrEqual(choose.frame.maxX, fileAction.frame.minX)
+        XCTAssertTrue(app.staticTexts["export.savedOnly"].isHittable)
+        captureAccessibilityState(app, name: "Landscape file actions")
+        XCUIDevice.shared.orientation = .portrait
+        let format = app.buttons["export.format"]
+        let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                app.frame.height > app.frame.width && format.exists && format.isHittable
+                    && format.frame.maxY <= fileAction.frame.minY
+            }
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [portrait], timeout: 12), .completed)
+        format.tap()
+        app.buttons["PNG"].tap()
+        XCTAssertEqual(format.value as? String, "PNG", format.debugDescription)
+        choose.tap()
+        waitEnabled(apply)
+        apply.tap()
+        waitEnabled(format)
+        XCTAssertEqual(app.staticTexts["export.revision"].label, "Applied revision 1")
+        XCTAssertEqual(format.value as? String, "PNG")
+        XCTAssertFalse(app.staticTexts["export.savedOnly"].exists)
+        app.buttons["export.render"].tap()
+        waitEnabled(app.buttons["export.save-files"])
+        XCTAssertTrue(app.staticTexts["export.fileSize"].waitForExistence(timeout: 15))
+        captureAccessibilityState(app, name: "PNG retained after version change")
+    }
+
+    private func assertPairedDestinations(_ files: XCUIElement, _ share: XCUIElement, filesLabel: String,
+                                          file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(files.isHittable && share.isHittable, file: file, line: line)
+        XCTAssertEqual(files.label, filesLabel, file: file, line: line)
+        let a = files.frame
+        let b = share.frame
+        XCTAssertGreaterThanOrEqual(min(a.height, b.height, a.width, b.width), 44, file: file, line: line)
+        XCTAssertFalse(a.intersects(b), file: file, line: line)
+        XCTAssertEqual(a.height, b.height, accuracy: 1, "Keep each destination on one line", file: file, line: line)
+    }
+
     func testChineseExportPrioritizesPhotosAndKeepsFileActions() {
         let app = launch(language: "zh-CN")
         openSample(app)
@@ -1002,18 +1364,67 @@ import XCTest
         let render = app.buttons["export.render"]
         waitEnabled(photos)
         XCTAssertEqual(photos.label, "保存到照片")
-        XCTAssertEqual(render.label, "生成导出文件")
-        XCTAssertTrue(photos.isHittable && render.isHittable)
-        XCTAssertLessThan(photos.frame.midY, render.frame.midY)
+        let files = app.buttons["export.save-files"]
+        let share = app.buttons["export.share"]
+        XCTAssertEqual(render.label, "查看文件大小")
+        XCTAssertTrue(photos.isHittable && render.isHittable && files.isHittable && share.isHittable)
+        XCTAssertLessThan(photos.frame.midY, files.frame.midY)
+        XCTAssertLessThan(photos.frame.midY, share.frame.midY)
+        assertPairedDestinations(files, share, filesLabel: "存储到文件")
+        XCTAssertFalse(app.staticTexts["export.fileSize"].exists)
         captureAccessibilityState(app, name: "export")
         render.tap()
         waitEnabled(app.buttons["export.save-files"])
+        let fileSize = app.staticTexts["export.fileSize"]
+        XCTAssertTrue(fileSize.waitForExistence(timeout: 15))
         XCTAssertTrue(photos.isHittable && app.buttons["export.share"].isHittable)
+        XCTAssertTrue(fileSize.label.contains("字节"))
         captureAccessibilityState(app, name: "export-file")
+        app.buttons["export.inspect.output"].tap()
+        let proof = app.descendants(matching: .any)["export.inspection.canvas"].firstMatch
+        waitForLabel("已存 0", on: proof)
+        proof.doubleTap()
+        XCTAssertEqual(proof.value as? String, "200%")
+        XCTAssertFalse(app.buttons["草稿"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        waitEnabled(photos)
+        XCTAssertTrue(fileSize.exists)
         app.buttons["export.format"].tap()
         app.buttons["PNG"].tap()
         waitEnabled(render)
-        XCTAssertFalse(app.buttons["export.save-files"].exists)
+        XCTAssertFalse(app.staticTexts["export.fileSize"].exists)
+        XCTAssertTrue(files.isHittable && share.isHittable)
+    }
+
+    func testShareFromFreshExportOpensSystemSheetWithoutSavingToPhotos() {
+        let app = launch()
+        openSample(app)
+        app.buttons["editor.export"].tap()
+        let share = app.buttons["export.share"]
+        waitEnabled(share)
+        XCTAssertFalse(app.staticTexts["export.fileSize"].exists)
+        share.tap()
+        // Inspect the system sheet. Never choose an activity or send a file.
+        let activity = app.descendants(matching: .any)["ActivityListView"].firstMatch
+        let copy = app.buttons.matching(NSPredicate(format: "label IN %@", ["Copy", "拷贝", "复制"])).firstMatch
+        let systemSheet = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                (activity.exists && activity.isHittable && activity.frame.minY < app.frame.height * 0.8)
+                    || (copy.exists && copy.isHittable)
+            }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [systemSheet], timeout: 15), .completed)
+        // iOS can expose the activity container before its first action appears onscreen.
+        // Confirm an actual share action is available, without activating it.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                (copy.exists && copy.isHittable)
+                    || (activity.exists && activity.buttons.allElementsBoundByIndex.contains(where: { $0.isHittable }))
+            }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertFalse(share.isHittable)
+        captureAccessibilityState(app, name: "Native share preview")
     }
 
     #if targetEnvironment(simulator)
@@ -1051,14 +1462,14 @@ import XCTest
         if verifyLargeText {
             waitEnabled(render)
             XCTAssertTrue(render.isHittable)
+            XCTAssertLessThanOrEqual(render.frame.maxY, app.buttons["export.save-photos"].frame.minY)
             captureAccessibilityState(app, name: "Export · ready to render")
         }
         render.tap()
         let saveToFiles = app.buttons["export.save-files"]
         XCTAssertTrue(saveToFiles.waitForExistence(timeout: 12))
         if verifyLargeText {
-            XCTAssertTrue(saveToFiles.isHittable)
-            XCTAssertTrue(app.buttons["export.share"].isHittable)
+            assertPairedDestinations(saveToFiles, app.buttons["export.share"], filesLabel: "Save to Files")
             captureAccessibilityState(app, name: "Export · ready to save")
         }
         if !saveToFiles.isHittable { app.swipeUp() }
@@ -1080,10 +1491,62 @@ import XCTest
             XCTAssertTrue(save.waitForNonExistence(timeout: 8))
             waitEnabled(saveToFiles)
             XCTAssertTrue(saveToFiles.isHittable)
+            XCTAssertFalse(app.descendants(matching: .any)["export.saved-file"].firstMatch.exists)
         }
         XCTAssertTrue(app.buttons["export.share"].exists)
         app.buttons["Close"].tap()
         XCTAssertTrue(saveToFiles.waitForNonExistence(timeout: 8))
+    }
+
+    func testRAWExportWritesTheChosenSizeAndDisplayP3Profile() throws {
+        guard let folderPath = ProcessInfo.processInfo.environment["IOS_QA_RAW_EXPORT_FOLDER"] else {
+            throw XCTSkip("Stage the unedited R6 II project and a new empty folder in On My iPhone.")
+        }
+        let folder = URL(filePath: folderPath, directoryHint: .isDirectory)
+        let saved = folder.appending(path: "LumaSway.jpg")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path))
+        let app = launch()
+        let recent = app.buttons["library.latest"]
+        waitEnabled(recent)
+        XCTAssertTrue(recent.label.contains("cr3-canon-r6m2-craw"))
+        recent.tap()
+        let source = app.staticTexts["editor.source"]
+        XCTAssertTrue(source.waitForExistence(timeout: 30))
+        XCTAssertEqual(source.label, "RAW")
+        app.buttons["editor.export"].tap()
+        let dimensions = app.staticTexts["export.dimensions"]
+        waitForLabel("6000 × 4000 px", on: dimensions)
+        let size = app.buttons["export.longestEdge"]
+        let color = app.buttons["export.colorSpace"]
+        XCTAssertTrue(size.isHittable && color.isHittable)
+        XCTAssertLessThan(size.frame.maxY, color.frame.maxY)
+        size.tap()
+        let edge = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "1[^0-9]?600 px")).firstMatch
+        waitEnabled(edge)
+        edge.tap()
+        waitForLabel("1600 × 1067 px", on: dimensions)
+        let check = app.buttons["export.render"]
+        let bytes = app.staticTexts["export.fileSize"]
+        check.tap()
+        XCTAssertTrue(bytes.waitForExistence(timeout: 45))
+        color.tap()
+        app.buttons["Display P3"].tap()
+        waitEnabled(check)
+        XCTAssertFalse(bytes.exists)
+        check.tap()
+        XCTAssertTrue(bytes.waitForExistence(timeout: 45))
+        captureAccessibilityState(app, name: "RAW · resized Display P3")
+        app.buttons["export.save-files"].tap()
+        saveCopy(in: folder, using: app)
+        waitForSavedFile(saved)
+        let output = try Data(contentsOf: saved)
+        XCTAssertTrue(bytes.label.contains(output.count.formatted()))
+        let image = try XCTUnwrap(CGImageSourceCreateWithData(output as CFData, nil))
+        let metadata = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [String: Any])
+        XCTAssertEqual(metadata[kCGImagePropertyPixelWidth as String] as? Int, 1600)
+        XCTAssertEqual(metadata[kCGImagePropertyPixelHeight as String] as? Int, 1067)
+        let profile = try XCTUnwrap(metadata[kCGImagePropertyProfileName as String] as? String)
+        XCTAssertTrue(profile.localizedCaseInsensitiveContains("P3"), profile)
     }
 
     func testExportSavedToFilesSurvivesClosingAndRelaunching() throws {
@@ -1098,12 +1561,17 @@ import XCTest
         let app = launch()
         openSample(app)
         app.buttons["editor.export"].tap()
-        app.buttons["export.render"].tap()
         let saveToFiles = app.buttons["export.save-files"]
         XCTAssertTrue(saveToFiles.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["export.fileSize"].exists)
         if !saveToFiles.isHittable { app.swipeUp() }
         saveToFiles.tap()
         saveCopy(in: folder, using: app)
+        waitForSavedFile(saved, digest: expectedDigest)
+        let receipt = app.descendants(matching: .any)["export.saved-file"].firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        XCTAssertTrue(receipt.label.contains("LumaSway.jpg"))
+        captureAccessibilityState(app, name: "File delivery receipt")
         let bytes = try Data(contentsOf: saved)
         XCTAssertTrue(bytes.starts(with: [0xff, 0xd8, 0xff]))
         XCTAssertEqual(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(), expectedDigest)
@@ -1148,10 +1616,12 @@ import XCTest
             let currentRevision: UInt64
         }
         let manifestURL = package.appending(path: "manifest.json")
+        waitForSavedFile(manifestURL)
         let manifest = try Data(contentsOf: manifestURL)
         let project = try JSONDecoder().decode(SavedProject.self, from: manifest)
         let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "rainy-street", withExtension: "jpg"))
         let original = package.appending(path: project.originalPath)
+        waitForSavedFile(original, digest: project.originalSha256)
         let originalBytes = try Data(contentsOf: original)
         XCTAssertEqual(originalBytes, try Data(contentsOf: source))
         XCTAssertEqual(SHA256.hash(data: originalBytes).map { String(format: "%02x", $0) }.joined(), project.originalSha256)
@@ -1173,14 +1643,34 @@ import XCTest
         XCTAssertEqual(try Data(contentsOf: original), originalBytes)
     }
 
+    // The Files sheet can dismiss before its provider has materialized the data on disk.
+    private func waitForSavedFile(_ file: URL, digest: String? = nil) {
+        let complete = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let bytes = try? Data(contentsOf: file), !bytes.isEmpty else { return false }
+            if let digest {
+                return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() == digest
+            }
+            if file.pathExtension.lowercased() == "jpg" {
+                return bytes.starts(with: [0xff, 0xd8, 0xff]) && bytes.suffix(2).elementsEqual([0xff, 0xd9])
+            }
+            return (try? JSONSerialization.jsonObject(with: bytes)) != nil
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 15), .completed,
+                       "Expected a complete copy of \(file.lastPathComponent) in Files.")
+    }
+
     private func saveCopy(in folder: URL, using app: XCUIApplication) {
         let save = app.navigationBars.buttons.matching(NSPredicate(
             format: "label IN %@", ["Save", "存储", "保存"]
         )).firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 10))
-        if ProcessInfo.processInfo.environment["IOS_ACCESSIBILITY_WORKFLOW"] == "1" {
-            openFilesDestinationAtAccessibilityTextSize(folder.lastPathComponent, in: app)
-        } else {
+        let name = folder.lastPathComponent
+        let heading = app.navigationBars.descendants(matching: .any).matching(NSPredicate(
+            format: "label IN %@ OR identifier == %@", [name, "\(name), Actions Menu", "\(name), 操作菜单"], name
+        )).firstMatch
+        if !heading.exists && ProcessInfo.processInfo.environment["IOS_ACCESSIBILITY_WORKFLOW"] == "1" {
+            openFilesDestinationAtAccessibilityTextSize(name, in: app)
+        } else if !heading.exists {
             let elements = app.descendants(matching: .any)
             let destination = elements.matching(NSPredicate(format: "label BEGINSWITH %@", folder.lastPathComponent)).firstMatch
             if !destination.exists {
@@ -1191,27 +1681,31 @@ import XCTest
                 )).firstMatch
                 if local.exists && local.isHittable { local.tap() }
             }
-            if !destination.waitForExistence(timeout: 6) {
-                let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-                screenshot.name = "Save copy destination"
-                screenshot.lifetime = .keepAlways
-                add(screenshot)
-                print(app.debugDescription)
+            // The Files grid only exposes visible rows and a small look-ahead window.
+            // An initially empty query can also mean the destination is below those rows.
+            let grid = app.collectionViews["File View"]
+            if !destination.waitForExistence(timeout: 3), grid.isHittable {
+                for _ in 0..<5 where !destination.exists { grid.swipeUp() }
             }
-            XCTAssertTrue(destination.exists)
+            guard destination.waitForExistence(timeout: 3) else {
+                captureAccessibilityState(app, name: "Files · folder not in view")
+                XCTFail("Locate the designated test folder in Files.")
+                return
+            }
             destination.tap()
+        }
+        // Save can be enabled on the parent while Files is still pushing the new directory.
+        guard heading.waitForExistence(timeout: 15) else {
+            captureAccessibilityState(app, name: "Files · destination not confirmed")
+            XCTFail("Open the designated folder before saving.")
+            return
         }
         waitEnabled(save)
         save.tap()
-        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(save.waitForNonExistence(timeout: 15))
     }
 
     private func openFilesDestinationAtAccessibilityTextSize(_ name: String, in app: XCUIApplication) {
-        let heading = app.navigationBars.descendants(matching: .any).matching(NSPredicate(
-            format: "label IN %@ OR identifier == %@", [name, "\(name), Actions Menu", "\(name), 操作菜单"], name
-        )).firstMatch
-        if heading.exists { return }
-
         let locations = app.navigationBars.buttons.matching(NSPredicate(
             format: "label IN %@", ["Browse", "浏览"]
         )).firstMatch
@@ -1277,12 +1771,6 @@ import XCTest
                 return
             }
             result.tap()
-        }
-
-        if !heading.waitForExistence(timeout: 15) {
-            captureAccessibilityState(app, name: "Files · destination not confirmed")
-            print(app.debugDescription)
-            XCTFail("Open the designated folder before saving.")
         }
     }
 
@@ -1368,17 +1856,58 @@ import XCTest
         waitForLabel("Based on an earlier revision", on: app.staticTexts["chat.proposal"])
     }
 
-    func testLocalAgentCandidateAndManualHandoff() {
+    func testCancelledHandoffCanReviewAndExportTheOriginalProposal() {
         let app = launch(clearAgentSettings: true)
         openSample(app)
         app.buttons["mode.chat"].tap()
         previewTutorial(app)
+        app.buttons["chat.details"].tap()
+        let manual = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.manual.")).firstMatch
+        waitEnabled(manual)
+        manual.tap()
+        waitEnabled(app.buttons["adjust.cancel"])
+        app.buttons["adjust.cancel"].tap()
+        app.buttons["editor.export"].tap()
+        let apply = app.buttons["export.applyDraft"]
+        waitEnabled(apply)
+        XCTAssertTrue(app.staticTexts["export.draftDimensions"].exists)
+        app.buttons["export.useSaved"].tap()
+        waitEnabled(app.buttons["export.chooseVersion"])
+        app.buttons["export.chooseVersion"].tap()
+        waitEnabled(apply)
+        apply.tap()
+        waitEnabled(app.buttons["export.render"], timeout: 20)
+        XCTAssertEqual(app.staticTexts["export.revision"].label, "Applied revision 1")
+        app.buttons["Close"].tap()
+        waitForLabel("Proposal applied", on: app.staticTexts["chat.proposal"])
+    }
+
+    func testLocalAgentCandidateAndManualHandoff() {
+        let app = launch(clearAgentSettings: true)
+        openSample(app)
+        app.buttons["mode.chat"].tap()
+        let provider = app.buttons["chat.provider"]
+        let allowsProviders = provider.waitForExistence(timeout: 4)
+        previewTutorial(app)
+        if allowsProviders {
+            XCTAssertTrue(provider.isHittable)
+            XCTAssertEqual(provider.label, "Agent settings")
+            XCTAssertGreaterThanOrEqual(provider.frame.height, 44)
+            XCTAssertLessThan(provider.frame.width, app.frame.width / 3)
+        } else {
+            XCTAssertFalse(provider.exists)
+        }
         app.buttons["compare.split"].tap()
         XCTAssertTrue(app.buttons["compare.split"].isSelected)
         app.buttons["compare.split"].tap()
         let apply = app.buttons["chat.apply"]
         waitEnabled(apply)
         if !apply.isHittable { app.swipeUp() }
+        let timeline = app.scrollViews["chat.timeline"]
+        let save = app.buttons["chat.saveLook"]
+        XCTAssertTrue(save.isHittable)
+        XCTAssertGreaterThanOrEqual(save.frame.minY, timeline.frame.minY - 1)
+        XCTAssertLessThanOrEqual(apply.frame.maxY, timeline.frame.maxY + 1)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Agent proposal on the editor canvas"
         screenshot.lifetime = .keepAlways
@@ -1502,18 +2031,25 @@ import XCTest
             locations.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
         }
         if !element(good).exists {
-            let browse = app.buttons.matching(NSPredicate(format: "label IN %@", ["Browse", "浏览"])).firstMatch
-            if browse.waitForExistence(timeout: 5) { browse.tap() }
+            // A fresh Files picker opens Recents. Wait for its tabs before looking for a folder.
+            let tabs = app.tabBars.buttons
+            let browse = tabs.matching(NSPredicate(format: "label IN %@", ["Browse", "浏览"])).firstMatch
+            if browse.waitForExistence(timeout: 12), !browse.isSelected { browse.tap() }
             let batchFolder = element(folder.lastPathComponent)
-            if !batchFolder.waitForExistence(timeout: 2) {
+            if !batchFolder.waitForExistence(timeout: 2), !element(good).exists {
                 let local = locations.matching(NSPredicate(
                     format: "label IN %@", ["On My iPhone", "我的 iPhone", "在我的 iPhone 上"]
                 )).firstMatch
-                if local.waitForExistence(timeout: 5) { local.tap() }
+                if local.waitForExistence(timeout: 8), local.isHittable { local.tap() }
             }
-            if !batchFolder.waitForExistence(timeout: 5) { print(app.debugDescription) }
-            XCTAssertTrue(batchFolder.exists)
-            batchFolder.tap()
+            if !element(good).exists {
+                guard batchFolder.waitForExistence(timeout: 8) else {
+                    captureAccessibilityState(app, name: "Batch · locate folder")
+                    XCTFail("Locate the staged batch in Files.")
+                    return
+                }
+                batchFolder.tap()
+            }
         }
 
         for name in [good, repairName, "C Batch Sony.arw"] {
@@ -1630,7 +2166,8 @@ import XCTest
         apply.tap()
         app.buttons["editor.export"].tap()
         app.buttons["export.render"].tap()
-        XCTAssertTrue(app.buttons["export.share"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["export.fileSize"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["export.share"].isHittable)
     }
 
     private func choosePhotoFromLimitedLibrary(_ app: XCUIApplication, includesFixture: Bool = true) {
@@ -1716,6 +2253,39 @@ import XCTest
         XCTAssertEqual(source.label, embedded)
         history.tap()
         XCTAssertTrue(app.staticTexts["Revision 1"].waitForExistence(timeout: 8))
+        app.buttons["Close"].tap()
+
+        // A preview-only project keeps its own edits and cannot silently switch to full RAW.
+        app.buttons["adjust.toolbox"].tap()
+        app.buttons["control.geometry"].tap()
+        app.buttons["geometry.rotate"].tap()
+        waitEnabled(app.buttons["adjust.apply"])
+        app.buttons["editor.export"].tap()
+        let useSaved = app.buttons["export.useSaved"]
+        waitEnabled(useSaved)
+        useSaved.tap()
+        let savedImage = app.buttons["export.inspect.output"]
+        waitEnabled(savedImage)
+        XCTAssertTrue(app.staticTexts["export.savedOnly"].isHittable)
+        XCTAssertFalse(app.buttons["export.format"].exists)
+        XCTAssertTrue(app.staticTexts["Embedded preview · up to 1600 px · JPEG / sRGB"].exists)
+        let change = app.buttons["export.chooseVersion"]
+        XCTAssertTrue(change.isHittable)
+        XCTAssertTrue(app.buttons["export.share"].isHittable)
+        captureAccessibilityState(app, name: "Embedded preview · draft excluded")
+        savedImage.tap()
+        let proof = app.descendants(matching: .any)["export.inspection.canvas"].firstMatch
+        waitForLabel("Saved 1", on: proof)
+        proof.doubleTap()
+        XCTAssertEqual(proof.value as? String, "200%")
+        app.navigationBars.buttons.firstMatch.tap()
+        waitEnabled(change)
+        change.tap()
+        waitEnabled(useSaved)
+        XCTAssertEqual(app.staticTexts["export.revision"].label, "Applied revision 1")
+        app.buttons["Close"].firstMatch.tap()
+        waitEnabled(app.buttons["adjust.apply"])
+        XCTAssertEqual(source.label, embedded)
     }
 
     func testFilesRestoresNewerRAWProjectAndOffersEmbeddedPreview() throws {
@@ -1734,6 +2304,29 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Revision 1"].waitForExistence(timeout: 8))
     }
 
+    func testRestoreUndecodableRAWKeepsTheProjectWhenPreviewIsDeclined() throws {
+        guard let fixture = ProcessInfo.processInfo.environment["IOS_QA_UNDECODABLE_RAW_COPY"] else {
+            throw XCTSkip("Provide a verified portable RAW project that can’t be decoded on this device.")
+        }
+        let app = launch(language: "en")
+        waitEnabled(app.buttons["library.more-import"])
+        app.open(URL(fileURLWithPath: fixture, isDirectory: true))
+        let dialog = app.alerts["RAW project restored"]
+        XCTAssertTrue(dialog.waitForExistence(timeout: 20))
+        XCTAssertTrue(dialog.buttons["Create Preview Project"].exists)
+        captureAccessibilityState(app, name: "RAW · restored without a decoder")
+        dialog.buttons["Close"].tap()
+        let latest = app.buttons["library.latest"]
+        waitEnabled(latest)
+        XCTAssertTrue((latest.value as? String)?.contains("RAW") == true)
+        XCTAssertFalse(app.buttons["editor.history"].exists)
+        latest.tap()
+        let warning = app.alerts["Can’t decode this RAW file"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 12))
+        XCTAssertTrue(warning.buttons["Create Preview Project"].exists)
+        warning.buttons["Close"].tap()
+    }
+
     func testRecentRAWFromNewerIOSShowsLocalizedDecoderGuidance() throws {
         guard let projectName = ProcessInfo.processInfo.environment["IOS_QA_INCOMPATIBLE_RAW_PROJECT"] else {
             throw XCTSkip("Stage a recent RAW project whose recorded decoder is unavailable on this iOS version.")
@@ -1743,12 +2336,38 @@ import XCTest
         let recent = app.buttons.matching(predicate).firstMatch
         waitEnabled(recent)
         recent.tap()
-        let dialog = app.alerts["RAW 解码器不可用"]
+        let dialog = app.alerts["本机无法解码 RAW"]
         XCTAssertTrue(dialog.waitForExistence(timeout: 8))
+        XCTAssertTrue(dialog.staticTexts["原片和编辑不变。如有内嵌预览，可另建项目。"].exists)
         XCTAssertTrue(dialog.buttons["创建预览项目"].exists)
+        captureAccessibilityState(app, name: "RAW · unavailable decoder")
         dialog.buttons["关闭"].tap()
         waitEnabled(recent)
         XCTAssertFalse(app.buttons["editor.history"].exists)
+
+        // Only attempt recovery when a readable embedded JPEG was staged for this test.
+        guard ProcessInfo.processInfo.environment["IOS_QA_INCOMPATIBLE_HAS_PREVIEW"] == "1" else { return }
+        recent.tap()
+        XCTAssertTrue(dialog.waitForExistence(timeout: 8))
+        dialog.buttons["library.create-embedded-preview"].firstMatch.tap()
+        let source = app.staticTexts["editor.source"]
+        XCTAssertTrue(source.waitForExistence(timeout: 15))
+        XCTAssertEqual(source.label, "内嵌预览")
+        app.buttons["editor.export"].tap()
+        waitEnabled(app.buttons["export.save-files"])
+        XCTAssertTrue(app.staticTexts["内嵌预览 · 最长边 1600 px · JPEG / sRGB"].exists)
+        XCTAssertFalse(app.buttons["export.format"].exists)
+        app.buttons["export.render"].tap()
+        XCTAssertTrue(app.staticTexts["export.fileSize"].waitForExistence(timeout: 15))
+        captureAccessibilityState(app, name: "RAW · separate embedded preview")
+        app.buttons["关闭"].firstMatch.tap()
+        waitEnabled(app.buttons["editor.back"])
+        app.buttons["editor.back"].tap()
+        // The new preview pushes the RAW card down in a one-column accessibility layout.
+        waitEnabled(app.buttons["library.latest"])
+        revealRecentProjectControl(recent, in: app)
+        waitEnabled(recent)
+        XCTAssertTrue((recent.value as? String)?.contains("RAW") == true)
     }
 
     func testLibraryImportControlsAtAccessibilityTextSize() throws {
@@ -1790,7 +2409,7 @@ import XCTest
         XCTAssertTrue(start.waitForNonExistence(timeout: 6))
     }
 
-    func testContinueEditingLimitsEachFilterWithoutLimitingReview() throws {
+    func testContinueEditingReachesOlderProjectsInBothScopes() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["IOS_QA_RECENTS_LIMIT"] == "1",
                           "Stage recent-1 through recent-12, newest first, with 12 through 2 shortlisted.")
         let app = launch(language: "zh-CN")
@@ -1799,23 +2418,25 @@ import XCTest
         XCTAssertFalse(app.staticTexts["修图"].exists)
         XCTAssertTrue(app.buttons["library.latest"].exists)
         let eleventh = app.buttons["library.recent.recent-11.photoproj"]
-        app.swipeUp()
-        app.swipeUp()
+        let last = app.buttons["library.recent.recent-12.photoproj"]
+        for _ in 0..<4 where !last.isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["library.recent.recent-10.photoproj"].isHittable)
-        XCTAssertFalse(eleventh.exists)
-        captureAccessibilityState(app, name: "Continue editing ends at project 10")
+        XCTAssertTrue(eleventh.isHittable)
+        XCTAssertTrue(last.isHittable)
+        captureAccessibilityState(app, name: "Continue editing includes all twelve projects")
 
         app.swipeDown()
         app.swipeDown()
         picker.buttons.element(boundBy: 1).tap()
         XCTAssertTrue(app.buttons["library.recent.recent-2.photoproj"].exists)
-        app.swipeUp()
-        app.swipeUp()
-        XCTAssertTrue(eleventh.isHittable)
-        XCTAssertFalse(app.buttons["library.recent.recent-12.photoproj"].exists)
+        XCTAssertFalse(app.buttons["library.latest"].exists)
+        let search = app.textFields["library.search"]
+        search.tap()
+        search.typeText("12\n")
+        XCTAssertTrue(last.waitForExistence(timeout: 4))
+        XCTAssertTrue(last.isHittable)
+        XCTAssertFalse(eleventh.exists)
 
-        app.swipeDown()
-        app.swipeDown()
         app.buttons["library.review"].tap()
         XCTAssertTrue(app.buttons["全部 12"].waitForExistence(timeout: 20))
     }
@@ -1833,7 +2454,7 @@ import XCTest
         let portraitTitle = "Rainy Street Evening Contact Sheet"
         let landscapeTitle = "山谷的光与远处的房子－横幅取景原片"
         waitEnabled(portrait)
-        if accessibility { revealRecentProjectMenu(portraitMenu, in: app) }
+        if accessibility { revealRecentProjectControl(portraitMenu, in: app) }
         waitEnabled(portraitMenu)
         captureAccessibilityState(app, name: accessibility ? "Recents at maximum text size" : "Recents two-column layout")
         XCTAssertTrue(portrait.label.contains(portraitTitle))
@@ -1844,7 +2465,7 @@ import XCTest
         if accessibility {
             XCTAssertEqual(portraitWidth, app.frame.width - 40, accuracy: 2)
             checkRecentProjectMenu(portraitMenu, title: portraitTitle, app: app, chinese: true)
-            revealRecentProjectMenu(landscapeMenu, in: app)
+            revealRecentProjectControl(landscapeMenu, in: app)
             waitEnabled(landscapeMenu)
             XCTAssertEqual(landscape.frame.width, portraitWidth, accuracy: 2)
         } else {
@@ -1859,11 +2480,11 @@ import XCTest
         checkRecentProjectMenu(landscapeMenu, title: landscapeTitle, app: app, chinese: accessibility)
     }
 
-    private func revealRecentProjectMenu(_ menu: XCUIElement, in app: XCUIApplication) {
+    private func revealRecentProjectControl(_ control: XCUIElement, in app: XCUIApplication) {
         let scroll = app.scrollViews.firstMatch
         let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.83))
         let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.50))
-        for _ in 0..<6 where !menu.isHittable {
+        for _ in 0..<6 where !control.isHittable {
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
     }
@@ -1913,6 +2534,14 @@ import XCTest
 
         openSample(app)
         try audit(app, screen: "\(language) adjust")
+        app.buttons["mode.looks"].tap()
+        waitEnabled(app.buttons["look.browse"])
+        try audit(app, screen: "\(language) strip")
+        app.buttons["look.browse"].tap()
+        waitEnabled(app.buttons["look.browse.ins-oat"])
+        try audit(app, screen: "\(language) gallery")
+        app.buttons[english ? "Close" : "关闭"].firstMatch.tap()
+        waitEnabled(app.buttons["mode.chat"])
         app.buttons["mode.chat"].tap()
         previewTutorial(app)
         let apply = app.buttons["chat.apply"]
@@ -1923,26 +2552,43 @@ import XCTest
         try audit(app, screen: "\(language) proposal")
 
         app.buttons["editor.export"].tap()
-        waitEnabled(app.buttons["export.render"])
+        waitEnabled(app.buttons["export.useSaved"])
+        try audit(app, screen: "\(language) version choice")
+        app.buttons["export.inspect.draft"].tap()
+        let proof = app.descendants(matching: .any)["export.inspection.canvas"].firstMatch
+        waitForLabel(english ? "Draft" : "草稿", on: proof)
+        try audit(app, screen: "\(language) inspect")
+        app.navigationBars.buttons.firstMatch.tap()
+        waitEnabled(app.buttons["export.useSaved"])
+        app.buttons["export.useSaved"].tap()
+        waitEnabled(app.buttons["export.save-files"])
         try audit(app, screen: "\(language) export")
     }
 
     private func audit(_ app: XCUIApplication, screen: String) throws {
         var findings: [String] = []
+        var regressions: [String] = []
         try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .textClipped,
                                                 .dynamicType, .trait]) { issue in
             let element = issue.element
             let line = "\(issue.auditType.rawValue) | \(element?.identifier ?? "") | \(element?.label ?? "") | " +
                 "\(issue.compactDescription) | \(issue.detailedDescription)"
             findings.append(line)
+            if issue.auditType != .contrast && issue.auditType != .dynamicType {
+                regressions.append(line)
+            }
             print("ACCESSIBILITY AUDIT \(screen) | \(line)")
             return true
         }
+        // Keep the visible context next to the opt-in report. Photo-backed controls and system
+        // navigation items in particular need a manual pass at their actual size.
+        captureAccessibilityState(app, name: "Audit display · \(screen)")
         let report = XCTAttachment(string: ([screen] + findings).joined(separator: "\n"))
         report.name = "Accessibility audit · \(screen)"
         report.lifetime = .keepAlways
         add(report)
         print("ACCESSIBILITY AUDIT \(screen) | \(findings.count) findings")
+        XCTAssertTrue(regressions.isEmpty, "\(screen) · \(regressions.joined(separator: "\n"))")
     }
 
     private func checkAgentWorkflowAtAccessibilityTextSize(language: String) throws {
@@ -1973,7 +2619,8 @@ import XCTest
         compare.tap()
         XCTAssertTrue(compare.isSelected)
         compare.tap()
-        for _ in 0..<3 where !apply.isHittable { timeline.swipeUp() }
+        for _ in 0..<3 where !apply.isHittable || apply.frame.maxY > timeline.frame.maxY + 1 { timeline.swipeUp() }
+        XCTAssertLessThanOrEqual(apply.frame.maxY, timeline.frame.maxY + 1)
         captureAccessibilityState(app, name: "\(language) · reviewing")
         apply.tap()
         XCTAssertTrue(app.staticTexts[english ? "Proposal applied" : "方案已应用"].waitForExistence(timeout: 12))
@@ -1995,10 +2642,120 @@ import XCTest
     }
 
     private func captureAccessibilityState(_ app: XCUIApplication, name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // app.screenshot() can return a portrait crop after rotation. Capture the simulator display in landscape.
+        let screen = XCUIDevice.shared.orientation.isLandscape ? XCUIScreen.main.screenshot() : app.screenshot()
+        let attachment = XCTAttachment(screenshot: screen)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    func testLooksAndVersionChoiceAtAccessibilityTextSize() throws {
+        try checkLooksAndVersionChoice(language: "en")
+    }
+
+    func testChineseLooksAndVersionChoiceAtAccessibilityTextSize() throws {
+        try checkLooksAndVersionChoice(language: "zh-CN")
+    }
+
+    private func checkLooksAndVersionChoice(language: String) throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["IOS_ACCESSIBILITY_WORKFLOW"] == "1")
+        let app = launch(language: language)
+        let english = language == "en"
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        waitEnabled(app.buttons["look.browse"])
+        app.buttons["look.browse"].tap()
+        let look = app.buttons["look.browse.ins-oat"]
+        waitEnabled(look)
+        let category = app.buttons["look.browse.category"]
+        let favorites = app.buttons["look.browse.favorites"]
+        XCTAssertTrue(category.isHittable)
+        XCTAssertTrue(favorites.isHittable)
+        XCTAssertEqual(favorites.label, english ? "Favorites" : "收藏")
+        XCTAssertLessThanOrEqual(favorites.frame.height, 65)
+        XCTAssertLessThanOrEqual(category.frame.height, 65)
+        XCTAssertTrue(look.isHittable)
+        captureAccessibilityState(app, name: "\(language) · Large text gallery")
+        look.tap()
+        let pin = app.buttons["compare.pin"]
+        waitEnabled(pin)
+        pin.tap()
+        let apply = app.buttons["look.apply"]
+        waitEnabled(apply)
+        XCTAssertTrue(app.buttons["editor.export"].isHittable)
+        XCTAssertTrue(app.buttons["compare.restore"].isHittable)
+        XCTAssertTrue(apply.isHittable)
+        let controls = [app.buttons[english ? "Cancel" : "取消"], app.buttons["look.recipe"], app.buttons["compare.restore"], apply]
+        XCTAssertEqual(apply.label, english ? "Apply B" : "应用 B")
+        XCTAssertEqual(app.buttons["compare.restore"].label, english ? "Use A" : "用 A")
+        XCTAssertGreaterThanOrEqual(app.buttons["compare.restore"].frame.width, 80)
+        for (left, right) in zip(controls, controls.dropFirst()) {
+            XCTAssertLessThanOrEqual(left.frame.maxX, right.frame.minX)
+        }
+        for button in controls {
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44, button.label)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44, button.label)
+        }
+        let strip = app.scrollViews["look.strip"]
+        let tile = app.buttons["look.ins-oat"]
+        XCTAssertLessThanOrEqual(tile.frame.maxY, strip.frame.maxY + 1)
+        XCTAssertLessThanOrEqual(tile.frame.maxX, strip.frame.maxX + 1)
+        XCTAssertGreaterThanOrEqual(tile.frame.minX, strip.frame.minX - 1)
+        XCTAssertGreaterThan(tile.frame.height, 110)
+        XCTAssertGreaterThan(app.sliders["look.strength"].frame.width, app.frame.width * 0.7)
+        captureAccessibilityState(app, name: "\(language) · Large text comparison")
+        app.buttons["editor.export"].tap()
+        let draft = app.buttons["export.applyDraft"]
+        let saved = app.buttons["export.useSaved"]
+        waitEnabled(draft)
+        XCTAssertTrue(saved.isHittable)
+        XCTAssertTrue(draft.isHittable)
+        XCTAssertGreaterThanOrEqual(saved.frame.minY, draft.frame.maxY)
+        XCTAssertEqual(draft.label, english ? "Apply draft and continue" : "应用草稿并继续")
+        XCTAssertEqual(saved.label, english ? "Use saved revision 0" : "使用已保存版本 0")
+        let originalSize = app.staticTexts["export.dimensions"]
+        let draftSize = app.staticTexts["export.draftDimensions"]
+        XCTAssertTrue(originalSize.isHittable && draftSize.isHittable)
+        XCTAssertLessThan(originalSize.frame.maxX, draftSize.frame.minX)
+        XCTAssertLessThanOrEqual(max(originalSize.frame.maxY, draftSize.frame.maxY), draft.frame.minY)
+        XCTAssertEqual(draftSize.label, "1120 × 1400 px")
+        XCTAssertLessThanOrEqual(app.staticTexts["export.draftNotice"].frame.maxY, draft.frame.minY)
+        captureAccessibilityState(app, name: "\(language) · Large text version choice")
+        app.buttons["export.inspect.saved"].tap()
+        let proof = app.descendants(matching: .any)["export.inspection.canvas"].firstMatch
+        waitForLabel(english ? "Saved 0" : "已存 0", on: proof)
+        let draftButton = app.buttons[english ? "Draft" : "草稿"]
+        let savedButton = app.buttons[english ? "Saved 0" : "已存 0"]
+        XCTAssertTrue(draftButton.isHittable && savedButton.isHittable)
+        XCTAssertGreaterThan(proof.frame.height, app.frame.height * 0.4)
+        XCTAssertLessThanOrEqual(savedButton.frame.maxX, draftButton.frame.minX)
+        XCTAssertGreaterThanOrEqual(min(draftButton.frame.height, savedButton.frame.height), 44)
+        XCTAssertTrue(savedButton.isSelected)
+        draftButton.tap()
+        waitForLabel(english ? "Draft" : "草稿", on: proof)
+        XCTAssertTrue(draftButton.isSelected)
+        XCTAssertFalse(savedButton.isSelected)
+        captureAccessibilityState(app, name: "\(language) · Large text preview")
+        app.navigationBars.buttons.firstMatch.tap()
+        waitEnabled(saved)
+        saved.tap()
+        let file = app.buttons["export.save-files"]
+        waitEnabled(file)
+        XCTAssertTrue(file.isHittable)
+        let notice = app.staticTexts["export.savedOnly"]
+        XCTAssertTrue(notice.isHittable)
+        let checkSize = app.buttons["export.render"]
+        let share = app.buttons["export.share"]
+        XCTAssertTrue(checkSize.isHittable && share.isHittable)
+        XCTAssertLessThanOrEqual(checkSize.frame.maxY, notice.frame.minY)
+        assertPairedDestinations(file, share, filesLabel: english ? "Save to Files" : "存储到文件")
+        let change = app.buttons["export.chooseVersion"]
+        XCTAssertTrue(change.isHittable)
+        XCTAssertLessThanOrEqual(change.frame.maxY, notice.frame.minY)
+        XCTAssertTrue(app.staticTexts["export.revision"].isHittable)
+        XCTAssertLessThanOrEqual(originalSize.frame.maxY, notice.frame.minY)
+        captureAccessibilityState(app, name: "\(language) · Large text saved version")
     }
 
     func testChineseEditorWithHistogram() {
@@ -2015,7 +2772,32 @@ import XCTest
         app.navigationBars.buttons["完成"].tap()
         let histogram = app.descendants(matching: .any)["editor.histogram.data"].firstMatch
         XCTAssertTrue(histogram.waitForExistence(timeout: 10))
-        XCTAssertTrue(histogram.label.contains("近黑"))
+        XCTAssertTrue(histogram.label.contains("Y 近黑"))
+        XCTAssertTrue(histogram.label.contains("Y 近白"))
+        let slider = app.sliders["adjust.slider"]
+        waitEnabled(slider)
+        XCTAssertTrue(slider.isHittable)
+        XCTAssertGreaterThanOrEqual(slider.frame.height, 30)
+        XCTAssertLessThanOrEqual(slider.frame.maxY, app.buttons["adjust.cancel"].frame.minY)
+        let original = app.staticTexts["adjust.value"].label
+        app.buttons["adjust.increase"].tap()
+        XCTAssertNotEqual(app.staticTexts["adjust.value"].label, original)
+        let channels = app.buttons["histogram.channels"]
+        waitEnabled(channels)
+        channels.tap()
+        app.buttons["亮度"].firstMatch.tap()
+        XCTAssertEqual(histogram.value as? String, "亮度")
+        captureAccessibilityState(app, name: "Phone luma histogram")
+        channels.tap()
+        app.buttons["全部通道"].firstMatch.tap()
+        XCTAssertEqual(histogram.value as? String, "全部通道")
+        let pin = app.buttons["compare.pin"]
+        waitEnabled(pin)
+        pin.tap()
+        XCTAssertTrue(histogram.label.contains("B · sRGB 预览"))
+        app.buttons["histogram.toggle"].tap()
+        XCTAssertTrue(histogram.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["compare.split"].isSelected)
     }
 
     func testStarredColorWheelsKeepMultipleTonesInOneRevision() {
@@ -2118,6 +2900,58 @@ import XCTest
         preview.tap()
         waitEnabled(app.buttons["look.apply"])
         XCTAssertTrue(app.sliders["look.strength"].exists)
+    }
+
+    func testBrowseFavoriteAndPinLookWithoutCommitting() {
+        checkFavoriteAndPin(language: "en")
+    }
+
+    func testChineseBrowseFavoriteAndPinLookWithoutCommitting() {
+        checkFavoriteAndPin(language: "zh-CN")
+    }
+
+    private func checkFavoriteAndPin(language: String) {
+        let english = language == "en"
+        let app = launch(language: language)
+        openSample(app)
+        captureAccessibilityState(app, name: english ? "Phone tools" : "照片调节")
+        app.buttons["mode.looks"].tap()
+        waitEnabled(app.buttons["look.ins-oat"])
+        app.buttons["look.ins-oat"].tap()
+        let pin = app.buttons["compare.pin"]
+        waitEnabled(pin)
+        pin.tap()
+        let canvas = app.descendants(matching: .any)["editor.canvas"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "A 50%"), object: canvas)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        app.buttons["look.browse"].tap()
+        let search = app.searchFields.firstMatch
+        waitEnabled(search)
+        captureAccessibilityState(app, name: english ? "Phone gallery" : "风格库")
+        search.tap()
+        search.typeText("B01")
+        let favorite = app.buttons["look.favorite.leiter-umbrella"]
+        waitEnabled(favorite)
+        let initiallySaved = favorite.label.hasPrefix(english ? "Unfavorite" : "取消收藏")
+        if !initiallySaved { favorite.tap() }
+        app.buttons["look.browse.favorites"].tap()
+        let match = app.buttons["look.browse.leiter-umbrella"]
+        waitEnabled(match)
+        XCTAssertFalse(app.buttons["look.browse.ins-oat"].exists)
+        if !initiallySaved {
+            app.buttons["look.browse.favorites"].tap()
+            favorite.tap()
+        }
+        match.tap()
+        waitEnabled(app.buttons["look.apply"])
+        XCTAssertEqual(canvas.value as? String, "A 50%")
+        captureAccessibilityState(app, name: english ? "Phone A B" : "风格对比")
+        pin.tap()
+        XCTAssertFalse(app.buttons["compare.split"].isSelected)
+        app.buttons[english ? "Cancel" : "取消"].tap()
+        app.buttons["editor.history"].tap()
+        XCTAssertTrue(app.staticTexts[english ? "Revision 0" : "版本 0"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts[english ? "Revision 1" : "版本 1"].exists)
     }
 
     func testContinuousLookStripUsesCodesAndKeepsTheRecipeName() {
@@ -2240,7 +3074,7 @@ import XCTest
         waitForLabel(second, on: readout)
         app.buttons["compare.split"].tap()
         let canvas = app.descendants(matching: .any)["editor.canvas"].firstMatch
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "原片 50%"), object: canvas)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "调色前 50%"), object: canvas)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
         captureAccessibilityState(app, name: "Split preview")
         let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -2248,7 +3082,7 @@ import XCTest
         let right = center.withOffset(CGVector(dx: 84, dy: 0))
         center.press(forDuration: 0.15, thenDragTo: right)
         let rightValue = canvas.value as? String
-        XCTAssertNotEqual(rightValue, "原片 50%")
+        XCTAssertNotEqual(rightValue, "调色前 50%")
         right.press(forDuration: 0.1, thenDragTo: left)
         XCTAssertNotEqual(canvas.value as? String, rightValue)
         XCTAssertEqual(readout.label, second)
@@ -2311,12 +3145,64 @@ import XCTest
         XCTAssertFalse(app.buttons["control.light.exposure"].exists)
     }
 
+    private func waitForLandscapePanel(_ app: XCUIApplication, item: XCUIElement) {
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated {
+                let frame = app.frame
+                return frame.width > frame.height && item.exists && item.isHittable && item.frame.midX > frame.midX
+            }
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 12), .completed)
+    }
+
+    func testLandscapeLooksAndAgentKeepPhotoVisible() {
+        let app = launch(clearAgentSettings: true)
+        openSample(app)
+        app.buttons["mode.looks"].tap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let look = app.buttons["look.ins-oat"]
+        waitForLandscapePanel(app, item: look)
+        look.tap()
+        waitEnabled(app.buttons["look.apply"])
+        app.buttons["histogram.toggle"].tap()
+        let histogram = app.descendants(matching: .any)["editor.histogram.data"].firstMatch
+        XCTAssertTrue(histogram.waitForExistence(timeout: 10))
+        let canvas = app.descendants(matching: .any)["editor.canvas"].firstMatch
+        XCTAssertGreaterThan(canvas.frame.height, 155)
+        XCTAssertTrue(app.sliders["look.strength"].isHittable)
+        XCTAssertTrue(app.buttons["look.apply"].isHittable)
+        captureAccessibilityState(app, name: "Landscape looks")
+        app.buttons["Cancel"].tap()
+        app.buttons["mode.chat"].tap()
+        let skills = app.buttons["agent.skills"]
+        waitForLandscapePanel(app, item: skills)
+        XCTAssertTrue(histogram.exists)
+        XCTAssertTrue(app.buttons["histogram.toggle"].isHittable)
+        captureAccessibilityState(app, name: "Landscape Agent histogram")
+        app.buttons["histogram.toggle"].tap()
+        XCTAssertTrue(histogram.waitForNonExistence(timeout: 6))
+        XCTAssertGreaterThan(canvas.frame.height, 155)
+        captureAccessibilityState(app, name: "Landscape Agent")
+    }
+
     func testLandscapeAdjustmentControlsStayOnScreen() {
         let app = launch(language: "zh-CN")
         openSample(app)
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        app.buttons["quick.color.warmth"].tap()
+        let warmth = app.buttons["quick.color.warmth"]
+        waitForLandscapePanel(app, item: warmth)
+        warmth.tap()
+        waitEnabled(app.sliders["adjust.slider"])
+        app.buttons["histogram.toggle"].tap()
+        let histogram = app.descendants(matching: .any)["editor.histogram.data"].firstMatch
+        XCTAssertTrue(histogram.waitForExistence(timeout: 10))
+        let slider = app.sliders["adjust.slider"]
+        XCTAssertLessThanOrEqual(slider.frame.maxY, app.buttons["adjust.cancel"].frame.minY)
+        XCTAssertTrue(slider.isHittable)
+        captureAccessibilityState(app, name: "Landscape histogram")
+        app.buttons["histogram.toggle"].tap()
         app.buttons["adjust.increase"].tap()
         let done = app.buttons["adjust.apply"]
         waitEnabled(done)

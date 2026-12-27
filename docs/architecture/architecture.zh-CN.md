@@ -70,6 +70,12 @@ SwiftPM 从 `Apps/Mac/Sources/LumaSwayCore/Shared` 目录链接读取公共文�
 
 [拍摄信息读取器](../../crates/lumasway-imaging/src/photo_metadata.rs)无需去马赛克即可读取相机记录。CLI `photo-info`、MCP `photo_info`、Apple 界面和批量选片读取同一组允许的字段，排除 GPS、机主姓名和序列号。可识别的 [MakerNote](../../crates/lumasway-imaging/src/maker_note.rs) 包括 Sony FocusLocation、Nikon AFInfo2 0400/0401 和 Fujifilm FocusPixel。坐标 `focusPointNorm` 从转正后原片的左上角起算，显示时跟随几何变换。EXIF 主体位置和图像检测结果单独处理，缺失的相机对焦点保持未知。
 
+### 选片缩略图
+
+[选片内核](../../crates/lumasway-imaging/src/ingest.rs)与 [Mac 缩略图](../../Apps/Mac/Sources/LumaSwayCore/Bridge/MacAppleImageDecoder.swift)共用 JPEG 标记解析。原生端从 [C 头文件](../../crates/lumasway-ffi/include/lumasway_ffi.h)调用 `lumasway_ingest_embedded_jpeg_range`，借出最多 16 MiB 的文件前缀。返回值为相对于输入的字节偏移与字节长度。长度为零表示没有候选。调用同步完成，没有文件访问、回调、指针转移或取消入口。调用方保留输入并负责校验图像，原始元数据留在本地。
+
+Mac 仅为 CR3、NEF、ORF 和 RAF 的小图读取前 8 MiB。ImageIO 按 JPEG 色彩配置缩放。方向或比例不符、长度不足、读取失败时走原有系统路径。放大检视、项目分类、RAW 解码和导出均独立于这项优化。`ingest scan` 和 MCP 的选片接口继续使用原有配对与分析，不传出预览文件。见[同源回归](../planning/studio-workspace-verification.md)。
+
 ### 可编辑预设
 
 [调色知识库](../../knowledge/grading-styles.json)记录十四类共 100 套独立编写的配方、场景、使用提示和参考资料。以下三种本地输入生成同一契约下的调整操作，共用预览和校验。

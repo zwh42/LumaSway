@@ -1,4 +1,5 @@
 import AppKit
+import CLumaSway
 import CoreGraphics
 import CoreImage
 import Foundation
@@ -103,6 +104,55 @@ enum MacAppleImageDecoder {
         return try RustSession.openAppleImage(ciImage, sourceKind: sourceKind, projectDir: projectDir, originalToImport: inputURL)
     }
 
+    /// Read only a grid-sized camera preview. Some ImageIO readers initialize the
+    /// entire RAW plug-in before showing the first tile. The ingest parser can
+    /// locate an embedded JPEG without opening the sensor stream. ImageIO
+    /// still performs the downsampling, color management and orientation.
+    static func embeddedGridThumbnail(url: URL, maxEdge: Int) -> NSImage? {
+        guard (1...1120).contains(maxEdge),
+              ["cr3", "nef", "orf", "raf"].contains(url.pathExtension.lowercased()),
+              url.isFileURL, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+              let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let prefix = try? file.read(upToCount: 8 * 1024 * 1024) else { return nil }
+        let range = prefix.withUnsafeBytes { bytes in
+            lumasway_ingest_embedded_jpeg_range(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+        }
+        guard range.offset > 0, range.offset <= prefix.count, range.len > 0, range.len <= prefix.count - range.offset else {
+            return nil
+        }
+        let jpeg = prefix.subdata(in: range.offset..<(range.offset + range.len))
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              CGImageSourceGetType(source) as String? == "public.jpeg",
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              let photo = try? RustSession.photoMetadata(at: url),
+              let originalWidth = photo.width, let originalHeight = photo.height, let orientation = photo.orientation,
+              gridPreviewFits(width: width, height: height,
+                              orientation: properties[kCGImagePropertyOrientation] as? Int ?? 1,
+                              originalWidth: Int(originalWidth), originalHeight: Int(originalHeight),
+                              originalOrientation: Int(orientation), maxEdge: maxEdge) else { return nil }
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+            kCGImageSourceShouldCacheImmediately: true
+        ] as CFDictionary), max(image.width, image.height) >= min(maxEdge, 960) else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    }
+
+    // Sensor margins may account for a few pixels. A different aspect ratio,
+    // unknown rotation, small EXIF stamp or oversized image takes the normal path.
+    static func gridPreviewFits(width: Int, height: Int, orientation: Int, originalWidth: Int,
+                                originalHeight: Int, originalOrientation: Int, maxEdge: Int) -> Bool {
+        guard width > 0, height > 0, originalWidth > 0, originalHeight > 0,
+              (1...8).contains(orientation), orientation == originalOrientation,
+              width <= 100_000_000 / height, max(width, height) >= min(maxEdge, 960) else { return false }
+        let ratio = Double(width) / Double(height)
+        return abs(ratio * Double(originalHeight) / Double(originalWidth) - 1) < 0.02
+    }
+
     /// Crisp ImageIO thumbnail / full-resolution preview loader.
     ///
     /// IMPORTANT: Never accepts tiny 160x120 EXIF thumbnails when a larger `maxEdge` is requested!
@@ -116,6 +166,7 @@ enum MacAppleImageDecoder {
     ///     RAW sensor resolution via ImageIO (`CreateThumbnailFromImageAlways: true`) so critical
     ///     focus inspection is tack-sharp at 1:1 / 2x Retina.
     static func loadFastThumbnail(url: URL, maxEdge: Int, forceFullDecode: Bool = false) -> NSImage? {
+        if !forceFullDecode, let preview = embeddedGridThumbnail(url: url, maxEdge: maxEdge) { return preview }
         let sourceOptions: [CFString: Any] = [
             kCGImageSourceShouldCache: false,
             kCGImageSourceShouldAllowFloat: false

@@ -167,8 +167,14 @@ struct StudioControls: View {
 
     @ViewBuilder private var pointTools: some View {
         HStack {
-            Circle().fill(Color(red: model.scalar(prefix + "red") / 255, green: model.scalar(prefix + "green") / 255,
-                                blue: model.scalar(prefix + "blue") / 255)).frame(width: 24, height: 24)
+            let r = model.scalar(prefix + "red"), g = model.scalar(prefix + "green"), b = model.scalar(prefix + "blue")
+            if r == 255 && g == 0 && b == 0 {
+                Label(zh ? "默认红色" : "Default red", systemImage: "circle.dotted")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Circle().fill(Color(red: r / 255, green: g / 255, blue: b / 255)).frame(width: 24, height: 24)
+                    .accessibilityLabel(String(format: "sRGB %.0f %.0f %.0f", r, g, b))
+            }
             Button(zh ? "从画面取色" : "Sample photo", systemImage: "eyedropper") { sampling = true }
         }
         ForEach(model.schema.controls.filter { $0.id.hasPrefix(prefix) && !$0.id.hasSuffix(".enabled") }) { spec in

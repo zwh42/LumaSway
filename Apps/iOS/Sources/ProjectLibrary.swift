@@ -29,6 +29,12 @@ struct MobileProject: Identifiable, Sendable {
 }
 
 extension Array where Element == MobileProject {
+    func matchingProjectNames(_ search: String) -> [MobileProject] {
+        let words = search.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return self }
+        return filter { project in words.allSatisfy { project.name.localizedStandardContains($0) } }
+    }
+
     mutating func updateRecent(_ id: URL, with project: MobileProject?) {
         if let index = firstIndex(where: { $0.id == id }) { remove(at: index) }
         if let project {

@@ -355,6 +355,17 @@ char *lumasway_paint_mask(uint32_t, uint32_t, const uint8_t *, uint8_t *, const 
 char *lumasway_session_export_cube(const LumaSwaySession *, const char *, uint32_t, float, char **);
 
 /* Batch SD card / folder ingest, deterministic non-LLM visual grouping, and batch copy. */
+/* Local grid preview only. Borrow the first 1..16777216 bytes of a camera
+ * file until return. A complete candidate has byte offset and byte length in
+ * this same input. Length 0 means no usable range, invalid input or panic.
+ * No file I/O, retained pointer, allocation to free, callback or cancellation.
+ * Check the decoded size and orientation. Never use this to identify or edit RAW. */
+typedef struct LumaSwayJpegRange {
+    size_t offset;
+    size_t len;
+} LumaSwayJpegRange;
+LumaSwayJpegRange lumasway_ingest_embedded_jpeg_range(const uint8_t *prefix, size_t len);
+
 /* Progress counts processed photos, including skips and failures. Each RAW+JPEG pair
  * counts once. The callback may run on worker threads. Calls are serialized and the
  * context must stay valid until the function returns. Check the result for success. */

@@ -47,7 +47,7 @@ struct CaptureInfoButton: View {
         .sheet(isPresented: $showingInfo) {
             NavigationStack {
                 List {
-                    Toggle(language.text("Show RGB histogram", "显示 RGB 直方图"), isOn: $showsHistogram)
+                    Toggle(language.text("Show histogram", "显示直方图"), isOn: $showsHistogram)
                         .accessibilityIdentifier("editor.histogram")
                     if let capture {
                         focusSection(capture)

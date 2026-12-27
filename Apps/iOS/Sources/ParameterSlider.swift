@@ -194,3 +194,33 @@ extension ControlSpec {
         }
     }
 }
+
+/// The readout moves above the track at accessibility sizes, leaving the whole width for scrubbing.
+struct PreviewStrengthSlider: View {
+    let language: AppLanguage
+    @Binding var value: Double
+    let label: String
+    let identifier: String
+    let onEditingChanged: (Bool) -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let readout = value.formatted(.percent.precision(.fractionLength(0)))
+        let title = Text(language.text("Strength", "强度")).font(.footnote)
+            .accessibilityHidden(true)
+        let slider = ParameterSlider(value: $value, scale: .strength, label: label, readout: readout,
+                                     onEditingChanged: onEditingChanged)
+            .accessibilityIdentifier(identifier)
+        let percentage = Text(readout).font(.footnote.monospacedDigit())
+            .fixedSize().frame(minWidth: 38, alignment: .trailing)
+            .accessibilityHidden(true)
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack { title; Spacer(); percentage }
+                slider
+            }
+        } else {
+            HStack { title; slider; percentage }
+        }
+    }
+}

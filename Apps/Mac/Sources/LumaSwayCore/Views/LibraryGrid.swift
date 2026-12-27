@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LibraryZoomControls: View {
     let vm: EditorViewModel
+    @AppStorage("libraryAlwaysShowMarks") private var alwaysShowMarks = false
     private var zh: Bool { vm.language == .zhCN }
 
     var body: some View {
@@ -25,12 +26,14 @@ struct LibraryZoomControls: View {
                     Text(zh ? "最近导入优先" : "Recent Imports First").tag(false)
                     Text(zh ? "按文件名" : "Filename").tag(true)
                 }
+                Divider()
+                Toggle(zh ? "始终显示评分按钮" : "Always Show Rating Controls", isOn: $alwaysShowMarks)
             } label: {
-                Label(zh ? "排序" : "Sort", systemImage: "arrow.up.arrow.down")
+                Label(zh ? "排序与显示" : "Sort and Display", systemImage: "arrow.up.arrow.down")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help(zh ? "排序" : "Sort Photos")
+            .help(zh ? "排序与显示" : "Sort and Display")
         }
         .labelStyle(.iconOnly)
         .disabled(vm.library.isPreviewing || !vm.canZoom)
@@ -57,6 +60,9 @@ struct LibraryGrid: View {
     @State private var confirmPrune = false
     @State private var comparison: LibraryComparison?
     @AppStorage("libraryFocusAndHistogram") private var showDiagnostics = false
+    @AppStorage("libraryPreviewHistogram") private var showPreviewHistogram = false
+    @AppStorage("libraryAlwaysShowMarks") private var alwaysShowMarks = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var hoveredPhoto: String?
     @State private var zoomAnchor: String?
     private var library: LibraryBrowser { vm.library }
@@ -69,7 +75,7 @@ struct LibraryGrid: View {
                 ZStack {
                     if library.isPreviewing, let photo = library.selected {
                         LibraryReviewStage(vm: vm, photo: photo, showFocus: Bindable(library).showFocus,
-                                           showInfo: Bindable(library).showInfo, showDiagnostics: showDiagnostics,
+                                           showInfo: Bindable(library).showInfo, showDiagnostics: showPreviewHistogram,
                                            markControls: { markControls(photo, layout: $0) },
                                            photoMenu: photoMenu) { focused = true }
                     } else {
@@ -82,10 +88,6 @@ struct LibraryGrid: View {
                 .focused($focused)
                 .onChange(of: library.presentation, initial: true) {
                     if library.isPreviewing || library.query.isEmpty { focused = true }
-                    if library.presentation != .preview {
-                        library.showFocus = true
-                        library.showInfo = true
-                    }
                 }
                 .onChange(of: library.collection) { focused = true }
                 .onChange(of: library.sidebarVisible) { if !library.searchRequested { focused = true } }
@@ -140,15 +142,15 @@ struct LibraryGrid: View {
 
     private func grid(layout: LibraryGridLayout, height: CGFloat) -> some View {
         let spacing = LibraryGridLayout.spacing
-        // Keep the top of small photos visible under the rating controls.
-        let clearance = PhotoMarkLayout(width: layout.edge).diameter * 0.85
-        let rowHeight = min(layout.edge + clearance, max(128, height - 24))
+        // Reserve a stable baseline for filenames. Hovering must never move the next row.
+        let rowHeight = min(layout.edge + 26, max(128, height - 24))
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(layout.edge), spacing: spacing),
                                          count: layout.columns), spacing: spacing) {
                     ForEach(library.visible) { photo in
-                        tile(photo, edge: layout.edge, height: rowHeight, clearance: clearance)
+                        tile(photo, edge: layout.edge, height: rowHeight)
+                            .contentShape(Rectangle())
                             .onHover { inside in
                                 if inside { hoveredPhoto = photo.id }
                                 else if hoveredPhoto == photo.id { hoveredPhoto = nil }
@@ -173,60 +175,91 @@ struct LibraryGrid: View {
         }
     }
 
-    private func tile(_ photo: LibraryPhoto, edge: CGFloat, height: CGFloat, clearance: CGFloat) -> some View {
+    private func tile(_ photo: LibraryPhoto, edge: CGFloat, height: CGFloat) -> some View {
         let selected = library.selectedIDs.contains(photo.id)
         let review = library.analysis.result(for: photo)
-        return LibraryThumbnail(photo: photo, language: vm.language, edge: edge, selected: selected,
-                                showDiagnostics: showDiagnostics, metadata: review?.item.metadata)
-            .frame(minWidth: LibraryGridLayout.minimumEdge, minHeight: 96)
-            .contentShape(Rectangle())
-            // Select on the first click, even while macOS is waiting to see
-            // whether the user will click again to open the darkroom.
-            .onTapGesture(count: 2) {
-                if NSEvent.modifierFlags.intersection([.shift, .command]).isEmpty { vm.editPhoto(photo) }
-            }
-            .simultaneousGesture(TapGesture().onEnded {
-                let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
-                focused = true
-                library.select(photo.id, extending: flags.contains(.shift), toggling: flags.contains(.command))
-            })
-            .help(photo.primaryURL.path + (zh ? "\n⇧ 点按连续选择，⌘ 点按逐张增减" :
-                                            "\nShift-click for a range, ⌘-click to toggle photos"))
-            .overlay(alignment: .trailing) {
-                if selected && library.selectedIDs.count > 1 {
-                    Image(systemName: "checkmark.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.black, .white)
-                        .font(.system(size: 17, weight: .semibold))
-                        .shadow(color: .black.opacity(0.5), radius: 2)
-                        .padding(6).allowsHitTesting(false)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(photo.displayName)
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { vm.editPhoto(photo) }
-            .contextMenu { photoMenu(photo) }
-            .padding(.top, photo.canReview ? clearance : 0)
-            // Sibling overlays keep clicks on ratings and marks out of the editor gesture.
-            .overlay {
-                GeometryReader { bounds in
-                    let layout = PhotoMarkLayout(width: bounds.size.width)
-                    VStack(alignment: .leading, spacing: 4) {
-                        markControls(photo, layout: layout)
-                        if review?.isRecommended == true {
-                            Image(systemName: "crown.fill")
-                                .font(.system(size: 12)).foregroundStyle(.white)
-                                .frame(width: 20, height: 20)
-                                .background(.black.opacity(0.6), in: Circle())
-                                .padding(.leading, layout.inset)
-                                .accessibilityLabel(zh ? "本组推荐" : "Recommended")
-                                .allowsHitTesting(false)
-                        }
+        let layout = PhotoMarkLayout(width: edge)
+        let controls = alwaysShowMarks || voiceOver || hoveredPhoto == photo.id || library.selection == photo.id
+        return VStack(spacing: 5) {
+            LibraryThumbnail(photo: photo, language: vm.language, edge: edge, selected: selected,
+                             showDiagnostics: showDiagnostics, metadata: review?.item.metadata)
+                .frame(width: edge - 8, height: height - 31)
+                .overlay(alignment: .trailing) {
+                    if selected && library.selectedIDs.count > 1 {
+                        Image(systemName: "checkmark.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.black, .white)
+                            .font(.system(size: 17, weight: .semibold))
+                            .shadow(color: .black.opacity(0.5), radius: 2)
+                            .padding(6).allowsHitTesting(false)
                     }
                 }
+            thumbnailCaption(photo, selected: selected, recommended: review?.isRecommended == true)
+                .frame(width: edge - 12, height: 20)
+        }
+        .frame(width: edge, height: height)
+        .contentShape(Rectangle())
+        // Select on the first click, even while macOS is waiting to see
+        // whether the user will click again to open the darkroom.
+        .onTapGesture(count: 2) {
+            if NSEvent.modifierFlags.intersection([.shift, .command]).isEmpty { vm.editPhoto(photo) }
+        }
+        .simultaneousGesture(TapGesture().onEnded {
+            let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+            focused = true
+            library.select(photo.id, extending: flags.contains(.shift), toggling: flags.contains(.command))
+        })
+        .help(photo.primaryURL.path + (zh ? "\n⇧ 点按连续选择，⌘ 点按逐张增减" :
+                                        "\nShift-click for a range, ⌘-click to toggle photos"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(photo.displayName)
+        .accessibilityValue(markDescription(photo))
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { vm.editPhoto(photo) }
+        .contextMenu { photoMenu(photo) }
+        // Sibling overlays keep clicks on ratings and marks out of the editor gesture.
+        .overlay(alignment: .top) {
+            if controls { markControls(photo, layout: layout) }
+        }
+    }
+
+    private func thumbnailCaption(_ photo: LibraryPhoto, selected: Bool, recommended: Bool) -> some View {
+        let stars = library.rating(for: photo)
+        return HStack(spacing: 5) {
+            if recommended {
+                Image(systemName: "crown.fill").help(zh ? "本组推荐" : "Recommended")
             }
-            .frame(width: edge, height: height, alignment: .top)
+            Text(photo.displayName).lineLimit(1).truncationMode(.middle)
+                .fontWeight(selected ? .semibold : .regular)
+            if stars > 0 {
+                HStack(spacing: 2) {
+                    Text("\(stars)").monospacedDigit()
+                    Image(systemName: "star.fill").foregroundStyle(PhotoMarkInk.gold)
+                }
+                .fixedSize()
+            }
+            if library.isPicked(photo) {
+                Image(systemName: "heart.fill").foregroundStyle(PhotoMarkInk.red)
+            } else if library.isMarked(photo) {
+                Image(systemName: "trash.fill")
+                    .foregroundStyle(PhotoMarkInk.red)
+                    .overlay(alignment: .bottomTrailing) { PendingDeletionClock(size: 10) }
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.72))
+    }
+
+    private func markDescription(_ photo: LibraryPhoto) -> String {
+        var labels: [String] = []
+        if library.isPicked(photo) { labels.append(zh ? "已选" : "Picked") }
+        if library.isMarked(photo) { labels.append(zh ? "待删除" : "Marked for deletion") }
+        let stars = library.rating(for: photo)
+        if stars > 0 { labels.append(ratingTitle(stars)) }
+        if library.analysis.result(for: photo)?.isRecommended == true {
+            labels.append(zh ? "本组推荐" : "Recommended")
+        }
+        return labels.joined(separator: ", ")
     }
 
     @ViewBuilder private func photoMenu(_ photo: LibraryPhoto) -> some View {
@@ -265,20 +298,39 @@ struct LibraryGrid: View {
 
     @ViewBuilder private func markControls(_ photo: LibraryPhoto, layout: PhotoMarkLayout) -> some View {
         if photo.canReview {
-            HStack(spacing: 0) {
-                deletionButton(photo, onPhoto: true)
-                    .buttonStyle(PhotoMarkStyle(layout: layout, kind: .deletion, active: library.isMarked(photo)))
-                Spacer(minLength: 4)
-                ratingButtons(photo, layout: layout)
-                Spacer(minLength: 4)
-                pickButton(photo)
-                    .buttonStyle(PhotoMarkStyle(layout: layout, kind: .pick, active: library.isPicked(photo)))
+            VStack(spacing: 4) {
+                HStack(spacing: 0) {
+                    deletionButton(photo, onPhoto: true)
+                        .buttonStyle(PhotoMarkStyle(layout: layout, kind: .deletion, active: library.isMarked(photo)))
+                    Spacer(minLength: 4)
+                    ratingButtons(photo, layout: layout)
+                    Spacer(minLength: 4)
+                    pickButton(photo)
+                        .buttonStyle(PhotoMarkStyle(layout: layout, kind: .pick, active: library.isPicked(photo)))
+                }
+                .labelStyle(.iconOnly)
+                if let count = batchCount(photo) {
+                    Text(zh ? "共 \(count) 张" : "\(count) selected")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .padding(.horizontal, 8).frame(height: 19)
+                        .foregroundStyle(.white).background(.black.opacity(0.78), in: Capsule())
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
             }
-            .labelStyle(.iconOnly)
             .padding([.horizontal, .top], layout.inset)
             // Paging to an already marked picture isn't a new pick.
             .id(photo.id)
         }
+    }
+
+    private func batchCount(_ photo: LibraryPhoto) -> Int? {
+        let ids = library.selectedIDs
+        return ids.count > 1 && ids.contains(photo.id) ? ids.count : nil
+    }
+
+    private func markLabel(_ title: String, photo: LibraryPhoto) -> String {
+        guard let count = batchCount(photo) else { return "\(title) · \(photo.displayName)" }
+        return zh ? "\(title)，应用于选中的 \(count) 张照片" : "\(title), applies to \(count) selected photos"
     }
 
     private func apply(_ action: LibraryMarkAction, to photo: LibraryPhoto) {
@@ -309,7 +361,7 @@ struct LibraryGrid: View {
             focused = true
             apply(.pick, to: photo)
         }
-        .accessibilityLabel("\(title) · \(photo.displayName)")
+        .accessibilityLabel(markLabel(title, photo: photo))
         .help("\(title)  P" + firstMarkHint(photo))
     }
 
@@ -324,7 +376,7 @@ struct LibraryGrid: View {
             focused = true
             apply(.deletion, to: photo)
         }
-        .accessibilityLabel("\(title) · \(photo.displayName)")
+        .accessibilityLabel(markLabel(title, photo: photo))
         .help(!marked && !photo.canMarkForDeletion
               ? (zh ? "原片不可用或正在查看项目副本，无法标记删除。" :
                     "The original is unavailable or this is a protected project copy.")
@@ -366,7 +418,7 @@ struct LibraryGrid: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(ratingTitle(next)) · \(photo.displayName)")
+                .accessibilityLabel(markLabel(ratingTitle(next), photo: photo))
                 .accessibilityAddTraits(rating == stars ? .isSelected : [])
                 .help("\(ratingTitle(next))  \(next)" + firstMarkHint(photo))
             }
@@ -468,21 +520,21 @@ struct LibraryGrid: View {
     }
 
     private var diagnosticsToggle: some View {
-        let title = vm.strings.reviewDiagnostics
-        return Toggle(isOn: Binding(get: { showDiagnostics }, set: { enabled in
-            showDiagnostics = enabled
-            if library.isPreviewing { library.showFocus = enabled }
-            focused = true
-        })) {
+        let preview = library.isPreviewing
+        let title = preview ? (zh ? "叠加 RGB 直方图" : "Overlay RGB Histogram") : vm.strings.reviewDiagnostics
+        let description = preview
+            ? (zh ? "在左下角叠加直方图。按 F 单独切换对焦标记。" : "Overlay the RGB histogram. Press F to toggle focus marks separately.")
+            : (zh ? "在每张照片上显示相机记录的对焦点和预览 RGB 直方图。" : "Show recorded camera focus points and a preview RGB histogram on each thumbnail.")
+        return Toggle(isOn: preview ? $showPreviewHistogram : $showDiagnostics) {
             ViewThatFits(in: .horizontal) {
                 Text(title).fixedSize()
-                Text(zh ? "焦点与直方图" : "AF & Histogram").fixedSize()
+                Text(preview ? (zh ? "直方图" : "Histogram") : (zh ? "焦点与直方图" : "AF & Histogram")).fixedSize()
             }
         }
         .toggleStyle(.checkbox)
         .accessibilityLabel(title)
-        .help(zh ? "在每张照片上显示相机记录的对焦点，在左下角显示预览图的红、绿、蓝通道分布。" :
-                "Show recorded camera focus points and a lower-left RGB histogram for each preview.")
+        .help(description)
+        .onChange(of: preview ? showPreviewHistogram : showDiagnostics) { focused = true }
     }
 
     private var deleteAllButton: some View {

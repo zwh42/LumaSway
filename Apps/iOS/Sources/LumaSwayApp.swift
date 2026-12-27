@@ -117,6 +117,8 @@ struct LibraryView: View {
     @State private var projectTransferTask: Task<Void, Never>?
     @AppStorage("ios.review.shortlist.v1") private var shortlistData = Data()
     @State private var onlyShortlist = false
+    @State private var projectQuery = ""
+    @FocusState private var searchingProjects: Bool
     @State private var review: ReviewSource?
 
     @State private var chooseFolder = false
@@ -352,28 +354,64 @@ struct LibraryView: View {
              language.text("Saved project thumbnail", "已保存的项目缩略图"), "library.project-thumbnail-preview")
         }
         return VStack(spacing: 10) {
-            HStack {
-                ProgressView(status)
-                    .accessibilityIdentifier("library.loading")
-                Spacer()
-                Button(language.text("Cancel", "取消"), action: cancelOpening)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("library.cancel-opening")
-            }
-            .font(.subheadline)
+            openingHeader(status, preview: (label, identifier))
+                .padding(.top, 14)
             Image(decorative: image, scale: 1, orientation: orientation)
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityHidden(true)
-            Text(label)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier(identifier)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
         .padding(.bottom, 12)
         .background { PhotoBackdrop(image: image, orientation: orientation) }
+    }
+
+    // Keep the source on the light edge of the backdrop. The photo itself can be almost black.
+    private func openingHeader(_ status: String, preview: (label: String, id: String)? = nil) -> some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        return HStack(spacing: 12) {
+            ProgressView()
+                .tint(.studioInk)
+                .accessibilityLabel(status)
+                .accessibilityIdentifier("library.loading")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status)
+                    .font((large ? Font.caption : .subheadline).weight(.semibold))
+                    .accessibilityHidden(true)
+                if let preview {
+                    Text(preview.label)
+                        .font(large ? .caption2 : .footnote)
+                        .foregroundStyle(Color.studioDetail)
+                        .accessibilityIdentifier(preview.id)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if openRequest != nil || projectTransfer != nil {
+                let cancel = language.text("Cancel", "取消")
+                Button {
+                    if openRequest != nil { cancelOpening() } else { cancelProjectTransfer() }
+                } label: {
+                    Group {
+                        if large {
+                            Image(systemName: "xmark").font(.system(size: 17, weight: .medium))
+                        } else {
+                            Text(cancel).font(.subheadline.weight(.medium)).padding(.horizontal, 16)
+                        }
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Capsule())
+                    .photoGlass(in: Capsule(), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .disabled(projectTransfer == .cancelling)
+                .accessibilityLabel(cancel)
+                .accessibilityIdentifier(openRequest != nil ? "library.cancel-opening" : "library.cancel-transfer")
+            }
+        }
+        .foregroundStyle(Color.studioInk)
+        .frame(minHeight: 48)
     }
 
     private var errorBinding: Binding<Bool> {
@@ -399,24 +437,7 @@ struct LibraryView: View {
         let columns = accessibility || projects.count == 1 ? [GridItem(.flexible())]
             : [GridItem(.adaptive(minimum: 144), spacing: 12)]
         return VStack(alignment: .leading, spacing: 12) {
-            if loading {
-                HStack {
-                    ProgressView(openingMessage)
-                        .accessibilityIdentifier("library.loading")
-                    Spacer()
-                    if openRequest != nil {
-                        Button(language.text("Cancel", "取消"), action: cancelOpening)
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("library.cancel-opening")
-                    } else if projectTransfer != nil {
-                        Button(language.text("Cancel", "取消"), action: cancelProjectTransfer)
-                            .frame(minHeight: 44)
-                            .disabled(projectTransfer == .cancelling)
-                            .accessibilityIdentifier("library.cancel-transfer")
-                    }
-                }
-                .font(.footnote)
-            }
+            if loading { openingHeader(openingMessage) }
             if let batchSummary {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(batchSummary).font(.footnote).foregroundStyle(.secondary)
@@ -435,28 +456,25 @@ struct LibraryView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if projects.isEmpty && schema != nil && !loading && !accessibility {
+                        firstPrint
+                    }
                     importControls
                     #if !LUMASWAY_LOCAL_ADVISOR_ONLY
                     if externalProvidersAllowed && !modelTipDismissed && configuration.isUnconfigured && !providers.isEmpty {
                         modelSetupTip
                     }
                     #endif
-                    if projects.isEmpty && !loading {
-                        ContentUnavailableView {
-                            Label(language.text("Start with a photo", "从一张照片开始"),
-                                  systemImage: "photo.on.rectangle.angled")
-                        } description: {
-                            Text(language.text("Your edits will appear here. Your originals stay unchanged.",
-                                               "编辑记录会保存在这里，原片不受影响。"))
-                        }
-                        .frame(minHeight: 360)
+                    if projects.isEmpty && accessibility {
+                        firstPrint
                     } else if !projects.isEmpty {
                         recentHeader {
                             Text(language.text("Continue editing", "继续编辑"))
                                 .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                             if !accessibility { Spacer() }
                             Button { review = ReviewSource() } label: {
-                                Label(language.text("Review", "选片"), systemImage: "checkmark.circle")
+                                Label(projectQuery.isEmpty ? language.text("Review", "选片") : language.text("Review all", "全部选片"),
+                                      systemImage: "checkmark.circle")
                                     .font(.subheadline.weight(.medium))
                                     .frame(minHeight: 44)
                             }
@@ -474,9 +492,23 @@ struct LibraryView: View {
                             .accessibilityIdentifier("library.shortlist")
                         }
                         let recent = onlyShortlist && !picks.isEmpty ? picks : projects
-                        LazyVGrid(columns: columns, spacing: 18) {
-                            ForEach(recent.prefix(10)) { project in
-                                recentTile(project, latest: project.id == projects.first?.id)
+                        if projects.count > 1 || !projectQuery.isEmpty { projectSearch }
+                        let visible = recent.matchingProjectNames(projectQuery)
+                        if visible.isEmpty {
+                            ContentUnavailableView {
+                                Label(language.text("No matching projects", "没有匹配的项目"), systemImage: "magnifyingglass")
+                            } actions: {
+                                Button(language.text("Show all projects", "显示全部项目")) {
+                                    projectQuery = ""
+                                    onlyShortlist = false
+                                    searchingProjects = false
+                                }
+                            }
+                        } else {
+                            LazyVGrid(columns: columns, spacing: 18) {
+                                ForEach(visible) { project in
+                                    recentTile(project, latest: project.id == projects.first?.id)
+                                }
                             }
                         }
                     }
@@ -484,7 +516,9 @@ struct LibraryView: View {
                 .padding(.bottom, 15)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.immediately)
         }
+        .onChange(of: projects.isEmpty) { if projects.isEmpty { projectQuery = "" } }
         .padding(.horizontal, 20)
         .padding(.top, 14)
         .alert(projectConfirmationTitle, isPresented: projectConfirmationBinding, presenting: projectConfirmation) { action in
@@ -528,7 +562,7 @@ struct LibraryView: View {
                         Text(language.text("Use your own API key to edit with words.",
                                            "用自己的 API Key，让 AI 帮你调色。"))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.studioDetail)
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -554,6 +588,77 @@ struct LibraryView: View {
     }
     #endif
 
+    private var firstPrint: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text(language.text("Start with a photo", "从一张照片开始"))
+                    .font(.system(.title, design: .serif, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if !dynamicTypeSize.isAccessibilitySize { settingsButton }
+            }
+            Text(language.text("Drag to compare. Your originals stay unchanged.", "拖动分界线看效果，调色保留原片。"))
+                .font(.subheadline).foregroundStyle(Color.studioDetail)
+                .fixedSize(horizontal: false, vertical: true)
+            StudioSample(language: language)
+                .containerRelativeFrame(.vertical) { length, _ in min(426, max(135, length * 0.41)) }
+                .clipShape(.rect(cornerRadius: 12))
+                .padding(.top, 12)
+            HStack {
+                Text(language.text("Original", "原片"))
+                Spacer()
+                Text(language.text("Platinum Print", "铂金柔调"))
+            }
+            .font(.caption.weight(.medium)).foregroundStyle(Color.studioDetail)
+            .accessibilityHidden(true)
+        }
+        .padding(.bottom, 12)
+    }
+
+    private var projectSearch: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(dynamicTypeSize.isAccessibilitySize ? language.text("Search", "搜索") :
+                        language.text("Search projects", "搜索项目名称"), text: $projectQuery)
+                .frame(minHeight: 44)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { searchingProjects = false }
+                .focused($searchingProjects)
+                .accessibilityLabel(language.text("Search projects", "搜索项目名称"))
+                .accessibilityIdentifier("library.search")
+            if !projectQuery.isEmpty {
+                Button { projectQuery = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(language.text("Clear search", "清除搜索"))
+                .accessibilityIdentifier("library.search.clear")
+            }
+        }
+        .font(.subheadline)
+        .padding(.leading, 14)
+        .padding(.trailing, projectQuery.isEmpty ? 12 : 0)
+        .frame(minHeight: 44)
+        .background(Color.studioSurface, in: .rect(cornerRadius: 13))
+        .padding(.bottom, 4)
+    }
+
+    private var settingsButton: some View {
+        Button { settings = .general } label: {
+            Image(systemName: "gearshape")
+                .font(.title3)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 46, height: 46)
+                .background(Color.studioSurface, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(language.text("Settings", "设置"))
+        .accessibilityIdentifier("library.settings")
+    }
+
     private var importControls: some View {
         let large = dynamicTypeSize.isAccessibilitySize
         let shortcuts = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
@@ -562,16 +667,7 @@ struct LibraryView: View {
         return VStack(spacing: 14) {
             HStack(spacing: 12) {
                 photoImport.disabled(unavailable)
-                Button { settings = .general } label: {
-                    Image(systemName: "gearshape")
-                        .font(.title2)
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .frame(width: 56, height: 56)
-                        .background(Color.studioSurface, in: Circle())
-                        .contentShape(Circle())
-                }
-                .accessibilityLabel(language.text("Settings", "设置"))
-                .accessibilityIdentifier("library.settings")
+                if !projects.isEmpty || large || loading || schema == nil { settingsButton }
             }
             shortcuts {
                 batchImport
@@ -579,16 +675,17 @@ struct LibraryView: View {
                 wirelessImport
                 moreImports
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, 8)
             .padding(.horizontal, large ? 16 : 4)
-            .background(Color.studioSurface, in: .rect(cornerRadius: 24))
+            .background(projects.isEmpty ? Color.clear : Color.studioSurface, in: .rect(cornerRadius: 20))
             .disabled(unavailable)
         }
         .buttonStyle(.plain)
     }
 
     private var photoImport: some View {
-        PhotosPicker(selection: $singlePhoto, matching: .images, preferredItemEncoding: .current) {
+        let language = self.language
+        return PhotosPicker(selection: $singlePhoto, matching: .images, preferredItemEncoding: .current) {
             Label(language.text("Open photo", "导入照片"), systemImage: "plus")
                 .font(.headline)
                 .multilineTextAlignment(.center)
@@ -744,7 +841,7 @@ struct LibraryView: View {
                 projects.updateRecent(restored.id, with: restored)
                 batchSummary = language.text("Project restored", "已恢复项目")
                 if needsRAWDecoder {
-                    offerEmbeddedPreview(for: restored, title: language.text("RAW project restored", "已恢复 RAW 项目"))
+                    offerEmbeddedPreview(for: restored, afterRestore: true)
                 } else if openInEditor, incomingProjectCopies.isEmpty {
                     projectToOpen = restored
                 }
@@ -798,14 +895,22 @@ struct LibraryView: View {
         errorMessage = (error as? ProjectTransferError)?.message(in: language) ?? error.localizedDescription
     }
 
-    private func offerEmbeddedPreview(for project: MobileProject, title: String) {
+    private func offerEmbeddedPreview(for project: MobileProject, afterRestore: Bool = false) {
         photoOriginalError = nil
         retrySource = .embeddedPreview(project)
-        errorTitle = title
-        errorMessage = language.text(
-            "This iOS version can’t decode the RAW original. If the file contains a readable camera preview, you can use it to start a separate project. The RAW project keeps its original and edits.",
-            "当前 iOS 版本无法解码 RAW 原片。如果原片含有可读取的相机内嵌预览，可用它另建项目。RAW 项目会保留原片与已有编辑。"
-        )
+        if afterRestore {
+            errorTitle = language.text("RAW project restored", "已恢复 RAW 项目")
+            errorMessage = language.text(
+                "Your original and edits are intact. This device can’t decode the RAW file. Try its embedded preview if available.",
+                "原片和编辑已保留。本机无法解码原片，可尝试内嵌预览。"
+            )
+        } else {
+            errorTitle = language.text("Can’t decode this RAW file", "本机无法解码 RAW")
+            errorMessage = language.text(
+                "Your original and edits stay intact. If available, the embedded preview opens in a new project.",
+                "原片和编辑不变。如有内嵌预览，可另建项目。"
+            )
+        }
     }
 
     private func loadMetadata() async {
@@ -945,7 +1050,7 @@ struct LibraryView: View {
                 errorTitle = language.text("Couldn’t create preview project", "无法创建预览项目")
             case .recent(let recent) where recent.source == .raw:
                 if case .rawDecoderUnavailable? = error as? ProjectTransferError {
-                    offerEmbeddedPreview(for: recent, title: language.text("RAW decoder unavailable", "RAW 解码器不可用"))
+                    offerEmbeddedPreview(for: recent)
                     return
                 }
             default:
@@ -1097,11 +1202,14 @@ private struct RecentProjectButton: View {
                     Text(title)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .truncationMode(.middle)
                         .fixedSize(horizontal: false, vertical: true)
-                    updatedDate
-                        .font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ViewThatFits(in: .horizontal) {
+                        updatedDate.fixedSize()
+                        Text(project.modified, format: .dateTime.month(.abbreviated).day())
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.caption).foregroundStyle(Color.studioDetail)
                 }
                 .frame(minHeight: 44, alignment: .leading)
                 .padding(.trailing, 44)
@@ -1136,12 +1244,13 @@ private struct RecentProjectButton: View {
             }
             .overlay(alignment: .bottomLeading) {
                 if let sourceLabel {
+                    // Source type must stay readable over both highlights and shadows.
                     Text(verbatim: sourceLabel)
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
-                        .foregroundStyle(.primary)
-                        .background(.regularMaterial, in: Capsule())
+                        .foregroundStyle(Color.studioInk)
+                        .background(Color(uiColor: .systemBackground), in: Capsule())
                         .padding(6)
                 }
             }

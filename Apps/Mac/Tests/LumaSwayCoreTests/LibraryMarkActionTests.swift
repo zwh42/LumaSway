@@ -143,3 +143,58 @@ private func markBrowser(root: URL, files: [String], missing: Set<String> = []) 
     #expect(LibraryMarkAction.shortcut("[", advancing: false) == .adjustRating(-1))
     #expect(LibraryMarkAction.shortcut("[", advancing: true) == nil)
 }
+
+@Test @MainActor func batchUndoRestoresMixedFlagsAndRatingsAndCannotOverwriteLaterMarks() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let browser = try await markBrowser(root: root, files: ["a.jpg", "b.jpg", "c.jpg"])
+    let photos = browser.photos
+    try browser.setRating(4, for: photos[0])
+    try browser.togglePick(photos[1])
+    try browser.toggleDeletion(photos[2])
+    let prior = browser.imports.marks
+    try await browser.applyMark(.rating(5), to: photos)
+    #expect(browser.bulkMarkUndo?.changedCount == 3)
+    try await browser.undoBulkMark()
+    #expect(browser.imports.marks == prior)
+    #expect(browser.isPicked(photos[1]) && browser.isMarked(photos[2]))
+    try await browser.applyMark(.pick, to: photos)
+    #expect(browser.imports.pickedPaths.count == 3 && browser.deletion.markedPaths.isEmpty)
+    #expect(browser.bulkMarkUndo?.changedCount == 2)
+    try await browser.undoBulkMark()
+    #expect(browser.bulkMarkUndo == nil)
+    #expect(browser.imports.marks == prior && browser.deletion.markedPaths == [photos[2].id])
+    try await browser.applyMark(.deletion, to: photos)
+    #expect(browser.deletion.markedPaths.count == 3 && browser.imports.pickedPaths.isEmpty)
+    try await browser.undoBulkMark()
+    #expect(browser.deletion.markedPaths == [photos[2].id])
+    let reloaded = FavoritePhotoLibrary(storageURL: root.appendingPathComponent("imports.json"))
+    #expect(reloaded.marks == prior)
+    try await browser.applyMark(.clearFlags, to: photos)
+    try browser.setRating(5, for: photos[0])
+    #expect(browser.bulkMarkUndo == nil)
+    try await browser.undoBulkMark()
+    #expect(browser.rating(for: photos[0]) == 5 && browser.imports.pickedPaths.isEmpty)
+    for photo in photos { #expect(try Data(contentsOf: photo.primaryURL) == Data([1])) }
+}
+
+@Test @MainActor func failedBatchUndoKeepsPicksAndDoesNotRestoreAStaleDeletion() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    defer { try? fm.removeItem(at: root) }
+    let browser = try await markBrowser(root: root, files: ["a.jpg", "b.jpg"])
+    let photos = browser.photos
+    try browser.toggleDeletion(photos[0])
+    try await browser.applyMark(.pick, to: photos)
+    let marks = root.appendingPathComponent("imports.picks.json")
+    try fm.removeItem(at: marks)
+    try fm.createDirectory(at: marks, withIntermediateDirectories: false)
+    await #expect(throws: (any Error).self) { try await browser.undoBulkMark() }
+    #expect(browser.deletion.markedPaths.isEmpty && browser.imports.pickedPaths.count == 2)
+    try fm.removeItem(at: marks)
+    try Data([9]).write(to: photos[0].primaryURL, options: .atomic)
+    await #expect(throws: (any Error).self) { try await browser.undoBulkMark() }
+    #expect(browser.deletion.markedPaths.isEmpty && browser.imports.pickedPaths.count == 2)
+    #expect(try Data(contentsOf: photos[0].primaryURL) == Data([9]))
+}

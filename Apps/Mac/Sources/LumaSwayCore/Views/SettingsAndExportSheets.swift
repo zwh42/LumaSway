@@ -724,14 +724,8 @@ enum ExportSizeChoice: Hashable {
         }
     }
 
-    /// Match crop_buffer and the final resize in lumasway-imaging, including their separate rounding steps.
     static func outputSize(for project: ProjectInspect, maxEdge: UInt32) -> CGSize {
-        let recipe = project.recipe
-        let rotated = project.pixelSize(after: recipe.geometryRotate90)
-        let rect = recipe.geometryCrop.frame(in: rotated)
-        let width = max(1, min(rect.width.rounded(), rotated.width - floor(rect.minX)))
-        let height = max(1, min(rect.height.rounded(), rotated.height - floor(rect.minY)))
-        return recipe.framing.layout(CGSize(width: width, height: height), maxEdge: maxEdge).canvas
+        project.outputSize(maxEdge: maxEdge)
     }
 }
 
@@ -745,8 +739,11 @@ public struct ExportSheet: View {
     @State private var quality = 92.0
     @State private var sizeChoice = ExportSizeChoice.full
     @State private var customEdge = "1600"
-    @State private var preview: CGImage?
-    @State private var previewFailed = false
+    @State private var savedProof: ExportProof?
+    @State private var proposedProof: ExportProof?
+
+    @State private var loupe = ExportLoupe()
+    @GestureState private var motion: ExportLoupe.Pan?
 
     public init(vm: EditorViewModel) {
         self.vm = vm
@@ -759,33 +756,29 @@ public struct ExportSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             if let project = vm.inspect {
                 HStack(spacing: 16) {
-                    Label(zh ? "导出照片" : "Export Photo", systemImage: "square.and.arrow.up")
+                    Label(title, systemImage: "square.and.arrow.up")
                         .font(StudioStyle.heading)
                         .accessibilityAddTraits(.isHeader)
                         .fixedSize()
                     Spacer(minLength: 0)
-                    if let session = vm.lookToolsSession {
-                        CubeExportButton(session: session, zh: zh).disabled(vm.isExporting)
-                    }
-                    Button(zh ? "批量导出…" : "Batch export…") { showQueue = true }
-                        .disabled(vm.isExporting)
-                        .sheet(isPresented: $showQueue) {
-                            BatchExportSheet(zh: zh, paths: [project.projectPath],
-                                             format: format.hasSuffix("-hdr") ? "jpeg" : format,
-                                             colorSpace: colorSpace, verification: verification, quality: Int(quality),
-                                             maxEdge: maxEdge == 0 ? nil : maxEdge).studioSheet()
-                        }
+                    if !vm.showExportDecision { otherFormats(project) }
                     Text(verbatim: URL(fileURLWithPath: project.originalPath).lastPathComponent)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    if vm.showExportDecision {
+                        zoomButton.disabled(savedProof?.image == nil && proposedProof?.image == nil)
+                    }
                 }
                 .padding(.bottom, 20)
 
-                HStack(alignment: .top, spacing: 24) {
-                    previewColumn(project)
-                    exportOptions
-                        .disabled(vm.isExporting)
+                if vm.showExportDecision {
+                    versionChoice(project)
+                } else {
+                    HStack(alignment: .top, spacing: 24) {
+                        previewColumn(project)
+                        exportOptions.disabled(vm.isExporting)
+                    }
                 }
             }
 
@@ -800,44 +793,171 @@ public struct ExportSheet: View {
             }
 
             Divider().padding(.vertical, 16)
-            actions
+            if vm.showExportDecision { versionActions } else { actions }
         }
         .padding(24)
         .frame(width: 620)
         .tint(StudioStyle.tint)
         .interactiveDismissDisabled(vm.isExporting)
+        .modifier(ProposalConfirmation(vm: vm, inExport: true))
+        .onChange(of: vm.showExportDecision ? vm.draftRecipe : nil) { loupe = ExportLoupe() }
         .task(id: vm.inspect) {
-            preview = nil
-            previewFailed = false
             guard let project = vm.inspect else { return }
-            // Never reuse a cached proposal or an in-flight scrub frame as the saved version.
             let image = await vm.comparisonPreview(geometry: project.recipe)
             guard !Task.isCancelled else { return }
-            preview = image
-            previewFailed = image == nil
+            savedProof = ExportProof(project: project, recipe: project.recipe, image: image)
+        }
+        .task(id: vm.showExportDecision ? vm.draftRecipe : nil) {
+            guard vm.showExportDecision, let project = vm.inspect else { proposedProof = nil; return }
+            let recipe = vm.draftRecipe
+            let image = await vm.comparisonPreview(geometry: recipe)
+            guard !Task.isCancelled else { return }
+            proposedProof = ExportProof(project: project, recipe: recipe, image: image)
+        }
+    }
+
+    private var title: String {
+        if vm.showExportDecision { return zh ? "选择导出版本" : "Choose a Version" }
+        return zh ? "导出照片" : "Export Photo"
+    }
+
+    @ViewBuilder private func otherFormats(_ project: ProjectInspect) -> some View {
+        if let session = vm.lookToolsSession {
+            CubeExportButton(session: session, zh: zh).disabled(vm.isExporting)
+        }
+        Button(zh ? "批量导出…" : "Batch export…") { showQueue = true }
+            .disabled(vm.isExporting)
+            .sheet(isPresented: $showQueue) {
+                BatchExportSheet(zh: zh, paths: [project.projectPath],
+                                 format: format.hasSuffix("-hdr") ? "jpeg" : format,
+                                 colorSpace: colorSpace, verification: verification, quality: Int(quality),
+                                 maxEdge: maxEdge == 0 ? nil : maxEdge).studioSheet()
+            }
+    }
+
+    private var linked: Bool {
+        vm.inspect?.recipe.comparisonGeometry == vm.draftRecipe.comparisonGeometry
+    }
+
+    private var zoomButton: some View {
+        let title = loupe.magnified ? (zh ? "适合窗口" : "Fit Both") : (zh ? "放大 3×" : "Zoom 3×")
+        return Button(title, systemImage: loupe.magnified ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass") {
+            loupe.toggle()
+        }
+        .fixedSize()
+        .keyboardShortcut("z", modifiers: [])
+        .help(ExportLoupe.hint(zh: zh, linked: linked))
+        .accessibilityIdentifier("export.zoom")
+    }
+
+    private func proof(_ rendered: ExportProof?, recipe: EditRecipe, width: CGFloat, proposed: Bool = false) -> some View {
+        ZStack {
+            Color(white: 0.105)
+            if let rendered, rendered.project == vm.inspect, rendered.recipe == recipe {
+                if let image = rendered.image {
+                    if vm.showExportDecision {
+                        zoomableImage(image, proposed: proposed)
+                    } else {
+                        Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
+                    }
+                } else {
+                    Label(zh ? "预览不可用" : "Preview unavailable", systemImage: "photo").foregroundStyle(.white)
+                }
+            } else {
+                ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
+            }
+        }
+        .frame(width: width - 16, height: 204)
+        .clipped()
+        .padding(8)
+        .background(Color(white: 0.105))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.bottom, 6)
+    }
+
+    private func zoomableImage(_ image: CGImage, proposed: Bool) -> some View {
+        GeometryReader { proxy in
+            let fit = ExportLoupe.Fit(image: CGSize(width: image.width, height: image.height), bounds: proxy.size)
+            let pan = motion.map { loupe.panned($0, linked: linked) } ?? loupe
+            Image(decorative: image, scale: 1)
+                .resizable().interpolation(.high).scaledToFit()
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .scaleEffect(pan.magnified ? ExportLoupe.scale : 1)
+                .offset(pan.offset(proposed: proposed))
+                .allowsHitTesting(false)
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture { point in
+                    loupe.toggle()
+                    guard loupe.magnified else { return }
+                    loupe = loupe.panned(fit.center(on: point, proposed: proposed), linked: linked)
+                }
+                .gesture(DragGesture(minimumDistance: 3)
+                    .updating($motion) { value, motion, _ in
+                        motion = .init(proposed: proposed, fit: fit, by: value.translation)
+                    }
+                    .onEnded { value in
+                        loupe = loupe.panned(.init(proposed: proposed, fit: fit, by: value.translation), linked: linked)
+                    })
+                .help(ExportLoupe.hint(zh: zh, linked: linked))
+        }
+    }
+
+    private func versionChoice(_ project: ProjectInspect) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            version(project, proposed: false)
+            version(project, proposed: true)
+        }
+    }
+
+    private func version(_ project: ProjectInspect, proposed: Bool) -> some View {
+        let recipe = proposed ? vm.draftRecipe : project.recipe
+        let size = project.outputSize(for: recipe, maxEdge: maxEdge ?? 0)
+        let saved = zh ? "已保存版本 \(project.currentRevision)" : "Saved revision \(project.currentRevision)"
+        let preview = zh ? "当前方案" : "Preview"
+        return VStack(alignment: .leading, spacing: 6) {
+            proof(proposed ? proposedProof : savedProof, recipe: recipe, width: 278, proposed: proposed)
+            HStack {
+                Text(proposed ? preview : saved).font(.headline)
+                Spacer(minLength: 4)
+                if proposed, let look = vm.renderedLook {
+                    Text(verbatim: look.badge).font(.callout.monospacedDigit())
+                }
+            }
+            Group {
+                if maxEdge != nil {
+                    Text(verbatim: "\(Int(size.width)) × \(Int(size.height)) px · \(zh ? "sRGB 预览" : "sRGB preview")")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                if proposed {
+                    Text(zh ? "应用后新增一个版本。" : "Applying creates a new revision.")
+                } else {
+                    Text(zh ? "保留方案，稍后可继续调整。" : "Keep the preview for later adjustments.")
+                }
+            }
+            .font(.callout)
+        }
+        .frame(width: 278, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var versionActions: some View {
+        HStack(spacing: 12) {
+            Button(zh ? "返回预览" : "Cancel", role: .cancel) { vm.showExportSheet = false }
+                .keyboardShortcut(.cancelAction)
+            Spacer()
+            Button(zh ? "使用已保存版本" : "Use Saved Revision") { vm.resolveExport(apply: false) }
+                .accessibilityIdentifier("export.saved")
+            Button(zh ? "应用方案并继续" : "Apply Preview and Continue") { vm.resolveExport(apply: true) }
+                .buttonStyle(StudioActionStyle())
+                .disabled(!vm.canApplyForExport)
+                .accessibilityIdentifier("export.apply")
         }
     }
 
     private func previewColumn(_ project: ProjectInspect) -> some View {
         VStack(spacing: 6) {
-            ZStack {
-                Color(white: 0.105)
-                if let preview {
-                    Image(decorative: preview, scale: 1)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .padding(10)
-                } else if previewFailed {
-                    Label(zh ? "预览不可用" : "Preview unavailable", systemImage: "photo")
-                        .foregroundStyle(.white)
-                } else {
-                    ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
-                }
-            }
-            .frame(width: 224, height: 220)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .padding(.bottom, 6)
+            proof(savedProof, recipe: project.recipe, width: 224)
             if let maxEdge {
                 let size = ExportSizeChoice.outputSize(for: project, maxEdge: maxEdge)
                 Text(verbatim: "\(Int(size.width)) × \(Int(size.height)) px")
@@ -939,6 +1059,10 @@ public struct ExportSheet: View {
             if vm.isExporting {
                 ProgressView().controlSize(.small)
                 Text(zh ? "正在导出…" : "Exporting…").foregroundStyle(.secondary)
+            } else if vm.exportsSavedWhilePreviewing {
+                Text(zh ? "不含当前方案" : "Preview excluded").foregroundStyle(.secondary)
+                Button(zh ? "重新选择版本" : "Change Version") { vm.reconsiderExport() }
+                    .accessibilityIdentifier("export.reconsider")
             }
             Spacer()
             Button(role: .cancel) {
@@ -953,9 +1077,9 @@ public struct ExportSheet: View {
                 guard let maxEdge else { return }
                 vm.exportPhoto(format: format, colorSpace: colorSpace, quality: UInt8(quality), maxEdge: maxEdge, verification: verification)
             }
-            .liquidGlassProminentButton(tint: StudioStyle.tint)
+            .buttonStyle(StudioActionStyle())
             .keyboardShortcut(.defaultAction)
-            .disabled(vm.isExporting || maxEdge == nil || vm.inspect == nil || vm.activeTurnId != nil)
+            .disabled(!vm.canSaveExport || maxEdge == nil)
         }
     }
 }

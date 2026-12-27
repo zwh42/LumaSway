@@ -1,5 +1,18 @@
 # Changelog · 更新记录
 
+## v0.7.0
+
+### Try two looks on the same photo · 在同一张照片上比较两种风格
+
+- Pin one look with its strength, try a second and drag the divider across the image. Return to the first treatment without adding a revision. Search the catalog by code or name and keep favorites close at hand. [Mac guide](https://github.com/zwh42/LumaSway/blob/v0.7.0/docs/guides/mac-darkroom.md) · [iPhone guide](https://github.com/zwh42/LumaSway/blob/v0.7.0/Apps/iOS/README.md)
+- 固定第一套风格和强度，试用另一套，拖动分界线比较同一处细节。切回第一套时，强度随之恢复，试用过程不写入修订。可按编号、名称查找风格，收藏常用款。[Mac 指南](https://github.com/zwh42/LumaSway/blob/v0.7.0/docs/guides/mac-darkroom.zh-CN.md) · [iPhone 指南](https://github.com/zwh42/LumaSway/blob/v0.7.0/Apps/iOS/README.zh-CN.md)
+- On Mac, review picks in the grid, fine-tune a slider from the keyboard and inspect the export preview up close. On iPhone, swipe on the photo to adjust a setting at fit scale, then zoom in to pan and inspect your work.
+- Mac 可在网格里选片，用键盘细调滑杆，放大检查导出预览。iPhone 上照片适屏时可在画面上滑动调节，放大后拖动只平移照片。
+- The new blue-hour slide icon appears on both platforms. The sample on the start screen lets you try a split comparison without opening your library. This update keeps the existing project format.
+- 两端换用暮蓝反转片图标。打开应用就能在样片上拖动分界线，无需先授权读取照片。本次更新沿用现有项目格式。
+- GitHub downloads are for Apple silicon Macs and include the CLI and MCP server. The Mac App Store edition uses the offline advisor. The iPhone 0.1.6 and Mac 0.7.0 store releases follow separate Apple reviews.
+- GitHub 下载包面向 Apple 芯片 Mac，含命令行工具和 MCP 服务。Mac 商店版使用离线照片顾问。iPhone 0.1.6 与 Mac 0.7.0 的上架时间分别取决于 Apple 审核进度。
+
 ## v0.6.0
 
 ### Compare looks and check a series · 风格对比与组照检查

@@ -1,5 +1,7 @@
 # LumaSway for Mac · 弄影 Mac 商店版
 
+**0.7.0 (8)** · [中文更新和测试说明](metadata/0.7.0-zh-Hans.json) · [Release and test notes](metadata/0.7.0-en-US.json) · [暮蓝反转片](../../assets/brand/slide/README.zh-CN.md) · [Dusk icon](../../assets/brand/slide/README.md)
+
 [简体中文](#zh) · [Verification / 验收](../../docs/planning/mac-store-verification.md) · [English listing](metadata/en-US.json) · [中文文案](metadata/zh-Hans.json) · [Review notes / 审核备注](review-notes.txt)
 
 The Mac App Store edition uses the native SwiftUI editor and the Rust engine on Apple silicon, macOS 15 or newer. Open **File → Open Sample Photo**, press ⌘L to preview on-device adjustments and ⌘E to export. The app menu includes the privacy policy and third-party notices. The sandbox can use files or folders selected in system panels and reopen them with local security-scoped bookmarks. Select a folder to compare neighboring shots. Selecting one image grants access to that image only.

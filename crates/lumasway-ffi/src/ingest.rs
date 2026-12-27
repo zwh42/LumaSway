@@ -31,6 +31,38 @@ struct IngestRegroupFfiRequest {
     model_free: bool,
 }
 
+#[repr(C)]
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct LumaSwayJpegRange {
+    pub offset: usize,
+    pub len: usize,
+}
+
+/// # Safety
+/// A non-null prefix of accepted length must stay readable and immutable for
+/// the call. Returned byte offsets address only the caller's own buffer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_ingest_embedded_jpeg_range(
+    prefix: *const u8,
+    len: usize,
+) -> LumaSwayJpegRange {
+    use lumasway_imaging::ingest::{PREVIEW_PREFIX_LIMIT, embedded_preview_range};
+    if prefix.is_null() || !(1..=PREVIEW_PREFIX_LIMIT).contains(&len) {
+        return LumaSwayJpegRange::default();
+    }
+    catch_unwind(|| {
+        // SAFETY: checked length and pointer, lifetime guaranteed by the caller.
+        let bytes = unsafe { std::slice::from_raw_parts(prefix, len) };
+        embedded_preview_range(bytes)
+            .map(|range| LumaSwayJpegRange {
+                offset: range.start,
+                len: range.len(),
+            })
+            .unwrap_or_default()
+    })
+    .unwrap_or_default()
+}
+
 pub type LumaSwayIngestProgress = unsafe extern "C" fn(*mut c_void, usize, usize);
 
 struct IngestCallback {

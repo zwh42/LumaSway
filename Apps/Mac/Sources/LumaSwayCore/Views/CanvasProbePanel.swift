@@ -41,7 +41,7 @@ struct CanvasProbePanel: View {
                           systemImage: vm.probeTool == .off ? "scope" : vm.probeTool.symbol)
                 }.menuStyle(.borderlessButton).fixedSize()
                 Spacer(minLength: 1)
-                Button("100%") { inspectPixels = true }
+                Button(zh ? "100% 查焦" : "100% detail") { inspectPixels = true }
                     .help(zh ? "原尺寸像素检查" : "Inspect at full resolution")
                     .disabled(vm.probeSession == nil)
                 if !vm.probePins.isEmpty {

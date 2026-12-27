@@ -8,6 +8,7 @@ struct ChatPanel: View {
     let typing: FocusState<Bool>.Binding
     let onSettings: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.externalProvidersAllowed) private var externalProvidersAllowed
     @State private var showSteps = false
     @State private var startWithPair = false
@@ -46,12 +47,20 @@ struct ChatPanel: View {
             }
             if connected {
                 composer.layoutPriority(1)
-            } else if externalProvidersAllowed {
+            } else if externalProvidersAllowed && !model.candidateIsStaged {
                 Button(action: onSettings) {
-                    Label(ProviderConfiguration.region == .mainland
+                    let title = ProviderConfiguration.region == .mainland
                           ? language.text("Connect mainland API · BYOK", "接入国内模型 · BYOK")
-                          : language.text("Connect API key · BYOK", "接入 API Key · BYOK"), systemImage: "key.fill")
-                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                          : language.text("Connect API key · BYOK", "接入 API Key · BYOK")
+                    ViewThatFits(in: .horizontal) {
+                        Label(title, systemImage: "key.fill").fixedSize()
+                        Text(language.text("Connect API key", "接入 API Key"))
+                            .font(.headline).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.body.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityLabel(title)
                 }
                 .buttonStyle(.borderedProminent).tint(.studioInk)
                 .accessibilityIdentifier("chat.provider")
@@ -61,12 +70,6 @@ struct ChatPanel: View {
         .padding(.vertical, 5)
         .frame(maxHeight: maximumHeight.map { $0 + (starterHeight == nil ? 110 : 160) })
         .task(id: model.reviewInput) { await model.checks.refresh(model.reviewInput, session: model.session) }
-        .alert(language.text("Apply these changes?", "确认应用这组调整？"),
-               isPresented: Binding(get: { model.checks.pending != nil }, set: { if !$0 { model.checks.pending = nil } }),
-               presenting: model.checks.pending) { input in
-            Button(language.text("Back to preview", "返回预览"), role: .cancel) {}
-            Button(language.text("Apply anyway", "确认应用")) { Task { await model.commitPreview(approved: input) } }
-        } message: { _ in Text(model.checks.result?.reasons(language == .zhCN) ?? "") }
         .sheet(isPresented: $showSteps) { stepsSheet }
         .task(id: SetupCheck(configuration: configuration, revision: model.settingsRevision)) {
             setup = nil
@@ -151,6 +154,14 @@ struct ChatPanel: View {
         return min(244, maximumHeight)
     }
 
+    private var minimumTimelineHeight: CGFloat? {
+        // In portrait, protect the local proposal title and its Save look action
+        // from the bottom-anchored timeline. Short windows and large text scroll.
+        guard model.candidateIsStaged, !connected, heightClass != .compact,
+              let maximumHeight, maximumHeight >= 244 else { return starterHeight }
+        return 244
+    }
+
     private var timeline: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -165,7 +176,7 @@ struct ChatPanel: View {
                                 if turn.state == .discarded && turn.plan.baseRevision == model.info.currentRevision {
                                     Button(language.text("Revisit this version", "重新预览此版")) { model.revisit(turn) }
                                 }
-                                Text(turn.explanation).font(.footnote).foregroundStyle(.secondary)
+                                Text(turn.explanation).font(.footnote).foregroundStyle(Color.studioDetail)
                                 ReferenceAdviceList(directions: turn.directions, controls: model.schema.controls, language: language)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -183,7 +194,7 @@ struct ChatPanel: View {
                                 .font(.footnote.weight(.semibold)).padding(.vertical, 12)
                                 .accessibilityIdentifier("chat.stop")
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.studioDetail)
                     }
                     if let issue = model.providerIssue { providerIssue(issue) }
                     Color.clear.frame(height: 1).id("latest")
@@ -192,9 +203,11 @@ struct ChatPanel: View {
             }
             .scrollIndicators(textSize.isAccessibilitySize ? .visible : .hidden)
             .scrollDismissesKeyboard(.interactively)
-            .frame(minHeight: starterHeight, maxHeight: maximumHeight.map { $0 + (connected ? 0 : 78) })
+            .frame(minHeight: minimumTimelineHeight, maxHeight: maximumHeight.map { $0 + (connected ? 0 : 78) })
             .accessibilityIdentifier("chat.timeline")
             .defaultScrollAnchor(model.turns.isEmpty ? .top : .bottom, for: .initialOffset)
+            // A completed review can expand above the actions, especially at large text sizes.
+            .defaultScrollAnchor(model.turns.isEmpty ? .top : .bottom, for: .sizeChanges)
             .onChange(of: model.currentCandidate?.id) { _, _ in
                 savedName = nil
                 proxy.scrollTo("latest", anchor: .bottom)
@@ -220,7 +233,7 @@ struct ChatPanel: View {
             Text(AppStrings(language).agentEmptyTitle).font(.headline)
                 .accessibilityIdentifier("chat.slogan")
             Text(language.text("Edits start from your original. No AI image generation.", "只修原片，不用 AI 生图。"))
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Color.studioDetail)
                 .accessibilityIdentifier("chat.photoOnly")
             if externalProvidersAllowed {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 144), spacing: 8)], spacing: 8) {
@@ -231,7 +244,7 @@ struct ChatPanel: View {
             } else {
                 Text(language.text("Agent is unavailable for this version or App Store region.",
                                    "此版本或 App Store 地区暂不支持 Agent。"))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Color.studioDetail)
                     .accessibilityIdentifier("chat.unavailable")
             }
         }
@@ -261,17 +274,22 @@ struct ChatPanel: View {
 
     private func candidateCard(_ candidate: AgentCandidate) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            let header = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+            header {
                 Label(status(candidate), systemImage: "slider.horizontal.3")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Color.studioInk)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("chat.proposal")
                 if candidate.state == .staged || candidate.state == .applied {
-                    Spacer(minLength: 4)
+                    if !textSize.isAccessibilitySize { Spacer(minLength: 4) }
                     Button {
                         lookName = ""
                         namingLook = true
                     } label: {
                         Label(language.text("Save look", "存为风格"), systemImage: "bookmark")
+                            .foregroundStyle(Color.studioInk)
+                            .fixedSize(horizontal: false, vertical: true)
                             .font(.footnote.weight(.medium))
                             .frame(minHeight: 44)
                     }
@@ -281,10 +299,10 @@ struct ChatPanel: View {
             }
             if let savedName {
                 Text(language.text("Saved “\(savedName)” to Looks.", "已将「\(savedName)」存入风格。"))
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Color.studioDetail)
             }
             if candidate.generatedByAI { generatedLabel }
-            Text(cardSummary(candidate)).font(.footnote).foregroundStyle(.secondary)
+            Text(cardSummary(candidate)).font(.footnote).foregroundStyle(Color.studioDetail)
                 .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
             ReferenceAdviceList(directions: candidate.directions, controls: model.schema.controls, language: language)
@@ -350,7 +368,7 @@ struct ChatPanel: View {
 
     private var generatedLabel: some View {
         Text(language.text("AI-generated suggestion", "AI 生成建议"))
-            .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            .font(.footnote.weight(.medium)).foregroundStyle(Color.studioDetail)
     }
 
     private func cardSummary(_ candidate: AgentCandidate) -> String {
@@ -374,31 +392,15 @@ struct ChatPanel: View {
     }
 
     private func strength(_ candidate: AgentCandidate) -> some View {
-        let label = Text(language.text("Strength", "强度")).font(.footnote)
-            .accessibilityHidden(true)
-        let slider = ParameterSlider(value: Binding(get: { candidate.strength }, set: model.updateStrength),
-                                     scale: .strength, label: language.text("Proposal strength", "方案强度"),
-                                     readout: candidate.strength.formatted(.percent.precision(.fractionLength(0))),
-                                     onEditingChanged: { model.interactive = $0 })
-            .accessibilityIdentifier("chat.strength")
-        let value = Text(candidate.strength.formatted(.percent.precision(.fractionLength(0))))
-            .font(.footnote.monospacedDigit()).frame(minWidth: 38, alignment: .trailing)
-            .accessibilityHidden(true)
-        return Group {
-            if textSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack { label; Spacer(); value }
-                    slider
-                }
-            } else {
-                HStack { label; slider; value }
-            }
-        }
+        PreviewStrengthSlider(language: language,
+                              value: Binding(get: { candidate.strength }, set: model.updateStrength),
+                              label: language.text("Proposal strength", "方案强度"), identifier: "chat.strength",
+                              onEditingChanged: { model.interactive = $0 })
     }
 
     private var discardButton: some View {
         Button(action: model.discardCandidate) {
-            Text(language.text("Discard", "放弃")).font(.footnote)
+            Text(language.text("Discard", "放弃")).font(.footnote.weight(.medium)).foregroundStyle(Color.studioInk)
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -482,7 +484,8 @@ struct ChatPanel: View {
             }
             .accessibilityLabel(language.text("Text tutorial", "文字教程"))
             .accessibilityIdentifier("chat.learn.tutorial")
-            if connected {
+            // Keep Apply as the sole primary action while reviewing a local tutorial or reference.
+            if connected || (externalProvidersAllowed && model.candidateIsStaged) {
                 Button(action: onSettings) {
                     Image(systemName: "gearshape").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
@@ -491,6 +494,7 @@ struct ChatPanel: View {
             }
         }
         .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .disabled(model.pendingPrompt != nil || model.busy || model.info.readOnly)
     }
 
@@ -524,16 +528,17 @@ struct ChatPanel: View {
         return HStack(spacing: 8) {
             Button { showSteps = true } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "list.number")
+                    Image(systemName: "list.number").font(.system(size: 19))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(language.text("Edit steps · \(ids.count)", "方案步骤 · \(ids.count)"))
                             .font(.subheadline.weight(.semibold))
-                        if !names.isEmpty {
+                        if !names.isEmpty && !textSize.isAccessibilitySize {
                             Text(names.joined(separator: language == .zhCN ? "、" : ", "))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(Color.studioDetail)
                         }
                     }
-                    .lineLimit(1)
+                    .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.caption)
                 }
@@ -541,6 +546,7 @@ struct ChatPanel: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityIdentifier("chat.details")
+            .accessibilityHint(names.joined(separator: language == .zhCN ? "、" : ", "))
             if connected { followButton }
         }
     }

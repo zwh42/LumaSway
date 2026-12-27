@@ -1,0 +1,4 @@
+{
+  "whatsNew": "• Try a split comparison on the home sample before opening your library.\n• Search looks by name or code. Pin look A with its strength and try B. Drag the divider to check a detail, then return to A at its original strength.\n• See picks and ratings in the grid. Fine-tune a slider from the keyboard and inspect the tonal distribution in the histogram.\n• Zoom in to compare the saved version and your current edit before exporting a copy.\n• The new blue-hour slide icon is tuned for the Dock and small Finder sizes.",
+  "whatToTest": "Drag the divider on the sample, then open the sample photo. Press Command-3, choose A01 and pin it at reduced strength. Try L03, move the divider and restore A. Check history. Press Command-E to inspect the two versions before saving a copy. Import a folder and filter your picks and ratings. The on-device advisor works offline."
+}

@@ -28,6 +28,34 @@ struct StudioShortcutScope: ViewModifier {
     }
 }
 
+/// Keep the native Edit menu (including text undo) while a field or another window is active.
+public struct StudioHistoryCommands: Commands {
+    private let vm: EditorViewModel
+    @FocusedValue(\.studioKeysAvailable) private var acceptsKeys
+
+    public init(vm: EditorViewModel) { self.vm = vm }
+
+    public var body: some Commands {
+        if acceptsKeys == true && vm.isEditing {
+            CommandGroup(replacing: .undoRedo) {
+                Button(vm.strings.undo, systemImage: "arrow.uturn.backward") { vm.undo() }
+                    .keyboardShortcut("z", modifiers: .command)
+                    .disabled(!vm.canAdjust || vm.inspect?.canUndo != true)
+                Button(vm.strings.redo, systemImage: "arrow.uturn.forward") { vm.redo() }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(!vm.canAdjust || vm.inspect?.canRedo != true)
+            }
+        } else if acceptsKeys == true && !vm.showBatchImport && vm.library.bulkMarkUndo != nil {
+            CommandGroup(replacing: .undoRedo) {
+                Button(vm.language == .zhCN ? "撤销批量标记" : "Undo Batch Mark",
+                       systemImage: "arrow.uturn.backward") { vm.undoLibraryMark() }
+                    .keyboardShortcut("z", modifiers: .command)
+                    .disabled(vm.isOpening || vm.isImporting || vm.showDeletionSheet)
+            }
+        }
+    }
+}
+
 public struct StudioShortcutItems: View {
     private let vm: EditorViewModel
     @FocusedValue(\.studioKeysAvailable) private var available
@@ -47,6 +75,11 @@ public struct StudioShortcutItems: View {
                 vm.zoomScale = vm.zoomScale > 1 ? 1 : 2
             }
             .keyboardShortcut(key("z"))
+            Button(vm.pinTitle, systemImage: vm.comparisonPin == nil ? "pin" : "pin.slash") {
+                vm.toggleComparisonPin()
+            }
+            .keyboardShortcut(key("a"))
+            .disabled(vm.comparisonPin == nil && !vm.canPinPreview)
             Button(vm.strings.compareSplit, systemImage: "rectangle.split.2x1") {
                 vm.showSplitCompare = vm.peekingOriginal || !vm.showSplitCompare
                 vm.peekingOriginal = false
@@ -71,7 +104,7 @@ public struct StudioShortcutItems: View {
             Divider()
             Button(vm.strings.exportPhoto, systemImage: "square.and.arrow.up") { vm.requestExport() }
                 .keyboardShortcut(key("e", [.command, .shift]))
-                .disabled(vm.isGeneratingAI || vm.isExporting)
+                .disabled(!vm.canRequestExport)
         }
         .disabled(!vm.isEditing)
     }

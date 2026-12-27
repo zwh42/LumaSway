@@ -48,3 +48,37 @@ import Testing
         }
     }
 }
+
+@Test func comparisonPinUsesExactFrameAndRejectsUnalignedImages() throws {
+    let image = try #require(CGContext(data: nil, width: 8, height: 6, bitsPerComponent: 8, bytesPerRow: 32,
+                                       space: CGColorSpaceCreateDeviceRGB(),
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+    var edited = EditRecipe.neutral
+    edited.lightExposure = 0.5
+    edited.geometryRotate90 = 90
+    let pin = ComparisonPin(image: image, projectPath: "one", recipe: edited)
+    #expect(pin.image === image)
+    #expect(pin.geometry.lightExposure == 0)
+    #expect(pin.geometry.geometryRotate90 == 90)
+    edited.lightExposure = -2
+    edited.optics.vignette = 15
+    #expect(pin.matches(path: "one", recipe: edited))
+    #expect(!pin.matches(path: "two", recipe: edited))
+    edited.geometryFlipV = true
+    #expect(!pin.matches(path: "one", recipe: edited))
+    edited.geometryFlipV = false
+    edited.geometryStraighten = 1
+    #expect(!pin.matches(path: "one", recipe: edited))
+}
+
+@Test func histogramScrubUsesTheEnginesThirtyTwoDisplayBins() {
+    #expect(PreviewChannel.bin(at: -10, width: 320) == 0)
+    #expect(PreviewChannel.bin(at: 9.99, width: 320) == 0)
+    #expect(PreviewChannel.bin(at: 10, width: 320) == 1)
+    #expect(PreviewChannel.bin(at: 160, width: 320) == 16)
+    #expect(PreviewChannel.bin(at: 320, width: 320) == 31)
+    #expect(PreviewChannel.bin(at: 321, width: 320) == 31)
+    #expect(PreviewChannel.bin(at: .nan, width: 0) == 0)
+    #expect(PreviewChannel.composite.channels == [.red, .green, .blue, .luma])
+    #expect(PreviewChannel.luma.channels == [.luma])
+}

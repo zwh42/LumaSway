@@ -64,13 +64,16 @@ struct PointColorPanel: View {
                 StudioGlyph(name: "eyedropper", size: 14)
                 Text(zh ? "点颜色" : "Point Color").font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Toggle(zh ? "启用" : "Enabled", isOn: Binding(
-                    get: { point.enabled == 1 },
-                    set: { vm.commitScalarChange(id: prefix + "enabled", value: $0 ? 1 : 0) }
-                ))
-                .toggleStyle(.checkbox)
-                .id(prefix + "enabled")
-                if point != PointColor() {
+                if point == PointColor() {
+                    Text(zh ? "默认红色 · 可取色" : "Default red · ready to sample")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Toggle(zh ? "启用" : "Enabled", isOn: Binding(
+                        get: { point.enabled == 1 },
+                        set: { vm.commitScalarChange(id: prefix + "enabled", value: $0 ? 1 : 0) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .id(prefix + "enabled")
                     Button {
                         vm.pointColorSlot = nil
                         let ids = vm.controls.filter { $0.id.hasPrefix(prefix) }.map(\.id)
@@ -139,12 +142,18 @@ struct PointColorPanel: View {
         let selected = index == slot
         let label = zh ? "点颜色 \(index)" : "Point color \(index)"
         return Button {
-            vm.pointColorSlot = nil
+            vm.pointColorSlot = sample == PointColor() && vm.canAdjust && vm.pointColorSlot != index ? index : nil
             slot = index
         } label: {
             HStack(spacing: 3) {
-                ChannelSwatch(color: Color(.sRGB, red: sample.red / 255, green: sample.green / 255,
-                                           blue: sample.blue / 255), selected: selected, diameter: 14)
+                if sample == PointColor() {
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 17, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.48))
+                } else {
+                    ChannelSwatch(color: Color(.sRGB, red: sample.red / 255, green: sample.green / 255,
+                                               blue: sample.blue / 255), selected: selected, diameter: 14)
+                }
                 Text(verbatim: "\(index)").monospacedDigit()
             }
             .frame(minHeight: 26)
@@ -153,8 +162,10 @@ struct PointColorPanel: View {
         .buttonStyle(.plain)
         .opacity(sample.enabled == 1 ? 1 : 0.55)
         .accessibilityLabel(label)
+        .accessibilityValue(sample == PointColor() ? (zh ? "默认红色" : "Default red") :
+            String(format: "sRGB %.0f %.0f %.0f", sample.red, sample.green, sample.blue))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(label)
+        .help(sample == PointColor() ? label + (zh ? " · 点击后从画布取色" : " · Sample from canvas") : label)
     }
 }
 #endif

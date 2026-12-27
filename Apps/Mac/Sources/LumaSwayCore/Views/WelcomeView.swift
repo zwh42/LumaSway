@@ -46,6 +46,25 @@ struct WelcomeView: View {
                 } else {
                     LibraryGrid(vm: vm, focused: $gridFocused).disabled(library.importer.isRunning)
                 }
+                if let undo = library.bulkMarkUndo {
+                    Divider()
+                    HStack(spacing: 12) {
+                        Text(undo.message(vm.language))
+                            .lineLimit(2).monospacedDigit()
+                            .accessibilityAddTraits(.updatesFrequently)
+                        Spacer(minLength: 4)
+                        Button(zh ? "撤销批量标记" : "Undo Batch", systemImage: "arrow.uturn.backward") {
+                            vm.undoLibraryMark()
+                        }
+                        .disabled(vm.isImporting || vm.isOpening || vm.showDeletionSheet)
+                        .help(zh ? "恢复每张照片之前的标记　⌘Z" : "Restore each photo’s previous marks    ⌘Z")
+                        Button(zh ? "关闭" : "Dismiss", systemImage: "xmark") { library.lastBulkMark = nil }
+                            .labelStyle(.iconOnly).buttonStyle(.plain)
+                    }
+                    .font(.callout)
+                    .padding(.horizontal, 15).padding(.vertical, 7)
+                    .background(StudioStyle.panel)
+                }
             }
             .frame(minWidth: 476, maxWidth: .infinity, maxHeight: .infinity)
             .layoutPriority(1)
@@ -163,21 +182,82 @@ struct WelcomeView: View {
                                    description: Text(zh ? "在图库中双击照片进暗房，保存调整后就能在这里查看。" :
                                                     "Double-click a photo to edit it. Saved edits appear here."))
         } else {
-            VStack(spacing: 16) {
-                Image(systemName: StudioStyle.importedPhotosSymbol)
-                    .font(.system(size: 44, weight: .light)).foregroundStyle(.secondary)
-                Text(zh ? "把照片加入图库" : "Add Photos to Your Library").font(StudioStyle.heading)
-                Text(zh ? "拖入照片或文件夹加入图库，原片留在原处。只想修一张，可以直接打开。" :
-                        "Drop photos or folders here to add them to the library. Originals stay in place. Open a single photo to edit without importing.")
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
-                HStack {
-                    Button(vm.strings.importPhotos, systemImage: "square.and.arrow.down") { vm.importPhotos() }
-                        .buttonStyle(.borderedProminent)
-                    Button(vm.strings.openPhoto, systemImage: "photo.badge.plus") { vm.openPhotoPanel() }
+            LibraryWelcome(vm: vm)
+        }
+    }
+}
+
+/// A first print on the light table. Use a compact crop when a narrow window stacks the actions.
+private struct LibraryWelcome: View {
+    private static let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) }
+    let vm: EditorViewModel
+    private var zh: Bool { vm.language == .zhCN }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= 708
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 54)) : AnyLayout(VStackLayout(spacing: 24))
+            let width = min(392, geometry.size.width * 0.42, (geometry.size.height - 110) * 0.8)
+            let printWidth = wide ? width : min(420, geometry.size.width - 64)
+            layout {
+                VStack(spacing: 10) {
+                    StudioSample(language: vm.language)
+                        .frame(width: printWidth, height: wide ? printWidth * 1.25 : min(310, geometry.size.height * 0.44))
+                        .padding(9)
+                        .background(Color.white)
+                        .shadow(color: .black.opacity(0.17), radius: 14, y: 7)
+                    HStack {
+                        Text(zh ? "原片" : "Original")
+                        Spacer()
+                        Text(zh ? "铂金柔调" : "Platinum Print")
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: printWidth + 18)
+                    .accessibilityHidden(true)
                 }
-                .controlSize(.large)
-                Button(vm.strings.loadDemo, systemImage: "photo") { vm.loadBuiltInDemo() }
-                    .buttonStyle(.borderless)
+
+                VStack(alignment: wide ? .leading : .center, spacing: 16) {
+                    if wide, let icon = Self.icon {
+                        HStack(spacing: 6) {
+                            Image(nsImage: icon).resizable().frame(width: 36, height: 36).accessibilityHidden(true)
+                            Text(zh ? "弄影  LumaSway" : "LumaSway")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.primary.opacity(0.8))
+                        }
+                        .padding(.leading, -3)
+                    }
+                    Text(zh ? "从一张照片开始" : "Start with a photo")
+                        .font(.system(size: wide ? 32 : 26, weight: .medium, design: .serif))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(zh ? "拖入照片或文件夹，开始选片。也可以直接打开一张照片进入暗房。原片始终留在原处。" :
+                            "Drop photos or a folder here to start a selection, or open one photo in the darkroom. Originals stay in place.")
+                        .font(.system(size: 14)).lineSpacing(4)
+                        .foregroundStyle(.primary.opacity(0.7))
+                        .multilineTextAlignment(wide ? .leading : .center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: wide ? 288 : 376, alignment: wide ? .leading : .center)
+                    HStack(spacing: 10) {
+                        Button(vm.strings.importPhotos, systemImage: "square.and.arrow.down") { vm.importPhotos() }
+                            .buttonStyle(StudioActionStyle())
+                        Button(vm.strings.openPhoto, systemImage: "photo.badge.plus") { vm.openPhotoPanel() }
+                            .buttonStyle(.bordered)
+                    }
+                    .controlSize(.large)
+                    .padding(.top, 6)
+                    Button { vm.loadBuiltInDemo() } label: {
+                        HStack(spacing: 6) {
+                            Text(zh ? "试修《雨后街角》" : "Try editing After the Rain")
+                            Image(systemName: "arrow.right").font(.caption.weight(.semibold))
+                        }
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(minHeight: 24)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help(vm.strings.loadDemo)
+                }
+                .fixedSize(horizontal: true, vertical: false)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

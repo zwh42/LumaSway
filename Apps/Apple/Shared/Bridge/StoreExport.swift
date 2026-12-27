@@ -3,6 +3,24 @@ import Foundation
 /// The save panel grants the destination file, not its parent directory.
 /// Render completely before replacing a previously exported image.
 enum StoreExport {
+    enum Conflict: Error { case changedRevision }
+
+    /// Render into a private staging URL. A second writer may commit while a native sheet
+    /// is open or while the file is rendering. Never publish that different revision.
+    static func renderReviewed<T>(_ expected: ProjectInspect, session: RustSession, render: () throws -> T) throws -> T {
+        func check() throws {
+            try Task.checkCancellation()
+            let actual = try session.inspectRecent(includeStats: false).project
+            guard actual.projectPath == expected.projectPath, actual.assetId == expected.assetId,
+                  actual.originalSha256 == expected.originalSha256, actual.currentRevision == expected.currentRevision,
+                  actual.recipe == expected.recipe else { throw Conflict.changedRevision }
+        }
+        try check()
+        let staged = try render()
+        try check()
+        return staged
+    }
+
     static func allows(_ output: URL, project: URL, originals: [URL]) -> Bool {
         guard output.isFileURL else { return false }
         // Foundation won't resolve symlinks in a path whose final file does

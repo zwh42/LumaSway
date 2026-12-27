@@ -57,11 +57,17 @@ public struct ColorGradingWheelView: View {
                         }
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: zoneSymbol(zone))
-                                .font(.system(size: 11, weight: .medium))
-                                .accessibilityHidden(true)
-                            Text(zoneShortLabel(zone))
-                                .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: zoneSymbol(zone))
+                                        .font(.system(size: 11, weight: .medium))
+                                        .accessibilityHidden(true)
+                                    Text(zone.label(for: vm.language))
+                                }.fixedSize()
+                                Text(zone.label(for: vm.language)).fixedSize()
+                                Text(zoneShortLabel(zone))
+                            }
+                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                             if hasTint {
                                 Circle()
                                     .fill(dotColor)

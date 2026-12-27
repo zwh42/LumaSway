@@ -212,6 +212,7 @@ enum PortableProject {
 
 struct FileCopyPicker: UIViewControllerRepresentable {
     let file: URL
+    var onSaved: ((String) -> Void)?
     let onDismiss: () -> Void
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
@@ -222,17 +223,18 @@ struct FileCopyPicker: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 
-    func makeCoordinator() -> Coordinator { Coordinator(onDismiss: onDismiss) }
+    func makeCoordinator() -> Coordinator { Coordinator(picker: self) }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        private let onDismiss: () -> Void
+        private let picker: FileCopyPicker
 
-        init(onDismiss: @escaping () -> Void) { self.onDismiss = onDismiss }
+        init(picker: FileCopyPicker) { self.picker = picker }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            onDismiss()
+            if let name = urls.first?.lastPathComponent { picker.onSaved?(name) }
+            picker.onDismiss()
         }
 
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { onDismiss() }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { picker.onDismiss() }
     }
 }

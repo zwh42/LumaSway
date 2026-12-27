@@ -84,7 +84,7 @@ struct LumaSwayApp: App {
                     vm.requestExport()
                 }
                 .keyboardShortcut("e", modifiers: .command)
-                .disabled(!vm.isEditing || vm.isGeneratingAI)
+                .disabled(!vm.canRequestExport)
             }
 
             #if !LUMASWAY_LOCAL_ADVISOR_ONLY
@@ -94,19 +94,7 @@ struct LumaSwayApp: App {
             }
             #endif
 
-            CommandGroup(replacing: .undoRedo) {
-                Button(vm.strings.undo, systemImage: "arrow.uturn.backward") {
-                    vm.undo()
-                }
-                .keyboardShortcut("z", modifiers: .command)
-                .disabled(!vm.canAdjust || vm.inspect?.canUndo != true)
-
-                Button(vm.strings.redo, systemImage: "arrow.uturn.forward") {
-                    vm.redo()
-                }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!vm.canAdjust || vm.inspect?.canRedo != true)
-            }
+            StudioHistoryCommands(vm: vm)
 
             CommandMenu(vm.language == .zhCN ? "选片" : "Review") {
                 if vm.showBatchImport { ImportReviewCommands(vm: vm) }

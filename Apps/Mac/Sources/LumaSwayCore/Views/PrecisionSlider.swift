@@ -94,12 +94,25 @@ struct PrecisionScale {
 struct PrecisionScrub {
     private(set) var origin: Double?
 
-    mutating func beginIfNeeded(at value: Double) {
-        if origin == nil { origin = value }
+    private(set) var fine = false
+
+    mutating func beginIfNeeded(at value: Double, fine: Bool = false) {
+        guard origin == nil else { return }
+        origin = value
+        self.fine = fine
+    }
+
+    // Lock the gain when the drag starts. Option-drag is relative even away from the thumb.
+    func target(scale: PrecisionScale, location: CGFloat, translation: CGFloat,
+                trackWidth: CGFloat) -> Double {
+        let width = max(1, trackWidth)
+        guard fine, let origin else { return scale.value(at: location / width) }
+        if translation == 0 { return origin }
+        return scale.value(at: scale.normalized(origin) + translation / (width * 10))
     }
 
     mutating func finish(at value: Double) -> Bool {
-        defer { origin = nil }
+        defer { origin = nil; fine = false }
         guard let origin else { return false }
         return origin != value
     }
@@ -174,6 +187,12 @@ public struct PrecisionSliderRow: View {
     private var isModified: Bool { explicitValue || abs(value - defaultValue) > 1e-7 }
     private var invalid: Bool { entry.map { scale.parse($0) == nil } ?? false }
     private var dragging: Bool { scrub.origin != nil }
+    private var trackHint: String {
+        let instruction = zh ? "按住 ⌥ 拖动可慢调，双击复原。" :
+            "Option-drag for fine adjustments. Double-click to reset."
+        return (hint.isEmpty ? title : hint) + "\n" + instruction
+    }
+
     private var resetTitle: String { zh ? "复原\(title)" : "Reset \(title)" }
 
     public var body: some View {
@@ -193,7 +212,11 @@ public struct PrecisionSliderRow: View {
                 .help(hint.isEmpty ? title : hint)
                 .accessibilityHidden(true)
 
-                if invalid {
+                if scrub.fine {
+                    Text("⌥ 1/10")
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                } else if invalid {
                     Image(systemName: "exclamationmark.circle.fill")
                         .foregroundStyle(.primary)
                         .font(.caption)
@@ -313,8 +336,19 @@ public struct PrecisionSliderRow: View {
             let diameter: CGFloat = hovered ? 13 : 11
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.primary.opacity(contrast == .increased ? 0.38 : 0.17))
-                    .frame(width: width, height: 4)
+                    .fill(Color.primary.opacity(contrast == .increased ? 0.48 : 0.24))
+                    .frame(width: width, height: 2)
+                Canvas { context, size in
+                    for i in 1..<10 {
+                        let major = i == 5
+                        guard major || hovered else { continue }
+                        let height: CGFloat = major ? 8 : 5
+                        let x = width * CGFloat(i) / 10
+                        let tick = CGRect(x: x - 0.5, y: (size.height - height) / 2, width: 1, height: height)
+                        context.fill(Path(tick), with: .color(.primary.opacity(major ? 0.36 : 0.22)))
+                    }
+                }
+                .frame(width: width, height: 16).allowsHitTesting(false)
 
                 activeSegment(from: origin, to: thumb)
                 if origin > 0 && origin < width {
@@ -349,7 +383,7 @@ public struct PrecisionSliderRow: View {
             return .handled
         }
         .onKeyPress(.return) { focused = .number; return .handled }
-        .help(hint.isEmpty ? title : hint)
+        .help(trackHint)
         .accessibilityRepresentation {
             Slider(value: Binding(get: { value }, set: commit), in: scale.range, step: scale.step) { Text(title) }
                 .accessibilityValue(scale.display(value))
@@ -359,21 +393,24 @@ public struct PrecisionSliderRow: View {
     }
 
     private func scrubGesture(width: CGFloat, inset: CGFloat) -> some Gesture {
-        func target(_ x: CGFloat) -> Double { scale.value(at: (x - inset) / width) }
+        func target(_ gesture: DragGesture.Value) -> Double {
+            scrub.target(scale: scale, location: gesture.location.x - inset,
+                         translation: gesture.translation.width, trackWidth: width)
+        }
         let drag = DragGesture(minimumDistance: 3)
             .onChanged { gesture in
                 if !dragging {
                     cancelEntry()
                     focused = .track
-                    scrub.beginIfNeeded(at: value)
+                    scrub.beginIfNeeded(at: value, fine: NSEvent.modifierFlags.contains(.option))
                 }
-                let next = target(gesture.location.x)
+                let next = target(gesture)
                 guard next != value else { return }
                 value = next
                 onLiveChange()
             }
             .onEnded { gesture in
-                let final = target(gesture.location.x)
+                let final = target(gesture)
                 if value != final {
                     value = final
                     onLiveChange()
@@ -385,7 +422,7 @@ public struct PrecisionSliderRow: View {
             .exclusively(before: SpatialTapGesture().onEnded { gesture in
                 cancelEntry()
                 focused = .track
-                commit(target(gesture.location.x))
+                commit(scale.value(at: (gesture.location.x - inset) / width))
             })
         return drag.exclusively(before: taps)
     }

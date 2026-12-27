@@ -64,8 +64,12 @@ final class LibraryDeletion {
         }
     }
 
+    private(set) var generation: UInt64 = 0
     private var marks: [String: Mark] = [:] {
-        didSet { markedPaths = Set(marks.keys) }
+        didSet {
+            markedPaths = Set(marks.keys)
+            generation &+= 1
+        }
     }
     private(set) var markedPaths = Set<String>()
     private(set) var isRunning = false
@@ -109,6 +113,30 @@ final class LibraryDeletion {
         var next = marks
         for path in paths { next.removeValue(forKey: path) }
         for mark in additions { next[mark.id] = mark }
+        marks = next
+    }
+
+    func marks(for paths: Set<String>) -> [Mark] {
+        paths.compactMap { marks[$0] }
+    }
+
+    /// Hold the queue while the paired picks file is restored. Re-adding a pending mark requires
+    /// the original file identity. Undo never grants permission for any file operation.
+    func restoreMarks(_ previous: [Mark], for paths: Set<String>, after version: UInt64,
+                      restoringPicks: () async throws -> Void) async throws {
+        guard !isRunning, version == generation else { throw CocoaError(.fileLocking) }
+        isRunning = true
+        defer { isRunning = false }
+        if !previous.isEmpty {
+            try await Task.detached(priority: .userInitiated) {
+                for mark in previous { for file in mark.files { try file.verify() } }
+            }.value
+        }
+        try await restoringPicks()
+        guard !paths.isEmpty else { return }
+        var next = marks
+        for path in paths { next.removeValue(forKey: path) }
+        for mark in previous { next[mark.id] = mark }
         marks = next
     }
 

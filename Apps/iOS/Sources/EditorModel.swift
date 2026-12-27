@@ -1,8 +1,6 @@
 import CoreGraphics
-import CoreTransferable
 import Foundation
 import Observation
-import UniformTypeIdentifiers
 
 struct EditorFrame: Sendable {
     let image: CGImage
@@ -40,7 +38,14 @@ actor EditorRenderer {
     private var originalPreview: CachedPreview?
     private var recentPreviews: [CachedPreview] = []
     private var curveDistributions: [(identity: PreviewIdentity, stats: ImageStats)] = []
-    private var lookThumbnails: (identity: PreviewIdentity, images: [String: CGImage])?
+    private struct Thumbnail {
+        let id: String
+        let operations: [EditOperationPayload]
+        let image: CGImage
+    }
+    private var thumbnailBase: PreviewIdentity?
+    private var stripThumbnails: [Thumbnail] = []
+    private var galleryThumbnails: [Thumbnail] = []
 
     init(project: OpenProject) {
         session = project.session
@@ -124,21 +129,30 @@ actor EditorRenderer {
         return EditorFrame(image: rendered.image, stats: rendered.stats, changes: changes, recipe: recipe)
     }
 
-    func lookThumbnail(_ plan: EditPlanPayload, presetID: String, baseRecipe: EditRecipe) throws -> CGImage {
+    func lookThumbnail(_ plan: EditPlanPayload, presetID: String, baseRecipe: EditRecipe, gallery: Bool) throws -> CGImage {
         try Task.checkCancellation()
         let identity = previewIdentity(for: baseRecipe)
-        if let identity, let cached = lookThumbnails, cached.identity == identity, let image = cached.images[presetID] {
-            return image
+        if identity != thumbnailBase {
+            stripThumbnails.removeAll()
+            galleryThumbnails.removeAll()
+            thumbnailBase = identity
+        }
+        // Keep the small strip independent of the high-resolution sheet. Its on-screen tiles should
+        // not need to reload after a long scroll in the sheet. Each cache uses most-recently-used order.
+        var cache = gallery ? galleryThumbnails : stripThumbnails
+        if identity != nil, let index = cache.firstIndex(where: { $0.id == presetID && $0.operations == plan.operations }) {
+            let entry = cache.remove(at: index)
+            cache.append(entry)
+            if gallery { galleryThumbnails = cache } else { stripThumbnails = cache }
+            return entry.image
         }
         let preview = try session.previewPlan(plan, strength: 1)
         try Task.checkCancellation()
-        let image = try session.renderFrame(recipe: preview.recipe, maxEdge: 216).image
+        let image = try session.renderFrame(recipe: preview.recipe, maxEdge: gallery ? 480 : 216).image
         if let identity, !Task.isCancelled, identity == previewIdentity(for: baseRecipe) {
-            if lookThumbnails?.identity != identity {
-                lookThumbnails = (identity, [presetID: image])
-            } else {
-                lookThumbnails?.images[presetID] = image
-            }
+            if cache.count == (gallery ? 16 : 108) { cache.removeFirst() }
+            cache.append(Thumbnail(id: presetID, operations: plan.operations, image: image))
+            if gallery { galleryThumbnails = cache } else { stripThumbnails = cache }
         }
         return image
     }
@@ -167,7 +181,9 @@ actor EditorRenderer {
         originalPreview = nil
         recentPreviews.removeAll()
         curveDistributions.removeAll()
-        lookThumbnails = nil
+        thumbnailBase = nil
+        stripThumbnails.removeAll()
+        galleryThumbnails.removeAll()
     }
 
     func previewRecipe(_ plan: EditPlanPayload) throws -> EditRecipe {
@@ -262,7 +278,7 @@ struct ExportOptions: Equatable, Sendable {
     }
 }
 
-final class StagedPhotoExport: Transferable, Sendable {
+final class StagedPhotoExport: Sendable {
     static let directory: URL = {
         let directory = URL.temporaryDirectory.appending(path: "LumaSway Exports", directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: directory)
@@ -270,26 +286,24 @@ final class StagedPhotoExport: Transferable, Sendable {
     }()
 
     let file: URL
+    let project: ProjectInspect
+    let settings: ExportOptions
+    // URL.resourceValues can return a cached size after the OS purges a temporary file.
+    var byteCount: Int? {
+        guard let info = try? FileManager.default.attributesOfItem(atPath: file.path),
+              info[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return (info[.size] as? NSNumber)?.intValue
+    }
 
-    init(file: URL) {
+    // Construct before rendering so failure and cancellation clean up the same directory.
+    init(file: URL, project: ProjectInspect, settings: ExportOptions) {
         self.file = file
+        self.project = project
+        self.settings = settings
     }
 
     deinit {
         try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-    }
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .heic) { SentTransferredFile($0.file) }
-            .exportingCondition { $0.file.pathExtension == "heic" }
-        FileRepresentation(exportedContentType: .jpeg) { SentTransferredFile($0.file) }
-            .exportingCondition { $0.file.pathExtension == "jpg" }
-        FileRepresentation(exportedContentType: .png) { SentTransferredFile($0.file) }
-            .exportingCondition { $0.file.pathExtension == "png" }
-        FileRepresentation(exportedContentType: .webP) { SentTransferredFile($0.file) }
-            .exportingCondition { $0.file.pathExtension == "webp" }
-        FileRepresentation(exportedContentType: .tiff) { SentTransferredFile($0.file) }
-            .exportingCondition { $0.file.pathExtension == "tiff" }
     }
 }
 
@@ -541,6 +555,11 @@ private struct ProposalHistory {
     }
 
     var attachmentImage: CGImage { committedImage }
+    // A staged look, a split reference and a failed thumbnail refresh must never stand in for the saved revision.
+    var exportPreview: CGImage? {
+        guard committedImageRevision == info.currentRevision, committedRecipe == info.recipe else { return nil }
+        return committedImage
+    }
     var info: ProjectInspect { inspection.project }
     var isRaw: Bool { ["linearRaw", "mosaicRaw"].contains(info.classification) }
     var embeddedPreview: Bool { info.classification == "embeddedPreview" }
@@ -565,7 +584,29 @@ private struct ProposalHistory {
         return currentProposalSource
     }
 
-    var hasUnappliedEdits: Bool { candidateIsStaged || manualDraft != nil || presetDraft != nil }
+    /// A manual handoff can have a proposal behind it. Resolve the visible edit first.
+    var draftMode: EditorMode? {
+        if manualDraft != nil { return .adjust }
+        if presetDraft != nil { return .looks }
+        return candidateIsStaged ? .chat : nil
+    }
+    var hasUnappliedEdits: Bool { draftMode != nil }
+
+    var currentDraftFrame: EditorFrame? {
+        guard mode == draftMode, displayedComparison == .result, !interactive,
+              lastRenderedRequest?.source == previewRequest.source,
+              lastRenderedRequest?.interactive == false else { return nil }
+        return displayFrame
+    }
+
+    func discardUnappliedEdits(returningTo target: EditorMode?) {
+        guard !busy else { return }
+        discardManualDraft()
+        showsAdjustmentControls = false
+        presetDraft = nil
+        if candidateIsStaged && target != .chat { discardCandidate() }
+        comparison = .result
+    }
     var activeControl: ControlSpec? { controls.first { $0.id == selectedControl } }
     var controls: [ControlSpec] {
         schema.controls.filter { control in
@@ -586,7 +627,7 @@ private struct ProposalHistory {
     }
 
     var canApplyPreview: Bool {
-        guard !busy, !info.readOnly, displayedComparison == .result else { return false }
+        guard !busy, !info.readOnly, displayedComparison == .result, mode == draftMode else { return false }
         if mode == .adjust { return manualDraft != nil }
         // Require a preview of this exact selection, but not a new frame for every
         // strength tick, histogram toggle or change in rendering resolution.
@@ -890,8 +931,9 @@ private struct ProposalHistory {
         return try await renderer.planChanges(plan, strength: strength)
     }
 
-    func lookThumbnail(_ preset: SmartPreset) async throws -> CGImage {
-        try await renderer.lookThumbnail(presetPlan(preset, name: preset.name.en), presetID: preset.id, baseRecipe: info.recipe)
+    func lookThumbnail(_ preset: SmartPreset, gallery: Bool = false) async throws -> CGImage {
+        try await renderer.lookThumbnail(presetPlan(preset, name: preset.name.en), presetID: preset.id,
+                                         baseRecipe: info.recipe, gallery: gallery)
     }
 
     var galleryPresets: [SmartPreset] {
@@ -903,6 +945,33 @@ private struct ProposalHistory {
             try localPresets.remove(id: preset.id)
             if selectedPresetID == preset.id { presetDraft = nil }
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    var renderedLook: ComparisonPin.Look? {
+        guard mode == .looks, let id = selectedPresetID, let plan = presetDraft,
+              displayedComparison == .result, lastRenderedRequest?.source == .plan(plan, presetStrength),
+              let preset = galleryPresets.first(where: { $0.id == id }) else { return nil }
+        return ComparisonPin.Look(id: id, name: plan.summary ?? id,
+                                  code: FilmstripLook.codes(in: schema.presets)[preset.id],
+                                  plan: plan, strength: presetStrength, enabled: Set(plan.operations.map(\.controlId)))
+    }
+
+    func pinnedLook(_ pin: ComparisonPin) -> SmartPreset? {
+        guard mode == .looks, draftMode == nil || draftMode == .looks,
+              let look = pin.restorableLook(in: info, recipe: displayFrame.recipe),
+              let preset = galleryPresets.first(where: { $0.id == look.id }) else { return nil }
+        let applicable = Set(schema.controls.filter(isApplicable).map(\.id))
+        guard look.plan.operations == preset.operations.filter({ applicable.contains($0.controlId) }) else { return nil }
+        return preset
+    }
+
+    /// Restore the selection, including import warnings, without writing a project version.
+    func restorePinnedLook(_ pin: ComparisonPin, language: AppLanguage) -> Bool {
+        guard !busy, !interactive, displayedComparison == .result,
+              let preset = pinnedLook(pin), let look = pin.look else { return false }
+        selectPreset(preset, name: preset.name.text(for: language))
+        presetStrength = look.strength
+        return true
     }
 
     func selectPreset(_ preset: SmartPreset, name: String) {
@@ -1065,10 +1134,10 @@ private struct ProposalHistory {
     var hasDraftHistory: Bool { !pastSteps.isEmpty || !futureSteps.isEmpty }
     private var canStep: Bool { !busy && !interactive && !info.readOnly && !isHoldingOriginal }
     var canUndoStep: Bool {
-        canStep && (hasDraftHistory ? mode == .adjust && !pastSteps.isEmpty : info.canUndo)
+        canStep && (hasDraftHistory ? mode == .adjust && !pastSteps.isEmpty : !hasUnappliedEdits && info.canUndo)
     }
     var canRedoStep: Bool {
-        canStep && (hasDraftHistory ? mode == .adjust && !futureSteps.isEmpty : info.canRedo)
+        canStep && (hasDraftHistory ? mode == .adjust && !futureSteps.isEmpty : !hasUnappliedEdits && info.canRedo)
     }
 
     func stepBack() async {
@@ -1092,32 +1161,19 @@ private struct ProposalHistory {
     }
 
     // Keep the same geometry for pixel-aligned comparison. Original still shows the full source.
-    var splitReference: EditRecipe {
-        let edited = displayFrame.recipe
-        var base = EditRecipe.neutral
-        base.geometryCrop = edited.geometryCrop
-        base.geometryRotate90 = edited.geometryRotate90
-        base.geometryFlipH = edited.geometryFlipH
-        base.geometryFlipV = edited.geometryFlipV
-        base.geometryStraighten = edited.geometryStraighten
-        base.frame = edited.frame
-        var optics = edited.optics
-        optics.vignette = 0
-        base.optics = optics
-        return base
-    }
+    var splitReference: EditRecipe { displayFrame.recipe.comparisonGeometry }
 
     func comparisonImage(for reference: EditRecipe) async throws -> CGImage {
         try await renderer.render(PreviewRequest(source: .recipe(reference), includeStats: false, interactive: false)).image
     }
 
     func undo() async {
-        guard info.canUndo else { return }
+        guard info.canUndo, !hasUnappliedEdits else { return }
         await mutate({ session in _ = try session.undo() })
     }
 
     func redo() async {
-        guard info.canRedo else { return }
+        guard info.canRedo, !hasUnappliedEdits else { return }
         await mutate({ session in _ = try session.redo() })
     }
 
@@ -1212,7 +1268,13 @@ private struct ProposalHistory {
                 return (state, entries)
             }.value
             onCommitted()
-            if state.project.currentRevision != info.currentRevision { sendPhoto = false }
+            if state.project.currentRevision == info.currentRevision {
+                // A reset to the original value is a no-op. Leave any other staged work intact.
+                if mode == .adjust { discardManualDraft() }
+                comparison = .result
+                return
+            }
+            sendPhoto = false
             if let trackingRevision, let entries, !entries.isEmpty {
                 updateProposalHistory(from: trackingRevision, to: state.project.currentRevision, entries: entries)
             }
@@ -1548,18 +1610,27 @@ private struct ProposalHistory {
         }
     }
 
-    func export(_ options: ExportOptions) async throws -> StagedPhotoExport {
+    func export(_ options: ExportOptions, reusing prepared: StagedPhotoExport? = nil) async throws -> StagedPhotoExport {
         try Task.checkCancellation()
         let session = self.session
+        let expected = info
         let embedded = embeddedPreview
         let render = Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            let directory = StagedPhotoExport.directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-            let format = embedded ? ExportOptions.Format.jpeg : options.format
-            let output = StagedPhotoExport(file: directory.appending(path: "LumaSway.\(format.suffix)"))
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try options.render(session: session, embedded: embedded, to: output.file)
-            return output
+            // Checking the size and delivering the file must use the very same bytes.
+            // Even a cached file must pass the revision check again before handoff.
+            try StoreExport.renderReviewed(expected, session: session) {
+                if let prepared, prepared.project == expected, prepared.settings == options,
+                   let bytes = prepared.byteCount, bytes > 0 {
+                    return prepared
+                }
+                let directory = StagedPhotoExport.directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+                let format = embedded ? ExportOptions.Format.jpeg : options.format
+                let output = StagedPhotoExport(file: directory.appending(path: "LumaSway.\(format.suffix)"),
+                                               project: expected, settings: options)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try options.render(session: session, embedded: embedded, to: output.file)
+                return output
+            }
         }
         return try await withTaskCancellationHandler {
             let output = try await render.value

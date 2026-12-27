@@ -222,7 +222,7 @@ struct LibraryReviewStage<MarkControls: View, PhotoMenu: View>: View {
 
     private func groupStrip(_ result: LibraryReviewResult) -> some View {
         HStack(spacing: 12) {
-            Label("\(result.groupKind.shortBadge(vm.language)) · \(result.groupCount)", systemImage: result.groupKind.symbolName)
+            Label("\(result.groupTitle(vm.language)) · \(result.groupCount)", systemImage: result.groupKind.symbolName)
                 .font(.caption).foregroundStyle(.secondary)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {

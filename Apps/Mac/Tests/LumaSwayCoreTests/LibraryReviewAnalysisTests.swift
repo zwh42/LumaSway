@@ -244,3 +244,44 @@ private func reviewJPEG() throws -> Data {
     #expect(batch.passedTriageCount <= 2)
     batch.catalog = nil
 }
+
+@Test @MainActor func inferredBracketsShowEvidenceWithoutClaimingARecommendedShot() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let jpeg = try reviewJPEG()
+    for i in 0..<3 { try jpeg.write(to: root.appendingPathComponent("\(i).jpg")) }
+    var catalog = try RustSession.ingestScan(sourceDir: root, options: ScanOptions(recursive: false))
+    let imports = FavoritePhotoLibrary(storageURL: root.appendingPathComponent("imports.json"))
+    try await imports.importFavorites(items: catalog.items, decisions: [:], sourceDir: nil, groups: [])
+    let photos = await PhotoLibraryIndex.load(imports: imports.entries, recent: [], projectsRoot: root)
+    let index = Dictionary(uniqueKeysWithValues: photos.map { ($0.id, $0) })
+    let key = try #require(photos.first?.id)
+    // Model the contract explicitly, including the case where only preview similarity triggered grouping.
+    let encoder = JSONEncoder(), decoder = JSONDecoder()
+    let group = try #require(catalog.groups.first { $0.itemIds.count == 3 })
+    var raw = try #require(JSONSerialization.jsonObject(with: encoder.encode(group)) as? [String: Any])
+    raw["kind"] = "bracket"
+    raw["labelZh"] = "包围曝光 · 3 张"
+    raw["reasonZh"] = "构图一致 (94%) · 亮度跨度 28%"
+    catalog.groups = [try decoder.decode(PhotoGroup.self, from: JSONSerialization.data(withJSONObject: raw))]
+    func review() throws -> LibraryReviewResult {
+        try #require(LibraryReviewResult.results(catalog, photos: index, measured: true)[key])
+    }
+    let inferred = try review()
+    #expect(inferred.groupKind == .bracket && !inferred.hasBracketRecord)
+    #expect(inferred.groupTitle(.zhCN) == "亮度差异")
+    #expect(inferred.guidance(.zhCN)?.contains("亮度跨度 28%") == true)
+    #expect(inferred.guidance(.en)?.contains("No camera") == true)
+    #expect(inferred.recommendedID == nil && !inferred.isRecommended)
+    #expect(catalog.groups[0].reviewLabel(.en, members: catalog.items) == "Luma variation · 3")
+    for (field, code) in [("exposureMode", 2 as Any), ("releaseMode", "exposure-bracketing" as Any)] {
+        var tags = try #require(JSONSerialization.jsonObject(with: encoder.encode(inferred.item.metadata)) as? [String: Any])
+        tags[field] = code
+        catalog.items[0].metadata = try decoder.decode(IngestPhotoMetadata.self, from: JSONSerialization.data(withJSONObject: tags))
+        let documented = try review()
+        #expect(documented.groupTitle(.zhCN) == "包围曝光")
+        #expect(documented.guidance(.zhCN)?.contains("相机记录") == true)
+        #expect(documented.recommendedID == nil)
+    }
+}

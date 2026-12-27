@@ -20,6 +20,9 @@ struct PhotoCanvas: View {
 
     let image: CGImage
     let original: CGImage?
+    let pinned: Bool
+    let pinnedLook: ComparisonPin.Look?
+    let currentLook: ComparisonPin.Look?
     let label: String
     let language: AppLanguage
     let project: ProjectInspect
@@ -30,6 +33,7 @@ struct PhotoCanvas: View {
     let adjustment: Adjustment?
     let onOriginalChanged: (Bool) -> Void
     let onScrubbingChanged: (Bool) -> Void
+    var inspectingExport = false
 
     private enum DragPhase {
         case waiting, ignored, comparing, adjusting(start: Double), choosing(start: Int, highlighted: Int)
@@ -77,7 +81,7 @@ struct PhotoCanvas: View {
                 .contentShape(Rectangle())
                 .gesture(pinchGesture(in: viewport))
                 .simultaneousGesture(drag(in: viewport, bounds: bounds))
-                .simultaneousGesture(originalHold, including: original == nil ? .all : .subviews)
+                .simultaneousGesture(originalHold, including: !inspectingExport && original == nil ? .all : .subviews)
                 .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
                     let target: CGFloat = zoom == 1 ? 2 : 1
                     position = anchoredPosition(scale: target, focus: tap.location, viewport: viewport)
@@ -137,16 +141,16 @@ struct PhotoCanvas: View {
             previous != nil && next != nil ? .selection : nil
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
+        .accessibilityLabel(canvasLabel)
         .accessibilityValue(canvasValue)
         .accessibilityAdjustableAction(adjustCanvas)
         .accessibilityAction(named: Text(language.text("Fit photo", "适合画布"))) {
             zoom = 1
             position = .zero
         }
-        .accessibilityIdentifier("editor.canvas")
+        .accessibilityIdentifier(inspectingExport ? "export.inspection.canvas" : "editor.canvas")
         .overlay(alignment: .topTrailing) {
-            if !fitForToolPicker && original == nil {
+            if !inspectingExport && !fitForToolPicker && original == nil {
                 CaptureInfoButton(project: project, language: language, cameraPoint: $cameraPoint,
                                   showsHistogram: $showsHistogram, pointVisibleInCrop: displayedFocus != nil)
                     .id(project.originalSha256)
@@ -159,10 +163,21 @@ struct PhotoCanvas: View {
         .onChange(of: project.originalSha256) { cameraPoint = nil }
     }
 
+    private var canvasLabel: String {
+        guard original != nil else { return label }
+        if pinned {
+            let a = pinnedLook?.description ?? language.text("Pinned", "固定")
+            let b = currentLook?.description ?? language.text("Current", "当前")
+            return "A, \(a). B, \(b)"
+        }
+        return language.text("Before grading, same framing. Current edit.", "调色前，同构图。当前编辑。")
+    }
+
     private var canvasValue: String {
         guard original != nil else { return Double(zoom).formatted(.percent.precision(.fractionLength(0))) }
         let percentage = Int((split * 100).rounded())
-        return language.text("Original \(percentage)%", "原片 \(percentage)%")
+        if pinned { return "A \(percentage)%" }
+        return language.text("Before \(percentage)%", "调色前 \(percentage)%")
     }
 
     private func adjustCanvas(_ direction: AccessibilityAdjustmentDirection) {
@@ -207,23 +222,40 @@ struct PhotoCanvas: View {
                 .background(.white, in: Circle()).shadow(radius: 3)
                 .position(x: min(bounds.maxX - 16, max(bounds.minX + 16, x)), y: bounds.midY)
             if bounds.height > 100 {
-                HStack {
-                    if split > 0.16 { comparisonTag(language.text("Original", "原片")) }
-                    Spacer()
-                    if split < 0.84 { comparisonTag(language.text("Edited", "修改后")) }
+                HStack(spacing: 0) {
+                    splitTag(left: true, room: split * bounds.width)
+                    Spacer(minLength: 0)
+                    splitTag(left: false, room: (1 - split) * bounds.width)
                 }
-                .frame(width: max(135, bounds.width - 16))
+                .frame(width: max(0, bounds.width - 16))
                 .position(x: bounds.midX, y: bounds.minY + 21)
             }
-            if !movedDivider, bounds.height > 130 {
+            if !movedDivider, bounds.height > 170, bounds.width > 180 {
                 comparisonTag(language.text("↔ Drag to compare", "↔ 左右滑动对比"))
                     .position(x: bounds.midX, y: bounds.maxY - 22)
             }
         }
     }
 
+    @ViewBuilder private func splitTag(left: Bool, room: CGFloat) -> some View {
+        if room >= 50 {
+            let side = left ? "A" : "B"
+            let look = left ? pinnedLook : currentLook
+            let fallback = left ? language.text("Pinned", "固定") : language.text("Current", "当前")
+            let aligned = left ? language.text("Before · aligned", "调色前 · 同构图") : language.text("Edited", "修改后")
+            ViewThatFits(in: .horizontal) {
+                comparisonTag(pinned ? "\(side) · \(look?.badge ?? fallback)" : aligned)
+                if pinned, let look { comparisonTag("\(side)  \(look.amount)") }
+                if pinned { comparisonTag(side) }
+                Color.clear.frame(width: 0, height: 0)
+            }
+            .frame(width: room - 12, alignment: left ? .leading : .trailing)
+        }
+    }
+
     private func comparisonTag(_ text: String) -> some View {
-        Text(text).font(.footnote.weight(.semibold)).foregroundStyle(.white)
+        Text(text).font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(.black.opacity(0.65), in: Capsule()).fixedSize()
     }

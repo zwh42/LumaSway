@@ -2,6 +2,8 @@
 
 正式支持页面使用 https://beyondthisday.cc/lumasway/support/ ，隐私政策使用 https://beyondthisday.cc/lumasway/privacy/ 。以项目设置为准，归档时不要再传入旧的支持网址。
 
+**2026-12-27 · iOS 0.1.6（24）** · [固定风格、画布调节、导出检查与暮蓝图标](byok-0.1.6/README.md) · [验收记录](../../../docs/planning/ios-verification.md)
+
 **2026-12-26 · iOS 0.1.5（23）** · [风格对比、蒙版细调和色表导出](byok-0.1.5/README.md) · [验收记录](../../../docs/planning/ios-verification.md)
 
 **2026-12-20 · iOS 0.1.4（22）** · AppStoreBYOK 已送审，审核通过后自动发布。提交时 0.1.3（20）在售。[送审验收](../../../docs/planning/ios-verification.md) · [摄影技能验收](../../../docs/planning/photography-skills-verification.md) · [地区核对](china.zh-CN.md) · [送审材料](byok-0.1.4/README.md)

@@ -140,17 +140,20 @@ struct QuickTools: View {
     let select: (StudioTool) -> Void
     @Binding var showingAll: Bool
     @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .footnote) private var shortcutWidth: CGFloat = 68
+    @ScaledMetric(relativeTo: .footnote) private var shortcutLines: CGFloat = 34
 
     var body: some View {
         let accessible = textSize.isAccessibilitySize
-        let allButtonWidth: CGFloat = accessible ? 104 : 70
+        let allButtonWidth: CGFloat = accessible ? max(118, shortcutWidth * 0.86) : 70
         let available = StudioTool.available(in: model, language: language)
         let defaults = ["light.exposure", model.isRaw ? "wb.kelvin" : "color.warmth", CurveChannel.master.controlId, "geometry"]
         let tools = available.filter { favorites.contains($0.id) } + defaults.compactMap { id in
             available.first { $0.id == id && !favorites.contains(id) }
         }
         GeometryReader { geometry in
-            let width = max(accessible ? 104 : 62, (geometry.size.width - allButtonWidth - 1) / (accessible ? 2 : 4))
+            let minimum = accessible ? max(146, shortcutWidth) : 62
+            let width = max(minimum, (geometry.size.width - allButtonWidth - 1) / (accessible ? 2 : 4))
             HStack(spacing: 0) {
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
@@ -173,7 +176,7 @@ struct QuickTools: View {
             }
             .buttonStyle(.plain)
         }
-        .frame(height: accessible ? 104 : 72)
+        .frame(height: accessible ? max(104, shortcutLines + 36) : 72)
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 20).onChanged { drag in
             let upward = -drag.translation.height
@@ -185,7 +188,7 @@ struct QuickTools: View {
     private func shortcut(_ symbol: String, title: String) -> some View {
         VStack(spacing: 5) {
             ToolGlyph(symbol: symbol, size: 24)
-            Text(title).font(.footnote.weight(.medium)).lineLimit(2).minimumScaleFactor(0.9)
+            Text(title).font(.footnote.weight(.medium)).lineLimit(2).minimumScaleFactor(0.8)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, minHeight: 60)

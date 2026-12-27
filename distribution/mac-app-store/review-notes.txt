@@ -1,8 +1,8 @@
 This is the native Apple silicon Mac version of LumaSway. No account, subscription, camera or network connection is needed. Try the bundled sample without granting access to personal files.
 
-1. Choose File → Open Sample Photo. Adjust exposure, try a preset, and compare the result with the original. Press Command-3 and choose Compare looks. Check the suggested strengths, save a ranking, preview a look and apply it. Undo a change with Command-Z. Rankings and reference statistics stay on this Mac.
+1. Drag the sample divider on the home screen, then choose File → Open Sample Photo. Adjust exposure and press Command-3. Try A01 at partial strength and pin A. Search for L03 and compare the two treatments by moving the divider. Restore A or apply B. Only applying an edit adds a revision. Undo a change with Command-Z. Rankings and reference statistics stay on this Mac.
 2. In the editor press Command-L. Try “lift the shadows” or “black and white”. The photo advisor uses on-device rules and image statistics. Preview the proposal, then apply or discard it. This edition has no external model services, downloads, or provider sign-in.
-3. Press Command-E. Choose JPEG or PNG and select a new export location in the system save dialog.
+3. Press Command-E while previewing a look. Compare the saved version and the current treatment. Check details, choose a version and select a new export location in the system save dialog.
 4. Optionally choose File → Import Photos and select a folder of test photos. Click a heart to mark a pick. Import Photos leaves originals in place. Card & Folder Import is the separate copy workflow. Review may flag focus or closed eyes using on-device Vision analysis. It does not identify people.
 5. Open LumaSway → Privacy Policy for the bundled policy. The app uses sandbox bookmarks for files and folders selected by the user.
 

@@ -134,7 +134,7 @@ final class WindowChannel {
                 "classification": info.classification, "staged": stagedID != nil, "control": control])) ?? Self.failure("unavailable")
         }
         guard cmd.assetId == info.assetId, cmd.baseRevision == revision,
-              applying == nil, vm.checks.pending == nil else { return Self.failure("wrong_revision_or_busy") }
+              applying == nil, vm.checks.pending == nil, !vm.showExportSheet else { return Self.failure("wrong_revision_or_busy") }
         do {
             if cmd.action == "stage" {
                 let proposal = try ExternalAgentBridge.readProposal(String(decoding: data, as: UTF8.self),

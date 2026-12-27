@@ -64,6 +64,12 @@ private func exchange(_ token: String, _ action: String, _ asset: String, mcp: B
     #expect(vm.activeTurn == nil)
     try vm.windowAgent.start(vm, control: false)
     let second = try #require(vm.windowAgent.id)
+    vm.requestExport()
+    try #require(vm.canSaveExport)
+    let busy = try await exchange(second, "stage", id)
+    #expect(String(decoding: busy, as: UTF8.self).contains("wrong_revision_or_busy"))
+    #expect(vm.activeTurnId == nil)
+    vm.showExportSheet = false
     _ = try await exchange(second, "stage", id)
     #expect(vm.windowAgent.id == nil)
     let next = try #require(vm.activeTurn)

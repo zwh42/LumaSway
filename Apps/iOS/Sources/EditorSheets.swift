@@ -1,6 +1,7 @@
 import Foundation
 import Photos
 import SwiftUI
+import UIKit
 
 struct AgentSettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -946,91 +947,581 @@ private struct ProviderPicker: View {
     }
 }
 
+/// Read-only. Comparing these frames must not pick a version, apply a proposal or change output settings.
+private struct ExportInspection: View {
+    let project: ProjectInspect
+    let savedImage: CGImage?
+    let draft: EditorFrame?
+    let language: AppLanguage
+    let outputEdge: UInt32
+    @State var showDraft: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func versionButton(_ title: String, draft: Bool) -> some View {
+        let selected = showDraft == draft
+        return Button { showDraft = draft } label: {
+            Text(title)
+                .font(.caption.weight(selected ? .semibold : .regular))
+                .lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.vertical, 4)
+                .foregroundStyle(selected ? Color(uiColor: .systemBackground) : Color.studioInk)
+                .background(selected ? Color.studioInk : Color.studioSurface, in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    var body: some View {
+        let saved = language.text("Saved \(project.currentRevision)", "已存 \(project.currentRevision)")
+        let current = language.text("Draft", "草稿")
+        let sameFraming = project.recipe.comparisonGeometry == draft?.recipe.comparisonGeometry
+        let recipe = showDraft ? draft?.recipe : project.recipe
+        VStack(spacing: 12) {
+            if let image = showDraft ? draft?.image : savedImage, let recipe {
+                PhotoCanvas(image: image, original: nil, pinned: false, pinnedLook: nil, currentLook: nil,
+                            label: showDraft ? current : saved, language: language, project: project,
+                            recipe: recipe, showsHistogram: .constant(false), isScrubFrame: false,
+                            fitForToolPicker: false, adjustment: nil, onOriginalChanged: { _ in },
+                            onScrubbingChanged: { _ in }, inspectingExport: true)
+                    // Keep the same detail in view across tone changes. Fit again after a change in projection.
+                    .id(!sameFraming && showDraft)
+                let size = project.outputSize(for: recipe, maxEdge: outputEdge)
+                Text(verbatim: "\(Int(size.width)) × \(Int(size.height)) px")
+                    .font(.footnote.monospacedDigit()).foregroundStyle(Color.studioDetail)
+                    .lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, 12)
+                    .accessibilityIdentifier("export.inspection.dimensions")
+            } else {
+                ContentUnavailableView(language.text("Preview unavailable", "暂时无法预览"), systemImage: "photo")
+            }
+            if savedImage != nil && draft != nil {
+                if typeSize.isAccessibilitySize {
+                    // Native segmented labels stay at the default size even at maximum text size.
+                    HStack(spacing: 8) {
+                        versionButton(saved, draft: false)
+                        versionButton(current, draft: true)
+                    }
+                    .padding(.horizontal)
+                } else {
+                    Picker(language.text("Preview version", "预览版本"), selection: $showDraft) {
+                        Text(saved).tag(false)
+                        Text(current).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .controlSize(.large)
+                    .frame(maxWidth: 360, minHeight: 44)
+                    .padding(.horizontal)
+                    .accessibilityIdentifier("export.inspection.version")
+                }
+            }
+        }
+        .padding(.bottom, 8)
+        .navigationTitle(language.text("sRGB preview", "sRGB 预览"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Hand the system share sheet the encoded file, keeping the temporary directory alive while it is presented.
+private struct PhotoFileShare: UIViewControllerRepresentable {
+    let output: StagedPhotoExport
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [output.file], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
 struct ExportView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var labelHeight: CGFloat = 24
     let model: EditorModel
     let language: AppLanguage
-    @State private var options = ExportOptions()
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Binding var options: ExportOptions
+    let applyDraft: () -> Void
+    private enum ExportVersion: Hashable { case saved, draft }
+    @State private var inspection: ExportVersion?
+    @State private var chosenRevision: UInt64?
     @State private var exported: StagedPhotoExport?
     @State private var exportTask: Task<Void, Never>?
     @State private var savingPhoto = false
     @State private var savedToPhotos = false
     @State private var stopping = false
-    @State private var showingFiles = false
+    private enum Destination { case size, photos, files, share }
+    private enum SystemSheet: String, Identifiable {
+        case files, share
+        var id: String { rawValue }
+    }
+    @State private var systemSheet: SystemSheet?
+    @State private var savedFilename: String?
     @State private var errorMessage: String?
 
     private var working: Bool { exportTask != nil }
+    private var choosingVersion: Bool { model.hasUnappliedEdits && chosenRevision != model.info.currentRevision }
+
+    private var compactHeight: Bool { verticalSizeClass == .compact }
+    private var outputEdge: UInt32 { model.embeddedPreview ? 1600 : options.longestEdge }
+
+    @ViewBuilder private var versionComparison: some View {
+        if compactHeight && !dynamicTypeSize.isAccessibilitySize {
+            GeometryReader { bounds in
+                ScrollView {
+                    HStack(alignment: .center, spacing: 24) {
+                        versionPrints(height: min(210, max(116, bounds.size.height - 84)))
+                        VStack(alignment: .leading, spacing: 10) {
+                            versionTitle
+                            versionNotice
+                            versionActions
+                        }
+                        .frame(width: min(320, bounds.size.width * 0.41))
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 8)
+                    .frame(minHeight: bounds.size.height)
+                }
+            }
+        } else {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? 12 : 18) {
+                        if !dynamicTypeSize.isAccessibilitySize { versionTitle }
+                        versionPrints()
+                        versionNotice
+                        if compactHeight { versionActions }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 12 : 24)
+                }
+                .clipped()
+                if !compactHeight {
+                    versionActions
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .background(.regularMaterial)
+                }
+            }
+        }
+    }
+
+    private var versionTitle: some View {
+        Text(language.text("Choose your edit", "选择导出版本"))
+            .font(.system(compactHeight ? .title2 : .title, design: .serif, weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func versionPrints(height: CGFloat? = nil) -> some View {
+        // A change in crop or orientation needs to stay visible on both sides at once.
+        HStack(alignment: .top, spacing: 14) {
+            versionPrint(model.exportPreview, size: model.info.outputSize(maxEdge: outputEdge),
+                         title: language.text("Applied revision \(model.info.currentRevision)", "已应用版本 \(model.info.currentRevision)"),
+                         saved: true, height: height)
+            let draft = model.currentDraftFrame
+            versionPrint(draft?.image, size: draft.map { model.info.outputSize(for: $0.recipe, maxEdge: outputEdge) },
+                         title: language.text("Current draft", "当前草稿"), saved: false, height: height)
+        }
+    }
+
+    private var versionNotice: some View {
+        Text(language.text("Apply to save a new revision, or keep your draft.",
+                           "应用会新增版本。用已存版会保留草稿。"))
+            .font(.footnote)
+            .foregroundStyle(Color.studioDetail)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("export.draftNotice")
+    }
+
+    private var versionActions: some View {
+        let saved = model.info.currentRevision
+        let large = dynamicTypeSize.isAccessibilitySize
+        let applyTitle = language.text("Apply draft and continue", "应用草稿并继续")
+        let savedTitle = language.text("Use saved revision \(saved)", "使用已保存版本 \(saved)")
+        return VStack(spacing: 8) {
+            Button {
+                applyDraft()
+                dismiss()
+            } label: {
+                Text(large ? language.text("Apply draft", "应用草稿") : applyTitle)
+                    .font(.headline).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .accessibilityLabel(applyTitle)
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.studioInk)
+            .disabled(!model.canApplyPreview || model.currentDraftFrame == nil)
+            .accessibilityIdentifier("export.applyDraft")
+            Button {
+                chosenRevision = saved
+            } label: {
+                Text(large ? language.text("Use saved", "用已存版") : savedTitle)
+                    .font(.body.weight(.semibold)).foregroundStyle(Color.studioInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(savedTitle)
+            .accessibilityIdentifier("export.useSaved")
+        }
+    }
+
+    private func versionPrint(_ image: CGImage?, size: CGSize?, title: String, saved: Bool, height: CGFloat?) -> some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        let shortTitle = saved ? language.text("Saved \(model.info.currentRevision)", "已存 \(model.info.currentRevision)")
+                               : language.text("Draft", "草稿")
+        return VStack(alignment: .leading, spacing: 5) {
+            Button { inspection = saved ? .saved : .draft } label: {
+                Group {
+                    if let height {
+                        Color.studioSurface.frame(height: height)
+                    } else {
+                        Color.studioSurface
+                            .aspectRatio(large ? 1 : 0.74, contentMode: .fit)
+                    }
+                }
+                .overlay {
+                    if let image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    } else {
+                        Image(systemName: "photo").font(.title).foregroundStyle(Color.studioDetail)
+                    }
+                }
+                .clipShape(.rect(cornerRadius: 6))
+                .overlay(alignment: .bottomTrailing) {
+                    if image != nil {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 28, height: 28)
+                            .background(.black.opacity(0.65), in: Circle())
+                            .padding(7)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(image == nil)
+            .accessibilityLabel(language.text("Enlarge \(title)", "放大查看\(title)"))
+            .accessibilityIdentifier(saved ? "export.inspect.saved" : "export.inspect.draft")
+            .padding(.bottom, 6)
+            Text(large ? shortTitle : title)
+                .font((large ? Font.caption : .subheadline).weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier(saved ? "export.revision" : "export.draftRevision")
+            if let size {
+                let pixels = "\(Int(size.width)) × \(Int(size.height)) px"
+                Text(verbatim: large ? "\(Int(size.width)) ×\n\(Int(size.height)) px" : pixels)
+                    .font((large ? Font.caption2 : .caption).monospacedDigit()).foregroundStyle(Color.studioDetail)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(pixels)
+                    .accessibilityIdentifier(saved ? "export.dimensions" : "export.draftDimensions")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // With the embedded JPEG there are no format controls. Give that space to the actual frame.
+    private var showsFullPreview: Bool {
+        model.embeddedPreview && model.exportPreview != nil && !compactHeight && !dynamicTypeSize.isAccessibilitySize
+    }
+
+    @ViewBuilder private func exportThumbnail(expanded: Bool = false) -> some View {
+        if let preview = model.exportPreview {
+            Button { inspection = .saved } label: {
+                Image(decorative: preview, scale: 1)
+                    .resizable().scaledToFit()
+                    .frame(width: expanded ? nil : 82, height: expanded ? nil : 92)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 24, height: 24).background(.black.opacity(0.72), in: Circle())
+                            .padding(5)
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(working)
+            .accessibilityLabel(language.text("Enlarge saved preview", "放大已保存版本"))
+            .accessibilityIdentifier("export.inspect.output")
+        }
+    }
+
+    private var exportSummary: some View {
+        let size = model.info.outputSize(maxEdge: outputEdge)
+        let revision = model.info.currentRevision
+        let large = dynamicTypeSize.isAccessibilitySize
+        let name = language.text("Applied revision \(revision)", "已应用版本 \(revision)")
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                           : AnyLayout(HStackLayout(spacing: 16))
+        return layout {
+            if large {
+                HStack(spacing: 12) {
+                    exportThumbnail()
+                    Text(language.text("Saved \(revision)", "已存 \(revision)"))
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityLabel(name)
+                        .accessibilityIdentifier("export.revision")
+                }
+            } else {
+                exportThumbnail()
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                if !large {
+                    Text(name).font(.headline).accessibilityIdentifier("export.revision")
+                }
+                Text(verbatim: "\(Int(size.width)) × \(Int(size.height)) px")
+                    .font((large ? Font.caption : .subheadline).monospacedDigit())
+                    .accessibilityIdentifier("export.dimensions")
+                if model.embeddedPreview {
+                    embeddedLimit
+                } else if model.exportPreview != nil {
+                    Text(language.text("sRGB preview", "sRGB 预览")).font(.footnote).foregroundStyle(Color.studioDetail)
+                }
+                fileFootprint
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var embeddedLimit: some View {
+        Text(language.text("Embedded preview · up to 1600 px · JPEG / sRGB",
+                           "内嵌预览 · 最长边 1600 px · JPEG / sRGB"))
+            .font(.footnote).foregroundStyle(Color.studioDetail)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var embeddedSummary: some View {
+        let size = model.info.outputSize(maxEdge: outputEdge)
+        let revision = model.info.currentRevision
+        let layout = dynamicTypeSize > .large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 6) {
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(language.text("Applied revision \(revision)", "已应用版本 \(revision)"))
+                        .font(.headline)
+                        .accessibilityIdentifier("export.revision")
+                    Text(verbatim: "\(Int(size.width)) × \(Int(size.height)) px")
+                        .font(.subheadline.monospacedDigit())
+                        .accessibilityIdentifier("export.dimensions")
+                }
+                if dynamicTypeSize <= .large { Spacer(minLength: 0) }
+                fileFootprint
+            }
+            embeddedLimit
+            if model.hasUnappliedEdits {
+                chooseAnotherVersion
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.regular)
+                    .frame(minHeight: 44)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var fileFootprint: some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        if let bytes = exported?.byteCount {
+            let formatted = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+            let exact = language.text("\(bytes.formatted()) bytes", "\(bytes.formatted()) 字节")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(formatted).font(.footnote.weight(.semibold).monospacedDigit())
+                Text(exact).font(.caption.monospacedDigit()).foregroundStyle(Color.studioDetail)
+            }
+            .frame(minHeight: 44)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(language.text("File size \(exact)", "文件大小 \(exact)"))
+            .accessibilityIdentifier("export.fileSize")
+        } else {
+            Button { export(to: .size) } label: {
+                Group {
+                    if large {
+                        Text(language.text("Check size", "查看大小")).font(.caption.weight(.semibold))
+                    } else {
+                        Label(language.text("Check file size", "查看文件大小"), systemImage: "doc.text.magnifyingglass")
+                            .font(.footnote.weight(.semibold))
+                    }
+                }
+                .foregroundStyle(Color.studioInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Color.studioSurface, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(working)
+            .accessibilityLabel(language.text("Check file size", "查看文件大小"))
+            .accessibilityHint(language.text("Render a temporary file without saving it.", "生成临时文件，不存入照片或文件。"))
+            .accessibilityIdentifier("export.render")
+        }
+    }
+
+    @ViewBuilder private var chooseAnotherVersion: some View {
+        if model.hasUnappliedEdits {
+            let choose = language.text("Choose another version", "重新选择版本")
+            Button {
+                chosenRevision = nil
+                exported = nil
+                savedToPhotos = false
+                savedFilename = nil
+                errorMessage = nil
+            } label: {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Text(language.text("Change version", "重新选择版本"))
+                        .font(.caption)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .accessibilityLabel(choose)
+                } else if showsFullPreview {
+                    Label(choose, systemImage: "arrow.left.arrow.right")
+                        .font(.subheadline.weight(.medium))
+                } else { Text(choose) }
+            }
+            .disabled(working)
+            .accessibilityIdentifier("export.chooseVersion")
+        }
+    }
+
+    private var fileSettings: some View {
+        GeometryReader { bounds in
+            // Keep the form and its scroll position alive while rotating with an export open.
+            let layout = compactHeight ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            let height = compactHeight ? bounds.size.height : bounds.size.height * 0.7
+            layout {
+                Group {
+                    if showsFullPreview {
+                        exportThumbnail(expanded: true)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 14)
+                    } else {
+                        fileOptions
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Leave room to scroll the form even with a draft notice, a large font and an error.
+                ViewThatFits(in: .vertical) {
+                    actionPanel.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { actionPanel }.frame(height: height)
+                }
+                .frame(maxHeight: height)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: compactHeight ? min(360, bounds.size.width * 0.45) : nil,
+                       height: compactHeight ? bounds.size.height : nil)
+                .background(.regularMaterial)
+                .overlay(alignment: compactHeight ? .leading : .top) { Divider() }
+            }
+        }
+        .background {
+            if let image = model.exportPreview { PhotoBackdrop(image: image) }
+            else { Color.studioSurface.ignoresSafeArea() }
+        }
+    }
+
+    private var fileOptions: some View {
+        Form {
+            Section {
+                exportSummary
+                chooseAnotherVersion
+            }
+            if !model.embeddedPreview {
+                Section {
+                    Picker(language.text("Format", "格式"), selection: $options.format) {
+                        ForEach(ExportOptions.Format.allCases) { Text($0.label).tag($0) }
+                    }
+                    .accessibilityLabel(language.text("Format", "格式"))
+                    .accessibilityValue(options.format.label)
+                    .accessibilityIdentifier("export.format")
+                    Picker(language.text("Longest edge", "最长边"), selection: $options.longestEdge) {
+                        Text(language.text("Full size", "原尺寸")).tag(UInt32(0))
+                        ForEach([UInt32(4096), 2048, 1600], id: \.self) { Text("\($0) px").tag($0) }
+                    }
+                    .accessibilityIdentifier("export.longestEdge")
+                    Picker(language.text("Color space", "色域"), selection: $options.wideGamut) {
+                        Text("sRGB").tag(false)
+                        Text("Display P3").tag(true)
+                    }
+                    .accessibilityIdentifier("export.colorSpace")
+                    if options.format.gainMap || options.format == .tiff32 {
+                        Text(language.text("Linear float master or HDR gain map. Gain maps require highlights above SDR white.",
+                                           "线性浮点母版或 HDR 增益图。增益图需要超出 SDR 白点的高光。")).font(.footnote)
+                    }
+                    if options.format == .jpeg || options.format.gainMap {
+                        let quality = language.text("Quality", "画质")
+                        let percentage = (options.quality / 100).formatted(.percent.precision(.fractionLength(0)))
+                        VStack(alignment: .leading, spacing: 3) {
+                            LabeledContent(quality) {
+                                Text(percentage).monospacedDigit().foregroundStyle(Color.studioDetail)
+                            }
+                            ParameterSlider(value: $options.quality,
+                                            scale: ParameterScale(range: 10...100, step: 1, tickInterval: 10),
+                                            label: quality, readout: percentage)
+                                .accessibilityIdentifier("export.quality")
+                        }
+                    }
+                    if !options.format.gainMap {
+                        VerificationPicker(mode: $options.verification, zh: language == .zhCN)
+                    }
+                    CubeExportButton(session: model.session, zh: language == .zhCN)
+                } header: {
+                    Text(language.text("File", "文件")).foregroundStyle(Color.studioInk)
+                }
+                .disabled(working)
+            }
+        }
+        .scrollContentBackground(.hidden)
+    }
+
+    private var actionPanel: some View {
+        VStack(spacing: 10) {
+            if showsFullPreview {
+                embeddedSummary
+                Divider()
+            }
+            if model.hasUnappliedEdits {
+                let notice = language.text("Revision \(model.info.currentRevision) · Draft excluded",
+                                           "版本 \(model.info.currentRevision) · 不含草稿")
+                Text(dynamicTypeSize.isAccessibilitySize ? language.text("Draft excluded", "不含草稿") : notice)
+                    .font((dynamicTypeSize.isAccessibilitySize ? Font.caption : .footnote).weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(notice)
+                    .accessibilityIdentifier("export.savedOnly")
+            }
+            if let savedFilename, errorMessage == nil {
+                Label(language.text("Saved \(savedFilename)", "已存储 \(savedFilename)"), systemImage: "checkmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1).truncationMode(.middle)
+                    .accessibilityIdentifier("export.saved-file")
+            }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("export.error")
+            }
+            exportActions
+        }
+        .controlSize(.large)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    LabeledContent(language.text("Applied revision", "已应用版本"), value: String(model.info.currentRevision))
-                    if model.hasUnappliedEdits {
-                        Text(language.text("Apply any draft edits before exporting them.", "如需导出草稿，请先应用调整。"))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if model.embeddedPreview {
-                        Text(language.text("Embedded preview · up to 1600 px · JPEG / sRGB", "内嵌预览 · 最长边 1600 px · JPEG / sRGB"))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                if !model.embeddedPreview {
-                    Section(language.text("File", "文件")) {
-                        Picker(language.text("Format", "格式"), selection: $options.format) {
-                            ForEach(ExportOptions.Format.allCases) { Text($0.label).tag($0) }
-                        }
-                        .accessibilityIdentifier("export.format")
-                        if !options.format.gainMap {
-                            VerificationPicker(mode: $options.verification, zh: language == .zhCN)
-                        }
-                        CubeExportButton(session: model.session, zh: language == .zhCN)
-                        Picker(language.text("Color space", "色域"), selection: $options.wideGamut) {
-                            Text("sRGB").tag(false)
-                            Text("Display P3").tag(true)
-                        }
-                        Picker(language.text("Longest edge", "最长边"), selection: $options.longestEdge) {
-                            Text(language.text("Full size", "原尺寸")).tag(UInt32(0))
-                            ForEach([UInt32(4096), 2048, 1600], id: \.self) { Text("\($0) px").tag($0) }
-                        }
-                        if options.format.gainMap || options.format == .tiff32 {
-                            Text(language.text("Linear float master or HDR gain map. Gain maps require highlights above SDR white.",
-                                               "线性浮点母版或 HDR 增益图。增益图需要超出 SDR 白点的高光。")).font(.footnote)
-                        }
-                        if options.format == .jpeg || options.format.gainMap {
-                            let quality = language.text("Quality", "画质")
-                            let percentage = (options.quality / 100).formatted(.percent.precision(.fractionLength(0)))
-                            VStack(alignment: .leading, spacing: 3) {
-                                LabeledContent(quality) { Text(percentage).monospacedDigit() }
-                                ParameterSlider(value: $options.quality,
-                                                scale: ParameterScale(range: 10...100, step: 1, tickInterval: 10),
-                                                label: quality, readout: percentage)
-                                    .accessibilityIdentifier("export.quality")
-                            }
-                        }
-                    }
-                    .disabled(working)
-                }
+            Group {
+                if choosingVersion { versionComparison }
+                else { fileSettings }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 10) {
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("export.error")
-                    }
-                    exportActions
-                }
-                .controlSize(.large)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+            .navigationDestination(item: $inspection) { initial in
+                ExportInspection(project: model.info, savedImage: model.exportPreview,
+                                 draft: choosingVersion ? model.currentDraftFrame : nil,
+                                 language: language, outputEdge: outputEdge, showDraft: initial == .draft)
             }
-            .scrollContentBackground(.hidden)
-            .background { PhotoBackdrop(image: model.displayFrame.image) }
-            .navigationTitle(language.text("Export", "导出"))
+            .navigationTitle(choosingVersion && dynamicTypeSize.isAccessibilitySize
+                             ? language.text("Choose edit", "选择版本") : language.text("Export", "导出"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1044,15 +1535,41 @@ struct ExportView: View {
             .onChange(of: options) { _, _ in
                 exported = nil
                 savedToPhotos = false
+                savedFilename = nil
                 errorMessage = nil
             }
             .onDisappear { exportTask?.cancel() }
         }
         .interactiveDismissDisabled(working)
-        .sheet(isPresented: $showingFiles) {
+        .sheet(item: $systemSheet) { sheet in
             if let exported {
-                FileCopyPicker(file: exported.file) { showingFiles = false }
+                switch sheet {
+                case .files:
+                    FileCopyPicker(file: exported.file, onSaved: { savedFilename = $0 }, onDismiss: { systemSheet = nil })
+                case .share:
+                    PhotoFileShare(output: exported)
+                        .presentationDetents([.medium, .large])
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func actionLabel(_ title: String, short: String? = nil, systemImage: String, primary: Bool = false) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            Text(short ?? title)
+                .font((primary ? Font.caption : .caption2).weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .accessibilityLabel(title)
+        } else {
+            // The last standard text sizes can outgrow half a row before accessibility sizing begins.
+            ViewThatFits(in: .horizontal) {
+                Label(title, systemImage: systemImage).fixedSize()
+                if let short { Label(short, systemImage: systemImage).fixedSize() }
+                Text(short ?? title).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .frame(minHeight: labelHeight)
+            .accessibilityLabel(title)
         }
     }
 
@@ -1076,8 +1593,9 @@ struct ExportView: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("export.saved-photos")
             } else {
-                Button { export(toPhotos: true) } label: {
-                    Label(language.text("Save to Photos", "保存到照片"), systemImage: "photo.badge.plus")
+                Button { export(to: .photos) } label: {
+                    actionLabel(language.text("Save to Photos", "保存到照片"),
+                                short: language.text("Save photo", "保存到照片"), systemImage: "photo.badge.plus", primary: true)
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                 }
@@ -1087,35 +1605,28 @@ struct ExportView: View {
                 .accessibilityIdentifier("export.save-photos")
             }
 
-            if let exported {
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-                layout {
-                    Button { showingFiles = true } label: {
-                        Label(language.text("Save to Files", "存储到文件"), systemImage: "folder")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .accessibilityIdentifier("export.save-files")
-                    ShareLink(item: exported, preview: SharePreview(exported.file.lastPathComponent)) {
-                        Label(language.text("Share", "分享"), systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .accessibilityIdentifier("export.share")
-                }
-                .buttonStyle(.glass)
-            } else {
-                Button { export(toPhotos: false) } label: {
-                    Label(language.text("Render export", "生成导出文件"), systemImage: "doc.badge.plus")
+            let layout = compactHeight
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                Button { export(to: .files) } label: {
+                    actionLabel(language.text("Save to Files", "存储到文件"),
+                                short: language.text("Files", "文件"), systemImage: "folder")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
-                .accessibilityIdentifier("export.render")
+                .accessibilityIdentifier("export.save-files")
+                Button { export(to: .share) } label: {
+                    actionLabel(language.text("Share", "分享"), systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .accessibilityIdentifier("export.share")
             }
+            .buttonStyle(.glass)
         }
     }
 
-    private func export(toPhotos: Bool) {
-        guard !working else { return }
+    private func export(to destination: Destination) {
+        guard !working, !choosingVersion, systemSheet == nil else { return }
+        if destination == .files { savedFilename = nil }
         let settings = options
         errorMessage = nil
         exportTask = Task {
@@ -1125,31 +1636,35 @@ struct ExportView: View {
                 savingPhoto = false
             }
             do {
-                if toPhotos {
+                if destination == .photos {
                     let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                     try Task.checkCancellation()
                     guard status == .authorized || status == .limited else {
                         errorMessage = language.text(
-                            "Allow adding photos in Settings, or render a file to save or share.",
-                            "请在系统设置中允许添加照片，或生成导出文件后存储或分享。")
+                            "Allow adding photos in Settings, or choose Save to Files or Share.",
+                            "请在系统设置中允许添加照片，也可以直接选「存储到文件」或「分享」。")
                         return
                     }
                 }
-                let output: StagedPhotoExport
-                if let exported {
-                    output = exported
-                } else {
-                    output = try await model.export(settings)
-                    try Task.checkCancellation()
-                    exported = output
+                let output = try await model.export(settings, reusing: exported)
+                try Task.checkCancellation()
+                guard settings == options, !choosingVersion else { return }
+                exported = output
+                switch destination {
+                case .size: return
+                case .files: systemSheet = .files; return
+                case .share: systemSheet = .share; return
+                case .photos: break
                 }
-                guard toPhotos else { return }
                 // PhotoKit commits atomically. Keep the staged original for Files and Share.
                 savingPhoto = true
                 try await PHPhotoLibrary.shared().performChanges {
                     PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: output.file, options: nil)
                 }
                 savedToPhotos = true
+            } catch StoreExport.Conflict.changedRevision, HDRGainMap.Failure.changedRevision {
+                errorMessage = language.text("The saved version changed. Reopen the project and review it before exporting.",
+                                             "已保存版本已变化。请重新打开项目，核对后再导出。")
             } catch HDRGainMap.Failure.noHeadroom {
                 errorMessage = language.text("No extended highlights. Choose a standard format.", "没有超出 SDR 白点的高光，请选择常规格式。")
             } catch is CancellationError {
@@ -1184,6 +1699,13 @@ struct HistoryView: View {
                 if model.hasDraftHistory {
                     Label(model.manualDraft?.summary ?? language.text("Draft start", "本轮调整前"),
                           systemImage: "pencil")
+                        .accessibilityIdentifier("history.draft")
+                } else if model.hasUnappliedEdits {
+                    Label(language.text("Preview only. Apply or discard the draft before changing saved versions.",
+                                        "正在预览草稿。应用或放弃后，可撤销或重做已保存的版本。"),
+                          systemImage: "eye")
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("history.draft")
                 }
                 ForEach(entries) { entry in

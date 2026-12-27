@@ -5,8 +5,8 @@ import Testing
 import UniformTypeIdentifiers
 @testable import LumaSwayCore
 
-private func writeReviewSample(_ url: URL, white: Bool = false, orientation: Int = 1) throws {
-    let color: [UInt8] = white ? [255, 255, 255] : [0, 128, 255]
+private func writeReviewSample(_ url: URL, white: Bool = false, red: Bool = false, orientation: Int = 1) throws {
+    let color: [UInt8] = white ? [255, 255, 255] : red ? [255, 0, 0] : [0, 128, 255]
     let pixels = Data(Array(repeating: color, count: 16 * 16).flatMap { $0 })
     let provider = try #require(CGDataProvider(data: pixels as CFData))
     let image = try #require(CGImage(
@@ -70,4 +70,18 @@ func libraryReviewReadsRealAFAndChecksCompanionOrientation() async throws {
     #expect(pair.orientation == UInt16(differentOrientation))
     #expect(pair.cameraFocusPoint == nil)
     #expect(await ReviewSource.preview(of: photo).histogram()?.highlightClipPct == 100)
+}
+
+@Test func displayLumaDoesNotMistakeASaturatedRedChannelForWhite() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appendingPathComponent("red.png")
+    try writeReviewSample(file, red: true)
+    let session = try RustSession.create(inputURL: file, projectDir: root.appendingPathComponent("red.photoproj"))
+    let frame = try session.renderFrame(recipe: .neutral, includeStats: true)
+    let stats = try #require(frame.stats)
+    #expect(PreviewChannel.red.samples(stats).last == 1)
+    #expect(PreviewChannel.luma.samples(stats).last == 0)
+    #expect(stats.highlightClipRatio == 0 && stats.shadowClipRatio == 0)
 }

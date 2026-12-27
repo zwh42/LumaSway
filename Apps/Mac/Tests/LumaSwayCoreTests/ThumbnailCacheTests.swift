@@ -23,6 +23,47 @@ struct ThumbnailCacheTests {
         try #require(condition())
     }
 
+    @Test func cameraTilesRequireMatchingFramingAndSufficientResolution() {
+        func fits(_ w: Int, _ h: Int, _ orientation: Int = 1, original: Int = 1, edge: Int = 560) -> Bool {
+            MacAppleImageDecoder.gridPreviewFits(width: w, height: h, orientation: orientation,
+                                                 originalWidth: 6064, originalHeight: 4040,
+                                                 originalOrientation: original, maxEdge: edge)
+        }
+        #expect(fits(6048, 4032))
+        #expect(fits(960, 640, 6, original: 6, edge: 1120))
+        #expect(!fits(160, 120))
+        #expect(!fits(540, 360))
+        #expect(!fits(640, 480))
+        #expect(!fits(6000, 4000, 6))
+        #expect(!fits(6000, 4000, 0, original: 0))
+        #expect(!fits(6000, 0))
+        #expect(!fits(120_000, 80_000))
+    }
+
+    @Test func cameraTilesRejectRenamedJpegsAndBrokenHeaders() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".cr3")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var repo = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { repo.deleteLastPathComponent() }
+        let sample = repo.appendingPathComponent("docs/planning/ios-prototype/rainy-street.jpg")
+        try FileManager.default.copyItem(at: sample, to: file)
+        #expect(MacAppleImageDecoder.embeddedGridThumbnail(url: file, maxEdge: 560) == nil)
+        try Data("IIRO".utf8).write(to: file)
+        #expect(MacAppleImageDecoder.embeddedGridThumbnail(url: file, maxEdge: 560) == nil)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LUMASWAY_RAW_CORPUS"] != nil))
+    func realCameraTilesKeepTheFullImageTierSeparate() throws {
+        let root = try #require(ProcessInfo.processInfo.environment["LUMASWAY_RAW_CORPUS"])
+        for name in ["cr3-canon-r6m2-craw.cr3", "nef-nikon-zf-he.nef", "nef-nikon-zf-lossless.nef",
+                     "orf-olympus-em10iii.orf", "raf-fuji-xt5-6122.raf"] {
+            let url = URL(fileURLWithPath: root).appendingPathComponent(name)
+            let image = try #require(MacAppleImageDecoder.embeddedGridThumbnail(url: url, maxEdge: 560), "\(name)")
+            #expect(max(image.size.width, image.size.height) == 560)
+            #expect(MacAppleImageDecoder.embeddedGridThumbnail(url: url, maxEdge: 1600) == nil)
+        }
+    }
+
     @Test func cancellationWithdrawsOneSubscriberAndPreservesSharedWork() async throws {
         let probe = Probe()
         let cache = IngestThumbnailCache(decode: probe.decode)

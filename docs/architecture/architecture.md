@@ -87,6 +87,12 @@ The [Rust decoder](../../crates/lumasway-imaging/src/lib.rs) reads JPEG, PNG, TI
 
 The [capture reader](../../crates/lumasway-imaging/src/photo_metadata.rs) can read camera fields without demosaicing. `photo-info`, MCP `photo_info`, the Apple bridge and batch review share the same allowlist. The report excludes GPS, owner names and serials. Accepted [MakerNote records](../../crates/lumasway-imaging/src/maker_note.rs) include Sony FocusLocation, Nikon AFInfo2 0400/0401 and Fujifilm FocusPixel. Express `focusPointNorm` from the top left of the oriented original and apply the active geometry to position the overlay. EXIF subject coordinates and detected features stay distinct from AF. A missing AF point remains unknown.
 
+### Review thumbnails
+
+[Ingest](../../crates/lumasway-imaging/src/ingest.rs) and the [Mac grid](../../Apps/Mac/Sources/LumaSwayCore/Bridge/MacAppleImageDecoder.swift) share a JPEG marker parser. The [C header](../../crates/lumasway-ffi/include/lumasway_ffi.h) declares `lumasway_ingest_embedded_jpeg_range`. It borrows up to 16 MiB of the caller’s file prefix and returns a byte offset and length relative to that buffer. A zero length means no candidate. The call is synchronous with no file access, callbacks, retained pointers or cancellation. The host owns the input, validates the image and keeps its metadata local.
+
+For small CR3, NEF, ORF and RAF tiles, the Mac supplies the first 8 MiB. ImageIO downscales the JPEG with its color profile. Inconsistent orientation or aspect ratio, small previews and read failures fall back to the normal system reader. Loupe inspection, project classification, RAW processing and export retain their existing decoders. CLI `ingest scan` and MCP review keep their original pairing and analysis. See the [same-input checks](../planning/studio-workspace-verification.md).
+
 ---
 
 ## 4. CPU rendering order

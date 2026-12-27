@@ -1,5 +1,7 @@
 # iOS 验证记录 · iOS verification
 
+[2026-12-26 · 图标、工作台与风格对照 / Studio and comparison checks](studio-workspace-verification.md)
+
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
 ## 2026-12-26 · iPhone 0.1.5 (23) 送审 / App Review submission

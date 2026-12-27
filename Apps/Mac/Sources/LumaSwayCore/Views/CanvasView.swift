@@ -72,7 +72,6 @@ public struct CanvasView: View {
     @State private var guide: CompositionGuide = .hidden
     @State private var showingProof = false
     @State private var showingEDR = false
-    @State private var proofSettings = SoftProofSettings()
     @State private var proofFrame: (request: SoftProofRequest, image: CGImage)?
 
     @State private var pointFrame: (request: ComparisonRequest, image: CGImage)?
@@ -89,9 +88,9 @@ public struct CanvasView: View {
     }
 
     private var proofRequest: SoftProofRequest? {
-        guard proofSettings.enabled, vm.pointColorSlot == nil, !vm.peekingOriginal,
+        guard vm.proofSettings.enabled, !vm.showSplitCompare, vm.pointColorSlot == nil, !vm.peekingOriginal,
               let image = canvas.renderedImage else { return nil }
-        return SoftProofRequest(image: image, settings: proofSettings)
+        return SoftProofRequest(image: image, settings: vm.proofSettings)
     }
 
     private var proofImage: CGImage? {
@@ -111,22 +110,18 @@ public struct CanvasView: View {
 
     private var comparisonRequest: ComparisonRequest? {
         guard vm.pointColorSlot == nil, vm.showSplitCompare, let project = vm.inspect else { return nil }
-        var geometry = EditRecipe.neutral
-        let draft = canvas.renderedRecipe
-        geometry.optics = draft.optics
-        geometry.optics.vignette = 0
-        geometry.geometryRotate90 = draft.geometryRotate90
-        geometry.geometryFlipH = draft.geometryFlipH
-        geometry.geometryFlipV = draft.geometryFlipV
-        geometry.geometryStraighten = draft.geometryStraighten
-        geometry.frame = draft.frame
-        geometry.geometryCrop = draft.geometryCrop
+        guard vm.comparisonPin == nil else { return nil }
+        let geometry = canvas.renderedRecipe.comparisonGeometry
         guard geometry != .neutral else { return nil }
         return ComparisonRequest(project: project.projectPath, geometry: geometry)
     }
 
     private var comparisonImage: CGImage? {
         guard vm.pointColorSlot == nil, vm.showSplitCompare, !vm.peekingOriginal else { return nil }
+        if let pin = vm.comparisonPin {
+            guard let path = vm.inspect?.projectPath, pin.matches(path: path, recipe: canvas.renderedRecipe) else { return nil }
+            return pin.image
+        }
         guard let request = comparisonRequest else { return canvas.originalImage }
         return comparison?.request == request ? comparison?.image : nil
     }
@@ -145,7 +140,7 @@ public struct CanvasView: View {
 
     public var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < (zh ? 582 : 660)
+            let compact = proxy.size.width < (zh ? 622 : 700)
             let inset: CGFloat = compact ? 12 : 18
             let footer: CGFloat = compact ? 74 : 56
             let bounds = CGSize(width: max(1, proxy.size.width - 2 * inset),
@@ -181,7 +176,7 @@ public struct CanvasView: View {
                 } else {
                     HStack(spacing: 8) {
                         status.frame(maxWidth: .infinity, alignment: .leading)
-                        controls(layout, slider: proxy.size.width >= (zh ? 692 : 760))
+                        controls(layout, slider: proxy.size.width >= (zh ? 730 : 808))
                         dimensions.frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .frame(height: footer)
@@ -208,9 +203,9 @@ public struct CanvasView: View {
         }
         .onDisappear { finishPeek() }
         .onChange(of: vm.probeTool) { _, tool in
-            if tool != .off { proofSettings.enabled = false }
+            if tool != .off { vm.proofSettings.enabled = false }
         }
-        .onChange(of: vm.pointColorSlot != nil || vm.showSplitCompare || proofSettings.enabled) { _, exclusive in
+        .onChange(of: vm.pointColorSlot != nil || vm.showSplitCompare || vm.proofSettings.enabled) { _, exclusive in
             if exclusive { vm.probeTool = .off; vm.probeHint = nil }
         }
         .task(id: pointRequest) {
@@ -234,7 +229,7 @@ public struct CanvasView: View {
             if let frame {
                 proofFrame = (request, frame)
             } else {
-                proofSettings.enabled = false
+                vm.proofSettings.enabled = false
                 showingProof = false
                 vm.errorMessage = zh ? "无法使用当前配置进行软打样。请更换 ICC 或关闭色域警告。"
                                      : "Soft proof failed. Choose another profile or turn off the gamut warning."
@@ -292,6 +287,17 @@ public struct CanvasView: View {
             if guide != .hidden { guideOverlay(in: rect) }
             if split {
                 splitHandle(at: x, within: view.visible)
+                if view.visible.height > 110 {
+                    let left = x - view.visible.minX, right = view.visible.maxX - x
+                    if left > 54 {
+                        splitLabel(left: true, width: left - 18)
+                            .position(x: view.visible.minX + left / 2, y: view.visible.minY + 23)
+                    }
+                    if right > 54 {
+                        splitLabel(left: false, width: right - 18)
+                            .position(x: view.visible.maxX - right / 2, y: view.visible.minY + 23)
+                    }
+                }
             }
         }
         .frame(width: view.bounds.width, height: view.bounds.height)
@@ -327,7 +333,7 @@ public struct CanvasView: View {
                 if case .second(true, _) = event { state = true }
             })
         .overlay {
-            if let project = vm.inspect, !vm.peekingOriginal, vm.pointColorSlot == nil, !split, !proofSettings.enabled {
+            if let project = vm.inspect, !vm.peekingOriginal, vm.pointColorSlot == nil, !split, !vm.proofSettings.enabled {
                 CanvasProbeOverlay(vm: vm, frame: rect, project: project).id(project.projectPath)
             }
         }
@@ -384,6 +390,42 @@ public struct CanvasView: View {
         .accessibilityHidden(true)
     }
 
+    private var alignedBefore: String { zh ? "调色前 · 同构图" : "Before · aligned" }
+
+    private func splitLabel(left: Bool, width: CGFloat) -> some View {
+        let letter = left ? "A" : "B"
+        let look = left ? vm.comparisonPin?.look : vm.renderedLook
+        let fallback = left ? (zh ? "固定" : "Pinned") : (zh ? "当前" : "Current")
+        let pinned = vm.comparisonPin != nil
+        return ViewThatFits(in: .horizontal) {
+            if pinned {
+                comparisonLabel("\(letter) · \(look?.badge ?? fallback)")
+                if let look { comparisonLabel("\(letter)  \(look.amount)") }
+                comparisonLabel(letter)
+            } else {
+                comparisonLabel(left ? alignedBefore : editLabel)
+            }
+            Color.clear.frame(width: 0, height: 0)
+        }
+        .frame(width: width, alignment: left ? .leading : .trailing)
+    }
+
+    private func comparisonLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(.black.opacity(0.66), in: Capsule())
+            .fixedSize().allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var dividerLabel: String {
+        guard let pin = vm.comparisonPin else { return alignedBefore }
+        let a = pin.look?.description ?? (zh ? "固定" : "Pinned")
+        let b = vm.renderedLook?.description ?? editLabel
+        return "A, \(a). B, \(b). " + (zh ? "A 占比" : "A visible")
+    }
+
     private func splitHandle(at x: CGFloat, within visible: CGRect) -> some View {
         Rectangle()
             .fill(.white)
@@ -399,7 +441,7 @@ public struct CanvasView: View {
             .shadow(color: .black.opacity(0.45), radius: 2)
             .position(x: x, y: visible.midY)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(zh ? "原片占比" : "Original visible")
+            .accessibilityLabel(dividerLabel)
             .accessibilityValue("\(Int((vm.splitPosition * 100).rounded()))%")
             .accessibilityAdjustableAction { direction in
                 vm.splitPosition = min(0.95, max(0.05, vm.splitPosition + (direction == .increment ? 0.05 : -0.05)))
@@ -408,7 +450,8 @@ public struct CanvasView: View {
 
     private var status: some View {
         let split = vm.pointColorSlot == nil && vm.showSplitCompare && !vm.peekingOriginal
-        let label = vm.peekingOriginal ? vm.strings.holdOriginal : split ? "\(vm.strings.holdOriginal)  |  \(editLabel)" : editLabel
+        let left = vm.comparisonPin == nil ? (zh ? "调色前" : "Before") : "A"
+        let label = vm.peekingOriginal ? vm.strings.holdOriginal : split ? "\(left)  |  \(editLabel)" : editLabel
         return HStack(spacing: 6) {
             if (split && comparisonImage == nil) || (proofRequest != nil && proofImage == nil) {
                 ProgressView().controlSize(.mini)
@@ -416,7 +459,13 @@ public struct CanvasView: View {
                 Image(systemName: vm.peekingOriginal ? "eye.fill" : split ? "rectangle.split.2x1" : "photo")
                     .accessibilityHidden(true)
             }
-            Text(label).lineLimit(1).minimumScaleFactor(0.9)
+            if vm.activeTurnId == nil && vm.canRestorePinnedLook {
+                Button(zh ? "用 A" : "Use A") { vm.restorePinnedLook() }
+                    .controlSize(.small)
+                    .help(zh ? "取回 A 的风格和强度，仅作预览" : "Restore A’s look and strength as a preview")
+            } else {
+                Text(label).lineLimit(1).minimumScaleFactor(0.9)
+            }
         }
         .font(.system(size: 11, weight: .medium))
         .foregroundStyle(vm.peekingOriginal || vm.activeTurnId != nil ? StudioStyle.tint : Color.primary.opacity(0.70))
@@ -449,8 +498,9 @@ public struct CanvasView: View {
             tool("printer", title: zh ? "软打样" : "Soft proof", active: proofRequest != nil) {
                 showingProof.toggle()
             }
+            .disabled(vm.showSplitCompare)
             .popover(isPresented: $showingProof) {
-                SoftProofControls(settings: $proofSettings, zh: zh,
+                SoftProofControls(settings: $vm.proofSettings, zh: zh,
                                   canInspect: vm.activeTurnId == nil && !vm.isExporting && vm.hasProject,
                                   inspectEDR: {
                     showingProof = false
@@ -461,6 +511,12 @@ public struct CanvasView: View {
                 }
             }
             separator
+            tool(vm.comparisonPin == nil ? "pin" : "pin.fill", title: vm.pinTitle + "   A",
+                 active: vm.comparisonPin != nil) {
+                vm.toggleComparisonPin()
+            }
+            .accessibilityIdentifier("compare.pin")
+            .disabled(vm.comparisonPin == nil && !vm.canPinPreview)
             tool("rectangle.split.2x1", title: vm.strings.compareSplit, active: vm.showSplitCompare && !vm.peekingOriginal) {
                 vm.showSplitCompare = vm.peekingOriginal || !vm.showSplitCompare
                 vm.peekingOriginal = false

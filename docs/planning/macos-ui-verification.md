@@ -1,5 +1,7 @@
 # macOS 工作台验收 · Workspace verification
 
+[2026-12-26 · 图标、工作台与风格对照 / Studio and comparison checks](studio-workspace-verification.md)
+
 <a id="mac-style-checks"></a>
 
 ## 界面复核步骤 / Mac UI checklist

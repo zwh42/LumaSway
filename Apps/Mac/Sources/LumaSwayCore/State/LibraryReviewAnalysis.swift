@@ -7,11 +7,34 @@ private extension LibraryPhoto {
     }
 }
 
+extension PhotoGroup {
+    // The engine can infer a bracket from aligned previews alone. Only the camera can record AEB.
+    func hasBracketRecord(in members: [IngestPhotoItem]) -> Bool {
+        kind == .bracket && members.contains {
+            $0.metadata.releaseMode == .exposureBracketing || $0.metadata.exposureMode == 2
+        }
+    }
+
+    func reviewLabel(_ language: AppLanguage, members: [IngestPhotoItem]) -> String {
+        guard kind == .bracket, !hasBracketRecord(in: members) else { return label(language) }
+        return language == .zhCN ? "亮度差异 · \(itemIds.count) 张" : "Luma variation · \(itemIds.count)"
+    }
+}
+
 /// Paths identify library photos. The Rust scan's item and group IDs are local to one folder.
 struct LibraryReviewResult: Sendable {
     let item: IngestPhotoItem
     let groupPhotos: [LibraryPhoto]
     let groupKind: GroupKind
+    let hasBracketRecord: Bool
+
+    func groupTitle(_ language: AppLanguage) -> String {
+        if groupKind == .bracket, !hasBracketRecord {
+            return language == .zhCN ? "亮度差异" : "Luma variation"
+        }
+        return groupKind.shortBadge(language)
+    }
+
     let recommendedID: String?
     let isRecommended: Bool
     private let hint: (zh: String, en: String)?
@@ -35,17 +58,12 @@ struct LibraryReviewResult: Sendable {
         if let box = display.triage.subjectBoxNorm, box.count == 4, box[2] * box[3] >= 0.95 {
             display.triage.subjectBoxNorm = nil
         }
-        return Self(item: display, groupPhotos: groupPhotos, groupKind: groupKind,
+        return Self(item: display, groupPhotos: groupPhotos, groupKind: groupKind, hasBracketRecord: hasBracketRecord,
                     recommendedID: recommendedID, isRecommended: isRecommended, hint: hint)
     }
 
     /// Explain the engine's choice using measured differences, without computing a second ranking.
-    private static func guidance(for winner: IngestPhotoItem, peers: [IngestPhotoItem], kind: GroupKind)
-        -> (zh: String, en: String) {
-        if kind == .bracket {
-            return ("包围曝光组。请对比高光和暗部细节，按拍摄意图取舍。",
-                    "Exposure bracket. Compare highlight and shadow detail before choosing.")
-        }
+    private static func guidance(for winner: IngestPhotoItem, peers: [IngestPhotoItem]) -> (zh: String, en: String) {
         let focus = winner.triage.focusRoiSharpness
         if let next = peers.map(\.triage.focusRoiSharpness).max(), focus > next + 2 {
             return ("推荐帧局部锐度 \(Int(focus.rounded()))，其余最高 \(Int(next.rounded()))。放大核对主体细节。",
@@ -69,7 +87,7 @@ struct LibraryReviewResult: Sendable {
                 "Suggested by focus, overall sharpness and exposure. Zoom in to compare subject detail.")
     }
 
-    fileprivate static func results(_ catalog: IngestCatalog, photos: [String: LibraryPhoto], measured: Bool)
+    static func results(_ catalog: IngestCatalog, photos: [String: LibraryPhoto], measured: Bool)
         -> [String: LibraryReviewResult] {
         let index = Dictionary(uniqueKeysWithValues: catalog.items.map { ($0.id, $0) })
         var results = [String: LibraryReviewResult]()
@@ -80,16 +98,24 @@ struct LibraryReviewResult: Sendable {
             // A metadata-only cover is a placeholder. At least two actual previews must
             // be comparable before displaying a recommendation, including in a burst.
             let comparable = members.filter { $0.fingerprint.hasVisualFeatures && photos[$0.primaryPath] != nil }
-            let winner = measured && comparable.count > 1
+            // A bracket's middle frame can make a useful stack cover, but is not necessarily the best shot.
+            let recorded = group.hasBracketRecord(in: members)
+            let winner = measured && comparable.count > 1 && group.kind != .bracket
                 ? comparable.first { $0.id == group.recommendedCoverId } : nil
-            let hint = winner.map { best in
-                guidance(for: best, peers: comparable.filter { $0.id != best.id }, kind: group.kind)
+            let hint: (zh: String, en: String)?
+            if group.kind == .bracket, measured, comparable.count > 1 {
+                let zh = recorded ? "相机记录了包围曝光。请对比高光与暗部细节。" : "未读到相机的包围曝光标记，请逐张比较明暗细节。"
+                let en = recorded ? "The camera recorded exposure bracketing. Compare highlight and shadow detail." :
+                    "No camera bracketing tag. Compare the highlights and shadows in each frame."
+                hint = (group.reasonZh + "。\n" + zh, group.reasonEn + ".\n" + en)
+            } else {
+                hint = winner.map { best in guidance(for: best, peers: comparable.filter { $0.id != best.id }) }
             }
             let recommendedID = winner.flatMap { photos[$0.primaryPath]?.id }
             for item in members {
                 guard let photo = photos[item.primaryPath] else { continue }
                 results[photo.id] = LibraryReviewResult(
-                    item: item, groupPhotos: groupPhotos, groupKind: group.kind,
+                    item: item, groupPhotos: groupPhotos, groupKind: group.kind, hasBracketRecord: recorded,
                     recommendedID: recommendedID, isRecommended: recommendedID == photo.id, hint: hint
                 )
             }
@@ -98,7 +124,7 @@ struct LibraryReviewResult: Sendable {
     }
 
     fileprivate func updating(_ item: IngestPhotoItem) -> LibraryReviewResult {
-        LibraryReviewResult(item: item, groupPhotos: groupPhotos, groupKind: groupKind,
+        LibraryReviewResult(item: item, groupPhotos: groupPhotos, groupKind: groupKind, hasBracketRecord: hasBracketRecord,
                             recommendedID: nil, isRecommended: false, hint: nil)
     }
 }

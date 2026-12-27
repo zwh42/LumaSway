@@ -47,3 +47,18 @@ extension EditRecipe {
         set { frame = newValue == PhotoFrame() ? nil : newValue }
     }
 }
+
+extension ProjectInspect {
+    /// Match crop_buffer and the final resize in lumasway-imaging, including their separate rounding steps.
+    func outputSize(maxEdge: UInt32) -> CGSize {
+        outputSize(for: recipe, maxEdge: maxEdge)
+    }
+
+    func outputSize(for recipe: EditRecipe, maxEdge: UInt32) -> CGSize {
+        let rotated = pixelSize(after: recipe.geometryRotate90)
+        let rect = recipe.geometryCrop.frame(in: rotated)
+        let width = max(1, min(rect.width.rounded(), rotated.width - floor(rect.minX)))
+        let height = max(1, min(rect.height.rounded(), rotated.height - floor(rect.minY)))
+        return recipe.framing.layout(CGSize(width: width, height: height), maxEdge: maxEdge).canvas
+    }
+}

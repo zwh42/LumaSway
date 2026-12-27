@@ -60,3 +60,18 @@ import Testing
     #expect(lut.parse("63") == nil)
     #expect(lut.display(0.5) == "0.50")
 }
+
+@Test func fineDragIsRelativeAndCannotJumpWhenOptionIsReleased() {
+    let scale = PrecisionScale(range: -5...5, step: 0.05, format: "%+.2f", unit: "EV")
+    var scrub = PrecisionScrub()
+    scrub.beginIfNeeded(at: 0.5, fine: true)
+    #expect(scrub.target(scale: scale, location: 35, translation: 0, trackWidth: 200) == 0.5)
+    #expect(scrub.target(scale: scale, location: 45, translation: 10, trackWidth: 200) == 0.55)
+    scrub.beginIfNeeded(at: 0.55, fine: false)
+    #expect(scrub.target(scale: scale, location: 15, translation: -20, trackWidth: 200) == 0.4)
+    #expect(scrub.target(scale: scale, location: -3000, translation: -3000, trackWidth: 200) == -5)
+    let committed = scrub.finish(at: 0.4)
+    #expect(committed && !scrub.fine)
+    scrub.beginIfNeeded(at: 0.4)
+    #expect(scrub.target(scale: scale, location: 50, translation: -40, trackWidth: 200) == -2.5)
+}

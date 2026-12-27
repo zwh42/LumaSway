@@ -2,6 +2,24 @@ use lumasway_imaging::IngestCatalog;
 use super::*;
 
 #[test]
+fn grid_preview_range_borrows_only_the_supplied_prefix() {
+    let jpeg = include_bytes!("../../../docs/planning/ios-prototype/rainy-street.jpg");
+    let mut prefix = b"\0\0\0\x18ftypcrx ".to_vec();
+    let offset = prefix.len();
+    prefix.extend_from_slice(jpeg);
+    prefix.extend_from_slice(&[0; 10]);
+    let empty = LumaSwayJpegRange::default();
+    let locate = |p: &[u8]| unsafe { lumasway_ingest_embedded_jpeg_range(p.as_ptr(), p.len()) };
+    let found = locate(&prefix);
+    assert_eq!(found.offset, offset);
+    assert_eq!(&prefix[found.offset..found.offset + found.len], jpeg);
+    assert_eq!(locate(&prefix[..offset + jpeg.len() / 2]), empty);
+    assert_eq!(locate(jpeg), empty);
+    assert_eq!(unsafe { lumasway_ingest_embedded_jpeg_range(ptr::null(), 50) }, empty);
+    assert_eq!(unsafe { lumasway_ingest_embedded_jpeg_range(prefix.as_ptr(), usize::MAX) }, empty);
+}
+
+#[test]
 fn explicit_ingest_selection_limits_discovery_before_raw_jpeg_pairing() {
     let source = tempdir().unwrap();
     let root = source.path();

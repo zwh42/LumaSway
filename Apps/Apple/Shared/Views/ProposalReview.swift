@@ -229,7 +229,8 @@ struct ProtectionButton: View {
             Image(systemName: checks.revision == project.currentRevision && !checks.points.isEmpty ? "scope" : "viewfinder")
                 .frame(minWidth: 24, minHeight: 24)
                 #if os(iOS)
-                .frame(width: 40, height: 44)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
                 #endif
         }
         .accessibilityLabel(zh ? "保护点" : "Protection points")

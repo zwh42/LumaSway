@@ -54,6 +54,9 @@ const TRIAGE_ANALYSIS_MAX_EDGE: u32 = 1024;
 /// Maximum embedded JPEG bytes we will inspect when extracting a preview from a RAW file.
 const MAX_EMBEDDED_PREVIEW_BYTES: usize = 24 * 1024 * 1024;
 
+/// Upper bound on the part of a camera file read for fast review.
+pub const PREVIEW_PREFIX_LIMIT: usize = 16 * 1024 * 1024;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum GroupingPreset {
@@ -1269,7 +1272,7 @@ fn extract_raw_embedded_preview(
     }
 
     // Read up to 16 MiB header/preview region (most embedded camera JPEGs sit in first 1-8 MiB).
-    let read_cap = file_len.min(16 * 1024 * 1024);
+    let read_cap = file_len.min(PREVIEW_PREFIX_LIMIT);
     let mut buf = vec![0u8; read_cap];
     file.read_exact(&mut buf).ok()?;
 
@@ -1326,10 +1329,27 @@ fn extract_cr3_prvw(
     extract_largest_embedded_jpeg(bytes, container_orientation)
 }
 
-fn extract_largest_embedded_jpeg(
-    bytes: &[u8],
-    container_orientation: Option<image::metadata::Orientation>,
-) -> Option<DynamicImage> {
+/// Locate a complete JPEG in a camera header so a platform thumbnailer can
+/// downsample directly, preserving the JPEG profile. This is a candidate for
+/// review only. The decoder must check format, size and orientation. A miss
+/// falls back to the platform reader and never classifies the original.
+pub fn embedded_preview_range(bytes: &[u8]) -> Option<std::ops::Range<usize>> {
+    if bytes.len() > PREVIEW_PREFIX_LIMIT {
+        return None;
+    }
+    let camera_header = matches!(
+        bytes.get(..4),
+        Some(b"II*\0" | b"MM\0*" | b"IIRO" | b"MMOR" | b"IIRS")
+    ) || bytes.starts_with(b"FUJIFILMCCD-RAW ")
+        || bytes.get(4..12) == Some(b"ftypcrx ");
+    if !camera_header {
+        return None;
+    }
+    let (start, len) = embedded_jpeg_candidates(bytes).into_iter().next()?;
+    Some(start..start + len)
+}
+
+fn embedded_jpeg_candidates(bytes: &[u8]) -> Vec<(usize, usize)> {
     let mut candidates: Vec<(usize, usize)> = Vec::new();
     let mut i = 0usize;
     while i + 4 < bytes.len() {
@@ -1354,7 +1374,14 @@ fn extract_largest_embedded_jpeg(
 
     // Try largest candidates first (full embedded preview rather than tiny 160x120 EXIF thumb).
     candidates.sort_by_key(|c| std::cmp::Reverse(c.1));
-    for (start, len) in candidates.into_iter().take(4) {
+    candidates
+}
+
+fn extract_largest_embedded_jpeg(
+    bytes: &[u8],
+    container_orientation: Option<image::metadata::Orientation>,
+) -> Option<DynamicImage> {
+    for (start, len) in embedded_jpeg_candidates(bytes).into_iter().take(4) {
         if let Some(img) = decode_embedded_jpeg_slice(bytes, start, len, container_orientation) {
             return Some(img);
         }
@@ -4297,6 +4324,11 @@ mod tests {
         raw_blob.extend_from_slice(&real_jpeg[2..]);
         raw_blob.extend_from_slice(&[0x00; 128]);
 
+        let range = embedded_preview_range(&raw_blob).expect("complete camera preview");
+        assert_eq!(range, 64..raw_blob.len() - 128);
+        assert!(embedded_preview_range(&raw_blob[..range.end - 1]).is_none());
+        assert!(embedded_preview_range(&real_jpeg).is_none());
+
         let decoded = extract_largest_embedded_jpeg(&raw_blob, None)
             .expect("marker walker should skip nested APP1 EOI and decode full JPEG");
         assert_eq!(decoded.dimensions(), (160, 120));
@@ -4308,6 +4340,38 @@ mod tests {
         )
         .expect("should apply container orientation");
         assert_eq!(rotated.dimensions(), (120, 160));
+    }
+
+    #[test]
+    fn review_range_chooses_a_complete_preview_in_supported_containers() {
+        let mut jpeg = Vec::new();
+        make_patterned_image(3, 5, 0)
+            .write_to(&mut std::io::Cursor::new(&mut jpeg), ImageFormat::Jpeg)
+            .unwrap();
+        // A second valid but smaller image precedes the main JPEG.
+        let mut small = Vec::new();
+        make_patterned_image(0, 0, 0)
+            .thumbnail(48, 48)
+            .write_to(&mut std::io::Cursor::new(&mut small), ImageFormat::Jpeg)
+            .unwrap();
+        assert!(small.len() < jpeg.len());
+        for magic in [
+            b"II*\0".as_slice(),
+            b"MM\0*",
+            b"IIRO",
+            b"\0\0\0\x18ftypcrx ",
+            b"FUJIFILMCCD-RAW ",
+        ] {
+            let mut data = magic.to_vec();
+            data.resize(128, 0);
+            data.extend_from_slice(&small);
+            let start = data.len();
+            data.extend_from_slice(&jpeg);
+            assert_eq!(embedded_preview_range(&data), Some(start..data.len()));
+        }
+        assert!(embedded_preview_range(&[]).is_none());
+        assert!(embedded_preview_range(b"IIRO").is_none());
+        assert!(embedded_preview_range(&vec![0; PREVIEW_PREFIX_LIMIT + 1]).is_none());
     }
 
     #[test]

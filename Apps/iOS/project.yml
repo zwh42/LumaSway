@@ -22,7 +22,7 @@ settings:
   configs:
     AppStoreBYOK:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_REVIEWED_BYOK"
-      MARKETING_VERSION: '0.1.5'
+      MARKETING_VERSION: '0.1.6'
 targets:
   LumaSway:
     type: application
@@ -31,6 +31,8 @@ targets:
       - Sources
       - ../Apple/Shared
       - path: Resources
+        buildPhase: resources
+      - path: ../Apple/Resources
         buildPhase: resources
       - path: ../../docs/planning/ios-prototype/rainy-street.jpg
         buildPhase: resources
@@ -46,20 +48,23 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         LUMASWAY_LOCAL_NETWORK_USAGE: Receive original photos from your camera and connect to AI services you configure on the local network.
         INFOPLIST_KEY_CFBundleDisplayName: LumaSway
-        INFOPLIST_KEY_NSFaceIDUsageDescription: Authenticate to protect your saved AI provider keys.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_LSRequiresIPhoneOS: YES
         'LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]': '$(SRCROOT)/../../target/aarch64-apple-ios-sim/release'
         'LIBRARY_SEARCH_PATHS[sdk=iphoneos*]': '$(SRCROOT)/../../target/aarch64-apple-ios/release'
         OTHER_LDFLAGS: ['$(inherited)', '-llumasway_ffi', '-framework', Security]
       configs:
+        # Only variants that can save provider credentials supply a Face ID purpose string.
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+          INFOPLIST_KEY_NSFaceIDUsageDescription: &keyProtection Authenticate to protect your saved AI provider keys.
+        Release:
+          INFOPLIST_KEY_NSFaceIDUsageDescription: *keyProtection
         AppStoreBYOK:
-          CURRENT_PROJECT_VERSION: 23
+          INFOPLIST_KEY_NSFaceIDUsageDescription: *keyProtection
+          CURRENT_PROJECT_VERSION: 24
         AppStore:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY"
-          INFOPLIST_KEY_NSFaceIDUsageDescription: ""
           CURRENT_PROJECT_VERSION: 4
           LUMASWAY_LOCAL_NETWORK_USAGE: Receive original photos from your camera over your local Wi-Fi network.
     preBuildScripts:

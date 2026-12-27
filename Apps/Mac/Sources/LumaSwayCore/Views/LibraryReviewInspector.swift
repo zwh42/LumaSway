@@ -20,7 +20,7 @@ struct LibraryReviewInspector: View {
                 if photo.isAvailable {
                     ReviewPreviewHistogram(source: .preview(of: photo), lang: language)
                     Divider()
-                    if let result, result.groupCount > 1, result.recommendedID != nil {
+                    if let result, result.groupCount > 1, result.guidance(language) != nil {
                         recommendation(result)
                         Divider()
                     }
@@ -56,7 +56,7 @@ struct LibraryReviewInspector: View {
             if let guidance = review.guidance(language) {
                 Text(guidance).fixedSize(horizontal: false, vertical: true)
             }
-            if !review.isRecommended {
+            if review.recommendedID != nil && !review.isRecommended {
                 Button(zh ? "查看推荐照片" : "View Recommendation", systemImage: "crown", action: goToRecommendation)
                     .labelStyle(.titleAndIcon)
                     .controlSize(.small)

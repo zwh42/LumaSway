@@ -23,7 +23,7 @@ Committing either nonzero control upgrades the project to format 3. Undo keeps t
 
 ## Export a look or a finished image
 
-Press ⌘E on Mac or open Export on iPhone. Apply drafts first. Both exports use the saved revision.
+Press ⌘E on Mac or open Export on iPhone. Photo and LUT exports both use the saved revision. Compare the two previews and apply the draft to include its adjustments. Choosing the saved revision keeps the draft available for further editing.
 
 - **Export LUT** uses nonlinear sRGB D65 input and output. Choose 17³ for a compact file, 33³ by default or 65³ for denser sampling. Review included and skipped controls. Only HSL, point colors, grading, curves, an existing LUT, monochrome mixing and fade are included. Exposure, white balance, noise reduction, masks, grain, vignette and crop are omitted. Without active look controls the table is identity. The global transform is sampled without any mask.
 - Both the existing LUT strength and export strength are baked in. Reimport at 100% on a fresh photo. The report compares the transform with the parsed table on 2,744 RGB samples and shows mean and peak ΔE00. This estimates interpolation error only. Check color spaces before moving to P3, Log or HDR.

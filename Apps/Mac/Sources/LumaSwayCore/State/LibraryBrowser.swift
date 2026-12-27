@@ -180,6 +180,7 @@ final class LibraryBrowser {
     let imports: FavoritePhotoLibrary
     let importer = LibraryImport()
     let deletion = LibraryDeletion()
+    var lastBulkMark: BulkMarkUndo?
     let analysis = LibraryReviewAnalysis()
     private(set) var snapshotID = 0
     private(set) var photos = [LibraryPhoto]()

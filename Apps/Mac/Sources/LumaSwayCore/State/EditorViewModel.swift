@@ -19,6 +19,16 @@ public final class CanvasFrameStore {
     public var isHiRes: Bool = true
 }
 
+/// Each gallery submits low-priority requests. A replacement gallery must be able to cancel
+/// the old queue before it competes with the canvas for the session's preview renderer.
+private actor PresetThumbnailRenderer {
+    func render(_ plan: EditPlanPayload, with session: RustSession) -> CGImage? {
+        guard !Task.isCancelled, let result = try? session.previewPlan(plan, strength: 1),
+              !Task.isCancelled else { return nil }
+        return try? session.renderPreview(recipe: result.recipe, maxEdge: 256)
+    }
+}
+
 /// Latest-wins off-main-thread rendering coordinator.
 private final class CoalescingRenderWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.lumasway.render.worker", qos: .userInteractive)
@@ -107,13 +117,43 @@ public final class EditorViewModel {
         }
     }
     public var showHome = false
-    public var showExportDecision = false
+    // "Use saved" belongs to one decision in this sheet. Closing it or changing
+    // the reviewed version/preview must always ask again.
+    private struct SavedOnly: Equatable {
+        let project: ProjectInspect
+        let draft: ReviewInput
+    }
+    private var savedOnly: SavedOnly?
+    public var showExportSheet = false {
+        didSet { if !showExportSheet { savedOnly = nil } }
+    }
+    var exportsSavedWhilePreviewing: Bool {
+        guard let savedOnly else { return false }
+        return inspect == savedOnly.project && reviewInput == savedOnly.draft
+    }
+    public var showExportDecision: Bool {
+        showExportSheet && activeTurnId != nil && !exportsSavedWhilePreviewing
+    }
+    private var exportAvailable: Bool {
+        isEditing && !windowAgent.locked && !isExporting && !isGeneratingAI && checks.pending == nil
+    }
+    public var canRequestExport: Bool { exportAvailable && !showExportSheet }
+    var canSaveExport: Bool {
+        showExportSheet && !showExportDecision && exportAvailable && inspect != nil
+    }
+    var canApplyForExport: Bool {
+        showExportDecision && exportAvailable && inspect?.readOnly == false &&
+            activeTurn?.enabledOperationIds.isEmpty == false
+    }
     public var isExporting = false
     public var exportError: String?
     public private(set) var isOpening = false
     public let recentProjects = RecentProjectStore()
     public var isEditing: Bool { hasProject && !showHome && !showBatchImport && !isOpening }
-    public var canAdjust: Bool { isEditing && !windowAgent.locked && activeTurnId == nil && inspect?.readOnly == false && !isExporting }
+    public var canAdjust: Bool {
+        isEditing && !windowAgent.locked && activeTurnId == nil && inspect?.readOnly == false &&
+            !showExportSheet && !isExporting
+    }
     var analysisVisible: Bool { inspectorVisible && !agentSelected && inspectorTab == .analysis }
     public var activeTurn: AgentTurn? {
         guard let activeTurnId else { return nil }
@@ -131,16 +171,27 @@ public final class EditorViewModel {
     }
 
     public func requestExport() {
-        guard !windowAgent.locked, isEditing, !isExporting, !isGeneratingAI else { return }
+        guard canRequestExport else { return }
         exportError = nil
-        if activeTurnId != nil { showExportDecision = true }
-        else { showExportSheet = true }
+        savedOnly = nil
+        showExportSheet = true
     }
 
     public func resolveExport(apply: Bool) {
-        guard let turn = activeTurn else { return }
-        if apply { applyTurn(id: turn.id) } else { discardTurn(id: turn.id) }
-        if activeTurnId == nil { requestExport() }
+        guard showExportDecision, exportAvailable, let turn = activeTurn else { return }
+        exportError = nil
+        if apply {
+            guard canApplyForExport else { return }
+            applyTurn(id: turn.id)
+        } else if let project = inspect, let input = reviewInput {
+            savedOnly = SavedOnly(project: project, draft: input)
+        }
+    }
+
+    func reconsiderExport() {
+        guard !isExporting, exportsSavedWhilePreviewing else { return }
+        exportError = nil
+        savedOnly = nil
     }
 
     // Keep preview data separate from the original image analysis.
@@ -206,6 +257,79 @@ public final class EditorViewModel {
 
     var pointColorSlot: Int?
     public var showSplitCompare: Bool = false
+    private(set) var comparisonPin: ComparisonPin?
+
+    var proofSettings = SoftProofSettings()
+
+    var activeLookID: String? {
+        guard let turn = activeTurn, turn.id.hasPrefix("preset-") else { return nil }
+        return turn.citations.first?.styleId
+    }
+
+    var renderedLookCode: String? {
+        guard let id = activeLookID, canvas.renderedRecipe == draftRecipe else { return nil }
+        return FilmstripLook.codes(in: presets)[id]
+    }
+
+    var renderedLook: ComparisonPin.Look? {
+        guard let id = activeLookID, let turn = activeTurn, canvas.renderedRecipe == draftRecipe else { return nil }
+        return ComparisonPin.Look(id: id, name: turn.plan.summary ?? id, code: renderedLookCode,
+                                  plan: turn.plan, strength: turn.strength, enabled: turn.enabledOperationIds)
+    }
+
+    private var restorableLook: ComparisonPin.Look? {
+        guard let project = inspect, let pin = comparisonPin,
+              let look = pin.restorableLook(in: project, recipe: draftRecipe),
+              agentTurns.contains(where: { $0.plan == look.plan && $0.id == look.plan.requestId }) else { return nil }
+        return look
+    }
+
+    var canRestorePinnedLook: Bool {
+        !isExporting && !isGeneratingAI && !windowAgent.locked && isEditing && !peekingOriginal
+            && pointColorSlot == nil && restorableLook != nil
+    }
+
+    /// Restore only a local look. Never replay a provider request, skip review or duplicate a turn ID.
+    func restorePinnedLook() {
+        guard canRestorePinnedLook, let look = restorableLook,
+              let index = agentTurns.firstIndex(where: { $0.id == look.plan.requestId }) else { return }
+        for i in agentTurns.indices where agentTurns[i].status == .staged {
+            agentTurns[i].status = .discarded
+        }
+        agentTurns[index].enabledOperationIds = look.enabled
+        agentTurns[index].strength = look.strength
+        agentTurns[index].status = .staged
+        activeTurnId = look.plan.requestId
+        toggleComparisonPin()
+        previewTurn(id: look.plan.requestId, interactive: false)
+    }
+
+    var canPinPreview: Bool {
+        isEditing && !peekingOriginal && pointColorSlot == nil && !windowAgent.locked &&
+        (!proofSettings.enabled || showSplitCompare) &&
+        canvas.renderedImage != nil && canvas.isHiRes && canvas.renderedRecipe == draftRecipe
+    }
+
+    var pinTitle: String {
+        if comparisonPin != nil { return language == .zhCN ? "取消固定 A" : "Unpin A" }
+        if proofSettings.enabled && !showSplitCompare {
+            return language == .zhCN ? "关闭软打样后可固定 A" : "Turn off soft proofing to pin A"
+        }
+        return language == .zhCN ? "固定当前预览为 A" : "Pin this preview as A"
+    }
+
+    public func toggleComparisonPin() {
+        if comparisonPin != nil {
+            comparisonPin = nil
+            showSplitCompare = false
+        } else if canPinPreview, let project = inspect, let image = canvas.renderedImage {
+            comparisonPin = ComparisonPin(image: image, projectPath: project.projectPath,
+                                          recipe: canvas.renderedRecipe, look: renderedLook)
+            splitPosition = 0.5
+            showSplitCompare = true
+        }
+    }
+
     public var splitPosition: CGFloat = 0.5
     public var peekingOriginal: Bool = false
     public var zoomScale: CGFloat = 1.0
@@ -312,9 +436,12 @@ public final class EditorViewModel {
     var showingConnectionChoices = false
     var verifiedConnection: ModelConnection?
     var needsModelForDraft = false
-    public var showExportSheet: Bool = false
     public var showLicensesSheet: Bool = false
-    public var statusMessage: String?
+    public var statusMessage: String? {
+        didSet { if statusMessage == nil { exportedFile = nil } }
+    }
+    private(set) var exportedFile: URL?
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
     public var errorMessage: String?
 
     private var session: RustSession?
@@ -325,6 +452,7 @@ public final class EditorViewModel {
     @ObservationIgnored private var earliestFrame: UInt64 = 0
     private var proposalRequest: String?
     private var renderWorker: CoalescingRenderWorker?
+    private let presetRenderer = PresetThumbnailRenderer()
 
     public var strings: AppStrings { AppStrings(language) }
     public var hasProject: Bool { inspect != nil && session != nil }
@@ -338,6 +466,10 @@ public final class EditorViewModel {
                 self.earliestFrame = gen
                 switch result {
                 case .success(let frame):
+                    if let pin = self.comparisonPin, pin.geometry != recipe.comparisonGeometry {
+                        self.toggleComparisonPin()
+                        self.showToast(self.language == .zhCN ? "构图已变，已取消固定 A" : "Framing changed. A was unpinned.")
+                    }
                     canvasStore.renderedImage = frame.image
                     canvasStore.renderedRecipe = recipe
                     canvasStore.previewStats = frame.stats
@@ -430,6 +562,7 @@ public final class EditorViewModel {
     public func showLibrary(imported: Bool = false) {
         guard !isOpening, !isImporting else { return }
         statusMessage = nil
+        if comparisonPin != nil { toggleComparisonPin() }
         showBatchImport = false
         showHome = true
         if imported {
@@ -469,6 +602,16 @@ public final class EditorViewModel {
                 errorMessage = (language == .zhCN ? "无法将照片加入图库。" : "Couldn’t add the photo to the library. ") +
                     LibraryDeletion.message(for: error, language: language)
             }
+        }
+    }
+
+    func undoLibraryMark() {
+        guard !isOpening, !isImporting, !showDeletionSheet, library.bulkMarkUndo != nil else { return }
+        updatingLibraryMarks = true
+        Task {
+            defer { updatingLibraryMarks = false }
+            do { try await library.undoBulkMark() }
+            catch { errorMessage = LibraryDeletion.message(for: error, language: language) }
         }
     }
 
@@ -602,7 +745,7 @@ public final class EditorViewModel {
                     let baseDir = FileManager.default.temporaryDirectory
                         .appendingPathComponent("LumaSwayDemo-\(UUID().uuidString.prefix(8))", isDirectory: true)
                     try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
-                    let sample = Bundle.main.url(forResource: "rainy-street", withExtension: "jpg")
+                    let sample = StudioPhoto.url("rainy-street")
                     let photoURL = baseDir.appendingPathComponent(sample?.lastPathComponent ?? "sunset-demo.png")
                     let projectDir = photoURL.deletingPathExtension().appendingPathExtension("photoproj")
                     if let sample {
@@ -763,13 +906,16 @@ public final class EditorViewModel {
         proposalRequest = nil
         aiPrompt = ""
         clearStreamingOutput()
+        comparisonPin = nil
+        proofSettings.enabled = false
+        lookFilter = PresetGalleryFilter()
         canvas.renderedImage = nil
         canvas.renderedRecipe = .neutral
         canvas.previewStats = nil
         splitPosition = 0.5
         showHome = false
         showBatchImport = false
-        showExportDecision = false
+        showExportSheet = false
         library.track(remember ? env.project : nil, source: source)
         library.importer.result = nil
         if remember {
@@ -1236,6 +1382,8 @@ public final class EditorViewModel {
 
     var localPresets = LocalPresetLibrary()
     private(set) var readingLook = false
+    var lookFilter = PresetGalleryFilter()
+
     var galleryPresets: [SmartPreset] {
         guard let project = inspect else { return presets }
         return localPresets.items.compactMap { $0.preset(for: project, controls: controls) } + presets
@@ -1370,10 +1518,7 @@ public final class EditorViewModel {
         guard let session, let project = inspect, !Task.isCancelled else { return nil }
         let plan = presetPlan(preset, project: project)
         guard !plan.operations.isEmpty else { return nil }
-        let image = await Task.detached(priority: .utility) {
-            guard let result = try? session.previewPlan(plan, strength: 1) else { return nil as CGImage? }
-            return try? session.renderPreview(recipe: result.recipe, maxEdge: 256)
-        }.value
+        let image = await presetRenderer.render(plan, with: session)
         guard !Task.isCancelled, session === self.session, project.currentRevision == inspect?.currentRevision else { return nil }
         return image
     }
@@ -1698,7 +1843,8 @@ public final class EditorViewModel {
             }
             showToast(language == .zhCN ? "已应用 \(plan.operations.count) 项动作（Rev \(result.committedRevision)）" : "Applied \(plan.operations.count) actions (Rev \(result.committedRevision))")
         } catch {
-            errorMessage = error.localizedDescription
+            if showExportSheet { exportError = error.localizedDescription }
+            else { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1777,10 +1923,10 @@ public final class EditorViewModel {
         quality: UInt8,
         maxEdge: UInt32, verification: ExportVerification = .standard
     ) {
-        guard let session, let project = inspect, isEditing, activeTurnId == nil, !isExporting else { return }
+        guard canSaveExport, let session, let project = inspect else { return }
+        let decision = savedOnly
         exportError = nil
         let panel = NSSavePanel()
-        let gainMap = format == "jpeg-hdr" || format == "heic-hdr"
         let ext = switch format {
         case "tiff16", "tiff32": "tif"
         case "png16": "png"
@@ -1791,67 +1937,90 @@ public final class EditorViewModel {
         let source = URL(fileURLWithPath: project.originalPath)
         panel.nameFieldStringValue = source.deletingPathExtension().lastPathComponent + "-LumaSway.\(ext)"
         if panel.runModal() == .OK, let url = panel.url {
-            #if LUMASWAY_MAC_APP_STORE
-            let originals = [canvas.originalFile, library.editingID.map { URL(fileURLWithPath: $0) }].compactMap { $0 }
-            let allowed = StoreExport.allows(url, project: URL(fileURLWithPath: project.projectPath), originals: originals)
-            if !allowed { url.stopAccessingSecurityScopedResource() }
-            #else
-            let allowed = StoreExport.allows(url, project: URL(fileURLWithPath: project.projectPath), originals: [source])
-            #endif
-            guard allowed else {
-                exportError = language == .zhCN ? "请选择其他文件名以保留原片。" : "Choose another name to preserve the original."
+            guard canSaveExport, self.session === session, inspect == project, savedOnly == decision else {
+                #if LUMASWAY_MAC_APP_STORE
+                url.stopAccessingSecurityScopedResource()
+                #endif
+                exportError = language == .zhCN ? "导出版本已变更，请重新核对。" : "The export version changed. Review it again."
                 return
             }
-            isExporting = true
-            Task {
-                defer { isExporting = false }
-                do {
-                    let report = try await Task.detached(priority: .userInitiated) {
-                        func render(_ destination: URL) throws -> ExportReport {
-                            if gainMap {
-                                return try session.exportGainMap(to: destination, format: format, colorSpace: colorSpace,
-                                                                 quality: quality, maxEdge: maxEdge)
-                            }
-                            return try session.export(to: destination, format: format, colorSpace: colorSpace,
-                                               quality: quality, maxEdge: maxEdge, verification: verification)
+            saveReviewedExport(to: url, format: format, colorSpace: colorSpace, quality: quality,
+                               maxEdge: maxEdge, verification: verification)
+        }
+    }
+
+    /// Enter only with the destination chosen in the save panel. Keep the original and the entire
+    /// project out of reach, then confirm the displayed revision on both sides of the render.
+    func saveReviewedExport(to url: URL, format: String, colorSpace: String, quality: UInt8,
+                            maxEdge: UInt32, verification: ExportVerification = .standard) {
+        guard canSaveExport, let session, let project = inspect else {
+            #if LUMASWAY_MAC_APP_STORE
+            url.stopAccessingSecurityScopedResource()
+            #endif
+            return
+        }
+        let gainMap = format == "jpeg-hdr" || format == "heic-hdr"
+        exportError = nil
+        let originals = [canvas.originalFile, library.editingID.map { URL(fileURLWithPath: $0) },
+                         project.portable ? nil : URL(fileURLWithPath: project.originalPath)].compactMap { $0 }
+        guard StoreExport.allows(url, project: URL(fileURLWithPath: project.projectPath), originals: originals) else {
+            #if LUMASWAY_MAC_APP_STORE
+            url.stopAccessingSecurityScopedResource()
+            #endif
+            exportError = language == .zhCN ? "请选择其他文件名以保留原片。" : "Choose another name to preserve the original."
+            return
+        }
+        isExporting = true
+        Task {
+            defer { isExporting = false }
+            do {
+                let report = try await Task.detached(priority: .userInitiated) {
+                    func render(_ destination: URL) throws -> ExportReport {
+                        if gainMap {
+                            return try session.exportGainMap(to: destination, format: format, colorSpace: colorSpace,
+                                                             quality: quality, maxEdge: maxEdge)
                         }
-                        #if LUMASWAY_MAC_APP_STORE
-                        defer { url.stopAccessingSecurityScopedResource() }
-                        return try StoreExport.write(to: url, render: render)
-                        #else
-                        if gainMap { return try StoreExport.write(to: url, render: render) }
-                        return try render(url)
-                        #endif
-                    }.value
-                    showExportSheet = false
-                    let kb = max(1, report.bytesWritten / 1024)
-                    showToast(
-                        language == .zhCN
-                            ? "已导出 \(report.width)×\(report.height)（\(kb) KB）"
-                            : "Exported \(report.width)×\(report.height) (\(kb) KB)"
-                    )
-                } catch HDRGainMap.Failure.noHeadroom {
-                    exportError = language == .zhCN
-                        ? "当前版本没有超出白点的高光。请使用普通 JPEG，或检查曝光。"
-                        : "This revision has no highlights above white. Use standard JPEG or check exposure."
-                } catch is HDRGainMap.Failure {
-                    exportError = language == .zhCN
-                        ? "无法生成并验证 HDR 增益图，未写入文件。请检查当前版本或改用 TIFF 32。"
-                        : "Could not verify an HDR gain map. No file was written. Check the revision or choose TIFF 32."
-                } catch {
-                    exportError = error.localizedDescription
-                }
+                        return try session.export(to: destination, format: format, colorSpace: colorSpace,
+                                           quality: quality, maxEdge: maxEdge, verification: verification)
+                    }
+                    #if LUMASWAY_MAC_APP_STORE
+                    defer { url.stopAccessingSecurityScopedResource() }
+                    #endif
+                    return try StoreExport.write(to: url) { staged in
+                        try StoreExport.renderReviewed(project, session: session) { try render(staged) }
+                    }
+                }.value
+                showExportSheet = false
+                let size = ByteCountFormatter.string(fromByteCount: Int64(clamping: report.bytesWritten), countStyle: .file)
+                let version = language == .zhCN
+                    ? "已导出版本 \(project.currentRevision)" : "Exported revision \(project.currentRevision)"
+                showToast("\(version) · \(report.width) × \(report.height) · \(size)", reveal: url)
+            } catch StoreExport.Conflict.changedRevision, HDRGainMap.Failure.changedRevision {
+                exportError = language == .zhCN
+                    ? "项目版本已变更，未写入文件。请重新打开项目并核对版本。"
+                    : "The project changed. No file was written. Reopen the project and review the version."
+            } catch HDRGainMap.Failure.noHeadroom {
+                exportError = language == .zhCN
+                    ? "当前版本没有超出白点的高光。请使用普通 JPEG，或检查曝光。"
+                    : "This revision has no highlights above white. Use standard JPEG or check exposure."
+            } catch is HDRGainMap.Failure {
+                exportError = language == .zhCN
+                    ? "无法生成并验证 HDR 增益图，未写入文件。请检查当前版本或改用 TIFF 32。"
+                    : "Could not verify an HDR gain map. No file was written. Check the revision or choose TIFF 32."
+            } catch {
+                exportError = error.localizedDescription
             }
         }
     }
 
-    public func showToast(_ message: String) {
+    public func showToast(_ message: String, reveal file: URL? = nil) {
+        toastTask?.cancel()
         statusMessage = message
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(3.5))
-            if self.statusMessage == message {
-                self.statusMessage = nil
-            }
+        exportedFile = file
+        toastTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(file == nil ? 3.5 : 8)) }
+            catch { return }
+            if self?.statusMessage == message { self?.statusMessage = nil }
         }
     }
 }

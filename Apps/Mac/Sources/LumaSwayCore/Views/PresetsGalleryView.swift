@@ -1,68 +1,10 @@
 import SwiftUI
 
-extension SmartPreset {
-    /// Compact gallery labels only. Keep catalog names in plans, details and attribution.
-    func galleryName(_ language: AppLanguage) -> String {
-        guard category != "imported" else { return name.text(for: language) }
-        let label: (String, String)
-        switch id {
-        case "kodak-portra-400": label = ("暖胶片", "Portra 400")
-        case "cinestill-800t": label = ("钨丝夜景", "800T")
-        case "fuji-classic-chrome": label = ("经典纪实", "Classic Chrome")
-        case "fuji-classic-neg": label = ("复古负片", "Classic Neg")
-        case "kodak-gold-200": label = ("暖阳", "Gold 200")
-        case "teal-and-orange": label = ("青橙", "Teal & Orange")
-        case "wong-kar-wai-hk": label = ("港风霓虹", "Hong Kong Neon")
-        case "black-gold-night": label = ("黑金夜景", "Black & Gold")
-        case "hamada-airy-jp": label = ("日系清透", "Airy Light")
-        case "soft-portrait": label = ("柔光人像", "Soft Portrait")
-        case "morandi-muted": label = ("莫兰迪", "Morandi")
-        case "summer-anime-sky": label = ("夏日青空", "Summer Sky")
-        case "nordic-moody-forest": label = ("冷调森林", "Nordic Forest")
-        case "golden-hour-landscape": label = ("落日", "Golden Hour")
-        case "moriyama-street-bw": label = ("颗粒黑白", "Grainy B&W")
-        case "leica-classic-mono": label = ("银盐黑白", "Silver Mono")
-        case "daylight-slide": label = ("日光反转", "Daylight Slide")
-        case "instant-diary": label = ("拍立得", "Instant")
-        case "street-red": label = ("一点红", "Street Red")
-        case "pastel-postcard": label = ("明信片", "Postcard")
-        case "rich-portrait": label = ("深肤人像", "Deep Skin")
-        case "traffic-ribbons": label = ("车轨", "Light Trails")
-        default: return name.text(for: language)
-        }
-        return language == .zhCN ? label.0 : label.1
-    }
-}
-
-struct PresetGalleryFilter {
-    var query = ""
-    var category = "all"
-    var favoritesOnly = false
-
-    func matches(in presets: [SmartPreset], favorites: Set<String>) -> [SmartPreset] {
-        let words = query.split(whereSeparator: \.isWhitespace)
-        return presets.filter { preset in
-            guard category == "all" || preset.category == category,
-                  !favoritesOnly || favorites.contains(preset.id) else { return false }
-            guard !words.isEmpty else { return true }
-            let terms = [preset.galleryName(.zhCN), preset.galleryName(.en),
-                         preset.name.zhCn, preset.name.en, preset.description.zhCn,
-                         preset.description.en, preset.category, AppStrings(.zhCN).categoryLabel(preset.category),
-                         AppStrings(.en).categoryLabel(preset.category)] + preset.tags +
-                         preset.sources.flatMap { [$0.author, $0.title, $0.url] }
-            return words.allSatisfy { word in
-                terms.contains { $0.localizedStandardContains(String(word)) }
-            }
-        }
-    }
-}
-
 /// The gallery stores only favorite IDs on disk. Thumbnails belong to one saved revision.
 public struct PresetsGalleryView: View {
     @Bindable var vm: EditorViewModel
-    @State private var comparing = false
-    @State private var filter = PresetGalleryFilter()
-    @AppStorage("studioFavoritePresetIDs") private var savedIDs = Data()
+    @AppStorage("studioPresetGrid") private var grid = true
+    @AppStorage(LookFavorites.key) private var savedIDs = Data()
 
     public init(vm: EditorViewModel) {
         self.vm = vm
@@ -70,83 +12,117 @@ public struct PresetsGalleryView: View {
 
     private var zh: Bool { vm.language == .zhCN }
 
-    private var favorites: Set<String> {
-        (try? JSONDecoder().decode(Set<String>.self, from: savedIDs)) ?? []
-    }
-
     private func toggleFavorite(_ id: String) {
-        var updated = favorites
-        if !updated.insert(id).inserted { updated.remove(id) }
-        if let data = try? JSONEncoder().encode(updated.sorted()) { savedIDs = data }
+        savedIDs = LookFavorites.toggling(id, in: savedIDs)
     }
 
     public var body: some View {
-        let saved = favorites
-        let presets = vm.galleryPresets
-        let matches = filter.matches(in: presets, favorites: saved)
-        VStack(alignment: .leading, spacing: 10) {
-            searchField
-                .onChange(of: presets.map(\.id)) {
-                    if filter.category != "all", !presets.contains(where: { $0.category == filter.category }) {
-                        filter.category = "all"
-                    }
+        let saved = LookFavorites.ids(savedIDs)
+        let presets = FilmstripLook.ordered(vm.galleryPresets).map(\.preset)
+        let matches = vm.lookFilter.matches(in: presets, favorites: saved)
+        return VStack(spacing: 0) {
+            filters(presets, count: matches.count)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    results(matches, codes: FilmstripLook.codes(in: presets), saved: saved)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 16)
                 }
-            HStack(spacing: 8) {
-                Picker(zh ? "风格分类" : "Category", selection: $filter.category) {
-                    Label(vm.strings.categoryLabel("all"), systemImage: "square.grid.2x2").tag("all")
-                    ForEach(Set(presets.map(\.category)).sorted(), id: \.self) { category in
-                        Label(vm.strings.categoryLabel(category), systemImage: categorySymbol(category)).tag(category)
-                    }
+                .onChange(of: vm.lookFilter) {
+                    if let id = matches.first?.id { scroll.scrollTo(id, anchor: .top) }
                 }
-                .labelsHidden()
-                .fixedSize()
-
-                Spacer(minLength: 0)
-                Text(zh ? "\(matches.count) 个预设" : "\(matches.count) \(matches.count == 1 ? "preset" : "presets")")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-
-                let favoriteFilter = zh ? "只看收藏的预设" : "Show favorite presets only"
-                Toggle(isOn: $filter.favoritesOnly) {
-                    Label(favoriteFilter, systemImage: filter.favoritesOnly ? "heart.fill" : "heart")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 24, height: 24)
+                .onChange(of: vm.activeLookID, initial: true) { _, id in
+                    if let id, matches.contains(where: { $0.id == id }) { scroll.scrollTo(id) }
                 }
-                .toggleStyle(.button)
-                .buttonStyle(.borderless)
-                .foregroundStyle(filter.favoritesOnly ? StudioStyle.tint : .secondary)
-                .help(favoriteFilter)
             }
+        }
+        .onChange(of: presets.map(\.id), initial: true) {
+            let category = vm.lookFilter.category
+            if category != "all", !presets.contains(where: { $0.category == category }) {
+                vm.lookFilter.category = "all"
+            }
+        }
+    }
 
-            if let session = vm.lookToolsSession, let project = vm.inspect {
-                Button(zh ? "风格对比" : "Compare looks", systemImage: "rectangle.split.2x1") { comparing = true }
-                    .accessibilityIdentifier("look.compare")
-                    .disabled(project.readOnly || vm.isGeneratingAI || vm.windowAgent.locked)
-                    .sheet(isPresented: $comparing) {
-                        StyleReviewSheet(session: session, project: project, presets: vm.presets,
-                                         language: vm.language, initial: vm.activeTurn?.citations.first?.styleId) { preset, strength in
-                            guard project.assetId == vm.inspect?.assetId, project.currentRevision == vm.inspect?.currentRevision else { return }
-                            vm.stageComparedPreset(preset, strength: strength)
+    private func filters(_ presets: [SmartPreset], count: Int) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                searchField
+                let favorites = zh ? "只看收藏" : "Favorites only"
+                Button { vm.lookFilter.favoritesOnly.toggle() } label: {
+                    Image(systemName: vm.lookFilter.favoritesOnly ? "heart.fill" : "heart")
+                        .frame(width: 30, height: 30)
+                        .foregroundStyle(vm.lookFilter.favoritesOnly ? StudioStyle.onTint : Color.primary)
+                        .background(vm.lookFilter.favoritesOnly ? StudioStyle.tint : Color.primary.opacity(0.055),
+                                    in: .rect(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(favorites)
+                .accessibilityAddTraits(vm.lookFilter.favoritesOnly ? .isSelected : [])
+                .help(favorites)
+            }
+            HStack(spacing: 6) {
+                Menu {
+                    Picker(zh ? "风格分类" : "Category", selection: $vm.lookFilter.category) {
+                        Label(vm.strings.categoryLabel("all"), systemImage: "square.grid.2x2").tag("all")
+                        ForEach(Set(presets.map(\.category)).sorted(), id: \.self) { category in
+                            Label(vm.strings.categoryLabel(category), systemImage: categorySymbol(category)).tag(category)
                         }
+                    }.pickerStyle(.inline)
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(vm.strings.categoryLabel(vm.lookFilter.category)).fontWeight(.medium)
+                        Image(systemName: "chevron.down").font(.caption2)
                     }
-            }
-
-            if matches.isEmpty {
-                VStack(spacing: 8) {
-                    Text(filter.favoritesOnly && saved.isEmpty
-                         ? (zh ? "点按预设上的爱心来收藏" : "Use the heart to save a preset")
-                         : (zh ? "未找到匹配的预设" : "No matching presets"))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button(zh ? "显示全部预设" : "Show All Presets", systemImage: "square.grid.2x2") { filter = PresetGalleryFilter() }
-                        .buttonStyle(.borderless)
+                    .lineLimit(1)
+                    .frame(height: 26)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
-            } else if let project = vm.inspect {
-                PresetList(vm: vm, presets: matches, favorites: saved, toggleFavorite: toggleFavorite)
-                    .id(ThumbnailSource(path: project.projectPath, asset: project.assetId, revision: project.currentRevision))
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                Text("\(count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityLabel(zh ? "\(count) 个预设" : "\(count) presets")
+                Spacer(minLength: 0)
+                HStack(spacing: 2) {
+                    layoutButton(true, "square.grid.2x2", zh ? "预设网格" : "Preset grid")
+                    layoutButton(false, "list.bullet", zh ? "预设列表" : "Preset list")
+                }
+                .padding(2)
+                .background(.primary.opacity(0.06), in: .rect(cornerRadius: 7))
             }
+        }
+    }
+
+    private func layoutButton(_ useGrid: Bool, _ symbol: String, _ title: String) -> some View {
+        Button { grid = useGrid } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 30, height: 24)
+                .foregroundStyle(grid == useGrid ? StudioStyle.onTint : Color.primary)
+                .background(grid == useGrid ? StudioStyle.tint : .clear, in: .rect(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(grid == useGrid ? .isSelected : [])
+    }
+
+    @ViewBuilder private func results(_ matches: [SmartPreset], codes: [String: String], saved: Set<String>) -> some View {
+        if matches.isEmpty {
+            VStack(spacing: 8) {
+                Text(vm.lookFilter.favoritesOnly && saved.isEmpty
+                     ? (zh ? "点按预设上的爱心来收藏" : "Use the heart to save a preset")
+                     : (zh ? "未找到匹配的预设" : "No matching presets"))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button(zh ? "显示全部预设" : "Show All Presets", systemImage: "square.grid.2x2") { vm.lookFilter = PresetGalleryFilter() }
+                    .buttonStyle(.borderless)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+        } else if let project = vm.inspect {
+            PresetList(vm: vm, presets: matches, codes: codes, grid: grid, favorites: saved, toggleFavorite: toggleFavorite)
+                .id(ThumbnailSource(path: project.projectPath, asset: project.assetId, revision: project.currentRevision))
         }
     }
 
@@ -174,11 +150,11 @@ public struct PresetsGalleryView: View {
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField(zh ? "搜索预设或风格" : "Search presets or styles", text: $filter.query)
+            TextField(zh ? "搜索名称、编号或风格" : "Name, code or style", text: $vm.lookFilter.query)
                 .textFieldStyle(.plain)
-            if !filter.query.isEmpty {
+            if !vm.lookFilter.query.isEmpty {
                 Button(zh ? "清除搜索" : "Clear search", systemImage: "xmark.circle.fill") {
-                    filter.query = ""
+                    vm.lookFilter.query = ""
                 }
                 .buttonStyle(.plain)
                 .labelStyle(.iconOnly)
@@ -207,24 +183,25 @@ private enum PresetThumbnail {
 private struct PresetList: View {
     let vm: EditorViewModel
     let presets: [SmartPreset]
+    let codes: [String: String]
+    let grid: Bool
     let favorites: Set<String>
     let toggleFavorite: (String) -> Void
     @State private var thumbnails: [String: PresetThumbnail] = [:]
     @State private var visibleIDs: Set<String> = []
 
-    private var activePreset: String? {
-        guard let id = vm.activeTurnId, id.hasPrefix("preset-") else { return nil }
-        return vm.agentTurns.last(where: { $0.id == id })?.citations.first?.styleId
-    }
-
     var body: some View {
-        let selected = activePreset
-        let requested = vm.canvas.isHiRes ? presets.filter { visibleIDs.contains($0.id) } : []
-        LazyVStack(spacing: 3) {
+        let selected = vm.activeLookID
+        let visible = vm.canvas.isHiRes ? presets.filter { visibleIDs.contains($0.id) } : []
+        // A jump to a distant look can expose a whole new grid. Resolve its checkmarked tile first.
+        let requested = visible.filter { $0.id == selected } + visible.filter { $0.id != selected }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: grid ? 2 : 1),
+                  alignment: .leading, spacing: grid ? 12 : 4) {
             ForEach(presets) { preset in
-                PresetRow(vm: vm, preset: preset, thumbnail: thumbnails[preset.id],
+                PresetRow(vm: vm, preset: preset, code: codes[preset.id], grid: grid, thumbnail: thumbnails[preset.id],
                            selected: selected == preset.id, favorite: favorites.contains(preset.id),
                            toggleFavorite: { toggleFavorite(preset.id) })
+                    .id(preset.id)
                     .onScrollVisibilityChange(threshold: 0.01) { visible in
                         if visible { visibleIDs.insert(preset.id) }
                         else { visibleIDs.remove(preset.id) }
@@ -250,6 +227,8 @@ private struct PresetList: View {
 private struct PresetRow: View {
     let vm: EditorViewModel
     let preset: SmartPreset
+    let code: String?
+    let grid: Bool
     let thumbnail: PresetThumbnail?
     let selected: Bool
     let favorite: Bool
@@ -268,64 +247,67 @@ private struct PresetRow: View {
 
     var body: some View {
         let title = preset.galleryName(vm.language)
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Button { vm.stagePresetIntoAgent(preset) } label: {
-                    HStack(spacing: 10) {
-                        preview
-                        Text(title)
-                            .font(.system(size: 13, weight: selected ? .semibold : .medium))
-                            .lineLimit(2)
+        Group {
+            if grid {
+                VStack(alignment: .leading, spacing: 5) {
+                    previewButton(title) { preview }
+                        .overlay(alignment: .topTrailing) {
+                            favoriteButton.foregroundStyle(.white).background(.black.opacity(0.55), in: Circle())
+                                .padding(5)
+                        }
+                    HStack(alignment: .top, spacing: 2) {
+                        previewButton(title) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if let code {
+                                    Text(code)
+                                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text(title).font(.system(size: 12, weight: selected ? .bold : .medium))
+                                    .lineLimit(2).minimumScaleFactor(0.9)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                        }
+                        .accessibilityHidden(true)
+                        .focusable(false)
+                        detailsButton(title)
+                    }
+                }
+            } else {
+                HStack(spacing: 5) {
+                    previewButton(title) {
+                        HStack(spacing: 10) {
+                            preview
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(title)
+                                    .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                                    .lineLimit(2)
+                                if let code {
+                                    Text(code).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
+                            }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        if favorite {
-                            Image(systemName: "heart.fill").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    .contentShape(Rectangle())
+                    favoriteButton
+                    detailsButton(title)
                 }
-                .buttonStyle(.plain)
-                .disabled(!allowsPreview)
-                .accessibilityLabel("\(vm.strings.previewStyle) · \(title)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .help("\(name)\n\(description)")
-                Button { showingInfo = true } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(width: 28, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(infoLabel) · \(title)")
-                .help(infoLabel)
-                .popover(isPresented: $showingInfo) { details }
-            }
-            .padding(3)
-            if selected, let turn = vm.activeTurn {
-                VStack(spacing: 9) {
-                    HStack {
-                        Text(zh ? "强度" : "Strength")
-                        ProposalStrength(vm: vm, turn: turn)
-                    }
-                    HStack(spacing: 24) {
-                        Button(zh ? (favorite ? "取消收藏" : "收藏") : (favorite ? "Unfavorite" : "Favorite"),
-                               systemImage: favorite ? "heart.fill" : "heart", action: toggleFavorite)
-                        Button(zh ? "重置强度" : "Reset Strength", systemImage: "arrow.counterclockwise") {
-                            vm.updateTurnStrength(turnId: turn.id, strength: 1)
-                        }
-                        .disabled(turn.strength == 1)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .font(.callout)
-                .padding(10)
+                .padding(3)
+                .background(.primary.opacity(selected ? 0.075 : hovered ? 0.04 : 0), in: .rect(cornerRadius: 7))
             }
         }
-        .background(.primary.opacity(selected ? 0.075 : hovered ? 0.04 : 0), in: RoundedRectangle(cornerRadius: 7))
         .onHover { hovered = $0 }
         .contextMenu {
             Button(vm.strings.previewStyle, systemImage: "eye") { vm.stagePresetIntoAgent(preset) }
                 .disabled(!allowsPreview)
             Button(saveLabel, systemImage: favorite ? "heart.slash" : "heart") { toggleFavorite() }
             Button(infoLabel, systemImage: "info.circle") { showingInfo = true }
+            if selected, let turn = vm.activeTurn {
+                Button(zh ? "重置强度" : "Reset Strength", systemImage: "arrow.counterclockwise") {
+                    vm.updateTurnStrength(turnId: turn.id, strength: 1)
+                }.disabled(turn.strength == 1)
+            }
             Divider()
             if preset.category == "imported" {
                 removeButton
@@ -336,15 +318,48 @@ private struct PresetRow: View {
         }
     }
 
+    private func previewButton<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        Button { vm.stagePresetIntoAgent(preset) } label: { content().contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .disabled(!allowsPreview)
+            .accessibilityLabel("\(vm.strings.previewStyle) · \(code ?? "") \(title)")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .help("\(name)\n\(description)")
+    }
+
+    private var favoriteButton: some View {
+        Button(action: toggleFavorite) {
+            Image(systemName: favorite ? "heart.fill" : "heart")
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 26, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(saveLabel)
+        .accessibilityLabel("\(saveLabel) · \(name)")
+    }
+
+    private func detailsButton(_ title: String) -> some View {
+        Button { showingInfo = true } label: {
+            Image(systemName: "ellipsis")
+                .frame(width: 24, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(infoLabel) · \(title)")
+        .help(infoLabel)
+        .popover(isPresented: $showingInfo) { details }
+    }
+
     private var preview: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return Rectangle()
             .fill(.primary.opacity(0.07))
-            .frame(width: 58, height: 58)
+            .aspectRatio(grid ? vm.inspect?.galleryAspect ?? 1 : 1, contentMode: .fit)
+            .frame(width: grid ? nil : 58, height: grid ? nil : 58)
             .overlay {
                 switch thumbnail {
                 case .rendered(let image):
-                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    Image(decorative: image, scale: 1).resizable()
+                        .aspectRatio(contentMode: grid ? .fit : .fill)
                 case .unavailable:
                     Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary)
                 case nil:
@@ -402,6 +417,11 @@ private struct PresetRow: View {
                 }.padding(.trailing, 6)
             }
             .frame(maxHeight: 190)
+            if selected, let turn = vm.activeTurn {
+                Button(zh ? "重置强度" : "Reset Strength", systemImage: "arrow.counterclockwise") {
+                    vm.updateTurnStrength(turnId: turn.id, strength: 1)
+                }.disabled(turn.strength == 1)
+            }
             Divider()
             if preset.category == "imported" {
                 removeButton

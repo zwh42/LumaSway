@@ -15,6 +15,8 @@
 
 **Pick photos from a shoot.** Direct imports open **Imported Photos** (⇧⌘L). After several imports, choose **Last Import** for the latest batch. You can also click **Start Review** in the import result. When enabled, classification also covers existing imports.
 
+**Review RAW photos.** The grid can show the camera JPEG first for CR3, NEF, ORF and RAF files. Ambiguous size, framing or orientation sends the photo to the system reader. The camera’s tone curve may differ from the darkroom rendering. Zoom in to judge focus and check the source label in the darkroom before delivery.
+
 **Model-free review and file copies.** Vision subjects and eye detail are off by default for library and pre-import review. Opt in for the current session only. In Card & Folder Import, show the source sidebar, enable Check copies on next scan, then select a folder or rescan. Open File copies to locate matches. Only equal-size candidates need additional full reads. SHA-256 comparisons keep RAW and companion JPEG separate and leave groups, ratings and originals intact.
 
 1. With Vision enabled, **Subjects** shows matching collections for landscapes, street, architecture, people, animals, plants, food and still life. Apple Vision analyzes thumbnails on this Mac without an account, network or external model. A street photo can also appear in Architecture. Both views share one edit history, so the counts can overlap.
@@ -22,6 +24,10 @@
 3. Click a thumbnail to select it and press Space to preview it. Click the heart at the top right or press P to add a photo to **Picks**. Repeat to remove the pick. The original, import record and editing project stay intact.
 4. In any collection, double-click an available photo or select it and click **Enter Darkroom**. Enter from **Picks** to limit the left filmstrip to the picks in the current view. The back arrow preserves the collection, search and selection.
 5. Click the robot below History on the right or press ⌘L to open **Agent**. Press again to return to adjustments.
+
+The current tile, hover and VoiceOver expose pick, rating and reject controls. Saved marks stay beside the filename. To keep the entire row visible, enable **Always Show Rating Controls** in the sort menu.
+
+[Empty library and sample](assets/studio/welcome-en-US.jpg) · [Batch marking](assets/studio/batch-en-US.jpg) · [A/B comparison](assets/studio/presets-en-US.png)
 
 <a id="review"></a>
 
@@ -36,12 +42,14 @@ Checkmarks show the scope of the current selection. A red heart adds a photo to 
 - Press P to pick all eligible photos in the selection. If they are all picked, P removes the picks. X and Delete follow the same rule for deletion marks. U clears both flags and leaves ratings intact. Press 0 to clear ratings.
 - For one photo at a time, use **Review → Mark and Advance**. For example, ⇧4 assigns four stars and advances. ⇧P picks the photo and advances, keeping an existing pick. Multi-photo changes do not advance automatically.
 
-**Compare focus and exposure at a glance.** Check **Focus & RGB Histogram** in the bottom bar. The setting applies to the grid and large previews across collections. Each readable preview shows a histogram at the lower left. The red, green and blue channels run from dark on the left to bright on the right. A square marks the recorded camera focus point. If no coordinates are available, the histogram still appears.
+**Undo a batch mark.** Check the count before clicking a star, heart or trash icon. In the library, ⌘Z or **Edit → Undo Batch Mark** restores the previous marks on each photo for the last batch. While typing, undo acts on the text. A mixed set gets its individual ratings back. Only one batch is kept. A later change to the marks can invalidate this action. Files and project references are kept.
+
+**Compare focus and exposure at a glance.** Check **Focus & RGB Histogram** in the grid. In a large preview, **Overlay RGB Histogram** has its own switch. Press F to toggle focus marks independently. Each readable preview shows a histogram at the lower left. The red, green and blue channels run from dark on the left to bright on the right. A square marks the recorded camera focus point. If no coordinates are available, the histogram still appears.
 
 For example, choose **RAW** under **Photo Types**, turn on the checkbox and compare where the camera focused in several shots of the same subject. Click the fourth star, then press Space for a closer look. Press P to add the shot to **Picks**.
 
 - **Check focus.** Space analyzes the current frame. Review compares the group. The large view shows the preview histogram, near-black and near-white percentages, local sharpness, motion blur risk and camera settings by default. A square marks the recorded camera focus point, a circle marks a detected eye and a dashed box outlines the subject. The inspector indicates missing AF data. Press I to toggle information, F to toggle overlays and Z to zoom in. Exposure in a camera preview can differ from a RAW render in the darkroom.
-- **Compare similar shots.** LumaSway groups available shots within each folder in the current filter. When at least two frames in a group have measurements, click **View Recommendation** to see the suggested frame marked with a crown. The explanation draws on focus-area sharpness, overall detail, exposure and warnings. Suggestions leave your picks and ratings unchanged.
+- **Compare similar shots.** LumaSway groups available shots within each folder in the current filter. For similar shots and bursts with measurements on at least two frames, click **View Recommendation** to see the suggested frame marked with a crown. The explanation draws on focus-area sharpness, overall detail, exposure and warnings. Suggestions leave your picks and ratings unchanged. Luma variation means the frames differ in brightness. An exposure bracket label requires a camera tag. Neither type gets a winner. Compare highlights and shadows yourself.
 - **Filter by rating.** Click one of the five stars between the trash button and the heart or press 1–5 to rate the photo. Clicking the fourth star turns the first four stars gold. Click the current star again to clear a single rating, or press 0 to clear ratings across the selection. Choosing four stars in the sidebar shows only four-star photos. Ratings and hearts work independently.
 
 **Inspect details.** Hold Command or Control and scroll over the grid or photo. Scroll up or right to zoom in, down or left to zoom out. You can also press ⌘+ (or ⌘=) and ⌘−. The grid changes by one column at a time, down to a single column. Press Space for a large preview, zoom up to 6× the fitted size and drag to pan. Press ⌘0 to reset the grid or fit the preview. This Mac remembers the grid size.
@@ -68,11 +76,16 @@ You cannot mark an offline original for deletion or mark it from a portable proj
 
 ## Try an exposure adjustment and a look
 
-1. Press ⌘1. Click the exposure value, enter `0.45` and press Return. The histogram follows the preview. The two percentages indicate shadow and highlight clipping. Click the header to collapse the graph. Original diagnosis always describes the input.
-2. Press ⌘3 and search for `Classic Chrome`. Each row shows a thumbnail rendered from the saved revision. Click the thumbnail or short name to preview, adjust strength, save a favorite or reset strength to 100%. Click **…** for the full name, settings, credits and AI adaptation of built-in looks.
-3. Adjust the strength below the photo. Click the proposal name to review individual operations. Hold the photo for a quick look at the original, or click the eye to keep it visible. Split comparison matches framing, with the original on the left and the edit on the right. Double-click to switch between fit and 2× at the pointer. Drag to pan. Zoom is relative to fit and goes up to 6×. Composition guides stay out of exports.
+1. Press ⌘1, click exposure, type `0.45` and press Return. Option-drag a slider to move at one tenth of the usual rate from its current value. Click RGB + Y to isolate a channel, then hover to read a bin and its share of all samples. Near black and near white measure preview luma Y below 2% and above 97% even when viewing one color channel. Split view measures the edited side in sRGB before proofing. Original diagnosis still describes the input.
+2. Press ⌘3 and choose grid or list. Combine codes, bilingual names, categories and credits in a search. Try `A01`. Click a thumbnail to preview, the heart to save it or **…** for details. Each thumbnail uses the saved revision. When ready, click the pin or move focus out of the search field and press A. Select `L03` for B. Compare the codes and strengths at the top of the image. **Apply B** saves the right side. **Use A** restores a pinned look with its strength and selected edits as a preview if the base revision still matches. Click **Apply** to save it. Pins from other tools are visual references. Click the pin again to release A. It also clears when you switch photos, leave the editor or change geometry.
+3. Adjust the strength below the photo. Click the proposal name to review individual operations. Hold the photo for a quick look at the original, or click the eye to keep it visible. With no pin, split comparison shows original tones with the same framing on the left and the edit on the right. Double-click to switch between fit and 2× at the pointer. Drag to pan. Zoom is relative to fit and goes up to 6×. Composition guides stay out of exports.
 4. Apply commits a single revision. Discard returns to the saved edit. Resolve a proposal before making manual adjustments, cropping or undoing. Press ⌘8 and click a revision for a read-only preview. Undo (⌘Z) and Redo (⇧⌘Z) each add a history record.
-5. Press ⌘E. Resolve any remaining proposal before exporting. The export panel renders the saved revision separately in sRGB. Output can use sRGB or Display P3. Choose JPEG, PNG, 16-bit TIFF or WebP. JPEG quality defaults to 92. Custom long edges start at 16 pixels and never enlarge a smaller photo. Save to a new file to preserve the original.
+5. Press ⌘E. With a preview open, the saved revision appears on the left and the preview on the right. Check the dimensions below each one. A pinned A in the editor never replaces the saved revision here.
+6. Click a detail or press Z for 3× magnification of the previews. Drag one photo to move both together. If the framing differs, pan each separately. Click again or press Z to fit both.
+7. **Use Saved Revision** keeps the preview available for further edits. **Change Version** returns to the two photos without resetting file options. **Apply Preview and Continue** creates a revision. Cancelling the save panel afterwards leaves that revision in history.
+8. Check the dimensions and revision, then select a destination. Previews use sRGB. Output can use sRGB or Display P3. JPEG quality defaults to 92. Custom long edges start at 16 pixels and never enlarge a smaller photo. Click **Show in Finder** after export to locate the file. If another session commits a change during export, the previous file stays intact. Reopen the project to review the new revision.
+
+[Choose a version](assets/studio/export-en-US.jpg) · [Compare detail](assets/studio/detail-en-US.jpg) · [Export the saved revision](assets/studio/saved-en-US.jpg)
 
 ## Use a tutorial or external look
 
@@ -133,6 +146,7 @@ Press G to open **Groups**. Shift-click or press ⇧← or ⇧→ to select a ra
 | Toggle the right panel / switch to or from Agent | ⌥⌘I / ⌘L |
 | Reset zoom / zoom in / zoom out | ⌘0 / ⌘= / ⌘−. In the library, scroll with Command or Control |
 | Return to library / toggle fit and 2× / split comparison | G / Z / backslash `\` |
+| Pin or unpin the left preview | A when no text field is focused |
 | Photo info / crop / rotate left or right | ⌘I / R / ⌘[ or ⌘] |
 | Undo / redo / reset all adjustments | ⌘Z / ⇧⌘Z / ⇧⌘R |
 | Open export panel | ⌘E or ⇧⌘E |

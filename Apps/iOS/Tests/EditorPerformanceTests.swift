@@ -110,6 +110,69 @@ import XCTest
         XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: source))
     }
 
+    // Measure model-to-model latency, including the render queue, not physical presentation latency.
+    // Recreate the cancellation pattern of a rapidly scrolling sheet before starting each exposure drag.
+    func testCanonExposureAfterGalleryPerformance() async throws {
+        let sample = URL.documentsDirectory.appending(path: "LumaSway QA/RAW Corpus/cr3-canon-r6m2-craw.cr3")
+        guard FileManager.default.fileExists(atPath: sample.path) else { throw XCTSkip("Stage the Canon RAW fixture.") }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = ProjectLibrary(root: root)
+        let opened = try await ProjectOpener(library: library).importFile(sample, scoped: false)
+        let model = EditorModel(opened, schema: try RustSession.loadSchema(), library: library)
+        let baseline = model.info
+        model.mode = .adjust
+        model.showsHistogram = true
+        await model.render(model.previewRequest)
+        let pin = ComparisonPin(image: model.displayFrame.image, projectPath: baseline.projectPath,
+                                recipe: model.displayFrame.recipe)
+        let clock = ContinuousClock()
+        var first: [Double] = [], frames: [Double] = [], settled: [Double] = []
+        let presets = model.schema.presets
+        XCTAssertGreaterThanOrEqual(presets.count, 80)
+        for batch in 0..<10 {
+            let thumbnails = presets.dropFirst(batch * 8).prefix(8).map { look in
+                Task(priority: .utility) { try await model.lookThumbnail(look, gallery: true) }
+            }
+            try await Task.sleep(for: .milliseconds(2))
+            thumbnails.forEach { $0.cancel() }
+            model.interactive = true
+            for tick in 0..<8 {
+                let start = clock.now
+                let ev = Double(1 + tick + batch * 8) / 100
+                model.stage(EditOperationPayload(op: "set", id: "light.exposure", value: .number(ev)), label: "Exposure")
+                let request = model.previewRequest
+                await model.render(request)
+                while model.lastRenderedRequest != request {
+                    guard start.duration(to: clock.now) < .seconds(10) else {
+                        XCTFail("Interactive exposure did not arrive")
+                        return
+                    }
+                    try await Task.sleep(for: .microseconds(500))
+                }
+                let elapsed = milliseconds(start.duration(to: clock.now))
+                if tick == 0 { first.append(elapsed) }
+                frames.append(elapsed)
+                XCTAssertNotNil(model.displayFrame.stats)
+                XCTAssertTrue(pin.matches(path: model.info.projectPath, recipe: model.displayFrame.recipe))
+            }
+            model.interactive = false
+            let start = clock.now
+            await model.render(model.previewRequest)
+            settled.append(milliseconds(start.duration(to: clock.now)))
+            XCTAssertNotNil(model.currentDraftFrame)
+            for task in thumbnails { _ = await task.result }
+        }
+        for (phase, series) in [("first", first), ("interactive", frames), ("settled", settled)] {
+            let sorted = series.sorted()
+            let p95 = Int(ceil(Double(sorted.count) * 0.95)) - 1
+            print("PERF gallery-\(phase) n=\(series.count) p50-ms=\(sorted[series.count/2]) p95-ms=\(sorted[p95])")
+        }
+        print("PERF gallery-source \(baseline.width)x\(baseline.height) decoder=\(baseline.decoder)")
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(try opened.session.inspect().project.currentRevision, baseline.currentRevision)
+    }
+
     func testManualScrubRenderPhasesPerformance() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["IOS_QA_SCRUB_PHASES"] == "1")
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)

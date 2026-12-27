@@ -63,6 +63,7 @@ cp "${ROOT}/THIRD_PARTY_NOTICES" "${APP_BUNDLE}/Contents/Resources/THIRD_PARTY_N
 cp "${ROOT}/LICENSE" "${APP_BUNDLE}/Contents/Resources/LICENSE"
 
 cp "${ROOT}/docs/planning/ios-prototype/rainy-street.jpg" "${APP_BUNDLE}/Contents/Resources/"
+cp "${ROOT}/Apps/Apple/Resources/"Street*.jpg "${APP_BUNDLE}/Contents/Resources/"
 
 ICON_PLIST_ENTRY=""
 if [[ -f "${ICON_SRC}" ]]; then

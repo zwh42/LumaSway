@@ -80,10 +80,12 @@ OpenRouter 网页授权生成的密钥在有效期内复用，额度和有效期
 
 iOS 的服务商请求和 OpenRouter 授权使用 Apple Security.framework 验证 TLS 连接。原生连接器初始化失败时 HTTPS 请求会失败，不回退到明文。Mac 与 CLI 继续使用原有的 Rust TLS 栈。
 
-- `AppStore` 和未知商店地区均关闭外部 Agent 入口。手动编辑、[预设](../../knowledge/grading-styles.json)和本地学习风格无需密钥。iPhone 不再提供内置顾问。
+- `AppStore` 和未知商店地区均关闭外部 Agent 入口。手动编辑、[预设](../../knowledge/grading-styles.json)和本地学习风格无需密钥。iPhone 不再提供内置顾问。纯本机构建 `AppStore` 不包含 Face ID 用途说明。能保存服务商密钥的构建保留这一说明，供用户开启身份验证保护。
 - 国区候选版通过目录的 `mainlandIosProfiles` 字段限定中国站普通 API。仅支持深度求索、火山方舟、阿里云百炼、智谱、Kimi 各一个固定模型，后两项可以主动附图。每次发送含重试都需确认。默认使用单次密钥，保存时按地区、平台、地址隔离。无自定义端点、查找模型、套餐或网页登录。详见[国区流程](../../Apps/iOS/README.zh-CN.md)。
 - `Debug`、`Release` 和 `AppStoreBYOK` 在其他已支持店面提供 [Agent → 接入 API Key · BYOK](../research/ios-byok.zh-CN.md)。选择服务商和站点，填入该服务的密钥和模型，或使用 OpenRouter 授权。进入 Agent 时只检查配置和对应钥匙串条目。示例只填文字。使用已保存密钥首次确认并发送成功后，可直接点发送。更换密钥、接收端、模型或预览权限后重新确认。图片每次由你主动附加。点输入框下方的盾牌，在「安全与隐私」中重置授权。一次性密钥仍需逐次输入和确认。
 - 发行前核对实际构建和地区要求，区分 App 内模型功能和开发测试能力。弄影不代售服务商额度，不用密钥输入区引导外部购买。[Apple 中国大陆合规信息](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/)
+
+在允许外部服务的版本中，预览本地教程或参考图方案时，点工具栏的齿轮进入「Agent 设置」。此时面板把主按钮留给「应用方案」。查看和应用本地方案均无需接入服务。
 
 ### 在 iPhone 上保护服务商密钥
 

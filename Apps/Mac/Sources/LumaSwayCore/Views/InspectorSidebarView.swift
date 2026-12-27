@@ -38,6 +38,8 @@ public struct InspectorSidebarView: View {
     @State private var expandLightSection = true
     @State private var expandPresenceSection = true
     @State private var expandRepair = false
+    @State private var expandLookImports = false
+    @State private var comparing = false
     @State private var expandFilm = false
     @State private var expandDetailSection = false
     @State private var expandLocalSection = false
@@ -93,41 +95,56 @@ public struct InspectorSidebarView: View {
                 .padding(.horizontal, 14)
                 .frame(height: 48)
             Divider()
-            if vm.canAdjust, let saved = vm.inspect?.recipe {
+            if vm.canAdjust, activeTool != .presets, let saved = vm.inspect?.recipe {
                 let edits = vm.controls.filter { ManualAdjustment.isModified($0.id, in: saved) }
                 if !edits.isEmpty {
                     modifiedMenu(edits)
                     Divider()
                 }
             }
-            ScrollViewReader { scroll in
-                ScrollView {
-                    activeToolBody
-                        .disabled(!vm.canAdjust && activeTool != .presets && activeTool != .history && activeTool != .analysis)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .environment(\.revealedControl, adjustmentToReveal)
+            if activeTool == .presets && !expandLookImports {
+                PresetsGalleryView(vm: vm)
+                    .disabled(vm.inspect?.readOnly == true || vm.isGeneratingAI)
+            } else {
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        activeToolBody
+                            .disabled(!vm.canAdjust && activeTool != .presets && activeTool != .history && activeTool != .analysis)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .environment(\.revealedControl, adjustmentToReveal)
+                    }
+                    .task(id: adjustmentToReveal) {
+                        guard let id = adjustmentToReveal else { return }
+                        // A cross-tool jump creates a new NSScrollView. Allow its initial
+                        // layout to finish before positioning a previously collapsed row.
+                        try? await Task.sleep(for: .milliseconds(50))
+                        guard !Task.isCancelled else { return }
+                        scroll.scrollTo(id, anchor: .center)
+                        try? await Task.sleep(for: .milliseconds(1400))
+                        if !Task.isCancelled { adjustmentToReveal = nil }
+                    }
                 }
-                .task(id: adjustmentToReveal) {
-                    guard let id = adjustmentToReveal else { return }
-                    // A cross-tool jump creates a new NSScrollView. Allow its initial
-                    // layout to finish before positioning a previously collapsed row.
-                    try? await Task.sleep(for: .milliseconds(50))
-                    guard !Task.isCancelled else { return }
-                    scroll.scrollTo(id, anchor: .center)
-                    try? await Task.sleep(for: .milliseconds(1400))
-                    if !Task.isCancelled { adjustmentToReveal = nil }
-                }
+                .id(activeTool)
             }
-            .id(activeTool)
         }
     }
 
     private var histogramPanel: some View {
         let stats = vm.peekingOriginal ? vm.stats : vm.canvas.previewStats
-        let stage = vm.peekingOriginal ? vm.strings.holdOriginal :
-            vm.activeTurnId == nil ? (zh ? "当前预览" : "Current") : (zh ? "候选" : "Proposal")
+        let current = vm.activeTurnId == nil ? (zh ? "当前预览" : "Current") : (zh ? "候选" : "Proposal")
+        let pane = vm.showSplitCompare && vm.comparisonPin != nil ? "B · " : ""
+        let stage: String
+        if vm.peekingOriginal {
+            stage = vm.strings.holdOriginal
+        } else if vm.pointColorSlot != nil {
+            stage = zh ? "完整编辑 · 取样显示前" : "Full edit · before sampler"
+        } else if vm.proofSettings.enabled && !vm.showSplitCompare {
+            stage = zh ? "软打样前" : "Before soft proof"
+        } else {
+            stage = pane + current
+        }
         return VStack(spacing: 6) {
             Button {
                 vm.histogramExpanded.toggle()
@@ -148,112 +165,15 @@ public struct InspectorSidebarView: View {
             .buttonStyle(.plain)
             .accessibilityValue(showHistogram ? (zh ? "展开" : "Expanded") : (zh ? "折叠" : "Collapsed"))
             if showHistogram {
-                Group {
-                    if let stats {
-                        compactHistogramHeader(stats)
-                    } else {
-                        RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05))
-                    }
+                if let stats {
+                    PreviewHistogram(stats: stats, language: vm.language)
+                } else {
+                    RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)).frame(height: 104)
                 }
-                .frame(height: 76)
-                HStack {
-                    Label(clipRatio(stats?.shadowClipRatio), systemImage: "circle.lefthalf.filled")
-                        .accessibilityLabel(vm.strings.shadowClip + " " + clipRatio(stats?.shadowClipRatio))
-                        .help(vm.strings.shadowClip)
-                    Spacer()
-                    Text("RGB · L").fontWeight(.medium)
-                    Spacer()
-                    Label(clipRatio(stats?.highlightClipRatio), systemImage: "circle.righthalf.filled")
-                        .accessibilityLabel(vm.strings.highlightClip + " " + clipRatio(stats?.highlightClipRatio))
-                        .help(vm.strings.highlightClip)
-                }
-                .font(.system(size: 11).monospacedDigit())
-                .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, showHistogram ? 10 : 6)
-    }
-
-    private func clipRatio(_ value: Float?) -> String {
-        value.map { String(format: "%.1f%%", $0 * 100) } ?? "—"
-    }
-
-    private func compactHistogramHeader(_ stats: ImageStats) -> some View {
-        let maxVal = max(
-            stats.histogramR32.max() ?? 0.01,
-            stats.histogramG32.max() ?? 0.01,
-            stats.histogramB32.max() ?? 0.01,
-            stats.histogramLuma32.max() ?? 0.01,
-            0.01
-        )
-        let shadowClip = stats.shadowClipRatio > 0.04
-        let highlightClip = stats.highlightClipRatio > 0.04
-
-        return ZStack {
-            Canvas { ctx, size in
-                // Subtle quarter vertical reference lines
-                for i in 1..<4 {
-                    let x = size.width * CGFloat(i) / 4.0
-                    var line = Path()
-                    line.move(to: CGPoint(x: x, y: 0))
-                    line.addLine(to: CGPoint(x: x, y: size.height))
-                    ctx.stroke(line, with: .color(.white.opacity(0.05)), lineWidth: 0.5)
-                }
-
-                let waves: [([Float], Color, Color)] = [
-                    (stats.histogramR32, Color(red: 0.96, green: 0.28, blue: 0.26).opacity(0.32), Color(red: 1.0, green: 0.36, blue: 0.32).opacity(0.75)),
-                    (stats.histogramG32, Color(red: 0.28, green: 0.88, blue: 0.42).opacity(0.28), Color(red: 0.34, green: 0.94, blue: 0.48).opacity(0.70)),
-                    (stats.histogramB32, Color(red: 0.26, green: 0.56, blue: 0.98).opacity(0.34), Color(red: 0.38, green: 0.66, blue: 1.0).opacity(0.78)),
-                    (stats.histogramLuma32, Color.white.opacity(0.16), Color.white.opacity(0.72))
-                ]
-                for (bins, fill, stroke) in waves {
-                    guard bins.count > 1 else { continue }
-                    var path = Path()
-                    path.move(to: CGPoint(x: 0, y: size.height))
-                    for (idx, v) in bins.enumerated() {
-                        let x = CGFloat(idx) / CGFloat(bins.count - 1) * size.width
-                        let y = size.height - CGFloat(v / maxVal) * (size.height - 5)
-                        path.addLine(to: CGPoint(x: x, y: y))
-                    }
-                    path.addLine(to: CGPoint(x: size.width, y: size.height))
-                    path.closeSubpath()
-                    ctx.fill(path, with: .color(fill))
-                    ctx.stroke(path, with: .color(stroke), lineWidth: 0.9)
-                }
-            }
-            .frame(height: 76)
-
-            // Subtle corner clipping indicator dots (no verbose text clutter)
-            VStack {
-                HStack {
-                    Circle()
-                        .fill(Color.white.opacity(shadowClip ? 1 : 0.14))
-                        .frame(width: 5, height: 5)
-                        .help(String(format: "%@ %.1f%%", vm.strings.shadowClip, stats.shadowClipRatio * 100))
-                    Spacer()
-                    Circle()
-                        .fill(Color.white.opacity(highlightClip ? 1 : 0.14))
-                        .frame(width: 5, height: 5)
-                        .help(String(format: "%@ %.1f%%", vm.strings.highlightClip, stats.highlightClipRatio * 100))
-                }
-                Spacer()
-            }
-            .padding(6)
-        }
-        .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(.white.opacity(0.09), lineWidth: 0.7)
-        )
-        .environment(\.colorScheme, .dark)
-        .help(
-            String(
-                format: "%@ %.1f%% · %@ %.1f%%",
-                vm.strings.shadowClip, stats.shadowClipRatio * 100,
-                vm.strings.highlightClip, stats.highlightClipRatio * 100
-            )
-        )
+        .padding(.vertical, showHistogram ? 9 : 6)
     }
 
     private var toolHeaderBar: some View {
@@ -289,8 +209,44 @@ public struct InspectorSidebarView: View {
                 Label(activeTool.title(vm.language), systemImage: activeTool.symbol)
                     .labelStyle(.titleAndIcon)
                     .font(StudioStyle.heading)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             Spacer(minLength: 2)
+            if activeTool == .presets, let session = vm.lookToolsSession, let project = vm.inspect {
+                Button {
+                    expandLookImports.toggle()
+                } label: {
+                    let title = expandLookImports ? (zh ? "预设库" : "Gallery") : (zh ? "导入" : "Import")
+                    let symbol = expandLookImports ? "square.grid.2x2" : "square.and.arrow.down"
+                    ViewThatFits(in: .horizontal) {
+                        Label(title, systemImage: symbol).labelStyle(.titleAndIcon).fixedSize()
+                        Image(systemName: symbol).frame(width: 24, height: 26)
+                    }
+                }
+                .accessibilityLabel(expandLookImports ? (zh ? "预设库" : "Gallery") :
+                                        (zh ? "导入、LUT 与蒙版" : "Import, LUT and mask"))
+                .help(expandLookImports ? (zh ? "返回预设库" : "Return to the gallery") :
+                            (zh ? "导入风格、调整 LUT 与蒙版" : "Import looks and manage LUTs and masks"))
+                .accessibilityIdentifier("look.importPanel")
+                Button { comparing = true } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label(zh ? "风格对比" : "Compare", systemImage: "rectangle.split.2x1")
+                            .labelStyle(.titleAndIcon).fixedSize()
+                        Image(systemName: "rectangle.split.2x1").frame(width: 24, height: 26)
+                    }
+                }
+                    .accessibilityLabel(zh ? "风格对比" : "Compare looks")
+                    .help(zh ? "比较多套风格与参考照片" : "Compare multiple looks and reference photos")
+                    .accessibilityIdentifier("look.compare")
+                    .disabled(project.readOnly || vm.isGeneratingAI || vm.windowAgent.locked)
+                    .sheet(isPresented: $comparing) {
+                        StyleReviewSheet(session: session, project: project, presets: vm.presets,
+                                         language: vm.language, initial: vm.activeTurn?.citations.first?.styleId) { preset, strength in
+                            guard project.assetId == vm.inspect?.assetId, project.currentRevision == vm.inspect?.currentRevision else { return }
+                            vm.stageComparedPreset(preset, strength: strength)
+                        }
+                    }
+            }
             if adjusts {
                 Button(vm.strings.oneClickAutoFix, systemImage: "wand.and.stars") { vm.runOneClickAutoEnhance() }
                     .disabled(!vm.canAdjust || vm.isGeneratingAI)
@@ -392,6 +348,7 @@ public struct InspectorSidebarView: View {
 
     private func revealAdjustment(_ id: String) {
         guard let tool = ManualAdjustment.target(for: id) else { return }
+        if id == "look.mask" || id == "look.lut" { expandLookImports = true }
         if ManualAdjustment.light.contains(id) { expandLightSection = true }
         if ManualAdjustment.color(raw: vm.inspect?.isRaw == true).contains(id) { expandColorSection = true }
         if ManualAdjustment.effects.contains(id) { expandPresenceSection = true }
@@ -668,36 +625,37 @@ public struct InspectorSidebarView: View {
 
     private var presetsAndLutToolContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LookImportsView(vm: vm).id("look.mask")
-            VStack(alignment: .leading, spacing: 8) {
-                if let luts = vm.inspect?.luts, !luts.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            Button(vm.strings.noLutSelected, systemImage: "nosign") {
-                                vm.selectLut(sha256: nil, strength: 0)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                            .tint(vm.draftRecipe.lookLut == nil ? StudioStyle.tint : .secondary)
-
-                            ForEach(luts) { lut in
-                                Button(lut.name, systemImage: vm.draftRecipe.lookLut?.sha256 == lut.sha256 ? "checkmark" : "cube") {
-                                    vm.selectLut(sha256: lut.sha256, strength: vm.draftRecipe.lookLut?.strength ?? 0.85)
+            Label(zh ? "导入、LUT 与蒙版" : "Import, LUT & Mask", systemImage: "square.and.arrow.down")
+                .font(.headline)
+            Group {
+                LookImportsView(vm: vm).id("look.mask")
+                VStack(alignment: .leading, spacing: 8) {
+                    if let luts = vm.inspect?.luts, !luts.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 5) {
+                                Button(vm.strings.noLutSelected, systemImage: "nosign") {
+                                    vm.selectLut(sha256: nil, strength: 0)
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
-                                .tint(vm.draftRecipe.lookLut?.sha256 == lut.sha256 ? StudioStyle.tint : .secondary)
+                                .tint(vm.draftRecipe.lookLut == nil ? StudioStyle.tint : .secondary)
+
+                                ForEach(luts) { lut in
+                                    Button(lut.name, systemImage: vm.draftRecipe.lookLut?.sha256 == lut.sha256 ? "checkmark" : "cube") {
+                                        vm.selectLut(sha256: lut.sha256, strength: vm.draftRecipe.lookLut?.strength ?? 0.85)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                    .tint(vm.draftRecipe.lookLut?.sha256 == lut.sha256 ? StudioStyle.tint : .secondary)
+                                }
                             }
                         }
-                    }
 
-                    LUTStrengthSlider(vm: vm).id("look.lut")
+                        LUTStrengthSlider(vm: vm).id("look.lut")
+                    }
                 }
+                .disabled(!vm.canAdjust)
             }
-            .disabled(!vm.canAdjust)
-            Divider().opacity(0.45)
-            PresetsGalleryView(vm: vm)
-                .disabled(vm.inspect?.readOnly == true || vm.isGeneratingAI)
         }
     }
 

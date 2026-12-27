@@ -1,5 +1,7 @@
 # LumaSway iOS release preparation
 
+**2026-12-27 · iOS 0.1.6 (24)** · [Pin looks, adjust on canvas, inspect exports and see the new icon](byok-0.1.6/README.md) · [Verification](../../../docs/planning/ios-verification.md)
+
 Use https://beyondthisday.cc/en/lumasway/support/ for support and https://beyondthisday.cc/en/lumasway/privacy/ for privacy. Keep the project default when archiving.
 
 **2026-12-26 · iOS 0.1.5 (23)** · [Compare looks, refine masks and export LUTs](byok-0.1.5/README.md) · [Verification](../../../docs/planning/ios-verification.md)

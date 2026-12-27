@@ -16,7 +16,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="Apache-2.0 License" /></a>
 </p>
 
-![弄影暗房中，同一张街景左侧为彩色原片，右侧为黑白预设效果，旁边可预览其他风格](distribution/mac-app-store/screenshots/zh-Hans/02-presets.png)
+![同一构图，左侧固定 A01，右侧预览 L03 铂金柔调，旁边可继续挑选预设](docs/guides/assets/studio/presets-zh-Hans.png)
 
 [摄影技能与预设导入](docs/guides/portable-looks.zh-CN.md) · 在 Agent 中选择摄影技能，审阅步骤后加入草稿。Mac 与 iPhone 共用 100 套内置配方，支持批量导入 RapidRAW 与 RawTherapee 预设。
 
@@ -32,20 +32,19 @@
 
 ## 用《雨后街角》试一次调色
 
-1. 在「打开」菜单选择「打开示例照片」，无需导入自己的图库。
-2. 按 ⌘3，在 100 套预设中搜索「经典纪实」（Classic Chrome）。点缩略图，把强度从 100% 降到 50%，观察墙面和树叶的颜色变化。
-3. 按住照片对比原片。满意后应用预设，按 ⌘E 导出 JPEG。
+1. 在空图库拖动样片上的分界线，或从「打开」菜单选择「打开示例照片」进入暗房。
+2. 按 ⌘3 搜索 `A01`，点缩略图。等预览就绪，点照片下方的图钉固定 A。搜索 `L03`，比较两张小样。拖动分界线看墙面的层次和骑车人的轮廓。
+3. 喜欢右边就点「应用 B」。若更喜欢左边，点「用 A」回到原来的强度，再点「应用」。按 ⌘E 导出 JPEG。固定的 A 只在本次编辑中保留。
+
+[这轮改版的竞品与评价研究](docs/research/studio/README.zh-CN.md) · 图中为当前源码构建，已发布版本可能有所不同。
 
 想知道下一张该怎么调？从[调色案例练习](docs/guides/grading-examples.zh-CN.md)挑一个相似场景，或读[调色第一性原理指南](docs/guides/color-grading-first-principles.zh-CN.md)。
 
 ## 安装与快速开始（macOS 15+ Apple Silicon）
 
-1. 前往 [GitHub Releases](https://github.com/zwh42/LumaSway/releases/latest) 下载 `LumaSway-<version>-macos-arm64.dmg`。
-2. 将 `LumaSway.app` 拖入「应用程序（`/Applications`）」。
-3. 当前开源自动构建采用本地自签名，首次打开前如遇 Gatekeeper 提示，请执行一次：
-   ```sh
-   xattr -cr /Applications/LumaSway.app
-   ```
+1. 在 [GitHub Releases](https://github.com/zwh42/LumaSway/releases/latest) 下载同一版本的 DMG 与 `SHA256SUMS.txt`。用 `shasum -a 256` 计算 DMG 的摘要，逐字核对清单中对应的值。如果不一致，请停止安装。
+2. 打开 DMG，将 `LumaSway.app` 拖入「应用程序」。
+3. GitHub 版采用临时签名，未经 Apple 公证。若 macOS 提示无法验证开发者，请先阅读 [Apple 的说明](https://support.apple.com/zh-cn/102445)，确认来源可信后再打开。[Mac App Store](https://apps.apple.com/app/id6844073233) 另有沙盒版。
 
 <details>
 <summary>构建源码与验证发行包</summary>

@@ -18,6 +18,7 @@ app="$work/StoreCapture.app"
 binary="$app/Contents/MacOS/StoreCapture"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp docs/planning/ios-prototype/rainy-street.jpg "$app/Contents/Resources/"
+cp Apps/Apple/Resources/Street*.jpg "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

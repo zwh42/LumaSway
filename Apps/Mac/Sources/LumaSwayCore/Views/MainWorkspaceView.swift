@@ -11,6 +11,26 @@ extension StudioAppearance {
     }
 }
 
+/// The confirmation has to belong to the frontmost window, including the export sheet.
+struct ProposalConfirmation: ViewModifier {
+    let vm: EditorViewModel
+    var inExport = false
+
+    func body(content: Content) -> some View {
+        let zh = vm.language == .zhCN
+        let presented = Binding(get: { vm.showExportSheet == inExport && vm.checks.pending != nil },
+                                set: { if !$0 && vm.showExportSheet == inExport { vm.checks.pending = nil } })
+        content.alert(zh ? "确认应用这组调整？" : "Apply these changes?",
+                      isPresented: presented, presenting: vm.checks.pending) { input in
+            Button(zh ? (inExport ? "返回选择" : "返回预览") : (inExport ? "Back to versions" : "Back to preview"),
+                   role: .cancel) {}
+            Button(zh ? "确认应用" : "Apply anyway") {
+                if let id = vm.activeTurnId { vm.applyReviewedTurn(id: id, approved: input) }
+            }
+        } message: { _ in Text(vm.checks.result?.reasons(zh) ?? "") }
+    }
+}
+
 /// Switch between the photo library, culling and a single-photo darkroom.
 public struct MainWorkspaceView: View {
     @Bindable var vm: EditorViewModel
@@ -61,14 +81,7 @@ public struct MainWorkspaceView: View {
                 await vm.checks.refresh(vm.reviewInput, session: session)
             }
         }
-        .alert(zh ? "确认应用这组调整？" : "Apply these changes?",
-               isPresented: Binding(get: { vm.checks.pending != nil }, set: { if !$0 { vm.checks.pending = nil } }),
-               presenting: vm.checks.pending) { input in
-            Button(zh ? "返回预览" : "Back to preview", role: .cancel) {}
-            Button(zh ? "确认应用" : "Apply anyway") {
-                if let id = vm.activeTurnId { vm.applyReviewedTurn(id: id, approved: input) }
-            }
-        } message: { _ in Text(vm.checks.result?.reasons(zh) ?? "") }
+        .modifier(ProposalConfirmation(vm: vm))
         .onChange(of: appearance, initial: true) { _, choice in
             NSApp.appearance = choice.nativeAppearance
         }
@@ -91,15 +104,6 @@ public struct MainWorkspaceView: View {
         .toolbar { studioToolbar }
         .toolbarBackground(StudioStyle.panel, for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
-        .confirmationDialog(
-            zh ? "如何处理正在预览的方案？" : "What should happen to the preview?",
-            isPresented: $vm.showExportDecision, titleVisibility: .visible
-        ) {
-            Button(zh ? "应用方案并导出" : "Apply and Export") { vm.resolveExport(apply: true) }
-                .disabled(vm.activeTurn?.enabledOperationIds.isEmpty != false)
-            Button(zh ? "放弃方案并导出已保存版本" : "Discard and Export Saved Version") { vm.resolveExport(apply: false) }
-            Button(zh ? "返回预览" : "Back to Preview", role: .cancel) {}
-        }
         .toolbar(removing: .title)
         .sheet(isPresented: $vm.showDeletionSheet) {
             LibraryDeletionSheet(vm: vm) { vm.library.finishReview() }
@@ -302,7 +306,7 @@ public struct MainWorkspaceView: View {
     private var primaryAction: some View {
         if viewingProject {
             Button(vm.strings.exportPhoto, systemImage: "square.and.arrow.up") { vm.requestExport() }
-                .disabled(!vm.isEditing || vm.isGeneratingAI || vm.isExporting)
+                .disabled(!vm.canRequestExport)
                 .help(vm.strings.exportPhoto + "  ⌘E")
         } else if vm.library.presentation == .preview && vm.deletion.markedPaths.isEmpty {
             Button(vm.strings.reviewPhotos, systemImage: "rectangle.stack") { vm.reviewPhotos() }
@@ -367,6 +371,15 @@ public struct MainWorkspaceView: View {
             Text(text)
                 .font(.system(size: 12))
                 .lineLimit(2)
+            if !isError, let file = vm.exportedFile {
+                Button(zh ? "在访达中显示" : "Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                    onDismiss()
+                }
+                .controlSize(.small)
+                .help(file.lastPathComponent)
+                .accessibilityIdentifier("export.reveal")
+            }
             Button(vm.strings.close, systemImage: "xmark") { onDismiss() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
@@ -465,7 +478,13 @@ private struct ProposalBar: View {
         HStack(spacing: 8) {
             SaveLookButton(vm: vm, turn: turn).labelStyle(.iconOnly)
             Button(vm.strings.discardChanges, systemImage: "xmark") { vm.discardTurn(id: turn.id) }
-            Button(zh ? "应用" : "Apply", systemImage: "checkmark") { vm.applyTurn(id: turn.id) }
+            if vm.canRestorePinnedLook {
+                Button(zh ? "用 A" : "Use A") { vm.restorePinnedLook() }
+                    .help(zh ? "取回 A 的风格和强度，仅作预览" : "Restore A’s look and strength as a preview")
+            }
+            let comparing = vm.comparisonPin != nil && vm.showSplitCompare
+            Button(comparing ? (zh ? "应用 B" : "Apply B") : (zh ? "应用" : "Apply"),
+                   systemImage: "checkmark") { vm.applyTurn(id: turn.id) }
                 .buttonStyle(.borderedProminent)
                 .disabled(turn.enabledOperationIds.isEmpty || vm.inspect?.readOnly != false)
         }
