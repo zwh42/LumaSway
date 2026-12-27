@@ -4,6 +4,14 @@
 
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
+## 2026-12-27 · iPhone 0.1.6 (24) 送审 / App Review submission
+
+- **归档 / Archive** · [4236a4b](https://github.com/zwh42/LumaSway/commit/4236a4b41d87f3bd5500736bfd2d7300d992e445) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1, AppStoreBYOK. IPA SHA-256 `44abbca62216cdb436e8f4b134f1fc2db227a23269196caca3c3e88bd667cc57`. [校验脚本](../../Apps/iOS/Release/verify-ipa.py)核对签名包、支持页、备案号与双语隐私政策。The signed package targets iPhone only, iOS 27.0+, SDK 27.3. The asset catalog contains three opaque 1024 px icon variants.
+- **编辑回归 / Editor regression** · iPhone 18 Pro Max，iOS 27.2 模拟器，AppStoreBYOK，串行执行，`ENABLE_TESTABILITY=YES`。13 项模型测试通过。12 项界面测试中首次 11 项通过，搜索后关闭风格库的事件合成超时。单独复跑原测试通过。The retry kept the same assertions. Coverage included favorite and pinned looks, rapid search, strength restoration, histogram, on-canvas adjustment, draft geometry and export. No physical iPhone was used in this run.
+- **截图 / Store screenshots** · [截图测试](../../Apps/iOS/UITests/StoreScreenshots.swift)和[整理工具](../../Apps/iOS/Release/prepare-screenshots.py)独立于签名产品。旧脚本没有回应新的草稿保护提示，修正后两种语言在 iPhone 18 Pro 和 Pro Max 模拟器上均通过。用《雨后街角》对照 A01 与 L03。相机页使用索尼 α7C II 样片与 JPEG 经模拟器回环 FTP 接收。The 24 native screenshots passed local validation and Apple readback for count, order, file size, checksum and processing. The two sizes were 1206 × 2622 and 1320 × 2868. The archive SHA-256 is `db034c16f4f7116ad9c9e741d55e340cfb124a120297036ddade0cda0322f7f8`.
+- **审核 / Review** · [中英文说明](../../Apps/iOS/Release/byok-0.1.6/README.md)及 TestFlight 说明均已回读。保留大陆服务商授权及备案材料缺口说明。未修改地区、价格、隐私标签、声明或测试人员。The previous build and the iOS system TLS configuration were checked before retaining the export declaration. The public API reported zero errors, warnings or blockers. Three informational checks concerned SDK, iPad coverage and privacy publication. The archive confirmed SDK and device family. The [public listing](https://apps.apple.com/us/app/lumasway-photo-editor/id6844073233) displayed the existing privacy label. Web-only permit declarations were not reverified.
+- **Apple 回读 / Readback** · 2026-12-27 14:49:56 UTC+8 已提交。Build 24 `VALID`, version `WAITING_FOR_REVIEW`, `AFTER_APPROVAL`. The live version at submission was 0.1.5.
+
 ## 2026-12-26 · iPhone 0.1.5 (23) 送审 / App Review submission
 
 - **发布包 / Archive** · [64f87f2](https://github.com/zwh42/LumaSway/commit/64f87f20e37325128a785ba859ae52718922d366) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1. SHA-256 `097661001be1ebd6b979bc4e2151b09d559de6999bf152b8de1154ef94c9acf5`.

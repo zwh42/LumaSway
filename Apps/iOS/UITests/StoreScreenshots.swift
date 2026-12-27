@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @MainActor final class StoreScreenshots: XCTestCase {
@@ -28,7 +29,7 @@ import XCTest
         let adjust = app.buttons["mode.adjust"]
         XCTAssertTrue(adjust.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["editor.histogram"].exists)
-        save("01-adjust", locale: locale)
+        save("02-adjust", locale: locale)
 
         app.buttons["mode.chat"].tap()
         let tutorial = app.buttons["chat.learn.tutorial"]
@@ -56,21 +57,105 @@ import XCTest
                                     "The tutorial proposal must be fully visible in the screenshot.")
         XCTAssertTrue(apply.isHittable)
         XCTAssertTrue(timeline.frame.contains(apply.frame), "The Agent action must be fully visible in the screenshot.")
-        save("02-agent", locale: locale)
+        save("05-agent", locale: locale)
 
         app.buttons["mode.looks"].tap()
+        let discard = app.alerts.buttons[language == "en" ? "Discard draft" : "放弃草稿"]
+        waitUntilReady(discard)
+        discard.tap()
         let oat = app.buttons["look.ins-oat"]
-        XCTAssertTrue(oat.waitForExistence(timeout: 5))
+        waitUntilReady(oat)
         oat.tap()
         let lookReady = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == YES AND enabled == YES"),
             object: app.buttons["look.apply"]
         )
         XCTAssertEqual(XCTWaiter.wait(for: [lookReady], timeout: 15), .completed)
-        save("03-looks", locale: locale)
+        try captureLooks(in: app, locale: locale, language: language)
 
         app.buttons["editor.back"].tap()
+        waitUntilReady(discard)
+        discard.tap()
         try captureCamera(in: app, raw: raw, locale: locale, language: language)
+    }
+
+    private func captureLooks(in app: XCUIApplication, locale: String, language: String) throws {
+        let pin = app.buttons["compare.pin"]
+        waitUntilReady(pin)
+        pin.tap()
+        let canvas = app.descendants(matching: .any)["editor.canvas"].firstMatch
+        let pinned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "A 50%"), object: canvas)
+        XCTAssertEqual(XCTWaiter.wait(for: [pinned], timeout: 15), .completed)
+        app.buttons["look.browse"].tap()
+        let search = app.searchFields.firstMatch
+        waitUntilReady(search)
+        let favorite = app.buttons["look.favorite.ins-peach"]
+        waitUntilReady(favorite)
+        let saved = favorite.label.hasPrefix(language == "en" ? "Unfavorite" : "取消收藏")
+        if !saved { favorite.tap() }
+        try saveGallery(in: app, locale: locale)
+        if !saved { favorite.tap() }
+        search.tap()
+        search.typeText("L03")
+        let platinum = app.buttons["look.browse.platinum-print"]
+        waitUntilReady(platinum)
+        platinum.tap()
+        waitUntilReady(app.buttons["compare.restore"])
+        XCTAssertEqual(canvas.value as? String, "A 50%")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        waitUntilReady(app.buttons["look.apply"])
+        save("01-compare", locale: locale)
+
+        app.buttons["editor.export"].tap()
+        waitUntilReady(app.buttons["export.applyDraft"])
+        waitUntilReady(app.buttons["export.useSaved"])
+        XCTAssertEqual(app.staticTexts["export.draftDimensions"].label, "1120 × 1400 px")
+        save("04-export", locale: locale)
+        app.buttons[language == "en" ? "Close" : "关闭"].firstMatch.tap()
+        waitUntilReady(app.buttons["editor.back"])
+    }
+
+    private func waitUntilReady(_ element: XCUIElement) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == YES AND enabled == YES"),
+                                             object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
+    }
+
+    // The real gallery loads thumbnails asynchronously. A visible button alone can
+    // still contain a placeholder. Check the bundled street scene in the exact
+    // screenshot we keep, excluding the labels, selection border and heart.
+    private func saveGallery(in app: XCUIApplication, locale: String) throws {
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'look.browse.'"))
+            .allElementsBoundByIndex.map(\.frame).filter { $0.height > 140 && $0.width > 100 }
+        let viewport = app.frame.insetBy(dx: 0, dy: 12)
+        let regions = cards.map { $0.insetBy(dx: 20, dy: 42).intersection(viewport) }
+            .filter { $0.height > 24 }
+        XCTAssertGreaterThanOrEqual(regions.count, 4)
+        let deadline = Date().addingTimeInterval(24)
+        repeat {
+            let shot = XCUIScreen.main.screenshot()
+            let image = try XCTUnwrap(shot.image.cgImage)
+            let scale = CGFloat(image.width) / viewport.width
+            let loaded = regions.allSatisfy { bounds in
+                let rect = bounds.applying(CGAffineTransform(scaleX: scale, y: scale))
+                guard let tile = image.cropping(to: rect),
+                      let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8,
+                                              bytesPerRow: 16, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
+                      let data = context.data else { return false }
+                context.interpolationQuality = .high
+                context.draw(tile, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+                let samples = withExtendedLifetime(context) {
+                    UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: 256).sorted()
+                }
+                return Int(samples[243]) - Int(samples[12]) > 35
+            }
+            if loaded {
+                save("03-gallery", locale: locale, screenshot: shot)
+                return
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        } while Date() < deadline
+        XCTFail("The visible sample thumbnails did not finish rendering.")
     }
 
     private func captureCamera(in app: XCUIApplication, raw: URL, locale: String, language: String) throws {
@@ -119,12 +204,12 @@ import XCTest
         let importButton = app.buttons["camera.import-selected"]
         XCTAssertEqual(importButton.label, language == "en" ? "Import selected (2)" : "导入所选（2）")
         XCTAssertTrue(importButton.isHittable)
-        save("04-camera", locale: locale)
+        save("06-camera", locale: locale)
         app.buttons[language == "en" ? "Done" : "完成"].tap()
     }
 
-    private func save(_ name: String, locale: String) {
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    private func save(_ name: String, locale: String, screenshot shot: XCUIScreenshot? = nil) {
+        let screenshot = XCTAttachment(screenshot: shot ?? XCUIScreen.main.screenshot())
         screenshot.name = "Store-\(locale)-\(name)"
         screenshot.lifetime = .keepAlways
         add(screenshot)

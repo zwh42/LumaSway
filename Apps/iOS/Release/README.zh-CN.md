@@ -37,15 +37,15 @@
 
 ## 构建与取证
 
-当前截图包位于 `target/ios-release/lut-cache-store-assets/LumaSway-App-Store-Screenshots.zip`。两种语言和尺寸各有四张，覆盖手动调整、Agent 方案、风格预览和相机接收后的 RAW 与 JPEG 选片。所有截图均通过像素尺寸和 Alpha 通道核验。
+0.1.6 的[截图测试](../UITests/StoreScreenshots.swift)依次展示 A01 与 L03 分屏对照、手动调节、风格库、导出版本选择、本地教学方案和相机选片。风格库在可见缩略图渲染后才截图。两种语言、两种尺寸各六张，共 24 张。每版使用单独的输出目录，按下方命令校验像素尺寸和不透明度。旧版每组四张的截图在运行脚本时加 `--legacy`。
 
-在仓库根目录生成项目并使用已安装目标的 Rust。将 `DEVICE` 设为专用的 iPhone 17 Pro 或 Pro Max 模拟器 UDID。相机截图使用 [RAW 样片清单](../../../fixtures/raw-corpus.json) 内的 Sony α7C II ARW 和内置 JPEG，通过模拟器回环 FTP 接收。
+在仓库根目录生成项目并使用已安装目标的 Rust。将 `DEVICE` 设为专用的 iPhone 18 Pro 或 Pro Max 模拟器 UDID。相机截图使用 [RAW 样片清单](../../../fixtures/raw-corpus.json) 内的 Sony α7C II ARW 和内置 JPEG，通过模拟器回环 FTP 接收。
 
 ```sh
 xcodegen generate --spec Apps/iOS/project.yml
 TEST_RUNNER_STORE_SCREENSHOTS=1 \
 TEST_RUNNER_STORE_SCREENSHOT_ARW_PATH="$PWD/target/ios-raw-corpus/arw-sony-a7c2-aps-c.arw" \
-xcodebuild -configuration Release \
+xcodebuild -configuration AppStoreBYOK \
   -project Apps/iOS/LumaSway.xcodeproj -scheme LumaSway \
   -destination "platform=iOS Simulator,id=$DEVICE" \
   -parallel-testing-enabled NO -only-testing:LumaSwayUITests/StoreScreenshots \
@@ -56,7 +56,7 @@ python3 Apps/iOS/Release/prepare-screenshots.py target/ios-release/store-raw \
   target/ios-release/screenshots 1206x2622
 ```
 
-用 iPhone 17 Pro Max 重跑截图测试，另存结果并将附件导出到 `target/ios-release/store-raw-large`。下列命令校验两组已准备的截图，然后按语言和尺寸写入 ZIP。
+用 iPhone 18 Pro Max 重跑截图测试，另存结果并将附件导出到 `target/ios-release/store-raw-large`。下列命令校验两组已准备的截图，然后按语言和尺寸写入 ZIP。
 
 ```sh
 python3 Apps/iOS/Release/prepare-screenshots.py target/ios-release/store-raw-large \

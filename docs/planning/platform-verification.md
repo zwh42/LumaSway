@@ -4,6 +4,22 @@
 
 [项目约束](../../AGENTS.md) · [中文架构](../architecture/architecture.zh-CN.md) · [Architecture](../architecture/architecture.md) · [CI](../../.github/workflows/ci.yml)
 
+## 2026-12-27 · 0.7.0 / iPhone 0.1.6
+
+[发布源码](https://github.com/zwh42/LumaSway/commit/4236a4b41d87f3bd5500736bfd2d7300d992e445) · [平台 CI](https://github.com/zwh42/LumaSway/actions/runs/52070024172) · [Mac](mac-store-verification.md) · [iPhone](ios-verification.md)
+
+| 范围 / Scope | 结果与边界 / Result and limits |
+| --- | --- |
+| Rust | macOS 26.7.3 arm64，Rust 1.100.1。工作区 286 项通过，2 项默认忽略的用例单独通过，覆盖 Metal 与 CPU 对照和拍摄元数据。重新核对全部 11 个 [RAW 样片](../../fixtures/raw-corpus.json)的 SHA-256。All 9 local-advisor FFI tests and Clippy with warnings denied passed. |
+| CLI · MCP · FFI | `verify_style_review.py` verified preview and replay consistency and original-file preservation. `verify_proposal_review.py` passed 20 offline scenarios and checked crop, curve, LUT and negative exposure. 未调用外部模型评估照片。 |
+| Apple | 两端共用图像内核。用 Xcode 27.3 核查本机安装、商店签名、样片及暮蓝图标。Dock、主屏幕图标、画布手势、选片面板与商店截图由系统界面提供。The CLI and MCP use the shared recipe and export paths. They do not present native UI or distribute app icons. |
+| Android | The hosted Linux job passed the locked workspace check with the Android NDK for `aarch64-linux-android`. 本机也完成了应用、FFI 和 CLI 的交叉检查。未制作安卓安装包。 |
+| Windows | The hosted Windows job passed the locked workspace check for `x86_64-pc-windows-msvc` and ran `cargo test --locked -p lumasway-app`. 本机另检查了 Windows GNU 目标。未制作 Windows 安装包。 |
+
+本轮本机 Cargo 需要匹配的 llhttp 9.4 动态库，临时包装脚本限定在构建进程内。未修改系统库。The iOS and local cross-target builds used the installed Rust sources to build the standard library. Android and Windows still need native hosts, linking, installation and device verification.
+
+[平台 CI](https://github.com/zwh42/LumaSway/actions/runs/52070024172) 三个任务全部通过。Mac 任务使用 Xcode 27.2，覆盖工作区测试、iOS 模拟器内核、本机顾问 FFI、SwiftUI 构建、风格报告一致性和 Swift 测试。[正式发行任务](https://github.com/zwh42/LumaSway/actions/runs/52071526491)从同一提交构建并发布 [v0.7.0](https://github.com/zwh42/LumaSway/releases/tag/v0.7.0)。The standalone CLI was downloaded again and checked against the published SHA-256. Its MCP server listed 36 tools. Both offline verification scripts passed with the downloaded CLI and the locally built FFI. The supplied JPEG, eight synthetic reference ramps and 20 offline cases were used. No service credentials were required.
+
 ## 2026-12-26 · 工作台回归 / Studio regression
 
 本轮增加只读的 `lumasway_ingest_embedded_jpeg_range`。原生布局与缩略图、C 导出名检查、Android 和 Windows 目标检查、Apple 端运行结果分开记录在[工作台验收](studio-workspace-verification.md)。[现有 CI](../../.github/workflows/ci.yml)通过 `verify_repo.py` 核对声明和实现，并在工作区及仅本机配置下运行测试。The new ABI uses existing crates and CI jobs. The optional camera corpus is local. No deployed CI result is claimed.

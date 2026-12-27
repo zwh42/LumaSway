@@ -2,6 +2,15 @@
 
 2026-12-12 · [发行配置与操作 / Release workflow](../../distribution/mac-app-store/README.md) · [Mac 支持](https://beyondthisday.cc/lumasway/support/) · [Mac privacy](https://beyondthisday.cc/en/lumasway/privacy/)
 
+## 2026-12-27 · Mac 0.7.0 (8) 构建 / Distribution builds
+
+- **归档 / Archive** · [4236a4b](https://github.com/zwh42/LumaSway/commit/4236a4b41d87f3bd5500736bfd2d7300d992e445) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1. [商店配置](../../distribution/mac-app-store/README.md)使用 Apple 芯片、macOS 15+、沙盒、本机顾问和用户选择的文件权限。The package passed signature, sandbox, resource and offline checks. The installed icon matches the [Dusk artwork](../../assets/brand/slide/README.md). PKG SHA-256 `e61baef6f1b2b9294a81dfefd29601ca3a3179e651b73fac914b0d4c21662935`.
+- **回归 / Regression** · Both SwiftPM configurations ran serially. Each passed 9 XCTest cases. The direct build reported 193 Swift Testing cases and the offline build 187, including one optional real-keychain test skipped in each. The direct configuration used a loopback provider stub. Two sandbox permission tests passed. No real model was called for these checks.
+- **商店截图 / Store captures** · [拍摄脚本](../../scripts/capture_mac_store.swift)使用双语离线界面和内置的《雨后街角》。等待高分辨率预览与首屏缩略图，调整分隔条并滚动到完整的调色轮。Checked all eight 1440 × 900 PNGs visually. Both desktop sets passed local App Store Connect validation with zero errors and warnings.
+- **本机直装 / Local installation** · `scripts/build_macos_app.sh` and `scripts/package_macos_release.sh`. 已正常退出旧版，完整替换本机应用，执行 `codesign --verify --deep --strict /Applications/LumaSway.app` 并重新打开。The local build is ad-hoc signed. Both the mounted DMG and the extracted ZIP passed signature and resource checks. The standalone archive matched all five helpers in both app bundles. The CLI returned 0.7.0.
+- **公开下载 / Public release** · 2026-12-27 15:08:50 UTC+8，[GitHub Release](https://github.com/zwh42/LumaSway/releases/tag/v0.7.0) 正式发布。公开包与商店归档使用同一源码。[发行任务](https://github.com/zwh42/LumaSway/actions/runs/52071526491)用工作流编号 15 作为直装包构建号，商店包构建号为 8。The GitHub build is ad-hoc signed and has no Apple notarization. All four files were downloaded from their public URLs and matched GitHub’s SHA-256 digests. The [checksum list](https://github.com/zwh42/LumaSway/releases/download/v0.7.0/SHA256SUMS.txt) verified all three packages. The public DMG and ZIP passed the same signature, icon, resource and helper checks as the local build. DMG SHA-256 `11755ce008b7e0288d3d187b7b7561d04c871c65f393edc918faebd942178ead`.
+- **上传 / Upload** · Apple accepted build 8 as `VALID`. The localized beta notes were read back without adding testers. At upload, 0.6.0 was still `WAITING_FOR_REVIEW` and 0.5.0 was live. 按 [Apple 的新版本规则](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/)保留前一版的审核位置。上传构建与送审分开记录。
+
 ## 2026-12-26 · Mac 0.6.0 (7) 送审 / App Review submission
 
 - **发布包 / Archive** · [64f87f2](https://github.com/zwh42/LumaSway/commit/64f87f20e37325128a785ba859ae52718922d366) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1. SHA-256 `954d7aa779c26c7f6c765337609b050f1276cc5417c5717099cfdbce5ab78569`.
