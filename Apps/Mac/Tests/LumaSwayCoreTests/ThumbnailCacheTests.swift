@@ -60,7 +60,12 @@ struct ThumbnailCacheTests {
             let url = URL(fileURLWithPath: root).appendingPathComponent(name)
             let image = try #require(MacAppleImageDecoder.embeddedGridThumbnail(url: url, maxEdge: 560), "\(name)")
             #expect(max(image.size.width, image.size.height) == 560)
-            #expect(MacAppleImageDecoder.embeddedGridThumbnail(url: url, maxEdge: 1600) == nil)
+            if url.pathExtension == "cr3" {
+                let review = try #require(MacAppleImageDecoder.embeddedGridThumbnail(url: url, maxEdge: 3072))
+                #expect(max(review.size.width, review.size.height) == 3072)
+            } else {
+                #expect(MacAppleImageDecoder.embeddedGridThumbnail(url: url, maxEdge: 1600) == nil)
+            }
         }
     }
 

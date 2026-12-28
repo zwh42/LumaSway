@@ -42,6 +42,8 @@ Use **Cancel** while restoring a project or preparing a copy. LumaSway stops pen
 
 [Photo skills and preset imports](../../docs/guides/portable-looks.md) · Choose a task in Agent and review its steps before adding it to your draft. Mac and iPhone share 100 built-in looks and support batch imports of RapidRAW and RawTherapee presets.
 
+[Quick Collection and larger Canon CR3 previews](../../docs/guides/portable-looks.md)
+
 ## Offline review
 
 Open **Continue editing → Review** to inspect originals. Use the sliders button to set a target, grouping, per-group cap and detail region. Automatic picks must match all checked tags. Tap a photo to inspect the reason, alternate frame and preview measurements. Lock, exclude or return it to Auto. If locks exceed a quota, increase the limit or unlock some photos.

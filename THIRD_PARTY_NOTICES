@@ -262,3 +262,11 @@ https://github.com/TurboRadiator/darktable-guangyan/blob/e340fb06b731d041db82390
 FilmSim discovery / FilmSim 来源线索
 No code or LUT files from these three projects are included.
 上述三个项目仅供参考，未引入其代码或色表。
+
+Lap — julyx10 and contributors · GPL-3.0-or-later
+https://github.com/julyx10/lap/commit/9ffa0657525a011338be9376ca6a6d446fc75367
+Quick collection workflow / 快速收藏交互参考
+https://github.com/julyx10/lap/commit/f8fd319b811a6a2c0d2f3453198d01b58a819bcf
+Full-size Canon CR3 preview selection / 佳能 CR3 内嵌预览选择参考
+LumaSway implements both independently. No Lap code, icons or other assets are bundled.
+弄影独立实现以上功能，未复制或分发 Lap 的代码、图标或其他资源。

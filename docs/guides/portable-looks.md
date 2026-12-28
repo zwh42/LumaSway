@@ -2,6 +2,16 @@
 
 [简体中文](portable-looks.zh-CN.md) · [Mac darkroom](mac-darkroom.md) · [Choosing a preset for the light](color-grading-first-principles.md#scene-presets) · [Verification](../planning/photography-skills-verification.md)
 
+## Quick Collection and larger Canon CR3 previews
+
+**Mac** Open the menu next to Quick Collection in the library sidebar. Create or select a target album. Press Q or use the context menu to collect a photo or a selection. A mixed selection adds missing photos. Press Q when all are in the album to remove them. In preview, Q acts on the current photo only. Click the album to filter, then All Photos to return. Typing in Search leaves the collection alone.
+
+**iPhone** Choose an album using the menu under Continue Editing. Tap the bookmark on a project tile or in its review detail. Tap the album name to filter and tap again to return. Import external folder photos as projects before collecting them.
+
+Each device stores its own list of library entries on Mac or project IDs on iPhone. The list is independent of picks, ratings, the shortlist and editing history. Removing an album requires confirmation and keeps all photos and projects. At least one album remains. These collections do not create system albums or travel with project copies.
+
+**Canon CR3** The reader ranks complete JPEGs by pixel count within the first 16 MiB, up to 48 MP. A truncated track can fall back to a smaller complete preview. Mac review requests up to 4096 pixels on the long edge from the embedded image. iPhone review detail and the camera receiver request up to 3072. Confirm fine detail on the full RAW. CLI `match --mode camera` and MCP `match_reference` use the same ranking for their reference.
+
 ## Camera matching, film and clock alignment
 
 - **Match the camera JPEG.** With a fully decoded RAW, choose on-device analysis in the Agent reference sheet, then Preview camera JPEG match. No external photo is required. The first 16 MiB must contain a complete JPEG with a short edge of at least 480 pixels and at most 48 MP. If unavailable, choose a separate reference. Review each proposed change over the saved RAW recipe, adjust strength and apply or discard. Applying is undoable. Check crops, monochrome styles, skin tones and clipped highlights. A lower distribution error cannot guarantee a visual match.

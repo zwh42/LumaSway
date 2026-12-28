@@ -4,6 +4,26 @@ import XCTest
 @testable import LumaSway
 
 final class RawEmbeddedPreviewTests: XCTestCase {
+    func testCanonTrackProvidesLargeReviewAndPreservesOrientation() throws {
+        let sample = URL.documentsDirectory.appending(path: "LumaSway QA/RAW Corpus/cr3-canon-r6m2-craw.cr3")
+        guard FileManager.default.fileExists(atPath: sample.path) else { throw XCTSkip("Stage the pinned Canon R6 II CR3.") }
+        let data = try Data(contentsOf: sample)
+        let range = try XCTUnwrap(CameraJPEG.range(in: data))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data.subdata(in: range) as CFData, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 6000)
+        XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 4000)
+        let frame = try XCTUnwrap(RawEmbeddedPreview.thumbnail(sample, maxEdge: 3072))
+        XCTAssertEqual(max(frame.image.width, frame.image.height), 3072)
+        let jpeg = try sampleJPEG()
+        let synthetic = canonContainer(jpeg: jpeg, declaredLength: jpeg.count) + box("mdat", data.subdata(in: range))
+        let file = try temporaryCR3(synthetic)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let portrait = try XCTUnwrap(RawEmbeddedPreview.thumbnail(file, maxEdge: 2048))
+        XCTAssertEqual(max(portrait.image.width, portrait.image.height), 2048)
+        XCTAssertEqual(portrait.orientation, .right)
+    }
+
     func testCanonPreviewUsesRawOrientationWhenJPEGDoesNotSupplyIt() throws {
         let jpeg = try sampleJPEG()
         let data = canonContainer(jpeg: jpeg, declaredLength: jpeg.count)

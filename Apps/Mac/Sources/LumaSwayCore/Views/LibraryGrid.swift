@@ -184,6 +184,14 @@ struct LibraryGrid: View {
             LibraryThumbnail(photo: photo, language: vm.language, edge: edge, selected: selected,
                              showDiagnostics: showDiagnostics, metadata: review?.item.metadata)
                 .frame(width: edge - 8, height: height - 31)
+                .overlay(alignment: .leading) {
+                    if library.quick.target.members.contains(photo.id) {
+                        Image(systemName: "bookmark.fill").font(.caption.weight(.medium))
+                            .foregroundStyle(.white).padding(5).background(.black.opacity(0.68), in: Circle())
+                            .padding(5).allowsHitTesting(false)
+                            .accessibilityLabel(library.quick.target.title(zh))
+                    }
+                }
                 .overlay(alignment: .trailing) {
                     if selected && library.selectedIDs.count > 1 {
                         Image(systemName: "checkmark.circle.fill")
@@ -273,6 +281,12 @@ struct LibraryGrid: View {
             if viewing || !library.isPreviewing { library.togglePreview() }
             focused = true
         }
+        let album = library.quick.target
+        let ids = !library.isPreviewing && library.selectedIDs.contains(photo.id) ? library.selectedIDs : [photo.id]
+        let remove = ids.isSubset(of: album.members)
+        Button(remove ? (zh ? "从「\(album.title(zh))」移出" : "Remove from “\(album.title(zh))”")
+                      : (zh ? "加入「\(album.title(zh))」" : "Add to “\(album.title(zh))”"),
+               systemImage: remove ? "bookmark.fill" : "bookmark") { library.toggleQuick(ids) }
         if photo.canReview {
             pickButton(photo)
             Menu(zh ? "星级" : "Rating", systemImage: "star") {

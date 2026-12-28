@@ -22,6 +22,8 @@
 
 [摄影技能与预设导入](docs/guides/portable-looks.zh-CN.md) · 在 Agent 中选择摄影技能，审阅步骤后加入草稿。Mac 与 iPhone 共用 100 套内置配方，支持批量导入 RapidRAW 与 RawTherapee 预设。
 
+[快速收藏与佳能 CR3 大图预览](docs/guides/portable-looks.zh-CN.md)
+
 ## 选片、调色与导出
 
 - **连拍里，哪张对焦最准？** 导入时按连拍分组，RAW + JPEG 配对只算一张。在图库里并排放大 2–4 张，同步查看同一处细节，按 `P` 留下喜欢的画面。[选片与比较](docs/guides/studio-tools.zh-CN.md)

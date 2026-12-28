@@ -50,7 +50,7 @@ struct ReceivedCameraPhoto: Identifiable, Sendable {
     var format: String { ["jpg", "jpeg"].contains(file.pathExtension.lowercased()) ? "JPEG" : "RAW" }
 
     func preview() -> RawEmbeddedPreview.Frame? {
-        if format == "RAW", let embedded = RawEmbeddedPreview.thumbnail(file, maxEdge: 1600) {
+        if format == "RAW", let embedded = RawEmbeddedPreview.thumbnail(file, maxEdge: file.pathExtension.lowercased() == "cr3" ? 3072 : 1600) {
             return embedded
         }
         let source = CGImageSourceCreateWithURL(file as CFURL, nil)

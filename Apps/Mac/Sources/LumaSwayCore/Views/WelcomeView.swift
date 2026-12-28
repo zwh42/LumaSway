@@ -162,11 +162,14 @@ struct WelcomeView: View {
                     }
                 }
             }
-        } else if library.collection == .marked || library.collection == .unimported || library.collection.isRating {
+        } else if library.collection == .quick || library.collection == .marked || library.collection == .unimported || library.collection.isRating {
             ContentUnavailableView {
                 Label(library.collection.title(vm.language), systemImage: library.collection.symbol)
             } description: {
-                if library.collection == .marked {
+                if library.collection == .quick {
+                    Text(zh ? "在所有照片中选择照片，按 Q 加入当前相册。再按一次即可移出。" :
+                            "Select photos in All Photos and press Q to collect them. Press Q again to remove them.")
+                } else if library.collection == .marked {
                     Text(zh ? "点照片左上角的红色垃圾桶，或按 Delete 标记。小钟表示等待确认，再点一次可撤销。" :
                             "Click the red bin or press Delete. A clock means deletion is pending. Click again to undo the mark.")
                 } else {
@@ -309,6 +312,11 @@ private struct LibrarySidebar: View {
                     row(.picked)
                         .help(zh ? "点爱心挑出的精修照片。移出已选会保留导入记录和原片。" :
                                 "Photos you picked for editing. Removing a pick keeps the import and original.")
+                    HStack(spacing: 2) {
+                        row(.quick)
+                            .help(zh ? "按 Q 加入或移出当前收藏相册" : "Press Q to add or remove photos")
+                        QuickAlbumMenu(albums: library.quick, zh: zh, changed: library.refreshQuickAlbum)
+                    }
                     row(.marked)
                         .help(zh ? "按 Delete 切换标记。在这里按 ⌘⌫ 核对全部待删除文件。" :
                                 "Press Delete to toggle a mark. Press ⌘⌫ here to review all marked files.")
@@ -428,7 +436,7 @@ private struct LibrarySidebar: View {
 
     private func row(_ category: LibraryCollection) -> some View {
         let selected = library.collection == category
-        var name = category.title(vm.language)
+        var name = category == .quick ? library.quick.target.title(zh) : category.title(vm.language)
         if case .folder(let url) = category, library.folders.contains(where: {
             $0 != url && $0.lastPathComponent == url.lastPathComponent
         }) {

@@ -441,7 +441,12 @@ import XCTest
                 let thumbnail = try XCTUnwrap(photo.thumbnail, sample.id)
                 XCTAssertLessThanOrEqual(max(thumbnail.image.width, thumbnail.image.height), 192)
                 let preview = try XCTUnwrap(photo.preview(), sample.id)
-                XCTAssertLessThanOrEqual(max(preview.image.width, preview.image.height), 1600)
+                let previewEdge = max(preview.image.width, preview.image.height)
+                if sample.filename.lowercased().hasSuffix(".cr3") {
+                    XCTAssertEqual(previewEdge, 3072, sample.id)
+                } else {
+                    XCTAssertLessThanOrEqual(previewEdge, 1600, sample.id)
+                }
                 XCTAssertEqual(try sha256(photo.file), sample.sha256)
                 let project = try await ProjectOpener(library: library).importCameraPhoto(photo)
                 let reopened = try library.open(project: project)

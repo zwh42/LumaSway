@@ -5,6 +5,7 @@ struct MobileReview: View {
     let projects: [MobileProject]
     let language: AppLanguage
     let opener: ProjectOpener
+    let quick: QuickAlbums
     let refresh: () async -> Void
     let save: ([String]) -> Void
     let open: (MobileProject) -> Void
@@ -89,7 +90,7 @@ struct MobileReview: View {
             if let result {
                 ReviewInspection(item: item, result: result, language: language, settings: $settings,
                                  project: folder ? nil : projects.first { $0.reviewID == item.id },
-                                 open: open, match: { settings.reference(item.id); scope = .matches })
+                                 quick: quick, open: open, match: { settings.reference(item.id); scope = .matches })
                     .tint(.studioInk)
             }
         }

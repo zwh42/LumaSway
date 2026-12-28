@@ -1142,6 +1142,27 @@
           "derivedSha256": "c2dc6f561437c439ef5644dca1c9ae4b74aee85dd142e506142ce3d6a53d6df6"
         }
       ]
+    },
+    {
+      "project": "Lap",
+      "repository": "https://github.com/julyx10/lap",
+      "revision": "9ffa0657525a011338be9376ca6a6d446fc75367",
+      "use": "Independent quick collection UI and pixel-ranked Canon CR3 previews. Design reference only. No code or assets imported.",
+      "licenseAtRoot": "GPL-3.0-or-later",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Library and imaging maintainers",
+      "files": [
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "32e8588dc21c5365dc433ad23842a2632a5b7cfa",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ],
+      "referenceCommits": [
+        "https://github.com/julyx10/lap/commit/f8fd319b811a6a2c0d2f3453198d01b58a819bcf",
+        "https://github.com/julyx10/lap/commit/9ffa0657525a011338be9376ca6a6d446fc75367"
+      ]
     }
   ]
 }

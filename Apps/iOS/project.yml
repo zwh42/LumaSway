@@ -22,7 +22,7 @@ settings:
   configs:
     AppStoreBYOK:
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_REVIEWED_BYOK"
-      MARKETING_VERSION: '0.1.7'
+      MARKETING_VERSION: '0.1.8'
 targets:
   LumaSway:
     type: application
@@ -62,7 +62,7 @@ targets:
           INFOPLIST_KEY_NSFaceIDUsageDescription: *keyProtection
         AppStoreBYOK:
           INFOPLIST_KEY_NSFaceIDUsageDescription: *keyProtection
-          CURRENT_PROJECT_VERSION: 25
+          CURRENT_PROJECT_VERSION: 26
         AppStore:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUMASWAY_LOCAL_ADVISOR_ONLY"
           CURRENT_PROJECT_VERSION: 4

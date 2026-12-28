@@ -22,9 +22,9 @@ enum RawEmbeddedPreview {
         if url.pathExtension.lowercased() == "cr3" {
             candidates = canonPreviews(bytes)
         } else {
-            candidates = TIFFDocument(bytes)?.previews() ?? rafPreviews(bytes)
+            candidates = (TIFFDocument(bytes)?.previews() ?? rafPreviews(bytes)).sorted { $0.range.count > $1.range.count }
         }
-        for candidate in candidates.sorted(by: { $0.range.count > $1.range.count }) {
+        for candidate in candidates {
             let encoded = bytes.subdata(in: candidate.range)
             guard let source = CGImageSourceCreateWithData(encoded as CFData, nil),
                   let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -91,17 +91,26 @@ enum RawEmbeddedPreview {
         let previewUUID: [UInt8] = [0xea, 0xf4, 0x2b, 0x5e, 0x1c, 0x98, 0x4b, 0x88,
                                     0xb9, 0xfb, 0xb7, 0xdc, 0x40, 0x6e, 0x4d, 0x16]
         let roots = boxes(in: bytes, range: 0..<bytes.count)
+        let orientation = roots.first(where: { $0.type == "moov" })
+            .flatMap { canonOrientation(bytes, movie: $0) } ?? 1
+        // Only accept a second JPEG track inside a declared media box. A malformed
+        // PRVW must not be reinterpreted as a valid raw image track.
+        var choices: [Candidate] = []
+        if let range = CameraJPEG.range(in: bytes),
+           roots.contains(where: { $0.type == "mdat" && $0.body.lowerBound <= range.lowerBound && range.upperBound <= $0.body.upperBound }),
+           let track = Candidate(bytes, start: range.lowerBound, size: range.count, orientation: orientation) {
+            choices.append(track)
+        }
         guard let preview = roots.first(where: { $0.type == "uuid" && bytes[$0.body].starts(with: previewUUID) }),
-              preview.body.count >= 24 else { return [] }
+              preview.body.count >= 24 else { return choices }
         let records = boxes(in: bytes, range: (preview.body.lowerBound + 24)..<preview.body.upperBound)
         guard let record = records.first(where: { $0.type == "PRVW" }), record.body.count >= 16,
               let length: UInt32 = read(bytes, record.body.lowerBound + 12, littleEndian: false),
-              Int(length) <= record.body.count - 16 else { return [] }
-        let orientation = roots.first(where: { $0.type == "moov" })
-            .flatMap { canonOrientation(bytes, movie: $0) } ?? 1
+              Int(length) <= record.body.count - 16 else { return choices }
         guard let image = Candidate(bytes, start: record.body.lowerBound + 16, size: Int(length), orientation: orientation)
-        else { return [] }
-        return [image]
+        else { return choices }
+        choices.append(image)
+        return choices
     }
 
     private static func canonOrientation(_ bytes: Data, movie: Box) -> Int32? {

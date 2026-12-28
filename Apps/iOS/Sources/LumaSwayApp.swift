@@ -117,6 +117,8 @@ struct LibraryView: View {
     @State private var projectTransferTask: Task<Void, Never>?
     @AppStorage("ios.review.shortlist.v1") private var shortlistData = Data()
     @State private var onlyShortlist = false
+    @State private var quick = QuickAlbums()
+    @State private var onlyQuick = false
     @State private var projectQuery = ""
     @FocusState private var searchingProjects: Bool
     @State private var review: ReviewSource?
@@ -271,9 +273,10 @@ struct LibraryView: View {
             catch { errorMessage = error.localizedDescription }
         }
         .sheet(item: $review) { source in
-            MobileReview(source: source, projects: projects, language: language, opener: opener,
-                         refresh: { onlyShortlist = false; await loadMetadata() }, save: { ids in
+            MobileReview(source: source, projects: projects, language: language, opener: opener, quick: quick,
+                         refresh: { onlyShortlist = false; onlyQuick = false; await loadMetadata() }, save: { ids in
                 shortlistData = (try? JSONEncoder().encode(ids)) ?? Data()
+                onlyQuick = false
                 onlyShortlist = true
                 review = nil
             }) { project in
@@ -295,7 +298,7 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showCamera) {
             CameraImportSheet(language: language, opener: opener) { imported in
-                if !imported.isEmpty { onlyShortlist = false }
+                if !imported.isEmpty { onlyShortlist = false; onlyQuick = false }
                 projects.append(contentsOf: imported)
                 projects.sort { $0.modified > $1.modified }
             }
@@ -483,7 +486,9 @@ struct LibraryView: View {
                         }
                         .padding(.top, 4)
                         let picks = shortlisted
-                        if !picks.isEmpty {
+                        let collected = projects.filter { quick.target.members.contains($0.reviewID) }
+                        quickHeader(count: collected.count)
+                        if !onlyQuick && !picks.isEmpty {
                             Picker(language.text("Show projects", "显示项目"), selection: $onlyShortlist) {
                                 Text(language.text("All", "全部")).tag(false)
                                 Text(language.text("Shortlist", "候选") + " · \(picks.count)").tag(true)
@@ -491,16 +496,28 @@ struct LibraryView: View {
                             .pickerStyle(.segmented)
                             .accessibilityIdentifier("library.shortlist")
                         }
-                        let recent = onlyShortlist && !picks.isEmpty ? picks : projects
+                        let recent = onlyQuick ? collected : (onlyShortlist && !picks.isEmpty ? picks : projects)
                         if projects.count > 1 || !projectQuery.isEmpty { projectSearch }
                         let visible = recent.matchingProjectNames(projectQuery)
-                        if visible.isEmpty {
+                        if onlyQuick && collected.isEmpty {
+                            ContentUnavailableView {
+                                Label(language.text("Empty collection", "相册里还没有照片"), systemImage: "bookmark")
+                            } description: {
+                                Text(language.text("Tap a bookmark on a project to collect it.", "轻点项目上的书签即可收藏。"))
+                            } actions: {
+                                Button(language.text("Show all projects", "显示全部项目")) {
+                                    onlyQuick = false
+                                    projectQuery = ""
+                                }
+                            }
+                        } else if visible.isEmpty {
                             ContentUnavailableView {
                                 Label(language.text("No matching projects", "没有匹配的项目"), systemImage: "magnifyingglass")
                             } actions: {
                                 Button(language.text("Show all projects", "显示全部项目")) {
                                     projectQuery = ""
                                     onlyShortlist = false
+                                    onlyQuick = false
                                     searchingProjects = false
                                 }
                             }
@@ -753,6 +770,45 @@ struct LibraryView: View {
         .accessibilityIdentifier("library.more-import")
     }
 
+    private func quickHeader(count: Int) -> some View {
+        HStack {
+            Button {
+                onlyShortlist = false
+                onlyQuick.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: onlyQuick ? "bookmark.fill" : "bookmark")
+                    Text(verbatim: quick.target.title(language == .zhCN)).lineLimit(1)
+                    Text(verbatim: "· \(count)").monospacedDigit()
+                    if onlyQuick { Image(systemName: "xmark.circle.fill") }
+                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }
+            .accessibilityAddTraits(onlyQuick ? .isSelected : [])
+            .accessibilityIdentifier("quick.filter")
+            Spacer()
+            QuickAlbumMenu(albums: quick, zh: language == .zhCN) {
+                onlyQuick = false
+                onlyShortlist = false
+            }
+        }
+    }
+
+    private func quickButton(_ project: MobileProject) -> some View {
+        let included = quick.target.members.contains(project.reviewID)
+        let title = quick.target.title(language == .zhCN)
+        return Button { quick.toggle([project.reviewID]) } label: {
+            Image(systemName: included ? "bookmark.fill" : "bookmark")
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 30, height: 30).background(.black.opacity(0.65), in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(included ? language.text("Remove \(project.name) from \(title)", "从「\(title)」移出\(project.name)") :
+                            language.text("Add \(project.name) to \(title)", "把\(project.name)加入「\(title)」"))
+        .accessibilityValue(included ? "1" : "0")
+        .accessibilityIdentifier("quick.toggle.\(project.reviewID)")
+    }
+
     private func recentTile(_ project: MobileProject, latest: Bool) -> some View {
         let sourceLabel: String? = switch project.source {
         case .raw: "RAW"
@@ -764,6 +820,7 @@ struct LibraryView: View {
             startOpening(.recent(project), projectThumbnail: thumbnail)
         }
         .accessibilityIdentifier(latest ? "library.latest" : "library.recent.\(project.id.lastPathComponent)")
+        .overlay(alignment: .topTrailing) { quickButton(project) }
         .overlay(alignment: .bottomTrailing) {
             Menu {
                 if project.canCreateFullRAWProject {
@@ -813,6 +870,7 @@ struct LibraryView: View {
             defer { refreshing = false }
             do {
                 try await opener.remove(project)
+                quick.replace(project.reviewID)
                 projects.removeAll { $0.id == project.id }
             } catch {
                 errorTitle = language.text("Couldn’t delete project", "项目删除失败")
@@ -838,6 +896,7 @@ struct LibraryView: View {
                     return
                 }
                 onlyShortlist = false
+                onlyQuick = false
                 projects.updateRecent(restored.id, with: restored)
                 batchSummary = language.text("Project restored", "已恢复项目")
                 if needsRAWDecoder {
@@ -961,7 +1020,7 @@ struct LibraryView: View {
         guard schema != nil, !loading else { return }
         switch source {
         case .recent: break
-        case .batch, .local, .embeddedPreview, .fullRAW: onlyShortlist = false
+        case .batch, .local, .embeddedPreview, .fullRAW: onlyShortlist = false; onlyQuick = false
         }
         errorMessage = nil
         errorTitle = nil

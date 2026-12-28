@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import ImageIO
+import CoreImage
 
 typealias ReviewProgress = @Sendable (Int, Int) -> Void
 
@@ -95,7 +96,15 @@ struct ShootLibrary: Sendable {
     }
 
     @concurrent static func preview(_ item: IngestPhotoItem, edge: Int) async -> CGImage? {
-        guard !Task.isCancelled, let source = CGImageSourceCreateWithURL(item.previewURL as CFURL, nil) else { return nil }
+        guard !Task.isCancelled else { return nil }
+        if item.previewURL.pathExtension.lowercased() == "cr3",
+           let frame = RawEmbeddedPreview.thumbnail(item.previewURL, maxEdge: edge),
+           max(frame.image.width, frame.image.height) >= min(edge, 960) {
+            if frame.orientation == .up { return frame.image }
+            let oriented = CIImage(cgImage: frame.image).oriented(frame.orientation)
+            if let image = CIContext().createCGImage(oriented, from: oriented.extent) { return image }
+        }
+        guard let source = CGImageSourceCreateWithURL(item.previewURL as CFURL, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

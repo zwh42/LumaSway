@@ -22,6 +22,8 @@
 
 [Photo skills and preset imports](docs/guides/portable-looks.md) · Choose a task in Agent and review its steps before adding it to your draft. Mac and iPhone share 100 built-in looks and support batch imports of RapidRAW and RawTherapee presets.
 
+[Quick Collection and larger Canon CR3 previews](docs/guides/portable-looks.md)
+
 ## From a burst to a finished set
 
 - **Which frame is sharpest?** Group bursts on import and count each RAW + JPEG pair once. Compare 2–4 photos side by side in the library. Zoom in on the same detail across frames, then press `P` to keep your favorites in Picks. [Culling and comparison](docs/guides/studio-tools.md)

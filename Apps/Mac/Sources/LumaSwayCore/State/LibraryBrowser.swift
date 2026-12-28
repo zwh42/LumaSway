@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 enum LibraryCollection: Hashable {
-    case all, imported, picked, marked, unimported, edited, rated, offline
+    case all, imported, picked, quick, marked, unimported, edited, rated, offline
     case stars(UInt8)
     case lastImport(UUID)
     case topic(LibraryTopic)
@@ -21,6 +21,7 @@ enum LibraryCollection: Hashable {
         switch self {
         case .all: return zh ? "所有照片" : "All Photos"
         case .imported: return AppStrings(language).importedPhotos
+        case .quick: return zh ? "快速收藏" : "Quick Collection"
         case .picked: return AppStrings(language).pickedPhotos
         case .marked: return zh ? "待删除" : "Marked for Deletion"
         case .unimported: return zh ? "未导入" : "Not Imported"
@@ -39,6 +40,7 @@ enum LibraryCollection: Hashable {
         switch self {
         case .all: "square.grid.2x2"
         case .imported: StudioStyle.importedPhotosSymbol
+        case .quick: "bookmark"
         case .picked: StudioStyle.pickedPhotosSymbol
         case .marked: "trash"
         case .unimported: "doc"
@@ -58,6 +60,7 @@ enum LibraryCollection: Hashable {
         switch self {
         case .all: true
         case .imported: photo.imported != nil
+        case .quick: browser.quick.target.members.contains(photo.id)
         case .picked: browser.isPicked(photo)
         case .marked: browser.isMarked(photo)
         case .unimported: photo.imported == nil
@@ -177,6 +180,24 @@ struct GridSelection {
 @MainActor
 @Observable
 final class LibraryBrowser {
+    let quick: QuickAlbums
+
+    func refreshQuickAlbum() {
+        let members = quick.target.members
+        counts[.quick] = photos.lazy.filter { members.contains($0.id) }.count
+        if collection == .quick { filter() }
+    }
+
+    func toggleQuick(_ ids: Set<String>) {
+        quick.toggle(ids)
+        refreshQuickAlbum()
+    }
+
+    func toggleQuickSelection() {
+        if isPreviewing, let selection { toggleQuick([selection]) }
+        else { toggleQuick(selectedIDs) }
+    }
+
     let imports: FavoritePhotoLibrary
     let importer = LibraryImport()
     let deletion = LibraryDeletion()
@@ -288,6 +309,7 @@ final class LibraryBrowser {
     private var openedProjects = [String: URL]()
 
     init(defaults: UserDefaults = .standard, imports: FavoritePhotoLibrary = FavoritePhotoLibrary()) {
+        quick = QuickAlbums(defaults: defaults)
         self.imports = imports
         self.defaults = defaults
         let savedSize = defaults.double(forKey: "libraryThumbnailSize")
@@ -386,7 +408,7 @@ final class LibraryBrowser {
         types = Set(result.map(\.typeName)).sorted()
         let previous = collection
         switch collection {
-        case .all, .imported, .unimported, .picked, .marked, .edited, .stars, .rated: break
+        case .all, .quick, .imported, .unimported, .picked, .marked, .edited, .stars, .rated: break
         case .topic where classification.running: break
         default:
             if counts[collection] == nil { collection = .all }
@@ -400,7 +422,7 @@ final class LibraryBrowser {
         var totals: [LibraryCollection: Int] = [.all: result.count, .picked: imports.pickedPaths.count,
                                                 .marked: deletion.markedPaths.count]
         for photo in result {
-            for category in [LibraryCollection.imported, .unimported, .edited, .offline] where category.includes(photo, in: self) {
+            for category in [LibraryCollection.imported, .quick, .unimported, .edited, .offline] where category.includes(photo, in: self) {
                 totals[category, default: 0] += 1
             }
             let stars = rating(for: photo)
@@ -514,6 +536,7 @@ final class LibraryBrowser {
 
     private func remapReference(_ old: String, to new: String) {
         guard old != new else { return }
+        quick.replace(old, with: new)
         gridSelection.replaceID(old, with: new)
         if editingID == old { editingID = new }
         if let project = openedProjects.removeValue(forKey: old) { openedProjects[new] = project }

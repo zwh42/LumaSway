@@ -62,6 +62,7 @@ struct ReviewInspection: View {
     let language: AppLanguage
     @Binding var settings: ReviewSettings
     let project: MobileProject?
+    let quick: QuickAlbums
     let open: (MobileProject) -> Void
     let match: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -84,7 +85,8 @@ struct ReviewInspection: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ReviewThumbnail(item: item, edge: 1600).frame(height: 280)
+                    ReviewThumbnail(item: item, edge: item.extensionName.lowercased() == "cr3" ? 3072 : 1600)
+                        .frame(height: 280)
                     Picker(language.text("Decision", "选择"), selection: Binding(
                         get: { flag }, set: { settings.mark(item.id, as: $0) }
                     )) {
@@ -122,7 +124,22 @@ struct ReviewInspection: View {
             }
             .navigationTitle(item.displayName)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(language.text("Done", "完成")) { dismiss() }.accessibilityIdentifier("review.done") }
+            .toolbar {
+                if let project {
+                    ToolbarItem(placement: .topBarLeading) {
+                        let included = quick.target.members.contains(project.reviewID)
+                        let name = quick.target.title(language == .zhCN)
+                        Button { quick.toggle([project.reviewID]) } label: {
+                            Label(included ? language.text("Remove from \(name)", "从「\(name)」移出") :
+                                    language.text("Add to \(name)", "加入「\(name)」"),
+                                  systemImage: included ? "bookmark.fill" : "bookmark")
+                        }.accessibilityIdentifier("review.collect")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(language.text("Done", "完成")) { dismiss() }.accessibilityIdentifier("review.done")
+                }
+            }
         }
     }
 

@@ -1,5 +1,15 @@
 # Changelog · 更新记录
 
+## v0.9.0
+
+### Quick Collection and Canon previews · 快速收藏与佳能预览
+
+- Pick a local album in the Mac library. Press Q to collect one photo or a selection. Press again to remove it. Album membership is separate from hearts, ratings and editing history.
+- Mac 图库支持自建收藏相册，选中一张或多张照片后按 Q 加入，再按即可移出。收藏与爱心、星级、编辑历史分开保存。
+- For Canon CR3 files, prefer a larger complete JPEG by pixel count. The Mac review viewer can use embedded detail up to 4096 pixels on the long edge, while full RAW editing stays separate.
+- 佳能 CR3 优先使用像素更多的完整内嵌 JPEG。Mac 快速预览长边最高 4096 像素，完整 RAW 编辑流程保持独立。
+- [Guide](https://github.com/zwh42/LumaSway/blob/v0.9.0/docs/guides/portable-looks.md) · [双端使用说明](https://github.com/zwh42/LumaSway/blob/v0.9.0/docs/guides/portable-looks.zh-CN.md) · [Lap workflow credit / 致谢](https://github.com/zwh42/LumaSway/blob/v0.9.0/THIRD_PARTY_NOTICES)
+
 ## v0.8.0
 
 ### Match your camera and align a shoot · 机内直出与双机校时

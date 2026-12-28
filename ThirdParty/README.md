@@ -60,3 +60,9 @@ No material from these repositories is bundled. NOASSERTION denotes no observed 
 [Sébastien Guyader 的原始色表](https://github.com/sguyader/FilmSim/tree/1453b2b55c48d99a889b1e455f91f6898ba2db41)按 [CC0 1.0](FilmSim/1453b2b/LICENSE) 归档于独立快照 6542c11。运行 `python3 scripts/build_filmsim.py` 从四份原件重建内置 Hald PNG。打包内容及参考项目的区别见[第三方声明](../THIRD_PARTY_NOTICES)。原始文件和转换输出均记录 SHA-256。
 
 The unmodified FilmSim TIFFs and CC0 dedication are in the snapshot above. The offline NumPy and Pillow script generates the four Hald grids in the store crate. Each input and output digest is pinned. RapidRAW v1.7.5 and Sift v0.20.0 informed workflow design. Guangyan v0.5.0 identified FilmSim. None of these three supplied implementation code or shipped data.
+
+## Lap · 2026-12-28
+
+[julyx10/lap](https://github.com/julyx10/lap) · GPL-3.0-or-later · [Quick Collection](https://github.com/julyx10/lap/commit/9ffa0657525a011338be9376ca6a6d446fc75367) · [Canon CR3](https://github.com/julyx10/lap/commit/f8fd319b811a6a2c0d2f3453198d01b58a819bcf)
+
+仅参考两个尚未发布的交互与预览改进，使用弄影已有的本机图库、JPEG 解析器和平台解码器。No source files or assets were imported, so no upstream snapshot was needed.

@@ -199,6 +199,11 @@ struct LibraryReviewStage<MarkControls: View, PhotoMenu: View>: View {
                 let layout = PhotoMarkLayout(width: geometry.size.width, previewScale: library.previewScale)
                 VStack(alignment: .leading, spacing: 6) {
                     markControls(layout)
+                    if library.quick.target.members.contains(photo.id) {
+                        badge(library.quick.target.title(zh), symbol: "bookmark.fill")
+                            .lineLimit(1).padding(.leading, layout.inset)
+                            .allowsHitTesting(false)
+                    }
                     if result?.isRecommended == true {
                         badge(recommendation, symbol: "crown.fill").padding(.leading, layout.inset)
                     }

@@ -198,3 +198,53 @@ private func markBrowser(root: URL, files: [String], missing: Set<String> = []) 
     #expect(browser.deletion.markedPaths.isEmpty && browser.imports.pickedPaths.count == 2)
     #expect(try Data(contentsOf: photos[0].primaryURL) == Data([9]))
 }
+
+@Test @MainActor func quickCollectionRestoresNamesAndKeepsPicksSeparate() async throws {
+    let suite = "album-test-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let indexed = try await markBrowser(root: root, files: ["a.jpg", "b.jpg", "c.jpg"])
+    let browser = LibraryBrowser(defaults: defaults, imports: indexed.imports)
+    browser.replace(with: indexed.photos)
+    let album = browser.quick
+    let first = album.target.id
+    let paths = browser.photos.map(\.id)
+    let picks = browser.imports.pickedPaths
+    browser.select(paths[0])
+    browser.toggleQuickSelection()
+    #expect(browser.counts[.quick] == 1)
+    browser.selectAll()
+    browser.toggleQuickSelection()
+    #expect(album.target.members == Set(paths))
+    browser.choose(.quick)
+    #expect(browser.visible.count == 3)
+    browser.selectAll()
+    browser.toggleQuickSelection()
+    #expect(browser.visible.isEmpty)
+    #expect(browser.imports.pickedPaths == picks)
+    album.nameAlbum("  旅途  ", renaming: false)
+    #expect(album.target.title(false) == "旅途")
+    #expect(!album.validName("旅途", renaming: false))
+    #expect(!album.validName("    ", renaming: false))
+    #expect(!album.validName("Quick Collection", renaming: false))
+    browser.toggleQuick([paths[1]])
+    #expect(browser.visible.map(\.id) == [paths[1]])
+    album.nameAlbum("Trip", renaming: true)
+    let restored = QuickAlbums(defaults: defaults)
+    #expect(restored.target.title(true) == "Trip")
+    #expect(restored.target.members == [paths[1]])
+    let trip = restored.target.id
+    restored.select(first)
+    #expect(restored.target.members.isEmpty)
+    restored.toggle([paths[1]])
+    restored.replace(paths[1], with: "remapped")
+    #expect(restored.albums.allSatisfy { $0.members == ["remapped"] })
+    restored.select(trip)
+    restored.deleteTarget()
+    #expect(restored.target.id == first)
+    restored.replace("remapped")
+    #expect(QuickAlbums(defaults: defaults).target.members.isEmpty)
+    #expect(paths.allSatisfy { FileManager.default.fileExists(atPath: $0) })
+}

@@ -1327,7 +1327,7 @@ fn decode_lightweight_raster(path: &Path) -> Option<DynamicImage> {
 }
 
 /// Extract the largest embedded JPEG preview from a RAW container (TIFF/EXIF/DNG/ARW/NEF/CR2,
-/// Canon CR3 `PRVW` box, or Fujifilm RAF header) in pure Rust without full RAW demosaicing.
+/// Canon CR3 JPEG track or preview box, or Fujifilm RAF header) in pure Rust without full RAW demosaicing.
 fn extract_raw_embedded_preview(
     path: &Path,
     container_orientation: Option<image::metadata::Orientation>,
@@ -1352,48 +1352,9 @@ fn extract_raw_embedded_preview(
         }
     }
 
-    // 2. Canon CR3: ISO BMFF ("ftypcrx "), scan for `PRVW` box containing JPEG bytes.
-    if buf.len() >= 12 && &buf[4..12] == b"ftypcrx "
-        && let Some(img) = extract_cr3_prvw(&buf, container_orientation)
-    {
-        return Some(img);
-    }
-
-    // 3. General TIFF/EXIF-based RAW (ARW, NEF, CR2, DNG, ORF, RW2, PEF):
-    // Walk JPEG segments accurately so nested APP1 EXIF thumbnails do not truncate the full preview.
+    // A CR3 PRVW is often smaller than the JPEG in its image track.
+    // Use the same bounded, marker-aware ranking as camera match and the Apple shells.
     extract_largest_embedded_jpeg(&buf, container_orientation)
-}
-
-fn extract_cr3_prvw(
-    bytes: &[u8],
-    container_orientation: Option<image::metadata::Orientation>,
-) -> Option<DynamicImage> {
-    // Search for "PRVW" 4CC box marker.
-    let needle = b"PRVW";
-    let mut pos = 0usize;
-    while pos + 20 <= bytes.len() {
-        if let Some(rel) = bytes[pos..].windows(4).position(|w| w == needle) {
-            let marker = pos + rel;
-            if marker >= 4 && marker + 20 <= bytes.len() {
-                let jpeg_len = u32::from_be_bytes([
-                    bytes[marker + 16],
-                    bytes[marker + 17],
-                    bytes[marker + 18],
-                    bytes[marker + 19],
-                ]) as usize;
-                let jpeg_start = marker + 20;
-                if let Some(img) =
-                    decode_embedded_jpeg_slice(bytes, jpeg_start, jpeg_len, container_orientation)
-                {
-                    return Some(img);
-                }
-            }
-            pos = marker + 4;
-        } else {
-            break;
-        }
-    }
-    extract_largest_embedded_jpeg(bytes, container_orientation)
 }
 
 /// Locate a complete JPEG in a camera header so a platform thumbnailer can
@@ -1439,7 +1400,24 @@ fn embedded_jpeg_candidates(bytes: &[u8]) -> Vec<(usize, usize)> {
         i += 1;
     }
 
-    // Try largest candidates first (full embedded preview rather than tiny 160x120 EXIF thumb).
+    if bytes.get(4..12) == Some(b"ftypcrx ") {
+        // Encoded size is a poor proxy for detail: metadata and compression differ.
+        // Read dimensions once per candidate, before allocating decoded pixels.
+        let mut ranked: Vec<_> = candidates
+            .into_iter()
+            .filter_map(|(start, len)| {
+                let jpeg = bytes.get(start..start + len)?;
+                let (w, h) = ImageReader::with_format(std::io::Cursor::new(jpeg), ImageFormat::Jpeg)
+                    .into_dimensions()
+                    .ok()?;
+                let pixels = u64::from(w) * u64::from(h);
+                (1..=48_000_000).contains(&pixels).then_some((pixels, start, len))
+            })
+            .collect();
+        ranked.sort_by_key(|&(pixels, _, _)| std::cmp::Reverse(pixels));
+        return ranked.into_iter().map(|(_, start, len)| (start, len)).collect();
+    }
+    // Preserve the established byte-size ordering for other camera formats.
     candidates.sort_by_key(|c| std::cmp::Reverse(c.1));
     candidates
 }
@@ -4438,6 +4416,37 @@ mod tests {
         )
         .expect("should apply container orientation");
         assert_eq!(rotated.dimensions(), (120, 160));
+    }
+
+    #[test]
+    fn cr3_prefers_pixels_over_padding_and_recovers_from_a_truncated_track() {
+        let mut small = Vec::new();
+        make_patterned_image(1, 2, 0)
+            .write_to(&mut std::io::Cursor::new(&mut small), ImageFormat::Jpeg)
+            .unwrap();
+        let mut large = Vec::new();
+        DynamicImage::new_rgb8(640, 480)
+            .write_to(&mut std::io::Cursor::new(&mut large), ImageFormat::Jpeg)
+            .unwrap();
+        let mut padding = vec![0xff, 0xe2, 0x80, 0x00];
+        padding.resize(32770, 0);
+        small.splice(2..2, padding);
+        assert!(small.len() > large.len());
+        let mut raw = b"1234ftypcrx ".to_vec();
+        raw.resize(64, 0);
+        raw.extend_from_slice(b"PRVW");
+        raw.extend_from_slice(&[0; 12]);
+        raw.extend_from_slice(&(small.len() as u32).to_be_bytes());
+        let preview = raw.len();
+        raw.extend_from_slice(&small);
+        let full = raw.len();
+        raw.extend_from_slice(&large);
+        assert_eq!(embedded_preview_range(&raw), Some(full..raw.len()));
+        let portrait = extract_largest_embedded_jpeg(&raw, image::metadata::Orientation::from_exif(6)).unwrap();
+        assert_eq!(portrait.dimensions(), (480, 640));
+        raw.truncate(raw.len() - 2);
+        assert_eq!(embedded_preview_range(&raw), Some(preview..full));
+        assert_eq!(extract_largest_embedded_jpeg(&raw, None).unwrap().dimensions(), (160, 120));
     }
 
     #[test]

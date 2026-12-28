@@ -2,6 +2,8 @@
 
 正式支持页面使用 https://beyondthisday.cc/lumasway/support/ ，隐私政策使用 https://beyondthisday.cc/lumasway/privacy/ 。以项目设置为准，归档时不要再传入旧的支持网址。
 
+**2026-12-28 · iOS 0.1.8（26）** · [快速收藏与佳能预览](byok-0.1.8/README.md)
+
 **2026-12-28 · iOS 0.1.7（25）** · [匹配机内直出、四款内置胶片与双机校时](byok-0.1.7/README.md) · [送审验收](../../../docs/planning/ios-verification.md)
 
 **2026-12-27 · iOS 0.1.6（24）** · [固定风格、画布调节、导出检查与暮蓝图标](byok-0.1.6/README.md) · [验收记录](../../../docs/planning/ios-verification.md)

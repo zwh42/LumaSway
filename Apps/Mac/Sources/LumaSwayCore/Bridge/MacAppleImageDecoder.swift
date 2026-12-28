@@ -104,24 +104,20 @@ enum MacAppleImageDecoder {
         return try RustSession.openAppleImage(ciImage, sourceKind: sourceKind, projectDir: projectDir, originalToImport: inputURL)
     }
 
-    /// Read only a grid-sized camera preview. Some ImageIO readers initialize the
+    /// Read a camera preview for the grid or a larger Canon review image. Some ImageIO readers initialize the
     /// entire RAW plug-in before showing the first tile. The ingest parser can
     /// locate an embedded JPEG without opening the sensor stream. ImageIO
     /// still performs the downsampling, color management and orientation.
     static func embeddedGridThumbnail(url: URL, maxEdge: Int) -> NSImage? {
-        guard (1...1120).contains(maxEdge),
+        let canon = url.pathExtension.lowercased() == "cr3"
+        guard (1...(canon ? 4096 : 1120)).contains(maxEdge),
               ["cr3", "nef", "orf", "raf"].contains(url.pathExtension.lowercased()),
               url.isFileURL, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
               let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
-        guard let prefix = try? file.read(upToCount: 8 * 1024 * 1024) else { return nil }
-        let range = prefix.withUnsafeBytes { bytes in
-            lumasway_ingest_embedded_jpeg_range(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
-        }
-        guard range.offset > 0, range.offset <= prefix.count, range.len > 0, range.len <= prefix.count - range.offset else {
-            return nil
-        }
-        let jpeg = prefix.subdata(in: range.offset..<(range.offset + range.len))
+        guard let prefix = try? file.read(upToCount: canon ? CameraJPEG.limit : 8 * 1024 * 1024),
+              let range = CameraJPEG.range(in: prefix) else { return nil }
+        let jpeg = prefix.subdata(in: range)
         guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
               CGImageSourceGetType(source) as String? == "public.jpeg",
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -129,6 +125,7 @@ enum MacAppleImageDecoder {
               let height = properties[kCGImagePropertyPixelHeight] as? Int,
               let photo = try? RustSession.photoMetadata(at: url),
               let originalWidth = photo.width, let originalHeight = photo.height, let orientation = photo.orientation,
+              !canon || max(width, height) >= maxEdge,
               gridPreviewFits(width: width, height: height,
                               orientation: properties[kCGImagePropertyOrientation] as? Int ?? 1,
                               originalWidth: Int(originalWidth), originalHeight: Int(originalHeight),

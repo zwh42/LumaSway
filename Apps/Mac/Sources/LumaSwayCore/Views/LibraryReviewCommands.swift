@@ -14,6 +14,8 @@ public struct LibraryReviewItems: View {
         Group {
             selection
             Divider()
+            item("切换快速收藏", "Toggle Quick Collection", "q") { library.toggleQuickSelection() }
+                .disabled(library.selection == nil)
             flags
             Menu(zh ? "星级" : "Rating", systemImage: "star") {
                 ratings(advance: false)
@@ -187,6 +189,10 @@ struct LibraryKeyboardRegion: NSViewRepresentable {
             }
             if (flags == .command || flags == .control) && key == "a" && !vm.library.isPreviewing {
                 vm.library.selectAll()
+                return nil
+            }
+            if flags.isEmpty && key == "q" {
+                if !event.isARepeat { vm.library.toggleQuickSelection() }
                 return nil
             }
             let advance = flags == .shift
