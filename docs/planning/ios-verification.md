@@ -4,10 +4,11 @@
 
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
-## 2026-12-28 · iPhone 0.1.8 (26) 上传 / App Store Connect upload
+## 2026-12-28 · iPhone 0.1.8 (26) 送审 / App Review submission
 
 - [快速收藏与 CR3 验收 / Verification](quick-album-verification.md) · [审核与测试说明 / Review materials](../../Apps/iOS/Release/byok-0.1.8/README.md). Build 26 was accepted as `VALID`. Read back both TestFlight localizations. The device target still uses native-tls and Apple Security. Build 25 and 26 linked the same system frameworks and imported the same TLS and CryptoKit symbols. The existing export compliance setting was retained.
-- 创建新版时 Apple 返回状态冲突。0.1.7 (25) 正在等待审核，0.1.6 在售，0.1.8 未送审。保留既有审核队列、测试人员、定价和地区。No review submission was withdrawn.
+- 初次上传时 0.1.7 (25) 仍在等待审核。经确认撤回后，替换版本号和构建，合并 0.1.8 与 0.1.7 的中英文更新说明。审核备注与商店文案已回读，保留既有大陆审核披露。未更改定价、地区或测试人员。
+- At 12:37:18 UTC+8 on 2026-12-28, Apple accepted a fresh review submission for 0.1.8 (26). Both the submission and version read back as `WAITING_FOR_REVIEW`, with build 26 `VALID` and `AFTER_APPROVAL` selected. The live iOS version at submission was 0.1.6.
 
 ## 2026-12-28 · iPhone 0.1.7 (25) 送审 / App Review submission
 

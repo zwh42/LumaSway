@@ -2,9 +2,10 @@
 
 2026-12-12 · [发行配置与操作 / Release workflow](../../distribution/mac-app-store/README.md) · [Mac 支持](https://beyondthisday.cc/lumasway/support/) · [Mac privacy](https://beyondthisday.cc/en/lumasway/privacy/)
 
-## 2026-12-28 · Mac 0.9.0 (10) 上传 / Mac App Store upload
+## 2026-12-28 · Mac 0.9.0 (10) 送审 / App Review submission
 
-- [快速收藏与 CR3 验收 / Verification](quick-album-verification.md) · [中英文更新说明](../../distribution/mac-app-store/README.md). The offline package passed sandbox, permission and signature verification. Build 10 was `VALID` and the two TestFlight localizations matched the release files. Apple blocked draft creation while 0.7.0 (8) was `WAITING_FOR_REVIEW`. 0.5.0 was live. 保留先前审核位置，0.9.0 商店构建尚未送审。
+- [快速收藏与 CR3 验收 / Verification](quick-album-verification.md) · [中英文更新说明](../../distribution/mac-app-store/README.md). The offline package passed sandbox, permission and signature verification. Build 10 was `VALID` and the two TestFlight localizations matched the release files. Apple blocked draft creation while 0.7.0 (8) was `WAITING_FOR_REVIEW`. 0.5.0 was live. 经确认撤回 0.7.0 (8)，改送 0.9.0 (10)。合并 0.9.0 和 0.8.0 的中英文更新说明，核对审核备注及商店说明，未调整售价或销售地区。
+- At 12:37:18 UTC+8 on 2026-12-28, Apple accepted the new Mac submission. Both the review submission and the version reported `WAITING_FOR_REVIEW`. The attached build was 10, processing was `VALID` and release was `AFTER_APPROVAL`.
 - 2026-12-28 12:26:32 UTC+8，[发布任务 17](https://github.com/zwh42/LumaSway/actions/runs/52222126851)将 [v0.9.0](https://github.com/zwh42/LumaSway/releases/tag/v0.9.0) 标记为最新正式版。直装包由 GitHub 独立构建，使用临时签名，未经 Apple 公证。Four public files matched GitHub’s SHA-256 digests. The checksum list verified all three packages. Both the mounted DMG and the extracted ZIP passed signature and Lap attribution checks. All five helpers matched the CLI archive and both CLI copies reported 0.9.0. DMG SHA-256 `3672e17cf37e5d1ff29f8830f68b9a77c371833f3b4a9d5d25d0bee8bdd883ea`.
 
 ## 2026-12-28 · Mac 0.8.0 (9) 公开下载与商店构建 / Direct release and store upload
