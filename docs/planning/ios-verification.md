@@ -4,6 +4,11 @@
 
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
+## 2026-12-28 · iPhone 0.1.7 (25) 送审 / App Review submission
+
+- [相机工具与回归 / Camera tools and regression](camera-tools-verification.md) · [发行提交 / Release commit](https://github.com/zwh42/LumaSway/commit/3ebfbf7a955cce66e2cdbd9086eb9ab4e559a57d). AppStoreBYOK 归档与导出通过。中英商店更新、审核与 TestFlight 说明已回读。保留大陆服务商授权和备案覆盖材料缺口说明，未调整地区、价格或测试人员。
+- Both `asc validate` and `asc review doctor` reported zero errors, zero warnings and three informational checks. Submitted at 11:23:55 UTC+8. Apple reported `VALID` for build 25, `WAITING_FOR_REVIEW` for 0.1.7 and `AFTER_APPROVAL` for release. The live version was 0.1.6.
+
 ## 2026-12-27 · iPhone 0.1.6 (24) 送审 / App Review submission
 
 - **归档 / Archive** · [4236a4b](https://github.com/zwh42/LumaSway/commit/4236a4b41d87f3bd5500736bfd2d7300d992e445) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1, AppStoreBYOK. IPA SHA-256 `44abbca62216cdb436e8f4b134f1fc2db227a23269196caca3c3e88bd667cc57`. [校验脚本](../../Apps/iOS/Release/verify-ipa.py)核对签名包、支持页、备案号与双语隐私政策。The signed package targets iPhone only, iOS 27.0+, SDK 27.3. The asset catalog contains three opaque 1024 px icon variants.

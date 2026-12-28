@@ -4,6 +4,13 @@
 
 [项目约束](../../AGENTS.md) · [中文架构](../architecture/architecture.zh-CN.md) · [Architecture](../architecture/architecture.md) · [CI](../../.github/workflows/ci.yml)
 
+## 2026-12-28 · 0.8.0 / iPhone 0.1.7
+
+[发布源码](https://github.com/zwh42/LumaSway/commit/3ebfbf7a955cce66e2cdbd9086eb9ab4e559a57d) · [相机工具 / Camera tools](camera-tools-verification.md) · [Mac](mac-store-verification.md) · [iPhone](ios-verification.md)
+
+- [平台 CI](https://github.com/zwh42/LumaSway/actions/runs/52216189641) 的 Android ARM64 与 Windows x64 MSVC 检查通过。Windows 另测应用层。11:32 UTC+8 时，托管 Mac 任务尚在排队。Apple 测试证据来自本机。No Android or Windows app was linked or tested on a device.
+- The synchronous `lumasway_session_import_film` entry point was exercised through both Apple bridges. Camera matching and clock alignment reuse the existing match and regroup calls. 本机交叉编译器缺失的结果单独保留。CLI、MCP 与原生入口的校验范围见相机工具验收。
+
 ## 2026-12-27 · 0.7.0 / iPhone 0.1.6
 
 [发布源码](https://github.com/zwh42/LumaSway/commit/4236a4b41d87f3bd5500736bfd2d7300d992e445) · [平台 CI](https://github.com/zwh42/LumaSway/actions/runs/52070024172) · [Mac](mac-store-verification.md) · [iPhone](ios-verification.md)

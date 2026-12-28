@@ -2694,7 +2694,12 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
         let project = try library.create(from: photo)
         let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        #if LUMASWAY_REVIEWED_BYOK
+        var config = ProviderConfiguration(profile: "openrouter", endpoint: "https://openrouter.ai/api/v1",
+                                           model: "test", eligibleAccount: true)
+        #else
         var config = ProviderConfiguration(profile: "ollama", endpoint: "http://127.0.0.1:1/v1", model: "test")
+        #endif
         let source = try await LearnLookInput.load(photo)
         model.prompt = "Match my references"
         model.references = AgentReferences(before: nil, after: source)

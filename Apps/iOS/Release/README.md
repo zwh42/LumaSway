@@ -1,5 +1,7 @@
 # LumaSway iOS release preparation
 
+**2026-12-28 · iOS 0.1.7 (25)** · [Match the camera JPEG, try four FilmSim looks and align two camera clocks](byok-0.1.7/README.md) · [Submission checks](../../../docs/planning/ios-verification.md)
+
 **2026-12-27 · iOS 0.1.6 (24)** · [Pin looks, adjust on canvas, inspect exports and see the new icon](byok-0.1.6/README.md) · [Verification](../../../docs/planning/ios-verification.md)
 
 [StoreScreenshots](../UITests/StoreScreenshots.swift) captures six views per language and size in AppStoreBYOK. The sequence shows an A/B comparison, adjustment tools, the look gallery, export choices, a local tutorial and camera import. The comparison uses A01 and L03 at the same crop. The test checks that the visible sample photographs have rendered before it saves the gallery. Use [prepare-screenshots.py](prepare-screenshots.py) to check 1320 × 2868 and 1206 × 2622 PNGs and pack all 24 files. Use a fresh output directory for each release. Pass `--legacy` for an earlier four-image set.

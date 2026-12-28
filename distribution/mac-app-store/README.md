@@ -1,5 +1,7 @@
 # LumaSway for Mac · 弄影 Mac 商店版
 
+**0.8.0 (9)** · [机内直出、四款内置胶片与双机校时](metadata/0.8.0-zh-Hans.json) · [Camera reference, films and clock alignment](metadata/0.8.0-en-US.json) · [验收 / Verification](../../docs/planning/camera-tools-verification.md)
+
 **0.7.0 (8)** · [中文更新和测试说明](metadata/0.7.0-zh-Hans.json) · [Release and test notes](metadata/0.7.0-en-US.json) · [暮蓝反转片](../../assets/brand/slide/README.zh-CN.md) · [Dusk icon](../../assets/brand/slide/README.md)
 
 [简体中文](#zh) · [Verification / 验收](../../docs/planning/mac-store-verification.md) · [English listing](metadata/en-US.json) · [中文文案](metadata/zh-Hans.json) · [Review notes / 审核备注](review-notes.txt)

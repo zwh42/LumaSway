@@ -2,6 +2,12 @@
 
 2026-12-12 · [发行配置与操作 / Release workflow](../../distribution/mac-app-store/README.md) · [Mac 支持](https://beyondthisday.cc/lumasway/support/) · [Mac privacy](https://beyondthisday.cc/en/lumasway/privacy/)
 
+## 2026-12-28 · Mac 0.8.0 (9) 公开下载与商店构建 / Direct release and store upload
+
+- [相机工具验收 / Camera tests](camera-tools-verification.md) · [发行提交 / Release commit](https://github.com/zwh42/LumaSway/commit/3ebfbf7a955cce66e2cdbd9086eb9ab4e559a57d). Mac 商店包仅使用本机顾问。Apple 已处理构建 9，状态为 `VALID`，两种语言的 TestFlight 说明已回读，未增加测试人员。Apple blocked version creation while 0.7.0 (8) was `WAITING_FOR_REVIEW`. The existing review was left in place. At 11:30 UTC+8, 0.5.0 was live and 0.8.0 had not been submitted.
+- 本机运行 `./scripts/build_macos_app.sh` 和 `./scripts/package_macos_release.sh`。完整替换应用后，`codesign --verify --deep --strict /Applications/LumaSway.app` 通过，重新打开后确认进程与 CLI 版本。The queued [publish job](https://github.com/zwh42/LumaSway/actions/runs/52216235025) was cancelled to avoid a second upload. The verified local packages were published as [v0.8.0](https://github.com/zwh42/LumaSway/releases/tag/v0.8.0) at 11:29:11 UTC+8. The direct build uses an ad-hoc signature without Apple notarization.
+- 从公开地址回下载四个附件，逐字节比对通过。[SHA256SUMS.txt](https://github.com/zwh42/LumaSway/releases/download/v0.8.0/SHA256SUMS.txt) 校验三份发行包通过。DMG SHA-256 `8a07b4a35a4b04dbddab9e919d98b61cfdb8485dd5ef84940e8c4d10b61491d2`. Both the mounted DMG and extracted ZIP passed strict signature checks and included the FilmSim notices. All five helpers matched the standalone archive. Both CLI copies reported 0.8.0.
+
 ## 2026-12-27 · Mac 0.7.0 (8) 构建 / Distribution builds
 
 - **归档 / Archive** · [4236a4b](https://github.com/zwh42/LumaSway/commit/4236a4b41d87f3bd5500736bfd2d7300d992e445) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1. [商店配置](../../distribution/mac-app-store/README.md)使用 Apple 芯片、macOS 15+、沙盒、本机顾问和用户选择的文件权限。The package passed signature, sandbox, resource and offline checks. The installed icon matches the [Dusk artwork](../../assets/brand/slide/README.md). PKG SHA-256 `e61baef6f1b2b9294a81dfefd29601ca3a3179e651b73fac914b0d4c21662935`.
