@@ -424,6 +424,11 @@ func rawHelperMatchesNativeProjectAndPixels() throws {
     let project = root.appending(path: "raw.photoproj")
     let session = try #require(try MacAppleImageDecoder.createSessionIfNeeded(inputURL: source, projectDir: project))
     let initial = try session.inspect(includeStats: false).project
+    let camera = try session.matchCamera(language: .en)
+    let command = try runCLI(LearnedLook.self, "match", "--project", project.path, "--mode", "camera")
+    #expect(camera.operations == command.operations)
+    #expect(!camera.operations.isEmpty)
+    #expect(try session.inspect(includeStats: false).project.currentRevision == 0)
     let edit = EditPlanPayload(schemaVersion: 1, assetId: initial.assetId, baseRevision: 0, requestId: "raw",
                                 summary: nil, intentUnderstanding: nil, operations: [
                                     .init(op: "set", id: "light.exposure", value: .number(0.3))])
@@ -499,4 +504,25 @@ func rapidRawPresetParity() async throws {
     #expect(try session.applyPlan(converted.plan, strength: 0.5).recipe == recipe)
     #expect(try session.undo().recipe == before.recipe)
     #expect(try digest(source) == original)
+}
+
+@Test func bundledFilmsUsePortableAssetsAndRejectCameraMatchingOnRaster() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = repoRoot.appending(path: "docs/planning/ios-prototype/rainy-street.jpg")
+    let project = root.appending(path: "film.photoproj")
+    let session = try RustSession.create(inputURL: source, projectDir: project)
+    #expect(throws: BridgeError.self) { try session.matchCamera(language: .zhCN) }
+    for film in FilmLook.allCases {
+        let record = try session.importFilm(film)
+        #expect(record.size == 64)
+        #expect(try digest(project.appending(path: record.relativePath)) == record.sha256)
+        if FileManager.default.isExecutableFile(atPath: cli.path) {
+            let other = try runCLI(LutRecord.self, "lut", "import", "--builtin", film.rawValue, "--project", project.path)
+            #expect(other == record)
+        }
+    }
+    let info = try session.inspect(includeStats: false).project
+    #expect(info.luts.count == 4 && info.currentRevision == 0)
 }

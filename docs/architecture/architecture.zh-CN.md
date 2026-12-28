@@ -133,3 +133,7 @@ Apple 应用将本机预设库与照片项目分开保存。`EditRecipe::preset_
 - **CLI 契约**：`--json` 输出严格单对象 JSON，固定退出码 `0–8`，支持 `--plan -` 标准输入管道。
 - **MCP 服务器** `lumasway mcp` 提供换行分隔的 JSON-RPC 2.0 stdio 服务，支持发现、诊断、校验、提交、撤销/重做和导出。`compare_grading` 和 CLI 的 `compare` 共用本地 sRGB 成片测量，可对照当前配方、参考图和未提交方案，也能在各自画面坐标下取样并读取 Lab D65。 [参考图仿色练习](../guides/color-grading-first-principles.zh-CN.md#reference-grading)
 - **画质与算法验证**：内置 `CIEDE2000 ΔE`、`PSNR`、`SSIM` 指标与多厂商 CC0 RAW 样片清单（[fixtures/raw-corpus.json](../../fixtures/raw-corpus.json)）。
+
+## 相机工具与便携色表
+
+共享成像层负责 JPEG 提取与目录校时。应用层使用项目原片和配方拟合候选。存储层校验并登记内置 Hald 资源。新增同步 C 接口 `lumasway_session_import_film`，调用期间借用 UTF-8 标识，返回 JSON 或错误须用 `lumasway_string_free` 释放。匹配与重分组沿用现有入口。

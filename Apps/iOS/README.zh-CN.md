@@ -38,6 +38,8 @@
 
 <a id="ios-offline-review"></a>
 
+[匹配机内直出、四款内置 FilmSim 胶片和双机校时](../../docs/guides/portable-looks.zh-CN.md)
+
 [摄影技能与预设导入](../../docs/guides/portable-looks.zh-CN.md) · 在 Agent 中选择摄影技能，审阅步骤后加入草稿。Mac 与 iPhone 共用 100 套内置配方，支持批量导入 RapidRAW 与 RawTherapee 预设。
 
 ## 离线选片

@@ -280,6 +280,33 @@ impl Search<'_> {
     }
 }
 
+// Camera mode only consumes a bounded embedded JPEG. Never render the RAW
+// into its own reference and never accept an EXIF thumbnail as a style sample.
+fn camera_reference(path: &Path, zh: bool) -> Result<(image::DynamicImage, Option<Vec<u8>>), String> {
+    use image::ImageDecoder;
+    use std::io::{Cursor, Read};
+    let unavailable = || local(zh, "找不到可用的机内 JPEG（短边至少 480 像素）。请另选参考图。",
+        "No usable camera JPEG (minimum short edge 480 px). Choose a reference photo instead.");
+    let mut header = Vec::new();
+    std::fs::File::open(path).map_err(|_| unavailable())?
+        .take(crate::ingest::PREVIEW_PREFIX_LIMIT as u64)
+        .read_to_end(&mut header).map_err(|_| unavailable())?;
+    let range = crate::ingest::embedded_preview_range(&header).ok_or_else(unavailable)?;
+    let mut decoder = image::codecs::jpeg::JpegDecoder::new(Cursor::new(&header[range]))
+        .map_err(|_| unavailable())?;
+    let (w, h) = decoder.dimensions();
+    if w.min(h) < 480 || u64::from(w) * u64::from(h) > 48_000_000 {
+        return Err(unavailable());
+    }
+    let profile = decoder.icc_profile().map_err(|_| unavailable())?;
+    let orientation = decoder.orientation().ok();
+    let mut photo = image::DynamicImage::from_decoder(decoder).map_err(|_| unavailable())?;
+    if let Some(orientation) = orientation {
+        photo.apply_orientation(orientation);
+    }
+    Ok((photo, profile))
+}
+
 /// Fit a rendered reference from a different scene. Errors are OKLab style
 /// distances ×100 on a separate verification grid. Strength is applied once.
 #[allow(clippy::too_many_arguments)]
@@ -293,7 +320,7 @@ pub fn match_look(
     protect_skin: bool,
     zh: bool,
 ) -> Result<LearnedLook, String> {
-    if !matches!(mode, "tone" | "color" | "full") || !(0.0..=1.0).contains(&strength) {
+    if !matches!(mode, "tone" | "color" | "full" | "camera") || !(0.0..=1.0).contains(&strength) {
         return Err(local(
             zh,
             "模式应为 tone、color 或 full，强度范围为 0 至 1。",
@@ -312,7 +339,16 @@ pub fn match_look(
     // Sample the reference on the same pixel centers as the original.
     // Mixing display-resized references and linear-light sources would create
     // spurious corrections even for two identical photographs.
-    let (reference, profile) = read_reference(reference, zh)?;
+    let (reference, profile, mode) = if mode == "camera" {
+        if !source.classification.is_raw() {
+            return Err(local(zh, "需要完整 RAW 解码。", "A full RAW decode is required."));
+        }
+        let (photo, profile) = camera_reference(reference, zh)?;
+        (photo, profile, "full")
+    } else {
+        let (photo, profile) = read_reference(reference, zh)?;
+        (photo, profile, mode)
+    };
     let measure = |edge| {
         let (w, h, n) = dimensions(reference.width(), reference.height(), edge);
         let grid = reference.resize_exact(w * n, h * n, image::imageops::FilterType::Nearest);
@@ -455,6 +491,21 @@ mod tests {
         apply_plan_with_strength(base, &plan, class, &[], 1.)
             .unwrap()
             .0
+    }
+
+    #[test]
+    fn camera_jpeg_must_be_complete_and_large_enough() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.nef");
+        for edge in [160, 512] {
+            let mut bytes = b"II*\0".to_vec();
+            let img = RgbImage::from_fn(edge, edge, |x, y| Rgb([x as u8, y as u8, (x ^ y) as u8]));
+            image::codecs::jpeg::JpegEncoder::new(&mut bytes).encode_image(&img).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            assert_eq!(camera_reference(&path, false).is_ok(), edge == 512);
+            std::fs::write(&path, &bytes[..bytes.len()-1]).unwrap();
+            assert!(camera_reference(&path, true).is_err());
+        }
     }
 
     #[test]

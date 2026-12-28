@@ -1423,6 +1423,21 @@ public final class EditorViewModel {
         showToast(batch.save(to: &localPresets, language: language))
     }
 
+    func previewFilm(_ film: FilmLook) async {
+        guard let session, let project = inspect, canAdjust, !readingLook, !isGeneratingAI else { return }
+        readingLook = true
+        defer { readingLook = false }
+        do {
+            let record = try await Task.detached(priority: .userInitiated) { try session.importFilm(film) }.value
+            guard self.session === session else { return }
+            inspect = try session.inspect(includeStats: false).project
+            guard canAdjust, !isGeneratingAI, inspect?.currentRevision == project.currentRevision else { return }
+            selectLut(sha256: record.sha256, strength: 0.85)
+        } catch {
+            if self.session === session { errorMessage = error.localizedDescription }
+        }
+    }
+
     func importLook(_ kind: LookFile, at url: URL) async {
         guard let session, let project = inspect, canAdjust, !readingLook, !isGeneratingAI else { return }
         readingLook = true
@@ -2027,6 +2042,7 @@ public final class EditorViewModel {
 
 extension EditorViewModel {
     enum Lesson: Sendable {
+        case camera(protectSkin: Bool)
         case pair(before: URL, after: URL)
         case match(reference: URL, mode: RustSession.MatchMode, protectSkin: Bool)
         case tutorial(String)
@@ -2043,6 +2059,8 @@ extension EditorViewModel {
         let catalog = controls
         let result = try await Task.detached(priority: .userInitiated) {
             switch lesson {
+            case let .camera(protectSkin):
+                try session.matchCamera(protectSkin: protectSkin, language: lang)
             case let .external(json):
                 try ExternalAgentBridge.readProposal(json, controls: catalog, language: lang)
             case let .pair(before, after):
@@ -2061,7 +2079,11 @@ extension EditorViewModel {
                 ? "未找到更接近参考图的调整。可更换匹配模式或参考图。"
                 : "No adjustment improved the match. Try another mode or reference photo.")
         }
+        if case .camera = lesson, result.operations.isEmpty {
+            throw BridgeError.rustError(zh ? "当前版本已接近机内直出。" : "Already close to the camera rendering.")
+        }
         let (kind, title) = switch lesson {
+        case .camera: ("camera", zh ? "匹配机内直出" : "Match camera JPEG")
         case .pair: ("pair", zh ? "修前修后" : "Before & After")
         case .match: ("match", zh ? "参考图对色" : "Match reference")
         case .tutorial: ("tutorial", zh ? "文字教程" : "Tutorial")

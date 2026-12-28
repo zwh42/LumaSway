@@ -94,7 +94,7 @@ pub(super) fn read(
     Ok((bytes, table))
 }
 
-fn hald_png(bytes: &[u8]) -> Result<Lut3d, String> {
+pub(super) fn hald_png(bytes: &[u8]) -> Result<Lut3d, String> {
     // Level L is L³ by L³ pixels. L=8 is the largest level that fits a
     // 65-point grid. Check dimensions in the decoder before pixel allocation.
     let mut limits = Limits::default();

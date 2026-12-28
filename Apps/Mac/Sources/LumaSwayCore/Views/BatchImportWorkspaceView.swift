@@ -334,6 +334,13 @@ public struct BatchImportWorkspaceView: View {
                     .foregroundStyle(StudioStyle.tint)
             }
 
+            if let catalog = batch.catalog {
+                ClockAlignmentButton(items: catalog.items, zh: zh) { ids in
+                    batch.sortOrder = .captureTime
+                    batch.triggerInstantRegroup(clockAnchors: ids)
+                }
+            }
+
             Picker(
                 zh ? "分组粒度" : "Preset",
                 selection: Binding(

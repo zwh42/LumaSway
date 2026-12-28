@@ -866,6 +866,9 @@ pub unsafe extern "C" fn lumasway_session_match_look_json(
             let mode = read_c_str(mode, "mode")?;
             let info = session.store().inspect().map_err(|e| e.to_string())?;
             let assets = session.store().render_assets(&info.recipe).map_err(|e| e.to_string())?;
+            if mode == "camera" {
+                return lumasway_app::match_camera(session.store(), session.original(), &info, strength, protect_skin, zh);
+            }
             lumasway_imaging::match_look::match_look(
                 session.original(),
                 &info.recipe,
@@ -952,6 +955,21 @@ pub unsafe extern "C" fn lumasway_session_import_mask_json(
         file_json(path, err_out, |path| {
             let session = session.as_ref().ok_or("null session")?;
             session.store().import_mask(path).map_err(|e| e.to_string())
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lumasway_session_import_film(
+    session: *const LumaSwaySession,
+    id: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    unsafe {
+        result_json(err_out, || {
+            let session = session.as_ref().ok_or("null session")?;
+            let id = read_c_str(id, "film id")?;
+            session.store().import_film(&id).map_err(|e| e.to_string())
         })
     }
 }

@@ -186,6 +186,29 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         await model.finishThumbnailUpdate()
     }
 
+    func testBundledFilmsAndCameraGuard() async throws {
+        let (root, library) = temporaryLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try XCTUnwrap(Bundle.main.url(forResource: "rainy-street", withExtension: "jpg"))
+        let project = try library.create(from: photo)
+        let model = EditorModel(project, schema: try RustSession.loadSchema(), library: library)
+        XCTAssertThrowsError(try project.session.matchCamera(language: .en))
+        for film in FilmLook.allCases {
+            await model.previewFilm(film, language: .en)
+            let selected = try XCTUnwrap(model.previewLUT)
+            XCTAssertEqual(selected.strength, 0.85)
+            XCTAssertEqual(model.info.luts.first { $0.sha256 == selected.sha256 }?.size, 64)
+            XCTAssertEqual(model.info.currentRevision, 0)
+        }
+        XCTAssertEqual(Set(model.info.luts.map(\.sha256)).count, 4)
+        let plan = EditPlanPayload(schemaVersion: 1, assetId: model.info.assetId, baseRevision: 0,
+                                   requestId: UUID().uuidString, summary: "FilmSim", intentUnderstanding: nil,
+                                   operations: try XCTUnwrap(model.manualDraft?.operations))
+        _ = try project.session.previewPlan(plan, strength: 1)
+        XCTAssertEqual(try project.session.applyPlan(plan).currentRevision, 1)
+        XCTAssertNil(try project.session.undo().recipe.lookLut)
+    }
+
     func testNewLookTools() throws {
         let (root, library) = temporaryLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -2437,6 +2460,9 @@ private final class WaitingProjectPresenter: NSObject, NSFilePresenter, @uncheck
         let project = try library.create(from: sample)
         let info = project.inspection.project
         XCTAssertEqual(info.originalSha256, "e91e77a4533ed7cce551d83330676ea5c47dd5e55fb38adda7819366afdbdfc2")
+        let match = try project.session.matchCamera(language: .zhCN)
+        XCTAssertFalse(match.operations.isEmpty)
+        XCTAssertEqual(try project.session.inspect().project.currentRevision, 0)
         XCTAssertEqual(info.decoder, "apple-raw")
         XCTAssertEqual(info.classification, "linearRaw")
         XCTAssertGreaterThan(info.width * info.height, 10_000_000)

@@ -21,6 +21,27 @@ import XCTest
         return ReviewSource(folder: folder)
     }
 
+    func testAlignTwoModelsAndReset() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let input = try await folder().scan([], in: library).catalog
+        var catalog = input
+        for index in input.items.indices {
+            var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(input.items[index].metadata)) as? [String: Any])
+            fields["cameraModel"] = index == 0 ? "A" : "B"
+            fields["timeSource"] = "exif-original"
+            fields["captureEpochMs"] = [10000, 69000, 70000][index]
+            catalog.items[index].metadata = try JSONDecoder().decode(IngestPhotoMetadata.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        var settings = ReviewSettings()
+        settings.clockAnchors = [input.items[0].id, input.items[2].id]
+        let result = try await ReviewResult.measure(catalog, settings: settings)
+        XCTAssertEqual(result.catalog.items.first?.id, input.items[1].id)
+        XCTAssertEqual(result.catalog.items.first?.metadata.clockOffsetMs, -60000)
+        let reset = try RustSession.ingestRegroup(catalog: result.catalog, grouping: catalog.grouping, clockAnchors: [])
+        XCTAssertEqual(reset.items.map(\.id), input.items.map(\.id))
+        XCTAssertTrue(reset.items.allSatisfy { $0.metadata.clockOffsetMs == nil })
+    }
+
     func testFolderMatchesCLIAndMCPAndRemainsReadOnly() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try folder()

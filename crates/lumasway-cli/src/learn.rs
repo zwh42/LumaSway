@@ -194,6 +194,7 @@ fn with_plan(
 #[derive(Default, Deserialize, ValueEnum, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 enum MatchMode {
+    Camera,
     Color,
     Tone,
     #[default]
@@ -211,7 +212,7 @@ pub(crate) struct MatchArgs {
     project: PathBuf,
     /// A local raster reference. No alignment with the original is required.
     #[arg(long)]
-    reference: PathBuf,
+    reference: Option<PathBuf>,
     #[arg(long, value_enum, default_value_t = MatchMode::Full)]
     #[serde(default)]
     mode: MatchMode,
@@ -232,7 +233,10 @@ pub(crate) fn match_reference(args: MatchArgs, out: Option<PathBuf>) -> Result<V
     if !(0.0..=1.0).contains(&args.strength) {
         return Err(invalid("Expected strength between 0 and 1"));
     }
-    if !args.reference.is_file() {
+    if matches!(args.mode, MatchMode::Camera) && args.reference.is_some() {
+        return Err(invalid("Camera mode uses the project RAW. Omit --reference."));
+    }
+    if !matches!(args.mode, MatchMode::Camera) && !args.reference.as_ref().is_some_and(|p| p.is_file()) {
         return Err(invalid("Expected a regular reference image file"));
     }
     let store = ProjectStore::open(&args.project).map_err(store_error)?;
@@ -245,23 +249,27 @@ pub(crate) fn match_reference(args: MatchArgs, out: Option<PathBuf>) -> Result<V
             "This project requires the original platform decoder",
         ));
     }
-    let assets = store.render_assets(&info.recipe).map_err(store_error)?;
     let mode = match args.mode {
+        MatchMode::Camera => "camera",
         MatchMode::Color => "color",
         MatchMode::Tone => "tone",
         MatchMode::Full => "full",
     };
-    let result = lumasway_imaging::match_look::match_look(
+    let result = if let Some(reference) = args.reference.as_ref() {
+        let assets = store.render_assets(&info.recipe).map_err(store_error)?;
+        lumasway_imaging::match_look::match_look(
         &source,
         &info.recipe,
         Some(&assets),
-        &args.reference,
+        reference,
         mode,
         args.strength,
         args.protect_skin,
         matches!(args.lang, Language::Zh),
-    )
-    .map_err(invalid)?;
+        )
+    } else {
+        lumasway_app::match_camera(&store, &source, &info, args.strength, args.protect_skin, matches!(args.lang, Language::Zh))
+    }.map_err(invalid)?;
     let mut report = json!(result);
     report["classification"] = json!(source.classification);
     report["mode"] = json!(mode);

@@ -332,6 +332,7 @@ fn extract(tiff: &Exif, capture: Option<&Exif>) -> IngestPhotoMetadata {
         });
 
     let mut result = IngestPhotoMetadata {
+        clock_offset_ms: None,
         capture_time_iso,
         capture_epoch_ms,
         offset_time,

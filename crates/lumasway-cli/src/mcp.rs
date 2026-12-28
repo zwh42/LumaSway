@@ -302,10 +302,12 @@ fn project_tool_definitions() -> Value {
             "annotations": {"readOnlyHint": false},
             "inputSchema": {
                 "type": "object",
-                "required": ["project", "file"],
+                "required": ["project"],
+                "oneOf": [{"required":["file"]},{"required":["builtin"],"not":{"required":["name"]}}],
                 "properties": {
                     "project": {"type": "string"},
                     "file": {"type": "string"},
+                    "builtin": {"type":"string","enum":["provia","classic-chrome","velvia","acros"]},
                     "name": {"type": "string"}
                 },
                 "additionalProperties": false
@@ -378,15 +380,15 @@ fn project_tool_definitions() -> Value {
         },
         {
             "name": "match_reference",
-            "description": "Fit an editable local plan to a reference image from another scene. Returns a null plan when no improvement is found. Strength is baked into targets, apply the plan at strength 1.",
+            "description": "Fit a local plan to a reference. In camera mode omit reference to use the full RAW’s embedded JPEG. Returns a null plan when no improvement is found. Strength is baked into targets, apply the plan at strength 1.",
             "annotations": {"readOnlyHint": true},
             "inputSchema": {
                 "type": "object",
-                "required": ["project", "reference"],
+                "required": ["project"],
                 "properties": {
                     "project": {"type": "string", "minLength": 1},
                     "reference": {"type": "string", "minLength": 1},
-                    "mode": {"type": "string", "enum": ["color","tone","full"], "default": "full"},
+                    "mode": {"type": "string", "enum": ["color","tone","full","camera"], "default": "full"},
                     "strength": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
                     "protectSkin": {"type": "boolean", "default": false},
                     "lang": {"type": "string", "enum": ["en","zh"], "default": "en"}
@@ -703,6 +705,7 @@ fn project_tool_definitions() -> Value {
                 "properties": {
                     "catalog": {"type": "object"},
                     "modelFree": {"type": "boolean", "default": false, "description": "Ignore cached model observations without opening any files."},
+                    "clockAnchors": {"type":"array","items":{"type":"string"},"maxItems":2,"description":"Two photo IDs, fixed then moving. Empty resets both clocks. Requires regrouping."},
                     "preserveGroups": {"type": "boolean", "default": false, "description": "Use the catalog's existing groups and grouping options."},
                     "preset": {"type": "string", "enum": ["burst-sessions", "tight", "balanced", "broad"], "default": "balanced"},
                     "maxTimeGapSecs": {"type": "number", "minimum": 1.0},
@@ -1048,7 +1051,12 @@ fn dispatch_tool_call(params: &Value, catalog_only: bool) -> Result<Value, (i32,
             {
                 lumasway_imaging::isolate_model_free_review(&mut catalog);
             }
-            if args.get("preserveGroups").and_then(Value::as_bool) == Some(true) {
+            let preserve = args.get("preserveGroups").and_then(Value::as_bool) == Some(true);
+            if let Some(ids) = args.get("clockAnchors") {
+                if preserve { return Err("Clock alignment requires regrouping".to_string()); }
+                let ids: Vec<String> = serde_json::from_value(ids.clone()).map_err(|e| e.to_string())?;
+                catalog = lumasway_imaging::ingest::align_clocks(&catalog, &parse_mcp_grouping(&args), &ids)?;
+            } else if preserve {
                 refresh_catalog_review(&mut catalog);
             } else {
                 catalog = regroup_catalog(&catalog, &parse_mcp_grouping(&args));

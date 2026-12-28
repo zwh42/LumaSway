@@ -409,6 +409,12 @@ enum IngestCmd {
     },
     /// Instantly re-group an already-scanned ingest catalog JSON in memory without re-reading photos.
     Regroup {
+        /// Align EXIF clocks by two photo IDs (fixed then moving).
+        #[arg(long, num_args = 2, conflicts_with_all = ["preserve_groups", "reset_clocks"])]
+        clock_anchors: Option<Vec<String>>,
+        /// Restore original camera times in this catalog.
+        #[arg(long, conflicts_with = "preserve_groups")]
+        reset_clocks: bool,
         /// Input catalog JSON written by `lumasway ingest scan --out`.
         #[arg(long)]
         catalog: PathBuf,
@@ -1889,6 +1895,7 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                     .map_err(|e| CliErr::new(ErrorCode::ErrInvalidInput, e))
             }
             IngestCmd::Regroup {
+                clock_anchors, reset_clocks,
                 catalog,
                 model_free,
                 preserve_groups,
@@ -1935,7 +1942,10 @@ fn run_command(cmd: Commands) -> Result<Value, CliErr> {
                 if model_free {
                     lumasway_imaging::isolate_model_free_review(&mut parsed);
                 }
-                let updated = if preserve_groups {
+                let updated = if let Some(ids) = clock_anchors.or_else(|| reset_clocks.then(Vec::new)) {
+                    lumasway_imaging::ingest::align_clocks(&parsed, &grouping, &ids)
+                        .map_err(|msg| CliErr::new(ErrorCode::ErrInvalidInput, msg))?
+                } else if preserve_groups {
                     refresh_catalog_review(&mut parsed);
                     parsed
                 } else {

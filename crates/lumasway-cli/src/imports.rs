@@ -29,7 +29,10 @@ pub(crate) struct ImportLut {
     #[arg(long)]
     project: PathBuf,
     #[arg(long)]
-    file: PathBuf,
+    file: Option<PathBuf>,
+    /// Built-in FilmSim look (CC0, Sébastien Guyader).
+    #[arg(long, conflicts_with_all = ["file", "name"], value_parser = ["provia", "classic-chrome", "velvia", "acros"])]
+    builtin: Option<String>,
     #[arg(long)]
     name: Option<String>,
 }
@@ -86,9 +89,11 @@ pub(crate) fn photo_info(args: PhotoInfo) -> Result<Value, CliErr> {
 
 pub(crate) fn import_lut(args: ImportLut) -> Result<Value, CliErr> {
     let store = ProjectStore::open(&args.project).map_err(store_error)?;
-    let record = store
-        .import_lut(&args.file, args.name)
-        .map_err(store_error)?;
+    let record = match (args.file, args.builtin, args.name) {
+        (Some(file), None, name) => store.import_lut(&file, name),
+        (None, Some(id), None) => store.import_film(&id),
+        _ => Err(StoreError::InvalidLut("Choose a file or one built-in film".into())),
+    }.map_err(store_error)?;
     Ok(json!(record))
 }
 

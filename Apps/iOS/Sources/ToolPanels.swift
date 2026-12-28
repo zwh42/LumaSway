@@ -222,6 +222,9 @@ struct AdjustPanel: View {
     private var lutChooser: some View {
         let selected = model.previewLUT
         return VStack(alignment: .leading, spacing: 8) {
+            FilmChooser(zh: language == .zhCN) { film in
+                Task { await model.previewFilm(film, language: language) }
+            }.disabled(model.busy || model.info.readOnly)
             LookImportButton(model: model, language: language, kind: .lut)
             if let selected, let lut = model.info.luts.first(where: { $0.sha256 == selected.sha256 }) {
                 HStack {

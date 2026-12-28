@@ -805,7 +805,7 @@ public final class BatchImportViewModel {
     }
 
     /// Re-clusters cached Rust fingerprints in <2ms without re-reading disk or re-decoding images.
-    public func triggerInstantRegroup() {
+    public func triggerInstantRegroup(clockAnchors: [String]? = nil) {
         guard catalog != nil else { return }
         regroupTask?.cancel()
         let opts = currentGroupingOptions
@@ -815,7 +815,7 @@ public final class BatchImportViewModel {
                 while !Task.isCancelled, let existing = self.catalog {
                     let revision = self.catalogRevision
                     let updated = try await Task.detached(priority: .high) {
-                        try RustSession.ingestRegroup(catalog: existing, grouping: opts)
+                        try RustSession.ingestRegroup(catalog: existing, grouping: opts, clockAnchors: clockAnchors)
                     }.value
                     guard !Task.isCancelled else { return }
                     guard revision == self.catalogRevision else { continue }

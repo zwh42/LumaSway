@@ -1,0 +1,4 @@
+{
+  "whatsNew": "• 打开 RAW 照片，可用机内 JPEG 的颜色和明暗作为调色起点。预览并逐项调整后再应用。\n• 内置四款 FilmSim 胶片风格。试试 Provia Std、Classic Chrome、Velvia Vivid v2 或黑白 Acros。\n• 双机拍摄后，选两种机型同一时刻的照片即可对齐时间、重新分组，原片和 EXIF 保持不变。",
+  "whatToTest": "在专业面板的 LUT 区域试用四款内置胶片，调整强度、应用并撤销。打开有内嵌 JPEG 的 RAW，进入参考图的本机分析，预览机内直出匹配。用两种机型拍摄的照片验证双机校时和恢复。"
+}

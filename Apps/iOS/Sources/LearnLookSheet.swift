@@ -172,6 +172,21 @@ struct LearnLookSheet: View {
             Form {
                 switch source {
                 case .reference:
+                    if model.info.isRaw {
+                        Section {
+                            Button(language.text("Preview camera JPEG match", "匹配机内直出并预览"), systemImage: "camera") {
+                                perform {
+                                    try await model.matchCamera(language: language)
+                                    try Task.checkCancellation()
+                                    dismiss()
+                                }
+                            }
+                            .accessibilityIdentifier("learn.camera")
+                        } footer: {
+                            Text(language.text("Use the embedded JPEG for tone and color. Edits stay on the RAW. No upload.",
+                                               "本机读取内嵌 JPEG 的明暗和颜色，继续编辑 RAW，全程离线。"))
+                        }
+                    }
                     Section {
                         Picker(language.text("References", "参考图"), selection: $includeBefore) {
                             Text(language.text("Finished photo", "一张成片")).tag(false)

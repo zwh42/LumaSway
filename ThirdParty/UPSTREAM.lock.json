@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-12-24",
+  "verifiedOn": "2026-12-28",
   "importedSourceFiles": [
     {
       "project": "lightcraft",
@@ -1032,6 +1032,114 @@
           "gitBlob": "106dd0f53d3247e0f2de10091dc278b28c3f38f0",
           "role": "design-reference",
           "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "RapidRAW v1.7.5",
+      "repository": "https://github.com/CyberTimon/RapidRAW",
+      "revision": "d1e6b62549311b26e2e94d2ef6b8e9b2f9fc07ed",
+      "use": "Match camera JPEG with independent local RAW fitting. Design reference only. No files redistributed.",
+      "licenseAtRoot": "AGPL-3.0",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging maintainers",
+      "files": [
+        {
+          "upstreamPath": "README.md",
+          "gitBlob": "b0c415d467ceef6a676ac8db3e96e851ca995d61",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ],
+      "releaseNotes": "https://github.com/CyberTimon/RapidRAW/releases/tag/v1.7.5"
+    },
+    {
+      "project": "Sift v0.20.0",
+      "repository": "https://github.com/kinyokun/sift",
+      "revision": "339784831b37718d53a010d68610e9e3cd63ee1f",
+      "use": "Reversible in-memory clock alignment. Design reference only. No files redistributed.",
+      "licenseAtRoot": "GPL-3.0-or-later",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging maintainers",
+      "files": [
+        {
+          "upstreamPath": "README.en.md",
+          "gitBlob": "7ee03eeff5d3781d6ee77a3c7e4689cda1321e5b",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ],
+      "releaseNotes": "https://github.com/kinyokun/sift/releases/tag/v0.20.0"
+    },
+    {
+      "project": "darktable-guangyan v0.5.0",
+      "repository": "https://github.com/TurboRadiator/darktable-guangyan",
+      "revision": "e340fb06b731d041db82390f21b48cce9cd9ebdc",
+      "use": "Bibliographic lead to original FilmSim grids. Design reference only. No files redistributed.",
+      "licenseAtRoot": "GPL-3.0-or-later",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging maintainers",
+      "files": [
+        {
+          "upstreamPath": "CALIBRATION.md",
+          "gitBlob": "ef9b00993cef8b46639f60a9ae223df337f0cc6d",
+          "role": "design-reference",
+          "localPath": null
+        }
+      ]
+    },
+    {
+      "project": "FilmSim",
+      "author": "Sébastien Guyader",
+      "repository": "https://github.com/sguyader/FilmSim",
+      "revision": "1453b2b55c48d99a889b1e455f91f6898ba2db41",
+      "use": "Original Hald TIFF grids resampled from 144³ to 64³, 16-bit Hald PNG, scripts/build_filmsim.py",
+      "licenseAtRoot": "CC0-1.0",
+      "plannedLicenseForEligibleCode": null,
+      "maintenanceRole": "Imaging maintainers",
+      "files": [
+        {
+          "upstreamPath": "Acros.tif",
+          "gitBlob": "2b5d37e106a00ebc4ce41b65b45b04b6582df39a",
+          "role": "lut-source",
+          "localPath": "ThirdParty/FilmSim/1453b2b/Acros.tif",
+          "sha256": "d4c9f720c1588531b7f748e13505e11f392af663415e625bda0ff3455b41c7a5",
+          "derivedPath": "crates/lumasway-store/film/Acros.png",
+          "derivedSha256": "9377f8a1811941adfcd85dec92dea875d2dd1541b4d8337e96d61dbd39cba4f2"
+        },
+        {
+          "upstreamPath": "Classic_Chrome.tif",
+          "gitBlob": "37bf5351130794423ae4595aa1eea7e6a545384e",
+          "role": "lut-source",
+          "localPath": "ThirdParty/FilmSim/1453b2b/Classic_Chrome.tif",
+          "sha256": "cc303723b76205aedf970dc814dbecd6d9795955411aa2d6b265873864de7a66",
+          "derivedPath": "crates/lumasway-store/film/Classic_Chrome.png",
+          "derivedSha256": "6dd016b5939f689f46a8f218a2f5b6b17c6a7c14e2252738b337407176b9aaa7"
+        },
+        {
+          "upstreamPath": "LICENSE",
+          "gitBlob": "0e259d42c996742e9e3cba14c677129b2c1b6311",
+          "role": "legal",
+          "localPath": "ThirdParty/FilmSim/1453b2b/LICENSE",
+          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+        },
+        {
+          "upstreamPath": "Provia_Std.tif",
+          "gitBlob": "4e32f7b4189ffafb86980be7270353ee2043f39d",
+          "role": "lut-source",
+          "localPath": "ThirdParty/FilmSim/1453b2b/Provia_Std.tif",
+          "sha256": "acf26aee152dbce9fff685aa727a5550855d425aa90610dd63b3ff2f15be0fe7",
+          "derivedPath": "crates/lumasway-store/film/Provia_Std.png",
+          "derivedSha256": "f0cd150930e640d335ea010b624127fe28853d8c46c753ae9275231b17161d64"
+        },
+        {
+          "upstreamPath": "Velvia_Vivid_v2.tif",
+          "gitBlob": "535b1001a376caad5dfeb2b6f5169437c6878dcb",
+          "role": "lut-source",
+          "localPath": "ThirdParty/FilmSim/1453b2b/Velvia_Vivid_v2.tif",
+          "sha256": "1b347b4c5afec78ad7f79103bf04b319e182b7133ffe2a8864c732a7003b7eea",
+          "derivedPath": "crates/lumasway-store/film/Velvia_Vivid_v2.png",
+          "derivedSha256": "c2dc6f561437c439ef5644dca1c9ae4b74aee85dd142e506142ce3d6a53d6df6"
         }
       ]
     }

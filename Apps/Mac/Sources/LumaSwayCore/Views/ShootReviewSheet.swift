@@ -12,6 +12,12 @@ struct ShootReviewSheet: View {
     private let items: [String: IngestPhotoItem]
     @Environment(\.dismiss) private var dismiss
     @State private var options: ShootReviewOptions
+    @State private var anchors: [String]?
+    @State private var aligned: IngestCatalog?
+    private struct Request: Equatable {
+        let options: ShootReviewOptions
+        let anchors: [String]?
+    }
     @State private var report: ShootReport?
     @State private var failure: String?
     @State private var page = 0
@@ -63,6 +69,11 @@ struct ShootReviewSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(zh ? "无模型选片" : "Model-free review").font(.title2.bold())
+                if libraryMode {
+                    ClockAlignmentButton(items: aligned?.items ?? catalog.items, zh: zh) { pair in
+                        anchors = pair.isEmpty ? nil : pair
+                    }.disabled(busy)
+                }
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
                 if let report {
@@ -103,7 +114,8 @@ struct ShootReviewSheet: View {
             } else { Spacer() }
         }
         .padding(20).frame(width: 780, height: 570)
-        .task(id: options) {
+        .task(id: Request(options: options, anchors: anchors)) {
+            let pair = anchors
             let request = options
             let input = catalog
             busy = true
@@ -111,10 +123,12 @@ struct ShootReviewSheet: View {
             do {
                 try await Task.sleep(for: .milliseconds(130))
                 let updated = try await Task.detached(priority: .userInitiated) {
-                    try RustSession.reviewShoot(input, options: request)
+                    let corrected = try pair.map { try RustSession.ingestRegroup(catalog: input, grouping: input.grouping, clockAnchors: $0) }
+                    return (corrected, try RustSession.reviewShoot(corrected ?? input, options: request))
                 }.value
                 guard !Task.isCancelled else { return }
-                report = updated
+                aligned = updated.0
+                report = updated.1
             } catch {
                 guard !Task.isCancelled else { return }
                 report = nil

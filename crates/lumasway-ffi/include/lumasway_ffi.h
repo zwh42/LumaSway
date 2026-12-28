@@ -221,6 +221,7 @@ char *lumasway_session_compare_reference_json(
 char *lumasway_photo_metadata_json(const char *path, char **err_out);
 
 /* Local estimates. Read-only, no provider call or project mutation. */
+/* mode "camera" uses the current full RAW and ignores reference (pass an empty UTF-8 string). */
 char *lumasway_session_match_look_json(const LumaSwaySession *session, const char *reference, const char *mode, double strength, bool protect_skin, bool zh, char **err_out);
 char *lumasway_session_learn_look_json(const LumaSwaySession *session, const char *before, const char *after, bool zh, char **err_out);
 char *lumasway_session_parse_tutorial_json(const LumaSwaySession *session, const char *text, bool zh, char **err_out);
@@ -232,6 +233,10 @@ char *lumasway_session_import_preset_json(const LumaSwaySession *session, const 
 /* Register a grayscale coverage map and return MaskRecord JSON. */
 char *lumasway_session_import_mask_json(const LumaSwaySession *session, const char *path, char **err_out);
 
+/* Register a bundled FilmSim LUT without applying edits. Borrow UTF-8 id
+ * (provia, classic-chrome, velvia, acros) during this synchronous, noncancelable
+ * call. Release returned LutRecord JSON or error with lumasway_string_free. */
+char *lumasway_session_import_film(const LumaSwaySession *session, const char *id, char **err_out);
 /* Import a display LUT into the open project and return LutRecord JSON. */
 char *lumasway_session_import_lut(
     LumaSwaySession *session,
@@ -380,6 +385,7 @@ char *lumasway_ingest_scan_json_with_progress(
     LumaSwayIngestProgress progress,
     char **err_out
 );
+/* Optional clockAnchors: [fixed ID, moving ID] or [] to reset. Offsets in ms, memory only. */
 char *lumasway_ingest_regroup_json(
     const char *request_json,
     char **err_out

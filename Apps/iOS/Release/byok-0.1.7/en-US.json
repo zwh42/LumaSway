@@ -1,0 +1,4 @@
+{
+  "whatsNew": "• Use the JPEG inside a RAW file to guide color and tone. Preview the editable adjustments before applying them.\n• Try four built-in FilmSim looks by Sébastien Guyader. Choose Provia Std, Classic Chrome, Velvia Vivid v2 or monochrome Acros.\n• Align two camera models by picking photos taken at the same moment. Review the new groups without changing original files or EXIF.",
+  "whatToTest": "Try each built-in film in All Tools → Color → Custom LUT. Adjust strength, apply and undo. Match the embedded JPEG from a fully decoded RAW in the on-device reference sheet. In photo review, align photos from two different models, check the order and reset."
+}

@@ -2,6 +2,22 @@
 
 [English](portable-looks.md) · [Mac 暗房](mac-darkroom.zh-CN.md) · [按拍摄条件选预设](color-grading-first-principles.zh-CN.md#scene-presets) · [验收记录](../planning/photography-skills-verification.md)
 
+## 机内直出、胶片与双机校时
+
+- **匹配机内直出**。完整解码 RAW 后，在 Agent 的参考图入口选择本机分析，点「匹配机内直出并预览」。不需要另选照片。弄影在文件前 16 MiB 中查找完整内嵌 JPEG，短边至少 480 像素，上限 4800 万像素。找不到合适的 JPEG 时可手动提供参考图。候选调整使用已保存的 RAW 配方，逐项复核、调整强度后再应用。可撤销。机内裁切、黑白模式和过曝可能使拟合偏离原意。分布误差仅用于比较明暗和颜色，建议检查肤色与高光。
+- **四款内置胶片**。Mac 在专业面板的 LUT 区域，iPhone 在「全部工具 → 色彩 → 自定义 LUT」选择「内置胶片 · FilmSim」。Provia Std 适合日常，Classic Chrome 可试街景，Velvia Vivid v2 可试风光，Acros 在满强度下为黑白。初始强度 85%，如花瓣或天空出现偏色请降低强度。选择后色表注册到项目，取消预览不移除已注册的色表。四款独立于 100 套参数预设。感谢 [Sébastien Guyader](https://github.com/sguyader/FilmSim) 的 CC0 原作。弄影重采样为 64³ Hald 表，保留原始 8 位精度限制，未经厂商认证。
+- **双机校时**。Mac 在批量导入的分组区或图库无模型选片，iPhone 在选片规则中点「双机校时」。先选基准照片 A，再选另一机型同一时刻的照片 B。核对秒差后对齐，B 所属厂商和机型中有 EXIF 时间的照片一起偏移，仅影响此次选片的顺序和分组。重新配对会替换上次偏移，可点「恢复原时间」。同型号机身无法区分，文件修改时间不参与，原片和 EXIF 不变。
+
+```sh
+lumasway match --project raw.photoproj --mode camera --out camera.json --json
+lumasway recipe apply --project raw.photoproj --plan camera.json --dry-run --json
+lumasway lut import --project raw.photoproj --builtin classic-chrome --json
+lumasway ingest regroup --catalog scan.json --clock-anchors photo-00001 photo-00003 --out aligned.json
+lumasway ingest regroup --catalog aligned.json --reset-clocks --out restored.json
+```
+
+MCP · `match_reference` → `mode: "camera"` (omit `reference`), `import_lut` → `builtin: "provia" | "classic-chrome" | "velvia" | "acros"`, `ingest_regroup_catalog` → `clockAnchors: ["photo-00001","photo-00003"]` or `[]`. The returned `clockOffsetMs` is in milliseconds. Set `look.lut` with the registered SHA-256 and `strength` from 0 to 1. [Credits · 致谢](../../THIRD_PARTY_NOTICES).
+
 ## 选片时先看原片
 
 在 Mac 的大图预览或暗房左下角点**拍摄信息**。可以核对机身、镜头、焦距、光圈、快门、ISO、曝光补偿、测光模式、白平衡、闪光灯及拍摄时间。批量选片时按 **I** 查看信息，按 **F** 切换对焦与检测标记。

@@ -211,6 +211,10 @@ public struct ProPanelView: View {
                 .controlSize(.small)
             }
 
+            FilmChooser(zh: vm.language == .zhCN) { film in
+                Task { await vm.previewFilm(film) }
+            }.disabled(vm.readingLook || !vm.canAdjust || vm.isGeneratingAI)
+
             if let luts = vm.inspect?.luts, !luts.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {

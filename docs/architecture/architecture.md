@@ -183,3 +183,7 @@ Projects start at `formatVersion` 1. Importing a [mask](../../crates/lumasway-st
 3. **Multi-format raster suite:** sRGB JPEG, Display P3 JPEG, EXIF-rotated portrait JPEG, no-ICC JPEG, 8/16-bit PNG, 16-bit TIFF, WebP, and malformed/corrupt files.
 4. **Quantitative image quality metrics:** Built-in **CIEDE2000 ΔE** (ColorChecker Classic 24-patch accuracy & CPU/GPU parity), **PSNR**, and **SSIM** in `lumasway-color`, plus external benchmark compatibility with **MIT-Adobe FiveK** (general global/local retouching) and **PPR10K** (portrait/skin-tone fidelity).
 5. **AI retouching benchmark:** 20 bilingual (10 EN + 10 zh-CN) intent prompts at fixed temperature; requires **20/20 mechanical schema/range validity** and **>= 18/20 photographer-verified directional accuracy**.
+
+## Camera tools and portable grids
+
+Imaging extracts the embedded JPEG and aligns catalog clocks. The app layer binds matching to a project original and recipe. Store registers validated Hald assets. The synchronous C entry point `lumasway_session_import_film` borrows a UTF-8 identifier for the call. Free the returned JSON or error with `lumasway_string_free`. Matching and regrouping reuse existing entry points.

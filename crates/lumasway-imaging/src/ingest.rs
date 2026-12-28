@@ -365,6 +365,9 @@ impl Default for QualityTriage {
 pub struct IngestPhotoMetadata {
     pub capture_time_iso: Option<String>,
     pub capture_epoch_ms: Option<i64>,
+    /// Effective time minus original EXIF time. Absent on untouched catalogs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock_offset_ms: Option<i64>,
     pub time_source: String,
     pub camera_make: Option<String>,
     pub camera_model: Option<String>,
@@ -846,23 +849,7 @@ pub fn scan_and_group_directory_with_progress(
     // 2. Numeric sequence extracted from filename (monotonic across bursts within same second)
     // 3. Hardware burst sequence number fallback (when filenames lack numeric counters)
     // 4. Case-insensitive display name, then full path
-    items.sort_by(|a, b| {
-        let ta = a.metadata.capture_epoch_ms.unwrap_or(i64::MAX);
-        let tb = b.metadata.capture_epoch_ms.unwrap_or(i64::MAX);
-        ta.cmp(&tb)
-            .then_with(|| a.sequence_number.cmp(&b.sequence_number))
-            .then_with(|| {
-                a.metadata
-                    .burst_sequence_number
-                    .cmp(&b.metadata.burst_sequence_number)
-            })
-            .then_with(|| {
-                a.display_name
-                    .to_ascii_lowercase()
-                    .cmp(&b.display_name.to_ascii_lowercase())
-            })
-            .then_with(|| a.primary_path.cmp(&b.primary_path))
-    });
+    chronological_sort(&mut items);
 
     // Assign stable sequential IDs after chronological sorting.
     for (idx, item) in items.iter_mut().enumerate() {
@@ -891,6 +878,86 @@ pub fn scan_and_group_directory_with_progress(
         groups,
         elapsed_ms: started.elapsed().as_millis() as u64,
     })
+}
+
+fn chronological_sort(items: &mut [IngestPhotoItem]) {
+    items.sort_by(|a, b| {
+        let ta = a.metadata.capture_epoch_ms.unwrap_or(i64::MAX);
+        let tb = b.metadata.capture_epoch_ms.unwrap_or(i64::MAX);
+        ta.cmp(&tb)
+            .then_with(|| a.sequence_number.cmp(&b.sequence_number))
+            .then_with(|| {
+                a.metadata
+                    .burst_sequence_number
+                    .cmp(&b.metadata.burst_sequence_number)
+            })
+            .then_with(|| {
+                a.display_name
+                    .to_ascii_lowercase()
+                    .cmp(&b.display_name.to_ascii_lowercase())
+            })
+            .then_with(|| a.primary_path.cmp(&b.primary_path))
+    });
+}
+
+/// Align all EXIF timestamps from the second make/model to the first anchor.
+/// An empty pair restores camera time. No file access, ID changes or cumulative shifts.
+pub fn align_clocks(
+    catalog: &IngestCatalog,
+    options: &GroupingOptions,
+    anchors: &[String],
+) -> Result<IngestCatalog, String> {
+    let original = |m: &IngestPhotoMetadata| {
+        m.capture_epoch_ms?.checked_sub(m.clock_offset_ms.unwrap_or_default())
+    };
+    let camera = |m: &IngestPhotoMetadata| {
+        if !m.time_source.starts_with("exif-") || m.capture_epoch_ms.is_none() {
+            return None;
+        }
+        let model = m.camera_model.as_deref()?.trim();
+        (!model.is_empty()).then(|| (m.camera_make.clone().unwrap_or_default(), model.to_owned()))
+    };
+    let anchor = |id: &str| {
+        let mut found = catalog.items.iter().filter(|item| item.id == id);
+        let m = &found.next().ok_or("Unknown clock anchor")?.metadata;
+        if found.next().is_some() {
+            return Err("Ambiguous clock anchor");
+        }
+        Ok((camera(m).ok_or("Choose a camera model with EXIF time")?,
+            original(m).ok_or("Invalid capture time")?))
+    };
+    let shift = match anchors {
+        [] => None,
+        [fixed, moving] => {
+            let (first, a) = anchor(fixed)?;
+            let (second, b) = anchor(moving)?;
+            if first == second {
+                return Err("Choose two distinct camera models".into());
+            }
+            let delta = a.checked_sub(b).ok_or("Clock offset overflow")?;
+            Some((second, delta))
+        }
+        _ => return Err("Supply exactly two photo IDs or reset with an empty list".into()),
+    };
+    let mut result = catalog.clone();
+    for item in &mut result.items {
+        let m = &mut item.metadata;
+        let next = shift.as_ref().and_then(|(model, delta)| {
+            (camera(m).as_ref() == Some(model) && *delta != 0).then_some(*delta)
+        });
+        if next.is_none() && m.clock_offset_ms.is_none() { continue; }
+        let time = original(m).and_then(|value| value.checked_add(next.unwrap_or_default()))
+            .filter(|v| (-62_135_596_800_000..=253_402_300_799_999).contains(v))
+            .ok_or("Clock correction outside supported dates")?;
+        m.clock_offset_ms = next;
+        m.capture_epoch_ms = Some(time);
+        m.capture_time_iso = Some(format_epoch_ms_iso(time));
+    }
+    chronological_sort(&mut result.items);
+    result.grouping = options.normalized();
+    result.groups = group_analyzed_items(&result.items, &result.grouping);
+    refresh_catalog_review(&mut result);
+    Ok(result)
 }
 
 /// Instant (<2ms) re-grouping over an already-scanned `IngestCatalog` when the user adjusts
@@ -3998,6 +4065,37 @@ mod tests {
             fingerprint: fp,
             triage,
             scenes: None,
+        }
+    }
+
+    #[test]
+    fn two_clocks_restore_without_drift_or_mtime_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("first.jpg"), b"fixture").unwrap();
+        let mut cat = scan_and_group_directory(dir.path(), &ScanOptions { metadata_only: true, ..Default::default() }).unwrap();
+        let a = make_synthetic_item("a", 120_500, 1, 0, 0);
+        let mut b = make_synthetic_item("b", 420_600, 2, 0, 0);
+        b.metadata.camera_model = Some("Second".into());
+        let mut c = make_synthetic_item("c", 410_599, 3, 0, 0);
+        c.metadata.camera_model = b.metadata.camera_model.clone();
+        let mut d = make_synthetic_item("d", 430_000, 4, 0, 0);
+        d.metadata.camera_model = b.metadata.camera_model.clone();
+        d.metadata.time_source = "file-mtime".into();
+        cat.items = vec![a, c, b, d];
+        let ids = ["a".to_owned(), "b".to_owned()];
+        let aligned = align_clocks(&cat, &cat.grouping, &ids).unwrap();
+        assert_eq!(aligned.items[0].id, "c");
+        assert_eq!(aligned.items[0].metadata.capture_epoch_ms, Some(110_499));
+        assert_eq!(aligned.items[3].metadata.capture_epoch_ms, Some(430_000));
+        let again = align_clocks(&aligned, &cat.grouping, &ids).unwrap();
+        assert_eq!(again.items, aligned.items);
+        let restored = align_clocks(&again, &cat.grouping, &[]).unwrap();
+        for (old, new) in cat.items.iter().zip(&restored.items) {
+            assert_eq!(old.id, new.id);
+            assert_eq!(old.metadata, new.metadata);
+        }
+        for bad in [["b", "c"], ["a", "missing"], ["a", "d"]] {
+            assert!(align_clocks(&cat, &cat.grouping, &bad.map(String::from)).is_err());
         }
     }
 

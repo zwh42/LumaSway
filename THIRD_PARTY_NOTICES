@@ -237,3 +237,28 @@ Revision: 8b27f6b38f64c4c918e6808970bf3dd367b6d329
 Root license: MIT. Copyright (c) 2026 Wenjun6326.
 Design reference for profile calibration, adaptive previews, mask checks and
 ranked comparisons. No source, reference photos or recipes are redistributed.
+
+FilmSim — Sébastien Guyader (sguyader)
+https://github.com/sguyader/FilmSim/tree/1453b2b55c48d99a889b1e455f91f6898ba2db41
+CC0 1.0 Universal · https://creativecommons.org/publicdomain/zero/1.0/
+Acros.tif, Classic_Chrome.tif, Provia_Std.tif, Velvia_Vivid_v2.tif.
+Original license and grids archived at ThirdParty/FilmSim/1453b2b.
+LumaSway resampled each 144³ 8-bit Hald TIFF directly to a 64³ 16-bit
+Hald PNG using trilinear interpolation in sRGB code values. The original
+8-bit precision and community interpretations limit fidelity. No vendor endorsement.
+四款色表由原作者公开提供。弄影在 sRGB 编码值域做三线性重采样，
+将原始 144³ 八位 Hald TIFF 转换为 64³ 十六位 Hald PNG。原始精度有限，
+社区风格未经厂商认证。转换脚本 scripts/build_filmsim.py。
+
+References only · 工作流与文献参考
+RapidRAW v1.7.5 — CyberTimon and contributors, AGPL-3.0
+https://github.com/CyberTimon/RapidRAW/releases/tag/v1.7.5
+d1e6b62549311b26e2e94d2ef6b8e9b2f9fc07ed · Camera JPEG matching / 机内直出匹配
+Sift v0.20.0 — kinyokun and contributors, GPL-3.0-or-later
+https://github.com/kinyokun/sift/releases/tag/v0.20.0
+339784831b37718d53a010d68610e9e3cd63ee1f · Align camera clocks / 双机校时
+光颜 v0.5.0 — TurboRadiator and contributors, GPL-3.0-or-later
+https://github.com/TurboRadiator/darktable-guangyan/blob/e340fb06b731d041db82390f21b48cce9cd9ebdc/CALIBRATION.md
+FilmSim discovery / FilmSim 来源线索
+No code or LUT files from these three projects are included.
+上述三个项目仅供参考，未引入其代码或色表。

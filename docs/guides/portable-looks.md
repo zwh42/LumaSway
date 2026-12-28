@@ -2,6 +2,22 @@
 
 [简体中文](portable-looks.zh-CN.md) · [Mac darkroom](mac-darkroom.md) · [Choosing a preset for the light](color-grading-first-principles.md#scene-presets) · [Verification](../planning/photography-skills-verification.md)
 
+## Camera matching, film and clock alignment
+
+- **Match the camera JPEG.** With a fully decoded RAW, choose on-device analysis in the Agent reference sheet, then Preview camera JPEG match. No external photo is required. The first 16 MiB must contain a complete JPEG with a short edge of at least 480 pixels and at most 48 MP. If unavailable, choose a separate reference. Review each proposed change over the saved RAW recipe, adjust strength and apply or discard. Applying is undoable. Check crops, monochrome styles, skin tones and clipped highlights. A lower distribution error cannot guarantee a visual match.
+- **Four built-in films.** Use the Pro LUT section on Mac or All Tools → Color → Custom LUT on iPhone. Open Built-in film · FilmSim. Try Provia Std for everyday photos, Classic Chrome for streets, Velvia Vivid v2 for landscapes or Acros at full strength for monochrome. Start at 85% and reduce strength if saturated colors shift. Selection registers a portable asset in the project. Discarding a preview retains that asset. These are separate from the 100 parametric presets. Thanks to [Sébastien Guyader](https://github.com/sguyader/FilmSim) for the CC0 originals. The resampled 64³ Hald grids retain the limits of the 8-bit source and have no manufacturer endorsement.
+- **Align cameras.** Use the batch grouping panel or model-free library review on Mac, or review rules on iPhone. Pick a fixed photo A and a photo B taken at the same instant by another model. Check the offset in seconds. Alignment shifts EXIF times of B’s make and model in the current review, reorders the list and rebuilds groups. Pick a new pair to replace the offset or reset alignment. Identical models cannot be distinguished. File modification times are excluded. Original files and EXIF remain untouched.
+
+```sh
+lumasway match --project raw.photoproj --mode camera --out camera.json --json
+lumasway recipe apply --project raw.photoproj --plan camera.json --dry-run --json
+lumasway lut import --project raw.photoproj --builtin classic-chrome --json
+lumasway ingest regroup --catalog scan.json --clock-anchors photo-00001 photo-00003 --out aligned.json
+lumasway ingest regroup --catalog aligned.json --reset-clocks --out restored.json
+```
+
+MCP · `match_reference` → `mode: "camera"` (omit `reference`), `import_lut` → `builtin: "provia" | "classic-chrome" | "velvia" | "acros"`, `ingest_regroup_catalog` → `clockAnchors: ["photo-00001","photo-00003"]` or `[]`. The returned `clockOffsetMs` is in milliseconds. Set `look.lut` with the registered SHA-256 and `strength` from 0 to 1. [Credits · 致谢](../../THIRD_PARTY_NOTICES).
+
 ## Check the camera settings while choosing a frame
 
 In the large library preview or darkroom on Mac, click **Photo Info** at the bottom left. Look for the camera, lens, focal length, aperture, shutter speed, ISO, exposure compensation, metering mode, white balance, flash and capture time. During batch review, press **I** for information and **F** for focus and detection overlays.

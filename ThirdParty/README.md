@@ -54,3 +54,9 @@ No material from these repositories is bundled. NOASSERTION denotes no observed 
 | [Wyyyyuu/lightroom-style](https://github.com/Wyyyyuu/lightroom-style/tree/0dfe6649c439f28a4a9a037ee80016beb292f97c) | MIT | Reference matching workflow |
 | [konanok/photo-skills](https://github.com/konanok/photo-skills/tree/85c58e83baa2405bbf90ed4d01fb865870bb4684) | NOASSERTION | Photo Grader workflow |
 | [aipiratesMunich/photo-editing-craft](https://github.com/aipiratesMunich/photo-editing-craft/tree/448f34fc8e53f406e8c002cf061c0471fe6030c2) | MIT | Photo editing and finishing workflow |
+
+## FilmSim · 2026-12-28
+
+[Sébastien Guyader 的原始色表](https://github.com/sguyader/FilmSim/tree/1453b2b55c48d99a889b1e455f91f6898ba2db41)按 [CC0 1.0](FilmSim/1453b2b/LICENSE) 归档于独立快照 6542c11。运行 `python3 scripts/build_filmsim.py` 从四份原件重建内置 Hald PNG。打包内容及参考项目的区别见[第三方声明](../THIRD_PARTY_NOTICES)。原始文件和转换输出均记录 SHA-256。
+
+The unmodified FilmSim TIFFs and CC0 dedication are in the snapshot above. The offline NumPy and Pillow script generates the four Hald grids in the store crate. Each input and output digest is pinned. RapidRAW v1.7.5 and Sift v0.20.0 informed workflow design. Guangyan v0.5.0 identified FilmSim. None of these three supplied implementation code or shipped data.

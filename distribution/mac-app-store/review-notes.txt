@@ -7,3 +7,7 @@ This is the native Apple silicon Mac version of LumaSway. No account, subscripti
 5. Open LumaSway → Privacy Policy for the bundled policy. The app uses sandbox bookmarks for files and folders selected by the user.
 
 这是适用于 Apple 芯片 Mac 的原生版本。无需账号、订阅、相机或网络。选择「文件 → 打开示例照片」即可试用。按 Command-L 打开本机照片顾问，输入「提亮阴影」，预览后应用或舍弃。按 Command-E 可导出照片。应用菜单中可离线查看隐私政策和第三方声明。
+
+0.8.0 adds three local tools. In the Pro panel, choose a built-in FilmSim look under LUT and adjust its strength. With a fully decoded RAW containing a large JPEG, choose the camera match preview in the reference sheet. In Import Photos, align two camera models in the grouping panel by picking photos shot at the same moment. The correction only changes review order and grouping. No photos leave the device.
+
+专业面板可直接选择四款内置胶片。完整解码 RAW 后可在参考图面板试用机内直出匹配。在批量导入的分组区可对齐两种机型的选片时间。三项功能均在本机运行。

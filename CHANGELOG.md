@@ -1,5 +1,14 @@
 # Changelog · 更新记录
 
+## v0.8.0
+
+### Match your camera and align a shoot · 机内直出与双机校时
+
+- Preview editable tone and color adjustments from an embedded camera JPEG while continuing to work on the full RAW. Review the result locally before applying. 在完整 RAW 上参考机内 JPEG 生成可调整的明暗和色彩方案，本机预览后再决定是否应用。
+- Four built-in FilmSim LUTs by Sébastien Guyader (CC0 1.0) travel with your project. 内置 Provia Std、Classic Chrome、Velvia Vivid v2 和 Acros，选用后随项目保存。
+- Pair two photos taken at the same instant to align two camera models during culling. Reset anytime without changing EXIF. 以同一时刻的两张照片对齐两种机型的选片时间，可恢复，不改 EXIF。
+- [Mac and iPhone guide](https://github.com/zwh42/LumaSway/blob/v0.8.0/docs/guides/portable-looks.md) · [双端指南](https://github.com/zwh42/LumaSway/blob/v0.8.0/docs/guides/portable-looks.zh-CN.md) · [Credits / 致谢](https://github.com/zwh42/LumaSway/blob/v0.8.0/THIRD_PARTY_NOTICES)
+
 ## v0.7.0
 
 ### Try two looks on the same photo · 在同一张照片上比较两种风格

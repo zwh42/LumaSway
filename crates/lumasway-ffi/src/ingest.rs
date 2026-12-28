@@ -23,6 +23,7 @@ struct IngestScanFfiRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct IngestRegroupFfiRequest {
+    clock_anchors: Option<Vec<String>>,
     catalog: IngestCatalog,
     grouping: GroupingOptions,
     #[serde(default)]
@@ -145,7 +146,10 @@ pub unsafe extern "C" fn lumasway_ingest_regroup_json(
         if req.model_free {
             lumasway_imaging::isolate_model_free_review(&mut req.catalog);
         }
-        if req.preserve_groups {
+        if let Some(ids) = req.clock_anchors {
+            if req.preserve_groups { return Err("Clock alignment requires regrouping".into()); }
+            req.catalog = lumasway_imaging::ingest::align_clocks(&req.catalog, &req.grouping, &ids)?;
+        } else if req.preserve_groups {
             refresh_catalog_review(&mut req.catalog);
         } else {
             req.catalog = regroup_catalog(&req.catalog, &req.grouping);

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ReviewRules: View {
+    let items: [IngestPhotoItem]
     let language: AppLanguage
     let count: Int
     let tags: Set<String>
@@ -15,6 +16,9 @@ struct ReviewRules: View {
                             value: $settings.options.limit, in: 1...max(1, count))
                     Picker(language.text("Grouping", "分组"), selection: $settings.grouping) {
                         ForEach(GroupingPreset.selectableCases) { Text($0.title(language)).tag($0) }
+                    }
+                    ClockAlignmentButton(items: items, zh: language == .zhCN) { ids in
+                        settings.clockAnchors = ids.isEmpty ? nil : ids
                     }
                     Picker(language.text("Per group", "每组上限"), selection: $settings.options.perGroup) {
                         Text(language.text("Unlimited", "不限")).tag(nil as Int?)

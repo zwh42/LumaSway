@@ -65,3 +65,31 @@ pub fn analyze_project(
         include_scopes,
     )?)
 }
+
+/// Camera matching reads only the project's original and returns a candidate.
+/// The caller still validates the base revision at review and commit.
+pub fn match_camera(
+    store: &ProjectStore,
+    source: &DecodedImage,
+    info: &ProjectInspect,
+    strength: f64,
+    protect_skin: bool,
+    zh: bool,
+) -> Result<lumasway_imaging::learn_look::LearnedLook, String> {
+    if !info.classification.is_raw() || source.classification != info.classification {
+        return Err(if zh { "机内直出匹配需要完整 RAW 解码。" } else {
+            "Camera matching requires a full RAW decode."
+        }.into());
+    }
+    let path = store.resolve_original_path().map_err(|e| e.to_string())?;
+    let assets = store.render_assets(&info.recipe).map_err(|e| e.to_string())?;
+    let mut result = lumasway_imaging::match_look::match_look(
+        source, &info.recipe, Some(&assets), &path, "camera", strength, protect_skin, zh,
+    )?;
+    result.warnings.insert(0, if zh {
+        "参考机内 JPEG 的明暗与颜色，编辑仍使用 RAW。请检查肤色、高光与裁切差异。"
+    } else {
+        "The embedded JPEG guides tone and color. Edits use the RAW. Check skin, highlights and framing."
+    }.into());
+    Ok(result)
+}

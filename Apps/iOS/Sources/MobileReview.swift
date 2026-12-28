@@ -81,7 +81,7 @@ struct MobileReview: View {
             }
         }
         .sheet(isPresented: $rules) {
-            ReviewRules(language: language, count: scan?.catalog.items.count ?? 0,
+            ReviewRules(items: result?.catalog.items ?? scan?.catalog.items ?? [], language: language, count: scan?.catalog.items.count ?? 0,
                         tags: Set(result?.report.frames.flatMap(\.tags) ?? []), settings: $settings)
                 .tint(.studioInk)
         }

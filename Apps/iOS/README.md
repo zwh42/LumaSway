@@ -38,6 +38,8 @@ Use **Cancel** while restoring a project or preparing a copy. LumaSway stops pen
 
 <a id="ios-offline-review"></a>
 
+[Match the camera JPEG, use four built-in FilmSim looks and align camera clocks](../../docs/guides/portable-looks.md)
+
 [Photo skills and preset imports](../../docs/guides/portable-looks.md) · Choose a task in Agent and review its steps before adding it to your draft. Mac and iPhone share 100 built-in looks and support batch imports of RapidRAW and RawTherapee presets.
 
 ## Offline review

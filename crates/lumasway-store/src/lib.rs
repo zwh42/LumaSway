@@ -634,6 +634,24 @@ impl ProjectStore {
         }
         let ext = lut_asset::extension(source_path)?;
         let (bytes, parsed) = lut_asset::read(&File::open(source_path)?, source_path, None)?;
+        self.register_lut(source_path, name, ext, bytes, parsed)
+    }
+
+    /// FilmSim by Sébastien Guyader, CC0 1.0. See scripts/build_filmsim.py.
+    pub fn import_film(&self, id: &str) -> Result<LutRecord, StoreError> {
+        let (name, bytes): (&str, &[u8]) = match id {
+            "provia" => ("Provia Std", include_bytes!("../film/Provia_Std.png")),
+            "classic-chrome" => ("Classic Chrome", include_bytes!("../film/Classic_Chrome.png")),
+            "velvia" => ("Velvia Vivid v2", include_bytes!("../film/Velvia_Vivid_v2.png")),
+            "acros" => ("Acros", include_bytes!("../film/Acros.png")),
+            _ => return Err(StoreError::InvalidLut("Unknown FilmSim look".into())),
+        };
+        let grid = lut_asset::hald_png(bytes).map_err(StoreError::InvalidLut)?;
+        self.register_lut(Path::new("FilmSim.png"), Some(format!("FilmSim · {name}")), "png", bytes.to_vec(), grid)
+    }
+
+    fn register_lut(&self, source_path: &Path, name: Option<String>, ext: &str,
+                    bytes: Vec<u8>, parsed: Lut3d) -> Result<LutRecord, StoreError> {
         let requires_v2 = lut_asset::requires_v2(ext, &bytes, &parsed);
         let sha256 = hex::encode(Sha256::digest(&bytes));
         let rel = format!("assets/luts/{sha256}.{ext}");

@@ -220,6 +220,12 @@ struct LearnLookSheet: View {
             ReferenceSlot(title: zh ? "参考图" : "Reference", url: $reference, zh: zh)
         }
         if !useVision {
+            if vm.inspect?.isRaw == true {
+                Button(zh ? "匹配机内直出并预览" : "Preview camera JPEG match", systemImage: "camera") {
+                    preview(.camera(protectSkin: protectSkin))
+                }
+                .help(zh ? "读取当前 RAW 的内嵌 JPEG，离线估算明暗和色彩" : "Estimate tone and color offline from this RAW’s embedded JPEG")
+            }
             Picker(zh ? "匹配" : "Match", selection: $matchMode) {
                 Text(zh ? "色彩" : "Color").tag(RustSession.MatchMode.color)
                 Text(zh ? "影调" : "Tone").tag(RustSession.MatchMode.tone)
@@ -229,8 +235,8 @@ struct LearnLookSheet: View {
         }
     }
 
-    private func preview() {
-        guard let input else { return }
+    private func preview(_ camera: EditorViewModel.Lesson? = nil) {
+        guard let input = camera ?? input else { return }
         problem = nil
         Task {
             do {

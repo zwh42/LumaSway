@@ -28,6 +28,12 @@ def verify_upstream_lock() -> list[str]:
                     errors.append(f"sha256 mismatch for {lp}: got {digest}, expected {entry.get('sha256')}")
                 else:
                     checked += 1
+            if derived := entry.get("derivedPath"):
+                output = ROOT / derived
+                if not output.is_file() or hashlib.sha256(output.read_bytes()).hexdigest() != entry.get("derivedSha256"):
+                    errors.append(f"invalid derived asset: {derived}")
+                else:
+                    checked += 1
     for imp in lock.get("importedSourceFiles", []):
         lp = imp.get("localPath")
         if not lp or not (ROOT / lp).exists():

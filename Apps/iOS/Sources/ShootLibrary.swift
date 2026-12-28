@@ -106,6 +106,7 @@ struct ShootLibrary: Sendable {
 }
 
 struct ReviewSettings: Equatable {
+    var clockAnchors: [String]?
     var grouping = GroupingPreset.balanced
     var options = ShootReviewOptions()
 
@@ -137,7 +138,7 @@ struct ReviewResult: Sendable {
     let copies: Set<String>
 
     @concurrent static func measure(_ input: IngestCatalog, settings: ReviewSettings) async throws -> Self {
-        let catalog = try RustSession.ingestRegroup(catalog: input, grouping: settings.grouping.defaultOptions(), modelFree: true)
+        let catalog = try RustSession.ingestRegroup(catalog: input, grouping: settings.grouping.defaultOptions(), modelFree: true, clockAnchors: settings.clockAnchors)
         try Task.checkCancellation()
         let report = try RustSession.reviewShoot(catalog, options: settings.options)
         let pairs = catalog.groups.flatMap { group in group.itemIds.map { ($0, group) } }

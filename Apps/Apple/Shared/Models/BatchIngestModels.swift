@@ -318,6 +318,7 @@ public struct QualityTriage: Codable, Equatable, Sendable {
 public struct IngestPhotoMetadata: Codable, Equatable, Sendable {
     public let captureTimeIso: String?
     public let captureEpochMs: Int64?
+    public let clockOffsetMs: Int64?
     public let timeSource: String
     public let cameraMake: String?
     public let cameraModel: String?

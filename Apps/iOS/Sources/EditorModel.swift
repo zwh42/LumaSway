@@ -1240,6 +1240,25 @@ private struct ProposalHistory {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    func previewFilm(_ film: FilmLook, language: AppLanguage) async {
+        guard !busy, !info.readOnly, pendingRequest == nil else { return }
+        busy = true
+        do {
+            let session = self.session
+            let (record, refreshed) = try await Task.detached(priority: .userInitiated) {
+                let record = try session.importFilm(film)
+                return (record, try session.inspectRecent(includeStats: false))
+            }.value
+            busy = false
+            guard !Task.isCancelled, refreshed.project.currentRevision == info.currentRevision else { return }
+            inspection = refreshed
+            chooseLUT(record, language: language)
+        } catch {
+            busy = false
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func importLUT(_ url: URL, language: AppLanguage = .en) async {
         guard let lut = await readImport(url, updatesInventory: true, load: { try $0.importLut(cubeURL: $1) }) else { return }
         chooseLUT(lut, language: language)
@@ -1353,6 +1372,12 @@ private struct ProposalHistory {
             EditOperationPayload(op: "set", id: "look.mask", value: .object(["sha256": .string($0.sha256), "inverted": .bool(inverted)]))
         } ?? EditOperationPayload(op: "reset", id: "look.mask")
         stage(operation, label: mask?.name ?? language.text("Remove mask", "移除蒙版"))
+    }
+
+    func matchCamera(language: AppLanguage) async throws {
+        try await learn(.reference, language: language) { session in
+            try session.matchCamera(language: language)
+        }
     }
 
     func matchReference(_ input: LearnLookInput, language: AppLanguage) async throws {

@@ -610,6 +610,22 @@ public final class RustSession: @unchecked Sendable {
         }
     }
 
+    public func matchCamera(protectSkin: Bool = false, language: AppLanguage) throws -> LearnedLook {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        var error: UnsafeMutablePointer<CChar>?
+        let raw = lumasway_session_match_look_json(handle, "", "camera", 1, protectSkin, language == .zhCN, &error)
+        guard let json = Self.takeString(raw) else { throw BridgeError.rustError(Self.takeError(error)) }
+        return try JSONDecoder().decode(LearnedLook.self, from: Data(json.utf8))
+    }
+
+    public func importFilm(_ film: FilmLook) throws -> LutRecord {
+        guard let handle else { throw BridgeError.rustError("Session closed") }
+        var error: UnsafeMutablePointer<CChar>?
+        let raw = film.rawValue.withCString { lumasway_session_import_film(handle, $0, &error) }
+        guard let json = Self.takeString(raw) else { throw BridgeError.rustError(Self.takeError(error)) }
+        return try JSONDecoder().decode(LutRecord.self, from: Data(json.utf8))
+    }
+
     public func parseTutorial(_ text: String, language: AppLanguage) throws -> LearnedLook {
         guard let handle else { throw BridgeError.rustError("Session closed") }
         guard !text.utf8.contains(0) else { throw BridgeError.rustError(language == .zhCN ? "文字含无效字符" : "Invalid text") }
@@ -959,15 +975,17 @@ public final class RustSession: @unchecked Sendable {
     }
 
     public static func ingestRegroup(
-        catalog: IngestCatalog, grouping: GroupingOptions, preserveGroups: Bool = false, modelFree: Bool = false
+        catalog: IngestCatalog, grouping: GroupingOptions, preserveGroups: Bool = false, modelFree: Bool = false,
+        clockAnchors: [String]? = nil
     ) throws -> IngestCatalog {
         struct Req: Encodable {
             let catalog: IngestCatalog
             let grouping: GroupingOptions
             let preserveGroups: Bool
             let modelFree: Bool
+            let clockAnchors: [String]?
         }
-        let encoded = try JSONEncoder().encode(Req(catalog: catalog, grouping: grouping, preserveGroups: preserveGroups, modelFree: modelFree))
+        let encoded = try JSONEncoder().encode(Req(catalog: catalog, grouping: grouping, preserveGroups: preserveGroups, modelFree: modelFree, clockAnchors: clockAnchors))
         let jsonStr = String(decoding: encoded, as: UTF8.self)
         var errPtr: UnsafeMutablePointer<CChar>?
         let rawPtr = jsonStr.withCString { cReq in

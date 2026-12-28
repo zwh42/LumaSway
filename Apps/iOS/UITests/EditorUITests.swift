@@ -1070,6 +1070,14 @@ import XCTest
         openSample(app)
         app.buttons["mode.looks"].tap()
         let first = app.buttons["look.ins-oat"]
+        // Imported looks precede A01 on a non-empty device. LazyHStack
+        // creates the tile only after it enters the visible range.
+        let strip = app.scrollViews["look.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 8))
+        for _ in 0..<12 {
+            if first.exists && first.isHittable { break }
+            strip.swipeLeft(velocity: .slow)
+        }
         waitEnabled(first)
         first.tap()
         let amount = app.sliders["look.strength"]
