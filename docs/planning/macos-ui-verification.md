@@ -4,6 +4,10 @@
 
 <a id="mac-style-checks"></a>
 
+## 2026-12-28 · 快速收藏 / Quick Collection
+
+[0.9.0 回归](quick-album-verification.md) · 本机安装版，中文界面，使用《雨后街角》。从侧栏选择样片所在文件夹，按 Q 后收藏数量从 0 变为 1。筛选快速收藏，仅显示该样片。再按 Q 计数回到 0，出现空相册指引。返回所有照片，图库总数与爱心计数均未改变。The sidebar exposed the album menu and Q help. This check covered the installed Chinese library and its empty state. English, appearance switching and all HSL controls were outside this smoke test.
+
 ## 界面复核步骤 / Mac UI checklist
 
 [全局规范](../../DESIGN.md#mac-color) · [Mac 设计规则](macos-studio-plan.zh-CN.md#mac-ui-rules) · [Mac design rules](macos-studio-plan.md#mac-ui-rules)

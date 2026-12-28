@@ -101,3 +101,9 @@ LUMASWAY_RAW_CORPUS="$PWD/target/ios-raw-corpus" swift test --skip-build --packa
 ## 本机安装 · Installed app
 
 从仓库根目录执行 `./scripts/build_macos_app.sh`，正常退出旧应用，完整替换 `/Applications/LumaSway.app`。`codesign --verify --deep --strict /Applications/LumaSway.app` 通过，`open /Applications/LumaSway.app` 后确认进程运行。Installed binary matched the build. Bundled CLI reported 0.5.0 and returned schema version 1. This is a local build, with no store submission or notarization.
+
+## 2026-12-28 · Mac 0.9.0 / iPhone 0.1.8
+
+[发行提交](https://github.com/zwh42/LumaSway/commit/83c269fcd44fbbd5f0f7e300ae46d906d33652e3) · [平台任务](https://github.com/zwh42/LumaSway/actions/runs/52222126087) · [快速收藏与 CR3](quick-album-verification.md)
+
+The Android ARM64 and Windows x64 MSVC jobs passed, including the Windows app-layer tests. Hosted Apple silicon CI passed Rust, Clippy, iOS simulator target checks, offline FFI, app packaging, style parity and Swift tests. 安卓和 Windows 的验证限于 CI，未发布这两个平台的应用。Mac 与 iPhone 商店包由本机独立归档。

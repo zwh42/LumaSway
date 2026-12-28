@@ -4,6 +4,11 @@
 
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
+## 2026-12-28 · iPhone 0.1.8 (26) 上传 / App Store Connect upload
+
+- [快速收藏与 CR3 验收 / Verification](quick-album-verification.md) · [审核与测试说明 / Review materials](../../Apps/iOS/Release/byok-0.1.8/README.md). Build 26 was accepted as `VALID`. Read back both TestFlight localizations. The device target still uses native-tls and Apple Security. Build 25 and 26 linked the same system frameworks and imported the same TLS and CryptoKit symbols. The existing export compliance setting was retained.
+- 创建新版时 Apple 返回状态冲突。0.1.7 (25) 正在等待审核，0.1.6 在售，0.1.8 未送审。保留既有审核队列、测试人员、定价和地区。No review submission was withdrawn.
+
 ## 2026-12-28 · iPhone 0.1.7 (25) 送审 / App Review submission
 
 - [相机工具与回归 / Camera tools and regression](camera-tools-verification.md) · [发行提交 / Release commit](https://github.com/zwh42/LumaSway/commit/3ebfbf7a955cce66e2cdbd9086eb9ab4e559a57d). AppStoreBYOK 归档与导出通过。中英商店更新、审核与 TestFlight 说明已回读。保留大陆服务商授权和备案覆盖材料缺口说明，未调整地区、价格或测试人员。
