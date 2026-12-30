@@ -74,7 +74,7 @@ Use opaque, neutral panels on Mac so the desktop wallpaper cannot tint the inspe
 
 ## Studio identity and interaction
 
-The launcher is a [blue-hour slide](assets/brand/slide/README.md). Keep the ivory sun partly behind two overlapping blue ridges, with a thin graphite mount on both sides. The matte coral index belongs above the window and stays out of the editing controls. Keep the grooves quiet. The [icon exporter](scripts/render_app_icon.swift) draws the 16 and 32 px versions separately and leaves the iPhone squares unmasked. Check that the sun, the two ridges and the gap below the index survive small sizes and system tinting.
+The [launcher icon](assets/brand/camera/README.md) shows a silver and black rangefinder behind clear glass. Keep the lens centered, the upper-left reflection clear of the camera, and the red dot confined to the body. The [exporter](scripts/render_app_icon.swift) uses the glass silhouette for the Mac shadow and leaves iPhone masking to the system. Check the lens and top plate at 16 and 32 px and in grayscale.
 
 The [starter prints](scripts/render_studio_sample.sh) are two local CLI previews of the same [sample](docs/planning/ios-prototype/README.md). The movable seam introduces comparison without asking for library access.
 

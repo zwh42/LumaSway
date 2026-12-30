@@ -4,6 +4,17 @@
 
 ![弄影图标 · LumaSway](../guides/assets/studio/icon-128.png)
 
+<a id="glass-camera"></a>
+
+## 2026-12-31 · 玻璃相机 / Glass camera
+
+- macOS 26.7.3 arm64，Xcode 27.3。以[两份透明母图](../../assets/brand/camera/README.md)为输入，运行 `swift scripts/render_app_icon.swift` 和 `swift scripts/render_app_icon.swift --check`，七项资源逐字节一致。用 `iconutil -c iconset` 回读 Mac 十档，在黑白背景检查机身和镜头。1024、128 像素档分别与品牌图和本文图标一致。The 16 px version retains the dark body and central lens. The dial loses detail at that size.
+- iPhone 默认、深色与灰阶着色模板均为 1024 × 1024 不透明 PNG，支持页图标为 64 × 64。The launcher and site artwork have no CLI or MCP equivalent. The editor, image pipeline and project format are unchanged.
+- `xcodebuild build` 编译 Debug，安装到 iPhone 18 Pro 模拟器（iOS 27.2）。两张壁纸下检查默认图标，另从主屏幕切换深色、透明和色调。[主屏幕截屏裁片](../../assets/brand/camera/HomeScreen.png)按这四种外观排列。The glass edge follows the system mask. Clear and Tinted mute lens color while retaining the outline. No physical iPhone was used.
+- `./scripts/build_macos_app.sh` 构建本地 0.9.0 (1)，完整替换安装，`codesign --verify --deep --strict /Applications/LumaSway.app` 通过。用 `open /Applications/LumaSway.app` 启动并核对进程。The installed ICNS matched the repository file byte for byte. A build-local Cargo wrapper resolved libgit2’s missing llhttp 9.4 dependency against the installed 9.5 library. No system libraries changed.
+
+## 旧版图标 / Earlier artwork
+
 2026-12-27 · [暮蓝反转片验收](../../assets/brand/slide/README.zh-CN.md) · [Blue-hour slide checks](../../assets/brand/slide/README.md)
 
 ## 范围与输入 · Scope and inputs

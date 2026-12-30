@@ -1,0 +1,17 @@
+LumaSway for iPhone 0.1.9 (27)
+
+Only the app icon has changed since 0.1.8. Inspect the camera on the Home Screen, then open the built-in sample. The following checks cover existing features.
+
+Import a photo, return to the library and tap the bookmark on its project. Tap Quick Collection to filter. Use the adjacent menu to create or switch albums. Removing a bookmark keeps the photo and edits. With a Canon CR3 you can check the embedded preview during photo review. No account, network or key is required for these features.
+
+No account, subscription or model key is required to test these features. They run locally. Import a photo and open All Tools → Color → Custom LUT → Built-in film. Choose any of four FilmSim looks, change strength and apply or discard. The LUTs are adapted from Sébastien Guyader's CC0 FilmSim tables.
+
+For an optional RAW check, open a supported RAW with a large embedded JPEG, then choose on-device analysis in Agent's reference sheet and tap Preview camera JPEG match. It creates an editable proposal without uploading photos. For clock alignment, open photo review rules with EXIF photos from two different camera models. Choose one photo from each and align the review order. Reset restores the original times. Files and EXIF are unchanged.
+
+On supported storefronts, unconfigured users can choose Connect an AI model on the home screen to open the existing provider picker. Dismiss the tip with ×. Settings still offers the same configuration. Opening the list sends no photo or prompt. An unknown storefront disables external connections.
+
+Mainland China review: The optional third-party API workflow is unchanged from 0.1.8 (26). Eligible adults can use their own keys for five fixed mainland services. Each send or retry requires confirmation. The request includes instructions and photo statistics. Images are off by default. Only the supported GLM and Kimi models accept previews after permission and explicit attachment. Other supported storefronts retain their existing API and interactive plan options. The app renders edits on device and does not generate images.
+
+Please review the mainland AI disclosure raised in the 0.1.3 submission. The older declaration predates the mainland API feature. We have no new provider-issued authorization or evidence of filing coverage for the exact API versions to submit with this update. Please advise if additional documentation is needed.
+
+中国大陆店面沿用五项固定服务和逐次确认流程。快速收藏和佳能预览均可离线使用。

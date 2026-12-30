@@ -1,5 +1,7 @@
 # LumaSway iOS release preparation
 
+**2026-12-31 · iOS 0.1.9 (27)** · [Glass camera icon](byok-0.1.9/README.md)
+
 **2026-12-28 · iOS 0.1.8 (26)** · [Quick Collection and Canon previews](byok-0.1.8/README.md)
 
 **2026-12-28 · iOS 0.1.7 (25)** · [Match the camera JPEG, try four FilmSim looks and align two camera clocks](byok-0.1.7/README.md) · [Submission checks](../../../docs/planning/ios-verification.md)

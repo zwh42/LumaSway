@@ -13,3 +13,5 @@ This is the native Apple silicon Mac version of LumaSway. No account, subscripti
 专业面板可直接选择四款内置胶片。完整解码 RAW 后可在参考图面板试用机内直出匹配。在批量导入的分组区可对齐两种机型的选片时间。三项功能均在本机运行。
 
 0.9.0 adds local collections. In the library, select a photo and press Q. Click Quick Collection in the sidebar to see it. Press Q again to remove only the bookmark. Use the adjacent menu to choose a different album. Canon CR3 review prefers a higher-resolution embedded JPEG when available.
+
+The only change from 0.9.0 to 0.9.1 is the app icon. Check the vintage camera in the Dock and Finder. 与 0.9.0 相比，0.9.1 仅更换了应用图标。

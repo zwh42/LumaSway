@@ -1,6 +1,6 @@
 # LumaSway · Dusk
 
-[简体中文](README.zh-CN.md) · [Mac icon](../lumasway-icon.png) · [Default artwork](Dusk.png) · [Dark artwork](DuskDark.png)
+[简体中文](README.zh-CN.md) · [Current camera icon](../camera/README.md) · [Default artwork](Dusk.png) · [Dark artwork](DuskDark.png)
 
 ![The original and revised slide, Dock captures, iPhone Home Screen, dark, clear and tinted icons](Proof.png)
 
@@ -10,7 +10,7 @@ An independent review compared four installed designs. The final icon keeps the 
 
 ![Original Dock crop](Dock.png)
 
-## Build
+## Historical build (commit `7dd0b88`)
 
 The built-in image generator produced the two 1254 × 1254 masters from a slide reference. Builds use only the local files. From the repository root on macOS, run the following commands. The second regenerates and compares all seven outputs byte for byte without changing the product files.
 

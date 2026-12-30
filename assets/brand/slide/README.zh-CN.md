@@ -1,6 +1,6 @@
 # 弄影 · 暮蓝反转片
 
-[English](README.md) · [Mac 成品](../lumasway-icon.png) · [默认母图](Dusk.png) · [深色母图](DuskDark.png)
+[English](README.md) · [现用相机图标](../camera/README.md) · [默认母图](Dusk.png) · [深色母图](DuskDark.png)
 
 ![暮蓝初稿和定稿、Mac Dock、iPhone 默认与三种自定义外观](Proof.png)
 
@@ -10,7 +10,7 @@
 
 ![实拍 Dock 裁片](Dock.png)
 
-## 构建
+## 历史构建（提交 `7dd0b88`）
 
 两份 1254 × 1254 原图由内置图像生成工具根据反转片参考稿制作。构建只读取本地文件。在 macOS 仓库根目录运行以下命令。第二条命令重做七项资源并逐字节核对，不写回产品目录。
 

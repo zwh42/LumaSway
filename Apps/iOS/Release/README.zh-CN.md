@@ -1,5 +1,7 @@
 # 弄影 iOS 上架准备
 
+**2026-12-31 · iOS 0.1.9 (27)** · [玻璃相机图标](byok-0.1.9/README.md)
+
 正式支持页面使用 https://beyondthisday.cc/lumasway/support/ ，隐私政策使用 https://beyondthisday.cc/lumasway/privacy/ 。以项目设置为准，归档时不要再传入旧的支持网址。
 
 **2026-12-28 · iOS 0.1.8（26）** · [快速收藏与佳能预览](byok-0.1.8/README.md)

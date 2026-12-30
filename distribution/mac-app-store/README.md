@@ -1,5 +1,7 @@
 # LumaSway for Mac · 弄影 Mac 商店版
 
+**0.9.1 (11)** · [玻璃相机图标](metadata/0.9.1-zh-Hans.json) · [Glass camera icon](metadata/0.9.1-en-US.json)
+
 **0.9.0 (10)** · [快速收藏与佳能预览](metadata/0.9.0-zh-Hans.json) · [Quick Collection and Canon previews](metadata/0.9.0-en-US.json)
 
 **0.8.0 (9)** · [机内直出、四款内置胶片与双机校时](metadata/0.8.0-zh-Hans.json) · [Camera reference, films and clock alignment](metadata/0.8.0-en-US.json) · [验收 / Verification](../../docs/planning/camera-tools-verification.md)

@@ -1,5 +1,13 @@
 # Changelog · 更新记录
 
+## v0.9.1
+
+### A vintage camera in clear glass · 玻璃里的复古相机
+
+- Look for a silver and black rangefinder in the Dock and Finder. The iPhone icon also supports Dark, Clear and Tinted appearances. Your photos, edits and albums stay as they were.
+- 在 Mac 的程序坞和访达里，认准玻璃里的银黑旁轴相机。iPhone 图标也适配深色、透明和色调外观。照片、编辑记录和相册保持不变。
+- [Icon previews · 图标预览](https://github.com/zwh42/LumaSway/blob/v0.9.1/assets/brand/camera/README.md)
+
 ## v0.9.0
 
 ### Quick Collection and Canon previews · 快速收藏与佳能预览
