@@ -2,6 +2,19 @@
 
 2026-12-12 · [发行配置与操作 / Release workflow](../../distribution/mac-app-store/README.md) · [Mac 支持](https://beyondthisday.cc/lumasway/support/) · [Mac privacy](https://beyondthisday.cc/en/lumasway/privacy/)
 
+## 2026-12-31 · Mac 0.9.1 (11) 送审 / App Review submission
+
+- [发布源码](https://github.com/zwh42/LumaSway/commit/58edfb322ea7167c988593d1d7e3e94e405d0c6e) · [玻璃相机图标 / Glass camera](studio-workspace-verification.md#glass-camera) · macOS 26.7.3 arm64, Xcode 27.3, Rust 1.100.1. Ran the two permission tests and `scripts/build_mac_store.sh archive` and `export`. The distribution PKG passed signature, sandbox, offline, resource and permission checks. The archive icon matched the ICNS, and the dSYM matched the executable. PKG SHA-256 `09f9d7b0ec337f28e892ef70e68725385809c1218f2b31ad881591e462eddb83`.
+- Apple 处理构建 11 后，0.9.0 (10) 仍在审核。经用户确认，核对旧单只含该 Mac 版本后撤回。将原记录改为 0.9.1，关联 11，在原有快速收藏、佳能预览、胶片和相机工具说明前加入新图标说明。已回读双语商店文案、审核备注和 TestFlight 测试说明，未调整售价、地区或测试人员。
+- A fresh submission cleared the removed-item check. Validation and review preflight showed no blockers. At 00:46:16 UTC+8, Apple reported `WAITING_FOR_REVIEW` for both the submission and version, `VALID` for build 11 and `AFTER_APPROVAL` for release. This records submission only.
+
+### GitHub [v0.9.1](https://github.com/zwh42/LumaSway/releases/tag/v0.9.1) · 直装版 / Direct download
+
+- [发布任务 18](https://github.com/zwh42/LumaSway/actions/runs/52792471444)与[平台 CI](https://github.com/zwh42/LumaSway/actions/runs/52792470939) 的 Mac 任务均未取得托管构建机，排队 15 分钟后取消。Android ARM64、Windows x64 MSVC 检查通过。The release used a local Apple silicon build from the tagged commit, with build number 18, ad hoc signing and no Apple notarization.
+- 本地执行仓库校验、3 项架构测试、Clippy、Rust 工作区测试（289 项通过，2 项默认忽略，Metal 对照另跑通过，未下载 RAW 样片集）、iOS 模拟器引擎检查、9 项离线顾问 FFI 测试与 195 项 Mac Swift 测试。Style review matched across CLI, MCP and the C bridge. The installed 0.9.1 (18) bundle passed strict signature, icon and launch checks.
+- 01:10:07 UTC+8 发布为最新正式版。DMG 挂载与 ZIP 解包后分别检查签名、版本、图标、第三方声明和五个命令行程序。四项公开文件的 GitHub SHA-256 与本地一致。The public checksum list matched byte for byte. Each binary download returned the correct first 1024 bytes. DMG SHA-256 `dec515e18b3b5bc96917a2a2c5f37acd6447c0ca8ac307e8f0c92da22b20ea42`.
+- 确认两个 Apple 构建与 GitHub 版本后，清理项目专用 Cargo、SwiftPM 产物，可用空间增加约 8.17 GiB。旧安装包、旧安装副本及 Xcode 临时目录移入废纸篓，不计入释放量。Both store archives, matching dSYMs, signed packages and local receipts were kept. Earlier design proofs and store screenshot sources were left intact.
+
 ## 2026-12-28 · Mac 0.9.0 (10) 送审 / App Review submission
 
 - [快速收藏与 CR3 验收 / Verification](quick-album-verification.md) · [中英文更新说明](../../distribution/mac-app-store/README.md). The offline package passed sandbox, permission and signature verification. Build 10 was `VALID` and the two TestFlight localizations matched the release files. Apple blocked draft creation while 0.7.0 (8) was `WAITING_FOR_REVIEW`. 0.5.0 was live. 经确认撤回 0.7.0 (8)，改送 0.9.0 (10)。合并 0.9.0 和 0.8.0 的中英文更新说明，核对审核备注及商店说明，未调整售价或销售地区。

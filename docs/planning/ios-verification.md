@@ -4,6 +4,12 @@
 
 2026-12-06 · LumaSway iOS 0.1.0 · [中文运行说明](../../Apps/iOS/README.zh-CN.md) · [English setup](../../Apps/iOS/README.md)
 
+## 2026-12-31 · iPhone 0.1.9 (27) 送审 / App Review submission
+
+- [图标验收 / Icon checks](studio-workspace-verification.md#glass-camera) · [更新与审核说明](../../Apps/iOS/Release/byok-0.1.9/README.md) · [发布源码](https://github.com/zwh42/LumaSway/commit/58edfb322ea7167c988593d1d7e3e94e405d0c6e). macOS 26.7.3 arm64, Xcode 27.3, iPhoneOS 27.3 SDK, minimum iOS 27.0. The four Home Screen styles were checked in Debug on the iPhone 18 Pro simulator. The AppStoreBYOK distribution IPA was inspected separately. No physical iPhone or TestFlight installation.
+- 运行 XcodeGen、`xcodebuild archive`、`-exportArchive`、`verify-ipa.py --production-site`。发行签名、备案号、支持网址与两份隐私文本相符。双语支持和隐私页面均返回 HTTP 200。归档与 dSYM 的 UUID 一致。IPA SHA-256 `ac7a77a180352d56569365c097d5b45e6865851c517649055c8de5e93cd22ae1`。
+- The app source and third-party dependencies were unchanged from 0.1.8. Retained its export compliance setting and mainland review disclosures. Read back both store and TestFlight localizations and review notes. Validation and review preflight reported no blockers. App Privacy publication could not be verified through the public API. At 00:36:19 UTC+8 Apple reported `WAITING_FOR_REVIEW`, `VALID` for build 27 and `AFTER_APPROVAL`. 送审回执不代表已上架。
+
 ## 2026-12-28 · iPhone 0.1.8 (26) 送审 / App Review submission
 
 - [快速收藏与 CR3 验收 / Verification](quick-album-verification.md) · [审核与测试说明 / Review materials](../../Apps/iOS/Release/byok-0.1.8/README.md). Build 26 was accepted as `VALID`. Read back both TestFlight localizations. The device target still uses native-tls and Apple Security. Build 25 and 26 linked the same system frameworks and imported the same TLS and CryptoKit symbols. The existing export compliance setting was retained.
